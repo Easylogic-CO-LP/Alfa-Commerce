@@ -13,10 +13,10 @@
 
         <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 
-        <field name="bg" type="Stylecolor" cssvariables="--alfa-label-bg" format="hex" default=""
+        <field name="bg" type="color" format="hex" default=""
                label="COM_ALFA_FORM_LBL_LABEL_BG" description="COM_ALFA_FORM_DESC_LABEL_BG"/>
 
-        <field name="color" type="Stylecolor" cssvariables="--alfa-label-color" format="hex" default=""
+        <field name="color" type="color" format="hex" default=""
                label="COM_ALFA_FORM_LBL_LABEL_COLOR" description="COM_ALFA_FORM_DESC_LABEL_COLOR"/>
 
         <field name="class" type="text" maxlength="190" filter="string"

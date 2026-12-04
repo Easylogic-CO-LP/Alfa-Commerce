@@ -111,7 +111,7 @@
          tag_corner is the badge's corner of the image when its position is the image, offered only then. -->
     <field
             name="tag_bg"
-            type="Stylecolor" cssvariables="--alfa-sale-bg"
+            type="color"
             format="hex"
             default="#c0392b"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_BG"
@@ -120,7 +120,7 @@
 
     <field
             name="tag_color"
-            type="Stylecolor" cssvariables="--alfa-sale-color"
+            type="color"
             format="hex"
             default="#ffffff"
             label="COM_ALFA_FORM_LBL_DISCOUNT_TAG_COLOR"

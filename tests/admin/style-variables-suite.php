@@ -6,10 +6,11 @@
  * The owner's ruling of 4 Dec: the help of a colour or style setting is written for a plain user, and the CSS variable
  * behind it stays there for a developer. The description says what the setting does and what an empty value gives;
  * under it, on a line of its own in small type, "CSS: --name", the name as code. The name lives in the field's XML
- * (cssvariables="--name"), never in a language string, so no translation can touch it. One way in every active
- * extension: the component's label and sale badge colours, and the Style tabs of the five modules, all drawn by the
- * component's style field types (Stylecolor, Stylenumber) and its one line layout (form.cssvariables), which the
- * modules' card look editors draw too.
+ * (cssvariables="--name"), never in a language string, so no translation can touch it. One way in every module: the
+ * Style tabs of the five, all drawn by the component's style field types (Stylecolor, Stylenumber) and its one line
+ * layout (form.cssvariables), which the modules' card look editors draw too. A shop worker's form shows no CSS at all
+ * (the owner's ruling for labels): a label's and a discount badge's colours say in plain words what an empty value
+ * gives, and Joomla draws them as its own colour field.
  *
  *   [SV1] ★ no language string of the package names a CSS variable: every en-GB file it ships (the component's, the
  *         five modules', the plugins'), no "--name" in any string.
@@ -21,11 +22,14 @@
  *         draws as Joomla draws it, and the line's words are code.
  *   [SV4] ★ each setting's variable is the one its CSS reads: the module's stylesheet, or the rule its dispatcher
  *         writes, reads var(--name), and the dispatcher writes that variable from that setting (a dark twin through
- *         the same list); a label's and a sale badge's colours are the ones the storefront paints them with.
+ *         the same list).
  *   [SV5] ★ every setting of a Style tab that its dispatcher writes to a variable the CSS reads shows the line, so a
  *         new one cannot miss it; a setting whose variable nothing reads shows none, and is named here.
  *   [SV6] the card look editors of the catalogue and the articles draw their settings' variables through the same
  *         line, after the description and not inside it; their old "CSS variables:" words are gone.
+ *   [SV7] ★ the component's own forms show no CSS line anywhere: none of its forms names a CSS variable or uses a
+ *         style type, its label and discount badge colours draw as Joomla's own colour field, and none of its
+ *         screens or layouts draws the line.
  *
  * Joomla's administrator application, with no database: the forms load from this copy's files and each field is
  * drawn as the module's and the component's edit screens draw it.
@@ -60,7 +64,10 @@ $siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/s
 $formsDir = $installed ? $component . '/forms' : $component . '/administrator/forms';
 $adminLayouts = $installed ? $component . '/layouts' : $component . '/administrator/layouts';
 $siteLayouts = $installed ? $docroot . '/components/com_alfa/layouts' : $component . '/site/layouts';
-$siteCss = $installed ? $docroot . '/media/com_alfa/css/site' : $component . '/media/css/site';
+$adminTmpl = $installed ? $component . '/tmpl' : $component . '/administrator/tmpl';
+$siteTmpl = $installed ? $docroot . '/components/com_alfa/tmpl' : $component . '/site/tmpl';
+$siteForms = $installed ? $docroot . '/components/com_alfa/forms' : $component . '/site/forms';
+$configFile = $installed ? $component . '/config.xml' : $component . '/administrator/config.xml';
 $adminLanguage = $installed ? null : $component . '/administrator/languages/en-GB/com_alfa.ini';
 
 if (!is_file($docroot . '/libraries/bootstrap.php') || !is_file($adminSrc . '/Helper/AlfaHelper.php')) {
@@ -110,8 +117,7 @@ function with_dark(array $fields): array
 }
 
 /**
- * The style settings and the CSS variables each stands for: the five modules' Style tabs (their dispatchers' lists)
- * and the component's label and sale badge colours (the variables the storefront paints them with when they are empty).
+ * The style settings and the CSS variables each stands for: the five modules' Style tabs (their dispatchers' lists).
  */
 $styleForms = [
     'mod_alfa_catalog' => ['module' => 'mod_alfa_catalog', 'fieldset' => 'style', 'fields' => with_dark([
@@ -165,11 +171,10 @@ $styleForms = [
         'column_margin' => ['--alfa-filters-column-margin'],
         'column_padding' => ['--alfa-filters-column-padding'],
     ]],
-    'label' => ['file' => 'label.xml', 'fields' => ['bg' => ['--alfa-label-bg'], 'color' => ['--alfa-label-color']]],
-    'label_look' => ['file' => 'label_look.xml', 'fields' => ['bg' => ['--alfa-label-bg'], 'color' => ['--alfa-label-color']]],
-    'item_own_label' => ['file' => 'item_own_label.xml', 'fields' => ['bg' => ['--alfa-label-bg'], 'color' => ['--alfa-label-color']]],
-    'discount' => ['file' => 'discount.xml', 'fields' => ['tag_bg' => ['--alfa-sale-bg'], 'tag_color' => ['--alfa-sale-color']]],
 ];
+
+/** The colour fields of the component's own forms: a shop worker's, drawn as Joomla's colour field, no CSS at all. */
+const COMPONENT_COLOURS = ['label.xml' => ['bg', 'color'], 'label_look.xml' => ['bg', 'color'], 'item_own_label.xml' => ['bg', 'color'], 'discount.xml' => ['tag_bg', 'tag_color']];
 
 /** Settings of a Style tab that their dispatcher writes to a variable no CSS reads: drawn without the line. */
 const UNREAD = ['mod_alfa_filters checkbox_color_disabled --mod-alfa-filters-checkbox-color-disabled'];
@@ -422,7 +427,7 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
         . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
 };
 
-/** The file a form of the table loads from. */
+/** The file a form loads from: a module's manifest, or a form of the component's by its file name. */
 $formFile = static fn (array $form): string => isset($form['module'])
     ? $moduleFile($form['module'], $form['module'] . '.xml')
     : $formsDir . '/' . $form['file'];
@@ -644,7 +649,7 @@ $check('[SV3] each description is drawn, and in plain words: no variable in it',
     array_keys(array_filter($descriptions, static fn (?string $text): bool => preg_match(VARIABLE_IN_TEXT, (string) $text) === 1)),
 ], [[], []]);
 $check('[SV3] with the inline help on, the line hides and shows with the description (Joomla\'s classes)', $read($loadForm($styleForms['mod_alfa_catalog'])->getField('style_accent', 'params')->renderField())['lineClass'], 'hide-aware-inline-help d-none');
-$check('[SV3] without it, the line shows as the description does, with no class', $read($loadForm($styleForms['label'], false)->getField('bg')->renderField())['lineClass'], '');
+$check('[SV3] without it, the line shows as the description does, with no class', $read($loadForm($styleForms['mod_alfa_cart'], false)->getField('style_radius', 'params')->renderField())['lineClass'], '');
 
 /** The same field as Joomla's own type and as the component's style type: their rows, the variables' line taken out. */
 $pair = static function (string $joomlaType, string $styleType, string $variables) use ($read): array {
@@ -767,24 +772,6 @@ $check('[SV4] ★ each module setting\'s variable is read by the module\'s style
 $check('[SV4] ★ and its dispatcher writes that variable from that setting (' . \count($pairs) . ' pairs)', array_keys(array_filter($pairs, static fn (bool $paired): bool => !$paired)), []);
 $check('[SV4] each dark twin is read too, through the same list', array_keys(array_filter($darkRead, static fn (bool $read): bool => !$read)), []);
 
-$itemCss = (string) file_get_contents($siteCss . '/item.css');
-$labelLayout = (string) file_get_contents($siteLayouts . '/item/label.php');
-$labels = (string) file_get_contents($siteSrc . '/Service/Catalog/Labels.php');
-$block = static function (string $selector) use ($itemCss): string {
-    return preg_match('/' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/', $itemCss, $found) === 1 ? $found[1] : '';
-};
-$check('[SV4] ★ a label\'s colours, empty, are the storefront\'s label variables; a sale badge\'s, its sale variables', [
-    (bool) preg_match('/background:\s*var\(--alfa-label-bg\)/', $block(':where(.alfa-app) .item-label')),
-    (bool) preg_match('/color:\s*var\(--alfa-label-color\)/', $block(':where(.alfa-app) .item-label')),
-    (bool) preg_match('/background:\s*var\(--alfa-sale-bg\)/', $block(':where(.alfa-app) .item-label[data-kind="sale"]')),
-    (bool) preg_match('/color:\s*var\(--alfa-sale-color\)/', $block(':where(.alfa-app) .item-label[data-kind="sale"]')),
-], [true, true, true, true]);
-$check('[SV4] and a colour set is written on the label itself, over them; a discount\'s badge colours become its sale label\'s', [
-    str_contains($labelLayout, "'background:' . \$label->bg"),
-    str_contains($labelLayout, "'color:' . \$label->color"),
-    (bool) preg_match('/kind:\s*Label::KIND_SALE,.*?bg:\s*trim\(\$discount->tagBg\),\s*color:\s*trim\(\$discount->tagColor\)/s', $labels),
-], [true, true, true]);
-
 // SV5
 echo "SV5 every Style tab setting with a variable shows the line\n";
 $missing = [];
@@ -859,6 +846,58 @@ $check('[SV6] ★ each card look setting: its description alone, then the variab
     'mod_alfa_catalog' => ['descriptionAlone' => true, 'lineAfterIt' => true, 'oldWordsGone' => true],
     'mod_easy_articles' => ['descriptionAlone' => true, 'lineAfterIt' => true, 'oldWordsGone' => true],
 ]);
+
+// SV7
+echo "SV7 the component's own forms show no CSS line\n";
+$styled = [];
+$formFiles = array_merge(glob($formsDir . '/*.xml') ?: [], glob($siteForms . '/*.xml') ?: [], [$configFile]);
+
+foreach ($formFiles as $file) {
+    foreach (simplexml_load_file($file)->xpath('//field') as $field) {
+        if (isset($field['cssvariables']) || \in_array(strtolower((string) $field['type']), ['stylecolor', 'stylenumber'], true)) {
+            $styled[] = basename($file) . ' ' . $field['name'];
+        }
+    }
+}
+
+$check('[SV7] ★ no form of the component names a CSS variable or uses a style type (' . \count($formFiles) . ' forms)', $styled, []);
+$colours = [];
+
+foreach (COMPONENT_COLOURS as $file => $names) {
+    $form = ['file' => $file];
+    $loaded = $loadForm($form);
+
+    foreach ($names as $name) {
+        [, $group] = $element($form, $name);
+        $field = $loaded->getField($name, $group);
+        $html = $field === false ? '' : $field->renderField();
+        $drawn = $read($html);
+        $colours[$file . ' ' . $name] = [
+            'type' => $field === false ? null : $field::class,
+            'cssLine' => str_contains($html, 'CSS:'),
+            'plainWords' => $drawn['description'] !== null && $drawn['description'] !== '' && preg_match(VARIABLE_IN_TEXT, $drawn['description']) === 0,
+        ];
+    }
+}
+
+$check('[SV7] ★ a label\'s and a discount badge\'s colours draw as Joomla\'s own colour field: plain words, no CSS line', $colours, array_fill_keys(array_keys($colours), ['type' => \Joomla\CMS\Form\Field\ColorField::class, 'cssLine' => false, 'plainWords' => true]));
+$check('[SV7] and they are all there: a label\'s, the new label\'s look, a product\'s own label\'s, a discount badge\'s', \count($colours), 8);
+$drawing = [];
+$ownLayouts = [realpath($adminLayouts . '/form/cssvariables.php'), realpath($adminLayouts . '/form/stylefield.php')];
+
+foreach ([$adminTmpl, $adminLayouts, $siteTmpl, $siteLayouts] as $folder) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->getExtension() !== 'php' || \in_array($file->getRealPath(), $ownLayouts, true)) {
+            continue;
+        }
+
+        if (preg_match('/form\.cssvariables|form\.stylefield|CSS_VARIABLES_LAYOUT|STYLE_FIELD_LAYOUT/', (string) file_get_contents($file->getPathname())) === 1) {
+            $drawing[] = substr($file->getPathname(), \strlen($component) + 1);
+        }
+    }
+}
+
+$check('[SV7] none of the component\'s screens or layouts draws the line (the two that are the line excepted)', $drawing, []);
 
 echo "\nstyle variables: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
