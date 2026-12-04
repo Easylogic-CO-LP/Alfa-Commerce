@@ -17,7 +17,8 @@
  *        leaves the facts equal (no rebuild); a name, an alias, a state, a value or a scope row changed makes them
  *        differ (a rebuild).
  *   [F4] the manufacturer, category and discount rule saves rebuild only when the facts differ (or the category owes
- *        its products their new days); a new record is rebuilt as before.
+ *        its products their new days); a new record is rebuilt as before. The lists' quick renames of a manufacturer
+ *        or a category rebuild only when the name changed.
  *   [T1] every record touched is as it was, read on a second connection.
  *
  * Writes only inside a transaction that is rolled back.
@@ -188,6 +189,10 @@ $check('[F4] the category save reads the facts before it writes', str_contains($
 $check('[F4] and rebuilds only when they differ or it owes the new days', str_contains($categorySave, "\$assignedNow = \$factsBefore === null || \$newDaysOwed || \$factsBefore !== CatalogueFacts::linked(db: \$this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: \$currentId) ? \$this->resyncAssignedItems(\$currentId) : true;"), true);
 $check('[F4] the rule save reads the facts before it writes', str_contains($discountSave, "\$factsBefore = (int) (\$data['id'] ?? 0) > 0 ? CatalogueFacts::discount(db: \$this->getDatabase(), id: (int) \$data['id']) : null;"), true);
 $check('[F4] and works no price out again when they are equal', str_contains($discountSave, "if (\$factsBefore !== null && \$factsBefore === CatalogueFacts::discount(db: \$this->getDatabase(), id: (int) \$currentId)) { \$this->sayScopeClash(data: \$data); return true; } // Step 3"), true);
+
+$controller = static fn (string $file): string => (string) preg_replace('/\s+/', ' ', (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/' . $file));
+$check('[F4] the manufacturers list\'s quick rename rebuilds only when the name changed', str_contains($controller('ManufacturerController.php'), "\$done = \$factsBefore === CatalogueFacts::linked(db: \$db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: \$id) || \$this->resyncLinkedItems(manufacturerId: \$id);"), true);
+$check('[F4] the categories list\'s quick rename too', str_contains($controller('CategoryController.php'), "if (\$model instanceof CategoryModel && \$factsBefore !== CatalogueFacts::linked(db: \$db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: \$id)) { \$model->applyRenameSideEffects(categoryId: \$id); }"), true);
 
 echo "census\n";
 $check('[T1] every record touched is as it was (second connection)', $snapshot($oracle), $before);

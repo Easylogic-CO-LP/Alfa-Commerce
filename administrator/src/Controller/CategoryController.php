@@ -19,9 +19,12 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\CategoryModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -149,6 +152,10 @@ class CategoryController extends FormController
 
             $this->assertRecordUnlocked(id: $id, table: self::INLINE_TABLE);
 
+            // What its products' catalogue data hold of it, before the rename: an unchanged name rebuilds nothing.
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $factsBefore = CatalogueFacts::linked(db: $db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: $id);
+
             $display = $this->saveInlineMultilingualField(
                 id:            $id,
                 table:         self::INLINE_TABLE,
@@ -163,7 +170,7 @@ class CategoryController extends FormController
 
             $model = $this->getModel('Category', 'Administrator', ['ignore_request' => true]);
 
-            if ($model instanceof CategoryModel) {
+            if ($model instanceof CategoryModel && $factsBefore !== CatalogueFacts::linked(db: $db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: $id)) {
                 $model->applyRenameSideEffects(categoryId: $id);
             }
 
