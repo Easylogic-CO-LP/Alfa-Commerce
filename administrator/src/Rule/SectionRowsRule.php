@@ -25,14 +25,16 @@ use UnexpectedValueException;
  * A product's list of page sections saves only rows the page can show. A row of its own with a body needs a title in
  * the shop's default language, the one every other language falls back to: the product page leaves a section without a
  * title out, so a row saved without one would be kept and never seen. A row that replaces a page section needs that
- * section to exist, and only one row may replace it: the page has one place for it. The save is refused instead, naming
- * each such row by its place in the list.
+ * section to exist, and only one row may replace it: the page has one place for it. A row of its own takes a place on
+ * the page the page has (PageSectionPlacement). The save is refused instead, naming each such row by its place in the
+ * list.
  *
  * From the form and from the REST resource alike, since the rule travels with the field:
  *
  *     <field name="sections" type="subform" multiple="true" validate="SectionRows" ...>
  *
- * @see ItemSections::untitledRows() and ItemSections::refusedReplacements() for the judgement.
+ * @see ItemSections::untitledRows(), ItemSections::refusedReplacements() and ItemSections::refusedPlacements() for the
+ *      judgement.
  *
  * @since  2.3.0
  */
@@ -67,6 +69,12 @@ class SectionRowsRule extends FormRule
 
         if ($refused !== []) {
             throw new UnexpectedValueException(Text::sprintf('COM_ALFA_SECTION_ROWS_REPLACE_REFUSED', $label, implode(', ', $refused)));
+        }
+
+        $misplaced = ItemSections::refusedPlacements(posted: $value);
+
+        if ($misplaced !== []) {
+            throw new UnexpectedValueException(Text::sprintf('COM_ALFA_SECTION_ROWS_PLACEMENT_REFUSED', $label, implode(', ', $misplaced)));
         }
 
         return true;

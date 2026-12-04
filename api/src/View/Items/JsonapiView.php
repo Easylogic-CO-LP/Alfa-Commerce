@@ -92,7 +92,7 @@ class JsonApiView extends ApiItemView
         'shipments_scope',
         'shipments',
         // Who may see and buy it (user ids, Joomla user group ids; none for everyone its categories allow), its own page
-        // sections (each with its page_section_id), its layouts and its low stock notice and stock messages, as its
+        // sections (each with its page_section_id and, for one of its own, its placement), its layouts and its low stock notice and stock messages, as its
         // form writes them.
         'allowedUsers',
         'allowedUserGroups',

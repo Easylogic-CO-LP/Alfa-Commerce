@@ -21,8 +21,10 @@ use Joomla\Database\ParameterType;
  * language tables `#__alfa_item_sections_<lang>`, the way every translated record keeps its texts. A row that names a
  * page section (the Page sections screen, {@see PageSectionRecords}) by its id replaces it on the product's page, in its
  * place, with its own title and body where they are written and the page section's own where they are empty, or hides
- * it on that page when its switch says so ({@see self::HIDDEN}); a row that names none is a section of its own, after
- * the page sections. The rows keep the order of the tab, which the operator drags. The storefront reads them through
+ * it on that page when its switch says so ({@see self::HIDDEN}); a row that names none is a section of its own, shown
+ * where its place on the page says ({@see self::PLACEMENT}): with the sections under the product by default, after the
+ * page sections there, or at one of the places a page section can take, as a small block after the page sections
+ * placed there. The rows keep the order of the tab, which the operator drags. The storefront reads them through
  * {@see \Alfa\Component\Alfa\Site\Helper\PageSections}.
  *
  * The save asks {@see self::ensureSchema()} before its transaction (the language tables are DDL, which commits
@@ -70,13 +72,24 @@ final class ItemSections
     public const HIDDEN = 'hidden';
 
     /**
+     * The row's place on the product page ({@see PageSectionPlacement}), for a section of its own: a row that replaces a
+     * page section is shown in that section's place and keeps {@see PageSectionPlacement::Sections} here.
+     *
+     *   an own section Gift wrapping, placed Under the price  -> price: a small block under the price
+     *   an own section with no place given                    -> sections: under the product, after the page sections
+     *
+     * @since  2.3.0
+     */
+    public const PLACEMENT = 'placement';
+
+    /**
      * A product's own sections as its Sections tab holds them, in their order: id, the page section it replaces (0 for
-     * none), whether it hides that section, and its title and body as {language: text} maps.
+     * none), whether it hides that section, its place on the page, and its title and body as {language: text} maps.
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
      *
-     * @return list<array{id: int, page_section_id: int, hidden: int, title: array<string, string>, body: array<string, string>}>
+     * @return list<array{id: int, page_section_id: int, hidden: int, placement: string, title: array<string, string>, body: array<string, string>}>
      *
      * @since  2.3.0
      */
@@ -88,7 +101,7 @@ final class ItemSections
 
         $rows = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', self::REPLACES, self::HIDDEN]))
+                ->select($db->quoteName(['id', self::REPLACES, self::HIDDEN, self::PLACEMENT]))
                 ->from($db->quoteName(self::TABLE))
                 ->where($db->quoteName('item_id') . ' = :item')
                 ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC')
@@ -108,7 +121,14 @@ final class ItemSections
 
         foreach ($rows as $row) {
             $id = (int) $row['id'];
-            $entry = ['id' => $id, self::REPLACES => (int) $row[self::REPLACES], self::HIDDEN => (int) $row[self::HIDDEN], 'title' => [], 'body' => []];
+            $entry = [
+                'id' => $id,
+                self::REPLACES => (int) $row[self::REPLACES],
+                self::HIDDEN => (int) $row[self::HIDDEN],
+                self::PLACEMENT => PageSectionPlacement::of((string) $row[self::PLACEMENT])->value,
+                'title' => [],
+                'body' => [],
+            ];
 
             foreach ($texts[$id] ?? [] as $lang => $columns) {
                 $entry['title'][$lang] = (string) ($columns['title'] ?? '');
@@ -122,14 +142,16 @@ final class ItemSections
     }
 
     /**
-     * The rows a save carries, as the Sections tab posts them (a subform's rows, each with id, page_section_id, hidden
-     * and the {language: text} maps title and body), in the order posted, which is the order of the rows on the tab. A
-     * row of its own with no text in any language is no section and is left out, and hides nothing; a row that replaces
-     * a page section is kept with no text, which shows that section's own title and body, or hides it with its switch.
+     * The rows a save carries, as the Sections tab posts them (a subform's rows, each with id, page_section_id, hidden,
+     * placement and the {language: text} maps title and body), in the order posted, which is the order of the rows on
+     * the tab. A row of its own with no text in any language is no section and is left out, and hides nothing; a row
+     * that replaces a page section is kept with no text, which shows that section's own title and body, or hides it
+     * with its switch. A row of its own keeps its place on the page (none given: with the sections under the product);
+     * a row that replaces a page section is shown in that section's place, so its own is the default.
      *
      * @param mixed $posted The save's `sections` value.
      *
-     * @return list<array{id: int, page_section_id: int, hidden: int, ordering: int, title: array<string, string>, body: array<string, string>}>
+     * @return list<array{id: int, page_section_id: int, hidden: int, placement: string, ordering: int, title: array<string, string>, body: array<string, string>}>
      *
      * @since  2.3.0
      */
@@ -150,6 +172,9 @@ final class ItemSections
                 'id' => (int) ($row['id'] ?? 0),
                 self::REPLACES => $replaces,
                 self::HIDDEN => $replaces > 0 && !empty($row[self::HIDDEN]) ? 1 : 0,
+                self::PLACEMENT => $replaces > 0 || !\is_scalar($row[self::PLACEMENT] ?? '')
+                    ? PageSectionPlacement::Sections->value
+                    : PageSectionPlacement::of((string) ($row[self::PLACEMENT] ?? ''))->value,
                 'ordering' => \count($out),
                 'title' => $title,
                 'body' => $body,
@@ -196,6 +221,38 @@ final class ItemSections
         }
 
         return $untitled;
+    }
+
+    /**
+     * The rows of its own of a posted list whose place on the page is none the product page has (the places of
+     * {@see PageSectionPlacement}; none given is with the sections under the product). Named by their place in the
+     * list (1 for the first). A row that replaces a page section is shown in that section's place: its own is not read.
+     *
+     *   a row of its own placed price                 -> kept
+     *   a row of its own placed beside-the-gallery    -> refused: no such place
+     *
+     * @param mixed $posted The rows as the form posts them.
+     *
+     * @return list<int> The places of the rows.
+     *
+     * @since  2.3.0
+     */
+    public static function refusedPlacements(mixed $posted): array
+    {
+        $refused = [];
+        $place = 0;
+
+        foreach (self::list($posted) as $row) {
+            $place++;
+
+            $placement = $row[self::PLACEMENT] ?? '';
+
+            if ((int) ($row[self::REPLACES] ?? 0) <= 0 && (!\is_scalar($placement) || PageSectionPlacement::tryOf((string) $placement) === null)) {
+                $refused[] = $place;
+            }
+        }
+
+        return $refused;
     }
 
     /**
@@ -292,7 +349,7 @@ final class ItemSections
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
-     * @param list<array{id: int, page_section_id: int, hidden: int, ordering: int, title: array<string, string>, body: array<string, string>}> $rows The sections, as {@see self::posted()} gives them.
+     * @param list<array{id: int, page_section_id: int, hidden: int, placement: string, ordering: int, title: array<string, string>, body: array<string, string>}> $rows The sections, as {@see self::posted()} gives them.
      *
      * @since  2.3.0
      */
@@ -315,6 +372,7 @@ final class ItemSections
             $id = \in_array((int) $row['id'], $existing, true) ? (int) $row['id'] : 0;
             $replaces = (int) $row[self::REPLACES];
             $hidden = $replaces > 0 ? (int) ($row[self::HIDDEN] ?? 0) : 0;
+            $placement = $replaces > 0 ? PageSectionPlacement::Sections->value : PageSectionPlacement::of((string) ($row[self::PLACEMENT] ?? ''))->value;
             $ordering = (int) $row['ordering'];
 
             if ($id > 0) {
@@ -323,10 +381,12 @@ final class ItemSections
                         ->update($db->quoteName(self::TABLE))
                         ->set($db->quoteName(self::REPLACES) . ' = :replaces')
                         ->set($db->quoteName(self::HIDDEN) . ' = :hidden')
+                        ->set($db->quoteName(self::PLACEMENT) . ' = :placement')
                         ->set($db->quoteName('ordering') . ' = :ordering')
                         ->where($db->quoteName('id') . ' = :id')
                         ->bind(':replaces', $replaces, ParameterType::INTEGER)
                         ->bind(':hidden', $hidden, ParameterType::INTEGER)
+                        ->bind(':placement', $placement)
                         ->bind(':ordering', $ordering, ParameterType::INTEGER)
                         ->bind(':id', $id, ParameterType::INTEGER),
                 )->execute();
@@ -334,11 +394,12 @@ final class ItemSections
                 $db->setQuery(
                     $db->getQuery(true)
                         ->insert($db->quoteName(self::TABLE))
-                        ->columns($db->quoteName(['item_id', self::REPLACES, self::HIDDEN, 'ordering']))
-                        ->values(':item, :replaces, :hidden, :ordering')
+                        ->columns($db->quoteName(['item_id', self::REPLACES, self::HIDDEN, self::PLACEMENT, 'ordering']))
+                        ->values(':item, :replaces, :hidden, :placement, :ordering')
                         ->bind(':item', $itemId, ParameterType::INTEGER)
                         ->bind(':replaces', $replaces, ParameterType::INTEGER)
                         ->bind(':hidden', $hidden, ParameterType::INTEGER)
+                        ->bind(':placement', $placement)
                         ->bind(':ordering', $ordering, ParameterType::INTEGER),
                 )->execute();
                 $id = (int) $db->insertid();
@@ -396,7 +457,7 @@ final class ItemSections
 
     /**
      * A product's own sections for its page, in their order: id, the page section it replaces (0 for none), whether it
-     * hides that section, and its title and body in the request's language (title, body) and in the shop's default
+     * hides that section, its place on the page (placement), and its title and body in the request's language (title, body) and in the shop's default
      * language (default_title, default_body) apart, '' where a language has none: the page weighs them with the page
      * section a row replaces ({@see SectionTexts}).
      *
@@ -415,7 +476,7 @@ final class ItemSections
 
         $rows = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['s.id', 's.' . self::REPLACES, 's.' . self::HIDDEN, 's.ordering']))
+                ->select($db->quoteName(['s.id', 's.' . self::REPLACES, 's.' . self::HIDDEN, 's.' . self::PLACEMENT, 's.ordering']))
                 ->from($db->quoteName(self::TABLE, 's'))
                 ->where($db->quoteName('s.item_id') . ' = :item')
                 ->order($db->quoteName('s.ordering') . ' ASC, ' . $db->quoteName('s.id') . ' ASC')
