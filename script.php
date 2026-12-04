@@ -2097,9 +2097,10 @@ class com_alfaInstallerScript extends InstallerScript
      * so Text::_() answers with the key itself. A refusal has to be readable in
      * exactly that case, which is the only case a clean-install refusal happens in.
      *
-     * @param   string    $key       Language key.
-     * @param   string    $fallback  English sprintf pattern used when the key is unresolved.
-     * @param   string[]  $values    Substituted into whichever pattern is used.
+     * @param   string                $key       Language key.
+     * @param   string                $fallback  English sprintf pattern used when the key is unresolved.
+     * @param   list<int|string>      $values    Substituted into whichever pattern is used: words and versions for %s,
+     *                                           counts and sizes for %d (%2$d products, %4$d x %5$d).
      *
      * @return  string
      * @since  2.0.0
@@ -3635,16 +3636,17 @@ class com_alfaInstallerScript extends InstallerScript
      * removed only when this run removed something inside it and it is now empty, and never when
      * it is a link. Nothing else is touched.
      *
-     * Language files ({@see self::OBSOLETE_LANGUAGE_FILES}) follow the same steps with their own
-     * guard ({@see self::obsoleteLanguagePathAllowed()}): a path an installed language pack lists is
-     * never touched, and a file is removed only when its exact bytes are the ones listed. Their
-     * folders are Joomla's and stay.
+     * Language files follow the same steps with their own rules: they are the entries of
+     * {@see self::OBSOLETE_LANGUAGE_FILES} and no others (each caller takes them from it,
+     * {@see self::obsoleteSince()}), a path an installed language pack lists is never touched, and a
+     * file is removed only when its exact bytes are the ones listed. Their folders are Joomla's and
+     * stay.
      *
      * @param string $root The site root, no trailing slash.
      * @param string[] $shipped The site-relative paths this package installs.
      * @param array<string, array<string, string[]>> $files The obsolete files, as {@see self::OBSOLETE_FILES}.
      * @param array<string, string[]> $folders The obsolete folders, as {@see self::OBSOLETE_FOLDERS}.
-     * @param array<string, string> $languageFiles The obsolete language files of this run: path => sha256 of the exact bytes.
+     * @param array<string, string> $languageFiles The obsolete language files of this run, taken from {@see self::OBSOLETE_LANGUAGE_FILES}: path => sha256 of the exact bytes.
      * @param string[] $owned The paths installed language packs list (a folder with a trailing slash), never touched.
      *
      * @return array{removed: string[], folders: string[], kept: string[], failed: string[], shipped: string[], languageKept: string[], languageFailed: string[], owned: string[]}
@@ -3699,7 +3701,7 @@ class com_alfaInstallerScript extends InstallerScript
             $rel = (string) $rel;
             $abs = $root . '/' . $rel;
 
-            if (!self::obsoleteLanguagePathAllowed(rel: $rel) || is_link($abs) || !is_file($abs)) {
+            if (is_link($abs) || !is_file($abs)) {
                 continue;
             }
 
@@ -3766,25 +3768,6 @@ class com_alfaInstallerScript extends InstallerScript
             && preg_match('#(^|/)\.{1,2}(/|$)#', $rel) !== 1
             && preg_match('#(^|/)language/(?!en-GB(/|$))[^/]+(/|$)#', $rel) !== 1
             && preg_match('#^(?:(?:administrator/|api/)?components/[^/]+|media/[^/]+|modules/[^/]+|plugins/[^/]+/[^/]+)/.+#', $rel) === 1;
-    }
-
-    /**
-     * Whether a language entry may be used: it is one of {@see self::OBSOLETE_LANGUAGE_FILES}, the
-     * only language paths the cleanup may ever touch.
-     *
-     * @param string $rel The entry.
-     *
-     * @since 2.1.1
-     */
-    private static function obsoleteLanguagePathAllowed(string $rel): bool
-    {
-        foreach (self::OBSOLETE_LANGUAGE_FILES as $entries) {
-            if (\array_key_exists($rel, $entries)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
