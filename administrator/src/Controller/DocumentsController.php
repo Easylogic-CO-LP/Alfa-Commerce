@@ -178,7 +178,9 @@ class DocumentsController extends BaseController
         try {
             $html = DocumentRenderer::render(documentId: $id);
         } catch (Throwable $e) {
-            throw new RuntimeException($e->getMessage(), 404);
+            // Joomla's error page shows the reason: its sanitised form, never the raw text (a database error names the
+            // site's database user, host and schema).
+            throw new RuntimeException(ErrorText::of($e), 404);
         }
 
         // Raw standalone page: bypass the admin template entirely.
@@ -219,7 +221,7 @@ class DocumentsController extends BaseController
             $document = $db->loadObject();
 
             if ($document === null) {
-                throw new RuntimeException("Document #{$id} does not exist.", 404);
+                throw new RuntimeException(Text::_('COM_ALFA_DOCUMENTS_NOT_FOUND'), 404);
             }
 
             $bytes = PdfRenderer::pdfBytes(documentId: $id);
@@ -227,8 +229,12 @@ class DocumentsController extends BaseController
             $this->setRedirect(Route::_('index.php?option=com_alfa&view=documents', false), Text::_('COM_ALFA_DOCUMENT_PDF_LIBRARY_MISSING'), 'error');
 
             return;
+        } catch (RuntimeException $e) {
+            // Its own refusal (the document is gone) keeps its status; any other failure is the site's (500). Joomla's
+            // error page shows the reason in its sanitised form, never the raw text.
+            throw new RuntimeException(ErrorText::of($e), $e->getCode() === 404 ? 404 : 500);
         } catch (Throwable $e) {
-            throw new RuntimeException($e->getMessage(), 500);
+            throw new RuntimeException(ErrorText::of($e), 500);
         }
 
         $app->setHeader('Content-Type', 'application/pdf', true);

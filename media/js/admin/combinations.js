@@ -1755,7 +1755,8 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            // An answer that cannot be read (a server error's page) is a refusal with its own sentence.
+            const json = await Alfa.refusal.read(response);
 
             if (refused(json)) {
                 refusedDialog(json.message || '', !!json.data && json.data.markup === true);
@@ -1776,7 +1777,8 @@
             sessionStorage.setItem(bulkStockKey(), JSON.stringify({ said: answer.said, passed: answer.passed, notApplied }));
             reloadItemPage();
         } catch (error) {
-            Alfa.alert(error.message || 'Request failed', { title });
+            // No answer at all (the network): said in Alfa's dialog, never the browser's own words.
+            Alfa.alert(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'), { title });
         }
     };
 

@@ -32,6 +32,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 $wa = $this->getDocument()->getWebAssetManager();
 $wa->useStyle('com_alfa.combinations')
     ->useScript('com_alfa.combinations')
+    ->useScript('com_alfa.admin.refusal')
     ->useScript('com_alfa.actions')
     ->useScript('keepalive')
     ->useScript('form.validate')
@@ -123,12 +124,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (token) { formData.append(token.name, '1'); }
       if (button) { button.disabled = true; }
       fetch('index.php?option=com_alfa&task=itemdownloads.' + task + '&format=json', { method: 'POST', body: formData })
-        .then((r) => r.json())
+        // The answer whatever its status; one that cannot be read, or none, says so in the site's words.
+        .then(Alfa.refusal.read)
         .then((json) => {
-          if (json && json.success) { window.location.reload(); }
-          else { Alfa.alert((json && json.message) || 'Request failed'); if (button) { button.disabled = false; } }
+          if (json.success) { window.location.reload(); }
+          else { Alfa.alert(json.message || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); if (button) { button.disabled = false; } }
         })
-        .catch((e) => { Alfa.alert(e.message || 'Request failed'); if (button) { button.disabled = false; } });
+        .catch(() => { Alfa.alert(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); if (button) { button.disabled = false; } });
     };
     const uploadBtn = document.getElementById('combo-download-upload');
     uploadBtn.addEventListener('click', () => {

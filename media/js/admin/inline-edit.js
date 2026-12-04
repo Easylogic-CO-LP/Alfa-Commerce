@@ -95,9 +95,11 @@
 
         return fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (r) { return r.json(); })
+            // An answer that cannot be read, or none at all: said in the site's words, never the browser's.
+            .catch(function () { return null; })
             .then(function (res) {
                 if (!res || !res.success) {
-                    throw new Error((res && res.message) || text('COM_ALFA_INLINE_LOAD_FAILED', 'Could not load'));
+                    throw new Error((res && res.message) || text(res ? 'COM_ALFA_INLINE_LOAD_FAILED' : 'COM_ALFA_ANSWER_UNREADABLE', ''));
                 }
                 return (res.data && res.data.html) || '';
             });
@@ -176,9 +178,11 @@
             body: JSON.stringify(payload)
         })
             .then(function (r) { return r.json(); })
+            // An answer that cannot be read, or none at all: said in the site's words, never the browser's.
+            .catch(function () { return null; })
             .then(function (res) {
                 if (!res || !res.success) {
-                    var err = new Error((res && res.message) || text('COM_ALFA_INLINE_LOAD_FAILED', 'Something went wrong'));
+                    var err = new Error((res && res.message) || text('COM_ALFA_ANSWER_UNREADABLE', ''));
                     // Keep the envelope on the rejection: a refusal often carries the
                     // TRUE value (stock the ledger actually holds), which the cell must
                     // adopt instead of keeping the number the edit never became.

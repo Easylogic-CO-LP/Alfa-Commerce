@@ -74,10 +74,7 @@ class MediaController extends BaseController
         $thumbnail = RequestScalar::string($this->input->post, 'thumbnail');
 
         if (empty($type)) {
-            echo json_encode([
-                'success' => false,
-                'message' => 'Invalid request',
-            ]);
+            echo new JsonResponse(null, Text::_('COM_ALFA_MEDIA_REQUEST_INCOMPLETE'), true);
             $app->close();
         }
 
@@ -192,7 +189,8 @@ class MediaController extends BaseController
      *
      * @param string $url The URL to validate
      *
-     * @return array Result with 'valid' (bool), 'message' (string) and 'http_code' (int|null)
+     * @return array Result with 'valid' (bool), 'message' (string: why it is refused, in the administrator's
+     *               language; empty when valid) and 'http_code' (int|null)
      * @since  1.0.0
      */
     protected function validateUrl(string $url): array
@@ -200,14 +198,14 @@ class MediaController extends BaseController
         $response = ['valid' => false, 'message' => '', 'http_code' => null];
 
         if (empty($url) || !filter_var($url, FILTER_VALIDATE_URL)) {
-            $response['message'] = 'Invalid URL format';
+            $response['message'] = Text::_('COM_ALFA_MEDIA_URL_INVALID');
             return $response;
         }
 
         $uri = new Uri($url);
         $scheme = $uri->getScheme();
         if (!in_array(strtolower($scheme), ['http', 'https'], true)) {
-            $response['message'] = 'Only HTTP/HTTPS URLs are allowed';
+            $response['message'] = Text::_('COM_ALFA_MEDIA_URL_NOT_WEB');
             return $response;
         }
 
@@ -228,12 +226,12 @@ class MediaController extends BaseController
             $valid = ($httpResponse->getStatusCode() >= 200 && $httpResponse->getStatusCode() < 400);
 
             $response['valid'] = $valid;
-            $response['message'] = $valid ? 'URL is accessible' : "HTTP {$httpResponse->getStatusCode()}";
+            $response['message'] = $valid ? '' : Text::sprintf('COM_ALFA_MEDIA_URL_STATUS', $httpResponse->getStatusCode());
             $response['http_code'] = $httpResponse->getStatusCode();
             return $response;
         } catch (RuntimeException $e) {
             $response['valid'] = false;
-            $response['message'] = 'Connection failed: ' . ErrorText::of($e);
+            $response['message'] = Text::sprintf('COM_ALFA_MEDIA_URL_UNREACHABLE', ErrorText::of($e));
             return $response;
         }
     }
