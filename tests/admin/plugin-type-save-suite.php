@@ -69,6 +69,10 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
+// Joomla's own words, which every request's application loads (CMSApplication::initialiseApp()) and a CLI run does
+// not: core's REST save says the model's sentence inside JLIB_APPLICATION_ERROR_SAVE_FAILED ("... error: %s"), and
+// the bare key, which has no %s, dropped it.
+$app->getLanguage()->load('lib_joomla', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->getLanguage()->load('com_alfa', JPATH_SITE);
 $app->createExtensionNamespaceMap();
@@ -260,9 +264,10 @@ $restSave = static function (string $kind, array $body) use ($app, $apiApp, $api
             return $this->save();
         })->call($controller);
 
-        return ['saved' => true, 'error' => '', 'id' => (int) $id];
+        return ['saved' => true, 'error' => '', 'status' => 0, 'id' => (int) $id];
     } catch (\Throwable $e) {
-        return ['saved' => false, 'error' => $e->getMessage(), 'id' => 0];
+        // The status the API's error handlers answer: a refused save's own code, else 400 (Joomla's for a Save).
+        return ['saved' => false, 'error' => $e->getMessage(), 'status' => (int) $e->getCode() ?: 400, 'id' => 0];
     } finally {
         foreach (['data', 'jform'] as $key) {
             $input->set($key, null);
@@ -276,8 +281,8 @@ $restSave = static function (string $kind, array $body) use ($app, $apiApp, $api
 };
 
 // The texts' language tables, before the transaction: a save that finds one missing makes it, and DDL is not rolled back.
-foreach (['alfa_payments' => 'id_payment', 'alfa_shipments' => 'id_shipment'] as $table => $key) {
-    MultilingualHelper::ensureLangSchemaForData(tableName: '#__' . $table, primaryColumnName: $key, data: $texts(['name'], 'PT'));
+foreach (['alfa_payments' => ['id_payment', ['name']], 'alfa_shipments' => ['id_shipment', ['name']], 'alfa_form_fields' => ['id_formfield', ['name', 'field_label']]] as $table => [$key, $fields]) {
+    MultilingualHelper::ensureLangSchemaForData(tableName: '#__' . $table, primaryColumnName: $key, data: $texts($fields, 'PT'));
 }
 
 $db->transactionStart();
@@ -321,9 +326,9 @@ try {
         $held = $rows($about['table']);
         $refused = [$restSave($kind, $body($path)), $restSave($kind, $body($unknown))];
         check(
-            "[PS3] ★ {$kind}: POST with a type that is a path and with a type no plugin has is refused with the sentence, no row written",
-            [array_map(static fn (array $save): bool => $save['saved'], $refused), str_contains($refused[0]['error'], $notAName), str_contains($refused[1]['error'], $notInstalled), $rows($about['table'])],
-            [[false, false], true, true, $held],
+            "[PS3] ★ {$kind}: POST with a type that is a path and with a type no plugin has is refused with the sentence, 400 as every refused save, no row written",
+            [array_map(static fn (array $save): array => [$save['saved'], $save['status']], $refused), str_contains($refused[0]['error'], $notAName), str_contains($refused[1]['error'], $notInstalled), $rows($about['table'])],
+            [[[false, 400], [false, 400]], true, true, $held],
         );
 
         if ($refused[0]['error'] !== '' && !str_contains($refused[0]['error'], $notAName)) {
