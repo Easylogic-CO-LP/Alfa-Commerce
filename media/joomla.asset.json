@@ -40,7 +40,8 @@
       "type": "script",
       "uri": "com_alfa/admin/related-products.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -73,7 +74,8 @@
       "type": "script",
       "uri": "com_alfa/admin/prices.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.admin.refusal"
       ]
     },
     {
@@ -88,7 +90,8 @@
       "dependencies": [
         "core",
         "com_alfa.core-loader",
-        "com_alfa.dialogs"
+        "com_alfa.dialogs",
+        "com_alfa.admin.refusal"
       ]
     },
     {
@@ -102,7 +105,8 @@
       "uri": "com_alfa/admin/section-variables.min.js",
       "dependencies": [
         "core",
-        "editors"
+        "editors",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -114,7 +118,8 @@
       "uri": "com_alfa/admin/section-trial.min.js",
       "dependencies": [
         "core",
-        "editors"
+        "editors",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -144,6 +149,14 @@
       ]
     },
     {
+      "name": "com_alfa.admin.refusal",
+      "type": "script",
+      "uri": "com_alfa/admin/refusal.min.js",
+      "dependencies": [
+        "core"
+      ]
+    },
+    {
       "name": "com_alfa.sync-tools",
       "type": "script",
       "uri": "com_alfa/admin/sync-tools.min.js",
@@ -162,7 +175,8 @@
       "type": "script",
       "uri": "com_alfa/admin/notifications.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "async": true
@@ -179,7 +193,8 @@
       "uri": "com_alfa/admin/setup-dashboard.min.js",
       "dependencies": [
         "core",
-        "com_alfa.core-loader"
+        "com_alfa.core-loader",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -330,7 +345,8 @@
         "defer": true
       },
       "dependencies": [
-        "com_alfa.dialogs"
+        "com_alfa.dialogs",
+        "com_alfa.admin.refusal"
       ]
     },
     {
@@ -386,7 +402,8 @@
       "type": "script",
       "uri": "com_alfa/admin/order-item.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -579,6 +596,10 @@
       "name": "com_alfa.seo-preview",
       "type": "script",
       "uri": "com_alfa/admin/seo.min.js",
+      "dependencies": [
+        "core",
+        "com_alfa.admin.refusal"
+      ],
       "attributes": {
         "defer": true
       }
@@ -623,7 +644,8 @@
       "uri": "com_alfa/admin/mediazone.min.js",
       "dependencies": [
         "core",
-        "com_alfa.dialogs"
+        "com_alfa.dialogs",
+        "com_alfa.admin.refusal"
       ]
     },
     {
@@ -755,7 +777,8 @@
       "type": "script",
       "uri": "com_alfa/admin/runner-kick.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -777,7 +800,8 @@
       "type": "script",
       "uri": "com_alfa/admin/dashboard-follow.min.js",
       "dependencies": [
-        "core"
+        "core",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true
@@ -798,6 +822,10 @@
       "name": "com_alfa.admin.discount-variants",
       "type": "script",
       "uri": "com_alfa/admin/discount-variants.min.js",
+      "dependencies": [
+        "core",
+        "com_alfa.admin.refusal"
+      ],
       "attributes": {
         "defer": true
       }

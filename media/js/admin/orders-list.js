@@ -454,7 +454,6 @@
                 try {
                     result = JSON.parse(raw.text);
                 } catch (e) {
-                    console.error('[Alfa Orders] Invalid JSON:', raw.text.substring(0, 500));
                     select.value = originalStatusId;
                     updateSelectColors(select);
                     flashClass(select, 'error', 2000);
@@ -475,7 +474,6 @@
                     }
                     showServerMessages(result.messages);
                 } else {
-                    console.error('[Alfa Orders] Save failed:', result.message);
                     select.value = originalStatusId;
                     updateSelectColors(select);
                     flashClass(select, 'error', 2000);
@@ -485,8 +483,7 @@
                     showServerMessages(result.messages);
                 }
             })
-            .catch(function (error) {
-                console.error('[Alfa Orders] Network error:', error);
+            .catch(function () {
                 select.classList.remove('saving');
                 select.value = originalStatusId;
                 updateSelectColors(select);
@@ -537,19 +534,20 @@
             });
         }
 
-        fetch(url)
-            .then(function (r) { return r.text(); })
-            .then(function (text) {
-                var result;
-                try { result = JSON.parse(text); }
-                catch (e) {
-                    console.error('[Alfa Orders] Invalid JSON from getOrderActions:', text.substring(0, 200));
-                    if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) { el.innerHTML = ''; });
-                    return;
-                }
+        // Refused (the page outlived the session, a right taken away) or not readable: each action place of the
+        // panel says why, where the buttons would be; opening the panel again asks again.
+        var said = function (message) {
+            if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) {
+                el.innerHTML = '';
+                Alfa.refusal.show(el, message);
+            });
+        };
 
+        fetch(url)
+            .then(Alfa.refusal.read)
+            .then(function (result) {
                 if (!result.success || !result.data) {
-                    if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) { el.innerHTML = ''; });
+                    said(result.message);
                     return;
                 }
 
@@ -557,9 +555,9 @@
                 renderEntityActions(panel, 'shipment', result.data.shipments || {});
                 renderEntityActions(panel, 'payment',  result.data.payments  || {});
             })
-            .catch(function (error) {
-                console.error('[Alfa Orders] Error loading actions:', error);
-                if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) { el.innerHTML = ''; });
+            .catch(function () {
+                // Not answered at all (the network).
+                said(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
             });
     }
 

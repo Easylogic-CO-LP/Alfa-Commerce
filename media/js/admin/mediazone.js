@@ -504,10 +504,16 @@
                 });
             }
 
+            // What the popup is told, under the address: never on the page behind the popup.
+            const sayUnder = (message) => {
+                urlError.innerText = message;
+                urlError.classList.add('visible');
+            };
+
             urlSubmit.addEventListener('click', (e) => {
                 e.preventDefault();
 
-                const availableSlots = this.checkMediaSlotAvailability();
+                const availableSlots = this.checkMediaSlotAvailability(sayUnder);
 
                 if (availableSlots === 0) {
                     urlSubmit.disabled = true;
@@ -526,7 +532,9 @@
                     body: formData,
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 })
-                    .then(response => response.json())
+                    // A refusal (status 403, an expired form token) or an answer that is not JSON is said under the
+                    // address, as the address's own errors are.
+                    .then(Alfa.refusal.read)
                     .then(data => {
                         if (data.success) {
                             this.addPreviewToContainer(data.html);
@@ -536,10 +544,12 @@
                         } else {
                             urlError.innerText = data.message;
                             urlError.classList.add('visible');
-                            console.error('Error:', data.message);
                         }
                     })
-                    .catch(error => console.error('Fetch error:', error));
+                    .catch(() => {
+                        urlError.innerText = this.getText(this.config.messages.loadPreviewError, 'Error');
+                        urlError.classList.add('visible');
+                    });
             });
         },
 
@@ -612,13 +622,15 @@
             return uniqueMediaIds.size;
         },
 
-        checkMediaSlotAvailability() {
+        // The slots left; none says the limit through say(): the page's message area for a file dropped or chosen on
+        // the page, the popup's own line for an address given in the Insert from URL popup.
+        checkMediaSlotAvailability(say = (message) => this.showError(message)) {
             const currentTotal= this.mediaLimiter();
             const maxAllowed= this.config.allowMultiple ? 100 : 1;
             const availableSlots= maxAllowed - currentTotal;
 
             if (availableSlots <= 0) {
-                this.showError(this.getText('COM_ALFA_MEDIA_LIMIT_REACHED', 'Maximum media limit reached. Cannot add more files.'));
+                say(this.getText('COM_ALFA_MEDIA_LIMIT_REACHED', 'Maximum media limit reached. Cannot add more files.'));
                 return 0;
             }
 

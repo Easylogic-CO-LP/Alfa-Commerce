@@ -333,16 +333,21 @@
         }
 
         /**
-         * Update SEO preview via AJAX
+         * Update SEO preview via AJAX. A refused answer (the page outlived the session, a right taken away) or one
+         * that cannot be read says its sentence above the search result preview (Alfa.refusal), which keeps what it
+         * showed; the next answered preview takes the sentence away.
          */
         async updatePreview() {
+            const said = this.container.querySelector('[data-seo-preview-search]') || this.container;
+            const formData = this.getFormData();
+            const basePath = Joomla.getOptions('system.paths').base || '';
+            const url = basePath + '/' + this.endpoint;
+
+            const params = new URLSearchParams(formData);
+
+            let responseData;
+
             try {
-                const formData = this.getFormData();
-                const basePath = Joomla.getOptions('system.paths').base || '';
-                const url = basePath + '/' + this.endpoint;
-
-                const params = new URLSearchParams(formData);
-
                 const response = await fetch(url, {
                     method: 'POST',
                     headers: {
@@ -352,19 +357,17 @@
                     body: params
                 });
 
-                if (!response.ok) {
-                    throw new Error('Network response error');
-                }
-
-                const responseData = await response.json();
-
-                if (responseData.success) {
-                    this.updatePreviewContent(responseData.data.html);
-                } else {
-                    console.error('SEO Preview Error:', responseData.message);
-                }
+                responseData = await Alfa.refusal.read(response);
             } catch (error) {
-                console.error('SEO Preview AJAX Error:', error);
+                // Not answered at all (the network): the preview keeps what it showed until the next change asks again.
+                return;
+            }
+
+            if (responseData.success && responseData.data) {
+                Alfa.refusal.clear(said);
+                this.updatePreviewContent(responseData.data.html);
+            } else {
+                Alfa.refusal.show(said, responseData.message);
             }
         }
 

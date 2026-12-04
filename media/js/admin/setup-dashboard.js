@@ -80,7 +80,16 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: body.toString()
-        }).catch(function () { /* a lost preference is not an error worth surfacing */ });
+        })
+            .then(Alfa.refusal.read)
+            .then(function (answer) {
+                // Refused (the page outlived the session, a right taken away): said as the card's other failures are,
+                // since the card stays as it was clicked only until the next page.
+                if (answer.success === false && window.Alfa && typeof Alfa.notify === 'function') {
+                    Alfa.notify(answer.message, 'error');
+                }
+            })
+            .catch(function () { /* not answered at all (the network): a lost preference is not worth a notice */ });
     }
 
     /**

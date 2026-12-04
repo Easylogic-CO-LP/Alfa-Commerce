@@ -440,8 +440,9 @@ $calendarForm = PriceRowDates::form(control: $base, row: $row);
             <div class="price-inline">
                 <label for="<?php echo $esc($idBase . '_user_id'); ?>"><?php echo Text::_('COM_ALFA_PRICES_USER'); ?></label>
                 <?php // Joomla's fancy select searching the accounts as typed, a page at a time (AccountSearch, users.search),
-                      // never every account of the site; it offers the account the row holds, named. ?>
-                <joomla-field-fancy-select remote-search term-key="like" min-term-length="<?php echo AccountSearch::MIN_TERM; ?>"
+                      // never every account of the site; it offers the account the row holds, named. A search refused
+                      // (the page outlived the session) says why under it (data-alfa-search, com_alfa.prices loads it). ?>
+                <joomla-field-fancy-select remote-search data-alfa-search term-key="like" min-term-length="<?php echo AccountSearch::MIN_TERM; ?>"
                                            url="<?php echo $esc(AccountSearch::url()); ?>"
                                            search-placeholder="<?php echo $esc(Text::sprintf('COM_ALFA_PRICES_USER_SEARCH', AccountSearch::MIN_TERM)); ?>">
                     <?php echo $selectHtml($base . '[user_id]', $idBase . '_user_id', $rowUser > 0 ? [$rowUser => $options['users'][$rowUser] ?? Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $rowUser)] : [], $rowUser, Text::_('COM_ALFA_PRICES_ANY')); ?>

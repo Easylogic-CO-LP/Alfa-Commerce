@@ -1129,7 +1129,8 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            // An answer that cannot be read (a server error's page) is a refusal with its own sentence.
+            const json = await Alfa.refusal.read(response);
 
             if (refused(json)) {
                 // The server refused: verbatim to the admin, never the "all exist" notice.
@@ -1146,7 +1147,8 @@
                 refusedDialog(Joomla.Text._('COM_ALFA_COMBI_GENERATE_NONE'), false);
             }
         } catch (error) {
-            // Network hiccup: leave the page as is.
+            // No answer at all (the network): said over the popup, which stays as it is.
+            refusedDialog(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'), false);
         }
 
         button.disabled = false;
@@ -1477,9 +1479,14 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            const json = await Alfa.refusal.read(response);
 
-            if (json?.data?.html) {
+            // Refused (the page outlived the session, a right taken away): the popup says why in place of its
+            // spinner; closing and reopening asks again.
+            if (!json.success || !json.data?.html) {
+                container.replaceChildren();
+                Alfa.refusal.show(container, json.message);
+            } else {
                 event.target.dataset.loaded = '1';
                 container.outerHTML = json.data.html;
 
@@ -1525,7 +1532,9 @@
                 }
             }
         } catch (error) {
-            // Network hiccup: the spinner stays; closing and reopening retries.
+            // No answer at all (the network): said in place of the spinner; closing and reopening asks again.
+            container.replaceChildren();
+            Alfa.refusal.show(container, Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
         }
     });
 
@@ -1557,7 +1566,7 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            const json = await Alfa.refusal.read(response);
 
             if (refused(json)) {
                 // The server refused: its own words.
@@ -1572,7 +1581,8 @@
                 return;
             }
         } catch (error) {
-            // Network hiccup: leave the page as is.
+            // No answer at all (the network): said over the popup, which stays as it is.
+            refusedDialog(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'), false);
         }
 
         button.disabled = false;
@@ -1607,7 +1617,7 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            const json = await Alfa.refusal.read(response);
 
             if (refused(json)) {
                 // The server refused: its own words.
@@ -1620,7 +1630,8 @@
                 return;
             }
         } catch (error) {
-            // Network hiccup: leave the page as is.
+            // No answer at all (the network): said over the popup, which stays as it is.
+            refusedDialog(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'), false);
         }
 
         button.disabled = false;
@@ -2083,9 +2094,14 @@
                     body: params,
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 });
-                const json = await response.json();
+                const json = await Alfa.refusal.read(response);
 
-                if (json?.data?.html) {
+                // Refused (the page outlived the session, a right taken away): the popup says why in place of its
+                // spinner.
+                if (!json.success || !json.data?.html) {
+                    body.replaceChildren();
+                    Alfa.refusal.show(body, json.message);
+                } else {
                     body.innerHTML = json.data.html;
                     const aso = body.querySelector('.aso[data-config]');
 
@@ -2094,7 +2110,9 @@
                     }
                 }
             } catch (error) {
-                // Network hiccup: spinner stays; closing + reopening retries.
+                // No answer at all (the network): said in place of the spinner; closing and reopening asks again.
+                body.replaceChildren();
+                Alfa.refusal.show(body, Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
             }
 
             return;
@@ -2125,7 +2143,7 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            const json = await Alfa.refusal.read(response);
 
             if (refused(json)) {
                 // The server refused: its own words; the dialog stays open.
@@ -2168,7 +2186,8 @@
                 }
             }
         } catch (error) {
-            // Leave the dialog open so the user can retry.
+            // No answer at all (the network): said over the popup, which stays open so the user can retry.
+            Alfa.refused(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'), false);
         } finally {
             save.disabled = false;
         }
