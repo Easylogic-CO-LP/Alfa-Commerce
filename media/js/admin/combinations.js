@@ -2114,11 +2114,11 @@
         const source = card ? card.querySelector('.media-preview-img') : null;
 
         if (!card || !source || !figure || !img) {
-            if (figure) {
+            if (figure && !figure.hidden) {
                 figure.hidden = true;
             }
 
-            if (empty) {
+            if (empty && empty.hidden) {
                 empty.hidden = false;
             }
 
@@ -2128,22 +2128,40 @@
         }
 
         const alt = card.querySelector('input[name$="[alt]"]');
+        const src = source.getAttribute('src') || '';
+        const text = alt ? alt.value : (source.getAttribute('alt') || '');
 
-        img.src = source.getAttribute('src') || '';
-        img.alt = alt ? alt.value : (source.getAttribute('alt') || '');
+        // Only what changes is written: the grid's observer below sees the cards' classes, and a class taken off and
+        // put back on the same card would be a change it answers, without end.
+        if (img.getAttribute('src') !== src) {
+            img.src = src;
+        }
 
-        if (caption) {
+        if (img.alt !== text) {
+            img.alt = text;
+        }
+
+        if (caption && caption.textContent !== (alt ? alt.value : '')) {
             caption.textContent = alt ? alt.value : '';
         }
 
-        figure.hidden = false;
+        if (figure.hidden) {
+            figure.hidden = false;
+        }
 
-        if (empty) {
+        if (empty && !empty.hidden) {
             empty.hidden = true;
         }
 
-        document.querySelectorAll('.media-card.is-previewed').forEach((other) => other.classList.remove('is-previewed'));
-        card.classList.add('is-previewed');
+        document.querySelectorAll('.media-card.is-previewed').forEach((other) => {
+            if (other !== card) {
+                other.classList.remove('is-previewed');
+            }
+        });
+
+        if (!card.classList.contains('is-previewed')) {
+            card.classList.add('is-previewed');
+        }
     };
 
     const firstCard = () => document.querySelector('[data-media-grid] .media-card:not(.is-deleted)');
@@ -2176,12 +2194,23 @@
         const grid = document.querySelector('[data-media-grid]');
 
         if (grid) {
-            // A card removed, marked deleted or added: the preview keeps a card that is still shown, else the first.
-            new MutationObserver(() => {
+            // A card added or removed, or a card's deleted mark switched: the preview keeps a card that is still shown,
+            // else the first. Only those changes are answered: the class a card is previewed by is the preview's own
+            // write, and answering it would call the preview again without end (the page froze on a library pick).
+            const isDeleted = (className) => /(^|\s)is-deleted(\s|$)/.test(className || '');
+            const meant = (record) => record.type === 'childList'
+                || (record.target.classList?.contains('media-card')
+                    && isDeleted(record.oldValue) !== record.target.classList.contains('is-deleted'));
+
+            new MutationObserver((records) => {
+                if (!records.some(meant)) {
+                    return;
+                }
+
                 const shown = document.querySelector('.media-card.is-previewed:not(.is-deleted)');
 
                 previewCard(shown && grid.contains(shown) ? shown : firstCard());
-            }).observe(grid, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+            }).observe(grid, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
         }
     };
 
