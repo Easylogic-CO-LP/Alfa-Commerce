@@ -24,8 +24,8 @@ use Joomla\CMS\Language\Text;
  *   {apayment}, {ashipping}        the payment or shipping methods that apply to the product, as the buy box shows them;
  *                                  show=label their names; {apayment 2} method 2 only, show=label its name,
  *                                  show=content its description
- *   {asection 164}                 page section 164, placed Not shown automatically, as a block of its title and its
- *                                  text; {asection delivery} the same by its key, own-5 for the product's own section 5.
+ *   {asection 164}                 page section 164, whatever its placement, as a block of its title and its text;
+ *                                  {asection delivery} the same by its key, own-5 for the product's own section 5.
  *                                  Digits alone are always a number: a key is never digits alone
  *
  * A field or a detail also reads item=, {afield 3 item=2542}: the same of product 2542. That one names a product other
@@ -58,7 +58,7 @@ final class TextTokens
     /** The shipping methods. */
     public const SHIPPING = 'ashipping';
 
-    /** A section of the page, placed Not shown automatically. */
+    /** A section of the page, whatever its placement. */
     public const SECTION = 'asection';
 
     /**
@@ -492,7 +492,7 @@ final class TextTokens
     }
 
     /**
-     * The code that prints a section placed Not shown automatically, as the shop copies it into a product's text: by its
+     * The code that prints a section, whatever its placement, as the shop copies it into a product's text: by its
      * number, the one that never changes, or by its key, or own-<id> for the product's own section.
      *
      *   164 -> {asection 164}, 'delivery' -> {asection delivery}, 'own-5' -> {asection own-5}

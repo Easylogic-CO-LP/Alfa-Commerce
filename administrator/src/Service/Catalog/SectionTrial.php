@@ -58,11 +58,15 @@ use RuntimeException;
  * The administrator draws the shop's own codes only: Joomla's plugin tags ({loadmodule} and the like) and an
  * extension's codes are drawn on the site, and the answer says so when the text holds them.
  *
- * A section placed Not shown automatically is placed by no page: the answer says so and gives its code,
- * {asection 164}, and the call for a template override, and still says whether the section applies to the product,
- * its text drawn as its code draws it (the section codes inside it taken out). Each section's code in the text
- * tried that prints nothing says why ({@see self::codeNote()}), and a product's text that writes the code of a section
- * placed anywhere else is told the code prints nothing there, since the page shows that section by itself.
+ * A section's code prints it whatever its placement, and the answer gives it, {asection 164}, with the call for a
+ * template override. A section placed Not shown automatically is placed by no page: the answer says so, and whether
+ * the section applies to the product, its text drawn as its code draws it (the section codes inside it taken out). A
+ * product's text that writes the section's code is named: the section is printed there too ({@see self::codesOf()}).
+ * Each section's code in the text tried that prints nothing says why ({@see self::codeNote()}).
+ *
+ * The names in the answer of the shop's records that have a name in each language, categories and manufacturers, are
+ * those of the language tried, else of the default language, as the storefront names them
+ * ({@see self::translatedNames()}).
  *
  * @since  2.3.0
  */
@@ -170,7 +174,8 @@ final class SectionTrial
      *
      *   shown                    -> reasons [], title, body, methods, notes
      *   not shown (no English)   -> reasons [It has no text in English, ...], title '', body '', methods [], notes []
-     *   placed Not shown automatically -> manual {id, code, call} besides, shown or not: shown says it applies
+     *   every placement          -> code {id, code, call}, and manual, whether it is placed Not shown automatically:
+     *                               shown then says it applies
      *
      * @param DatabaseInterface $db The database.
      * @param array $section The section ({@see self::sectionOf()}).
@@ -179,7 +184,7 @@ final class SectionTrial
      * @param string $visitorName The visitor in words: Not logged in, or the group's name.
      * @param string $language The language tried, lower-snake ({@see self::language()}).
      *
-     * @return array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>, manual: array{id: int, code: string, call: string}|null}
+     * @return array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>, code: array{id: int, code: string, call: string}, manual: bool}
      *
      * @since  2.3.0
      */
@@ -197,10 +202,11 @@ final class SectionTrial
             'body' => '',
             'methods' => [],
             'notes' => [],
-            'manual' => PageSectionPlacement::of($section['placement'])->drawnByItself() ? null : PageSectionRecords::printedBy(id: $section['id']),
+            'code' => PageSectionRecords::printedBy(id: $section['id']),
+            'manual' => !PageSectionPlacement::of($section['placement'])->drawnByItself(),
         ];
 
-        $closed = self::productClosed(db: $db, itemId: $itemId, groups: $groups, visitorName: $visitorName, now: ActiveDateCondition::now());
+        $closed = self::productClosed(db: $db, itemId: $itemId, groups: $groups, visitorName: $visitorName, now: ActiveDateCondition::now(), language: $language);
 
         if ($closed !== []) {
             $answer['reasons'] = $closed;
@@ -248,12 +254,13 @@ final class SectionTrial
      * @param list<int> $groups The visitor's user groups.
      * @param string $visitorName The visitor in words.
      * @param string $now The moment, UTC.
+     * @param string $language The language tried, lower-snake: the main category's name is in it.
      *
      * @return list<string>
      *
      * @since  2.3.0
      */
-    private static function productClosed(DatabaseInterface $db, int $itemId, array $groups, string $visitorName, string $now): array
+    private static function productClosed(DatabaseInterface $db, int $itemId, array $groups, string $visitorName, string $now, string $language): array
     {
         $row = $db->setQuery(
             $db->getQuery(true)
@@ -281,7 +288,7 @@ final class SectionTrial
         }
 
         $policy = new CatalogAccessPolicy(userId: 0, groups: $groups, db: $db);
-        $refused = self::audienceRefusals(db: $db, audience: $policy->itemAudience($itemId), visitorName: $visitorName);
+        $refused = self::audienceRefusals(db: $db, audience: $policy->itemAudience($itemId), visitorName: $visitorName, language: $language);
 
         if ($refused !== []) {
             return $refused;
@@ -306,12 +313,13 @@ final class SectionTrial
      * @param array{category: int, users: array{from: string, ids: list<int>, admits: bool}, groups: array{from: string, ids: list<int>, admits: bool}}|null $audience
      *        The product's audience for the visitor; null for a product that does not exist.
      * @param string $visitorName The visitor in words.
+     * @param string $language The language tried, lower-snake: the main category's name is in it.
      *
      * @return list<string>
      *
      * @since  2.3.0
      */
-    private static function audienceRefusals(DatabaseInterface $db, ?array $audience, string $visitorName): array
+    private static function audienceRefusals(DatabaseInterface $db, ?array $audience, string $visitorName, string $language): array
     {
         $reasons = [];
 
@@ -324,7 +332,7 @@ final class SectionTrial
 
             $names = self::few(names: self::names(db: $db, table: $table, key: 'id', column: $column, ids: $list['ids']), ids: $list['ids']);
             $category = (int) $audience['category'];
-            $categoryName = $list['from'] === 'category' ? self::list(CategoryPickerPolicy::names([$category]), [$category]) : '';
+            $categoryName = $list['from'] === 'category' ? self::list(self::categoryNames(db: $db, ids: [$category], language: $language), [$category]) : '';
 
             $reasons[] = match ($dimension . ' ' . $list['from']) {
                 'groups category' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS', $categoryName, $names, $visitorName),
@@ -421,9 +429,9 @@ final class SectionTrial
         $refusal = PageSectionRecords::refusalOf(section: $section, categoryIds: array_map('intval', array_keys((array) ($item->categories ?? []))));
 
         if ($refusal !== null && $refusal['excluded'] !== []) {
-            $reasons[] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_EXCLUDED', self::list(CategoryPickerPolicy::names($refusal['excluded']), $refusal['excluded']));
+            $reasons[] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_EXCLUDED', self::list(self::categoryNames(db: $db, ids: $refusal['excluded'], language: $language), $refusal['excluded']));
         } elseif ($refusal !== null) {
-            $reasons[] = Text::sprintf($section['with_subcategories'] ? 'COM_ALFA_PAGESECTION_TRIAL_NOT_IN_BELOW' : 'COM_ALFA_PAGESECTION_TRIAL_NOT_IN', self::list(CategoryPickerPolicy::names($refusal['named']), $refusal['named']));
+            $reasons[] = Text::sprintf($section['with_subcategories'] ? 'COM_ALFA_PAGESECTION_TRIAL_NOT_IN_BELOW' : 'COM_ALFA_PAGESECTION_TRIAL_NOT_IN', self::list(self::categoryNames(db: $db, ids: $refusal['named'], language: $language), $refusal['named']));
         }
 
         $standing = PageSections::section(item: $item, general: $section);
@@ -457,11 +465,9 @@ final class SectionTrial
             return $answer;
         }
 
-        // A product's text that writes the code of this section while it is placed elsewhere: the code prints nothing.
-        if (!$manual) {
-            foreach (self::codesOf(item: $item, section: $section) as $typed) {
-                $answer['notes'][] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE', $typed, Text::_(PageSectionPlacement::of($section['placement'])->text()));
-            }
+        // A product's text that writes this section's code: the section is printed there, whatever its placement.
+        foreach (self::codesOf(item: $item, section: $section) as $typed) {
+            $answer['notes'][] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CODE_WRITTEN', $typed);
         }
 
         // Each section's code in the text that prints nothing, and why.
@@ -481,7 +487,7 @@ final class SectionTrial
 
         $answer['title'] = $standing['title'];
         $answer['body'] = $body;
-        $answer['methods'] = self::methods(db: $db, text: $standing['raw'], item: $item, visitor: $visitor, groups: $groups);
+        $answer['methods'] = self::methods(db: $db, text: $standing['raw'], item: $item, visitor: $visitor, groups: $groups, language: $language);
 
         // The codes of the product taken out, a code no reader of Alfa Commerce draws here stays (an extension's own,
         // or a field of another product), so the note below names it with Joomla's plugin tags.
@@ -549,11 +555,11 @@ final class SectionTrial
 
     /**
      * Why a section's code in a section's text prints nothing on this product, '' when it prints the section
-     * ({@see PageSections::forCode()}): no published section has the number or the key it names, or the product no own
-     * section of that number; the section is placed elsewhere, where the page shows it by itself; it does not apply to
-     * the product; the product hides it; or it has nothing to show in the language tried.
+     * ({@see PageSections::forCode()}), whatever its placement: no published section has the number or the key it
+     * names, or the product no own section of that number; it does not apply to the product; the product hides it; or
+     * it has nothing to show in the language tried.
      *
-     *   {asection 12}, section 12 placed Under the price -> {asection 12} prints nothing: that section is placed Under the price, ...
+     *   {asection 12}, section 12 for other categories -> {asection 12} prints nothing on this product: that section does not apply to it, ...
      *
      * @param DatabaseInterface $db The database.
      * @param object $item The product as the page read it.
@@ -569,16 +575,14 @@ final class SectionTrial
 
         $typed = $token->typed;
         $named = $token->id > 0 ? (string) $token->id : $token->detail;
-        $placed = static fn (string $placement): string => Text::sprintf('COM_ALFA_PAGESECTION_CODE_PLACED', $typed, Text::_(PageSectionPlacement::of($placement)->text()));
 
+        // The product's own section of that number is there: it has nothing to show in this language.
         if (preg_match('/^own-(\d+)$/', $named, $own) === 1) {
             foreach ((array) ($item->sections ?? []) as $row) {
                 $row = (object) $row;
 
                 if ((int) ($row->{ItemSections::REPLACES} ?? 0) === 0 && (int) ($row->id ?? 0) === (int) $own[1]) {
-                    $placement = (string) ($row->{ItemSections::PLACEMENT} ?? '');
-
-                    return PageSectionPlacement::of($placement)->drawnByItself() ? $placed($placement) : Text::sprintf('COM_ALFA_PAGESECTION_CODE_EMPTY', $typed);
+                    return Text::sprintf('COM_ALFA_PAGESECTION_CODE_EMPTY', $typed);
                 }
             }
 
@@ -588,10 +592,6 @@ final class SectionTrial
         foreach (PageSectionRecords::published(db: $db) as $general) {
             if ($token->id > 0 ? $general['id'] !== $token->id : $general['key'] !== $token->detail) {
                 continue;
-            }
-
-            if (PageSectionPlacement::of($general['placement'])->drawnByItself()) {
-                return $placed($general['placement']);
             }
 
             if (!\in_array($general['id'], array_map(static fn (mixed $shown): int => (int) (((array) $shown)['id'] ?? 0), (array) ($item->pageSections ?? [])), true)) {
@@ -614,7 +614,8 @@ final class SectionTrial
 
     /**
      * The codes of this section that the product's own texts write, each once as typed: its description, its short
-     * description and the texts of its own sections, by the section's number or its key. None for a section not saved.
+     * description and the texts of its own sections, by the section's number or its key; the section is printed where
+     * each stands, whatever its placement. None for a section not saved.
      *
      * @param object $item The product as the page read it.
      * @param array $section The section tried ({@see self::sectionOf()}).
@@ -656,12 +657,13 @@ final class SectionTrial
      * @param object $item The product as the page read it.
      * @param User $visitor The visitor.
      * @param list<int> $groups The visitor's user groups.
+     * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
      *
      * @return list<array{kind: string, name: string, shown: bool, reasons: list<string>}>
      *
      * @since  2.3.0
      */
-    private static function methods(DatabaseInterface $db, string $text, object $item, User $visitor, array $groups): array
+    private static function methods(DatabaseInterface $db, string $text, object $item, User $visitor, array $groups, string $language): array
     {
         $out = [];
         $line = ProductMethods::line($item);
@@ -682,7 +684,7 @@ final class SectionTrial
 
                 $reasons = $method === null
                     ? [Text::_('COM_ALFA_PAGESECTION_TRIAL_METHOD_MISSING')]
-                    : self::methodReasons(db: $db, kind: $kind, method: $method, loaded: $loaded[$id] ?? null, line: $line, visitor: $visitor, groups: $groups);
+                    : self::methodReasons(db: $db, kind: $kind, method: $method, loaded: $loaded[$id] ?? null, line: $line, visitor: $visitor, groups: $groups, language: $language);
 
                 $out[] = ['kind' => $kind, 'name' => $method === null ? '#' . $id : $method['name'], 'shown' => false, 'reasons' => $reasons];
             }
@@ -703,12 +705,13 @@ final class SectionTrial
      * @param array{categories: int[], manufacturers: int[], shipments: int[]} $line The product as one line.
      * @param User $visitor The visitor.
      * @param list<int> $groups The visitor's user groups.
+     * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
      *
      * @return list<string>
      *
      * @since  2.3.0
      */
-    private static function methodReasons(DatabaseInterface $db, string $kind, array $method, ?object $loaded, array $line, User $visitor, array $groups): array
+    private static function methodReasons(DatabaseInterface $db, string $kind, array $method, ?object $loaded, array $line, User $visitor, array $groups, string $language): array
     {
         $reasons = [];
 
@@ -728,7 +731,7 @@ final class SectionTrial
             $codes = AlfaHelper::methodRefusals(method: $loaded, baseTable: $kind, lines: [$line], usergroups: $groups, userId: (int) $visitor->id);
 
             foreach ($codes as $code) {
-                $reasons[] = self::refusalText(db: $db, code: $code, method: $loaded, line: $line);
+                $reasons[] = self::refusalText(db: $db, code: $code, method: $loaded, line: $line, language: $language);
             }
         }
 
@@ -742,10 +745,11 @@ final class SectionTrial
      * @param string $code The reason ({@see AlfaHelper}::REFUSED_*).
      * @param object $method The method as the storefront loads it.
      * @param array{categories: int[], manufacturers: int[], shipments: int[]} $line The product as one line.
+     * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
      *
      * @since  2.3.0
      */
-    private static function refusalText(DatabaseInterface $db, string $code, object $method, array $line): string
+    private static function refusalText(DatabaseInterface $db, string $code, object $method, array $line, string $language): string
     {
         $ids = static fn (mixed $list): array => array_values(array_filter(array_map('intval', explode(',', (string) $list)), static fn (int $id): bool => $id > 0));
 
@@ -754,13 +758,13 @@ final class SectionTrial
                 $why = MethodCategoryScope::of($method)->refusalOf($line['categories']);
 
                 return $why['excluded'] !== []
-                    ? Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_EXCLUDED', self::list(CategoryPickerPolicy::names($why['excluded']), $why['excluded']))
-                    : Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_CATEGORIES', self::list(CategoryPickerPolicy::names($why['served']), $why['served']));
+                    ? Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_EXCLUDED', self::list(self::categoryNames(db: $db, ids: $why['excluded'], language: $language), $why['excluded']))
+                    : Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_CATEGORIES', self::list(self::categoryNames(db: $db, ids: $why['served'], language: $language), $why['served']));
 
             case AlfaHelper::REFUSED_MANUFACTURERS:
                 $manufacturers = $ids($method->manufacturers ?? '');
 
-                return Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_MANUFACTURERS', self::list(self::names(db: $db, table: '#__alfa_manufacturers_' . MultilingualHelper::getDefaultLanguageTag(), key: 'id_manufacturer', column: 'name', ids: $manufacturers), $manufacturers));
+                return Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_MANUFACTURERS', self::list(self::translatedNames(db: $db, table: '#__alfa_manufacturers', key: 'id_manufacturer', ids: $manufacturers, language: $language), $manufacturers));
 
             case AlfaHelper::REFUSED_USERGROUPS:
                 $usergroups = $ids($method->usergroups ?? '');
@@ -811,6 +815,57 @@ final class SectionTrial
         }
 
         return $names;
+    }
+
+    /**
+     * Names of records that have one in each language, the shop's categories and manufacturers, as the storefront names
+     * them on a page in the language tried: each in that language, else, where it has none there, in the default
+     * language. A name always falls back so, whatever the Options say for a missing translation of a text.
+     *
+     *   category 20, Δωροκάρτες in Greek, Gift cards in English, tried in Greek  -> [20 => 'Δωροκάρτες']
+     *   category 21, no Greek name, Digital in English, tried in Greek           -> [21 => 'Digital']
+     *
+     * @param DatabaseInterface $db The database.
+     * @param string $table The base of the language tables, #__alfa_categories.
+     * @param string $key Its number's column.
+     * @param list<int> $ids The numbers.
+     * @param string $language The language tried, lower-snake.
+     *
+     * @return array<int, string>
+     *
+     * @since  2.3.0
+     */
+    private static function translatedNames(DatabaseInterface $db, string $table, string $key, array $ids, string $language): array
+    {
+        $named = [];
+
+        foreach (array_unique([$language, MultilingualHelper::getDefaultLanguageTag()]) as $tag) {
+            $missing = array_values(array_filter($ids, static fn (int $id): bool => ($named[$id] ?? '') === ''));
+
+            if ($missing === []) {
+                break;
+            }
+
+            $named += array_filter(self::names(db: $db, table: $table . '_' . $tag, key: $key, column: 'name', ids: $missing), static fn (string $name): bool => $name !== '');
+        }
+
+        return $named;
+    }
+
+    /**
+     * The categories' names in the language tried, else in the default language ({@see self::translatedNames()}).
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int> $ids The categories.
+     * @param string $language The language tried, lower-snake.
+     *
+     * @return array<int, string>
+     *
+     * @since  2.3.0
+     */
+    private static function categoryNames(DatabaseInterface $db, array $ids, string $language): array
+    {
+        return self::translatedNames(db: $db, table: '#__alfa_categories', key: 'id_category', ids: $ids, language: $language);
     }
 
     /**

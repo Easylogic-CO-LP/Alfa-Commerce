@@ -8,9 +8,9 @@
  */
 
 /**
- * One {asection} code in a product's text: the section placed Not shown automatically that it names, where the text
- * writes the code, as the small block a section placed elsewhere is drawn in (item/section_block, its place code), so
- * an override of that block draws these too. Drawn only when the section applies to the product and shows something:
+ * One {asection} code in a product's text: the section it names, whatever its placement, where the text writes the
+ * code, as the small block a section placed elsewhere is drawn in (item/section_block, its place code), so an override
+ * of that block draws these too. Drawn only when the section applies to the product and shows something:
  * otherwise the code prints nothing. A presenter: PageSections chose the section and drew its text.
  *
  * Overridable as html/layouts/com_alfa/tokens/asection.php.

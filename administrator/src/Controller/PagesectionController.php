@@ -51,9 +51,10 @@ class PagesectionController extends FormController
     /**
      * The parts of the section's form that follow its categories, its placement and its text, drawn again as the form
      * holds them now, before anything is saved: the fields of the Variables panel (the layout
-     * pagesection.variables_fields), the products the section reaches (the layout pagesection.reach) and what the
-     * product pages would leave out of it (the layout pagesection.checks, from the posted placement and the editors'
-     * texts, jform[body_<language>]). Answers JSON {fields, reach, checks}, the three as markup.
+     * pagesection.variables_fields), the products the section reaches (the layout pagesection.reach) and the box under
+     * the placement, the section's code and what the product pages would leave out of it (the layout
+     * pagesection.checks, from the posted placement and the editors' texts, jform[body_<language>]). Answers JSON
+     * {fields, reach, checks}, the three as markup.
      *
      * @return void
      *

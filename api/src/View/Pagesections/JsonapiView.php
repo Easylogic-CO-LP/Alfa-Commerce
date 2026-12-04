@@ -18,8 +18,9 @@ use Alfa\Component\Alfa\Api\View\ListsTranslations;
 /**
  * The Page sections view: the shop's page sections as the Page sections screen keeps them, in the order the product
  * page shows them, each with its placement on the product page (sections, title, price, short-description,
- * full-description, near-add-to-cart, specifications, or manual for Not shown automatically, printed only by its code
- * {asection 164} in a product's text or by a template override), its publishing dates (UTC, null for no bound), its viewing
+ * full-description, near-add-to-cart, specifications, or manual for Not shown automatically, printed only where its
+ * code {asection 164} stands in a product's text or a template override prints it; the code and an override print a
+ * section of any other placement too, besides its place), its publishing dates (UTC, null for no bound), its viewing
  * access level (the id of a Joomla access level, 1 for Public), the ids of the categories it applies to (none for
  * every product), whether they reach their subcategories (with_subcategories, 1 or 0) and the ids of the categories it
  * is not shown in (excluded_categories, with the categories below them). Its body is a text with variables, {afield 3},

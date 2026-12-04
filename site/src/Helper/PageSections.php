@@ -60,13 +60,13 @@ defined('_JEXEC') or die;
  * placed Under the price is a small block under the price. The presentations, tabs and accordion, are those of the
  * sections under the product only.
  *
- * A section placed Not shown automatically (manual) is drawn nowhere by itself, neither under the product nor at a place:
- * a product's text prints it where it writes its code, {asection 164} or {asection delivery} by its key, or
- * {asection own-5} for the product's own section 5 ({@see self::forCode()}), and a template override prints any
- * section where it wants ({@see self::one()}). A section's code prints only a section placed Not shown automatically:
- * one placed elsewhere is on the page already, so its code prints nothing rather than show it twice. A section printed
- * by its code prints no other section's code: those codes are taken out of its text before it is drawn, so a code
- * never leads back to itself.
+ * A product's text prints any section where it writes its code, whatever the section's placement: {asection 164}, or
+ * {asection delivery} by its key, or {asection own-5} for the product's own section 5 ({@see self::forCode()}), and a
+ * template override prints any section where it wants ({@see self::one()}). A section placed Not shown automatically
+ * (manual) is drawn nowhere by itself, neither under the product nor at a place: only where its code or an override
+ * prints it. A section placed elsewhere is drawn at its place and also where a text writes its code, the shop's
+ * choice. A section printed by its code prints no other section's code: those codes are taken out of its text before
+ * it is drawn, so a code never leads back to itself.
  *
  * The texts the shop writes, the description and the bodies of the sections, run Joomla's content plugins once per text
  * in a request. What a field or a plugin draws in a section is markup already and is left as it is.
@@ -298,8 +298,8 @@ final class PageSections
      *   <?php endif; ?>
      *
      * PageSections::one($this->item, 'delivery') finds the same section by its key; a key may change, its number never
-     * does. A section the page also draws by its placement is then on the page twice: one placed Not shown automatically
-     * is drawn only where the override prints it.
+     * does. A section the page also draws by its placement is then on the page twice, the override's choice: one placed
+     * Not shown automatically is drawn only where the override prints it.
      *
      * @param object $item The product as its page read it (pageSections, sections).
      * @param int|string $section The section's number, its key, or own-<id>.
@@ -317,10 +317,9 @@ final class PageSections
 
     /**
      * What a section's code in a product's text prints, {asection 164}, {asection delivery} or {asection own-5}: the
-     * section as {@see self::one()} gives it, when it is placed Not shown automatically, with the section codes of its
-     * text taken out before it is drawn, so a code never leads back to itself; null for a section placed anywhere
-     * else, which the page shows by itself already, and for one that does not apply, the product hides or has nothing
-     * to show.
+     * section as {@see self::one()} gives it, whatever its placement, with the section codes of its text taken out
+     * before it is drawn, so a code never leads back to itself; null for one that does not apply, the product hides or
+     * has nothing to show. A section placed elsewhere is then drawn at its place and where the code stands.
      *
      * @param object $item The product as its page read it (pageSections, sections).
      * @param TextToken $token The code, {@see TextTokens::SECTION}.
@@ -334,11 +333,7 @@ final class PageSections
         $named = $token->id > 0 ? $token->id : $token->detail;
         $found = self::find(item: $item, section: $named);
 
-        if ($found === null || PageSectionPlacement::of($found['placement'])->drawnByItself()) {
-            return null;
-        }
-
-        return self::drawn(item: $item, found: $found, printsSections: false);
+        return $found === null ? null : self::drawn(item: $item, found: $found, printsSections: false);
     }
 
     /**

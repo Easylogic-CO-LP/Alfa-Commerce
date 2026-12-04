@@ -18,8 +18,8 @@
  *   [L4] ★ the popup: the list after the product and the visitor; opening it chooses the editor tab open then, when
  *         the list has it; Try it posts the popup's fields, no language of the script's own; the task reads the
  *         popup's.
- *   [L5] ★ the words: the trial's help no longer speaks of the editor tab; the list's description is plain, with one
- *         example.
+ *   [L5] ★ the words: the trial's help no longer speaks of the editor tab; the list's description is plain and
+ *         general, with no example case.
  *
  * Joomla's libraries and the component's classes and words, the content languages in a SQLite table in memory; nothing
  * else is read or written.
@@ -209,13 +209,13 @@ echo "L5 the words\n";
 $words = (array) parse_ini_string($read($wordsFile), false, INI_SCANNER_RAW);
 $help = (string) ($words['COM_ALFA_PAGESECTION_TRIAL_HELP'] ?? '');
 $description = (string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE'] ?? '');
-$check('[L5] ★ the trial\'s help no longer speaks of the editor tab, and keeps its one example', [str_contains($help, 'editor tab'), substr_count($help, 'For example')], [false, 1]);
-$check('[L5] ★ the list\'s description: plain, one example, short', [
+$check('[L5] ★ the trial\'s help no longer speaks of the editor tab, and holds no example case (the owner\'s ruling of 4 Dec)', [str_contains($help, 'editor tab'), preg_match('/for example|e\.g\./i', $help)], [false, 0]);
+$check('[L5] ★ the list\'s description: plain, general, short', [
     $words['COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_LANGUAGE'] ?? null,
-    substr_count($description, 'For example'),
-    str_contains($description, 'It starts on the editor tab you were on.'),
+    preg_match('/for example|e\.g\./i', $description),
+    str_contains($description, 'It starts on the language of the editor tab you had open.'),
     \strlen($description) > 0 && \strlen($description) <= 330,
-], ['Language', 1, true, true]);
+], ['Language', 0, true, true]);
 
 echo "\nsection trial language: {$pass} passed, {$fail} failed\n";
 

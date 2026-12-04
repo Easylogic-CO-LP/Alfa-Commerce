@@ -19,8 +19,9 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
  * places an informational field can be shown at ({@see \Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement}),
  * where the section is a small block of its title and its content, contributed to that place's slot of
  * {@see ItemSurface}. Each value is its slot's, so a template reads the slot it prints. Or nowhere by itself (manual),
- * as a field can be Not shown automatically: the section is printed where a product's text writes its code,
+ * as a field can be Not shown automatically: the section is printed only where a product's text writes its code,
  * {asection 164}, or where a template override asks for it ({@see \Alfa\Component\Alfa\Site\Helper\PageSections::one()}).
+ * The code and the override print a section of any other placement too, besides its place.
  * The cases are listed in the order the section form offers them.
  *
  * @since  2.3.0

@@ -16,13 +16,13 @@ use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Language\Text;
 
 /**
- * The code of a product's own section placed Not shown automatically, on its row of the product's Sections tab: the
- * code the product's text writes where the section should show, own- and the row's number, selected whole by a click
- * so it can be copied. A row not saved yet has no number: it says the code comes with the first save.
+ * The code of a product's own section, whatever its placement, on its row of the product's Sections tab: the code the
+ * product's text writes where the section should show, own- and the row's number, selected whole by a click so it can
+ * be copied. A row not saved yet has no number: it says the code comes with the product's next save.
  *
  *   the row saved as section 5 -> {asection own-5}
  *
- *   <field name="code" type="sectioncode" filter="unset" showon="page_section_id:0[AND]placement:manual" .../>
+ *   <field name="code" type="sectioncode" filter="unset" showon="page_section_id:0" .../>
  *
  * Posts nothing.
  *

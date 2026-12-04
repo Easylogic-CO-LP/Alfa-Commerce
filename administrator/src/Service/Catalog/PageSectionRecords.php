@@ -166,9 +166,9 @@ final class PageSectionRecords
     }
 
     /**
-     * How a section placed Not shown automatically is printed, with its own number: its code for a product's text and
-     * the call for a template override. A section not saved yet has no number: id 0, code and call '', and the screen
-     * says it gets one on its first save.
+     * How a section is printed by its own number, whatever its placement: its code for a product's text and the call
+     * for a template override. A section not saved yet has no number: id 0, code and call '', and the screen says they
+     * come with the save.
      *
      *   section 164  -> code {asection 164}, call PageSections::one($this->item, 164)
      *
