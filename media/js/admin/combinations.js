@@ -176,46 +176,198 @@
         }
     }, 250);
 
-    // The name of a changed field as its screen shows it: its label, the row it sits in, or the grid's tab for a
-    // variant row that is gone.
-    const labelFor = (name) => {
+    // THE NAME OF A CHANGED FIELD as the screen shows it, in the administrator's language, never the name it posts
+    // under. Its own name: its aria-label, the label made for it (not the label of one choice of a group, a radio
+    // button), else the nearest caption around it (a cell's label, a column's heading, the label Joomla hides from
+    // view in a table row, a group's legend). A field in a row of a block of the form (the price rows, a subform's
+    // rows, a table's rows, the pictures) is said with the block's own label and the row's number, a translation
+    // with its language, a row added as new, a row gone as removed. A field of the variants grid is said by the
+    // grid's tab. For example "Prices, row 1: Price", "Description (English)", "Page sections, row 2: new".
+    const ROW = '.price-row, .subform-repeatable-group, tbody > tr, [data-media-id]';
+
+    const say = (key, ...values) => values.reduce(
+        (text, value, index) => text.split('%' + (index + 1) + '$s').join(String(value)),
+        Joomla.Text._(key),
+    );
+
+    // What the screen shows of a caption: innerText leaves out what CSS hides (the words of the price row's other
+    // mode) and is the plain text of a block not drawn (another tab). The star of a required field is left out.
+    const textOf = (node) => node ? String(node.innerText || node.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*$/, '').trim() : '';
+
+    // A choice of a group (a radio button, one box of several) is labelled by its choice: the group's caption names it.
+    const isChoice = (element) => element.type === 'radio' || (element.type === 'checkbox' && /\[\]$/.test(element.name));
+
+    // The caption a block shows for what it holds: a Joomla field's label (shown, or hidden from view), a group's
+    // legend, a cell's own label (one that wraps no field and names no choice), a column's heading.
+    const captionIn = (node) => {
+        if (node.tagName === 'TD' || node.tagName === 'TH') {
+            const table = node.closest('table');
+            const heads = table && table.tHead && table.tHead.rows.length ? table.tHead.rows[0].cells : null;
+
+            return heads && heads[node.cellIndex] ? textOf(heads[node.cellIndex]) : '';
+        }
+
+        if (node.classList.contains('control-group')) {
+            return textOf(node.querySelector(':scope > .control-label, :scope > .visually-hidden'));
+        }
+
+        if (node.tagName === 'FIELDSET') {
+            return textOf(node.querySelector(':scope > legend'));
+        }
+
+        const caption = [...node.children].find((child) => child.classList.contains('price-cell-caption')
+            || (child.tagName === 'LABEL' && !child.querySelector('input, select, textarea') && !(child.control && isChoice(child.control))));
+
+        return textOf(caption);
+    };
+
+    // The nearest caption from a node up to (not including) stop.
+    const captionFrom = (node, stop) => {
+        for (let current = node; current && current !== stop; current = current.parentElement) {
+            const caption = captionIn(current);
+
+            if (caption !== '') {
+                return caption;
+            }
+        }
+
+        return '';
+    };
+
+    const ownName = (element, stop) => {
+        if (!isChoice(element)) {
+            for (const label of element.labels || []) {
+                if (textOf(label) !== '') {
+                    return textOf(label);
+                }
+            }
+        }
+
+        return captionFrom(element.parentElement, stop);
+    };
+
+    // The language of a translation: the flag beside its box, or the tab of its language in a translated editor.
+    const languageOf = (element) => {
+        const item = element.closest('.ml-field-item');
+
+        if (item) {
+            const flag = item.querySelector('.ml-field-flag');
+
+            return flag ? (flag.getAttribute('title') || textOf(flag)) : '';
+        }
+
+        const panel = element.closest('joomla-tab-element');
+        const tabs = panel ? panel.closest('joomla-tab') : null;
+
+        if (tabs && tabs.id.indexOf('mlEditor_') === 0) {
+            return textOf(tabs.querySelector('[aria-controls="' + CSS.escape(panel.id) + '"]'));
+        }
+
+        return '';
+    };
+
+    // The field posted under a name: the one shown when a hidden twin shares it (a box's unchecked value).
+    const fieldNamed = (name) => {
         const form = itemForm();
-        const element = form ? form.querySelector('[name="' + CSS.escape(name) + '"]') : null;
-        const label = element ? element.closest('.control-group')?.querySelector('.control-label label, .control-label') : null;
+        const fields = form ? [...form.querySelectorAll('[name="' + CSS.escape(name) + '"]')] : [];
 
-        if (label && label.textContent.trim() !== '') {
-            return label.textContent.trim().replace(/\s*\*\s*$/, '');
+        return fields.find((field) => field.type !== 'hidden') || fields[0] || null;
+    };
+
+    const rowNumber = (row) => [...row.parentElement.children].filter((sibling) => sibling.matches(ROW)).indexOf(row) + 1;
+
+    // A row none of whose fields the form held when the page was drawn.
+    const isNewRow = (row) => ![...row.querySelectorAll('[name]')].some((field) => formBaseline && formBaseline.has(field.name));
+
+    // The block that held a field gone from the screen: the element its rows are posted under (data-control of the
+    // price rows, name of a Joomla subform), else another row still posted under the same name.
+    const blockHolding = (name) => {
+        const form = itemForm();
+
+        for (let prefix = name.replace(/\[[^[\]]*\]$/, ''); prefix.indexOf('[') !== -1; prefix = prefix.replace(/\[[^[\]]*\]$/, '')) {
+            const holder = form.querySelector('[data-control="' + CSS.escape(prefix) + '"], joomla-field-subform[name="' + CSS.escape(prefix) + '"]');
+
+            if (holder) {
+                return captionFrom(holder, form);
+            }
+
+            const sibling = [...form.querySelectorAll('[name^="' + CSS.escape(prefix + '[') + '"]')].find((field) => field.closest(ROW));
+
+            if (sibling) {
+                return captionFrom(sibling.closest(ROW).parentElement, form);
+            }
         }
 
-        const row = element ? element.closest('tr')?.querySelector('[data-variant-name], .variant-name, th') : null;
+        return '';
+    };
 
-        if (row && row.textContent.trim() !== '') {
-            return row.textContent.trim();
+    const labelFor = (name) => {
+        if (GRID_NAME.test(name)) {
+            return Joomla.Text._('COM_ALFA_TAB_ITEM_COMBINATIONS');
         }
 
-        if (element && element.getAttribute('aria-label')) {
-            return element.getAttribute('aria-label');
+        const form = itemForm();
+        const element = fieldNamed(name);
+
+        if (!element) {
+            const block = blockHolding(name);
+
+            return block !== '' ? say('COM_ALFA_COMBINATION_DIRTY_ROW_REMOVED', block) : Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_OTHER');
         }
 
-        return GRID_NAME.test(name) ? Joomla.Text._('COM_ALFA_TAB_ITEM_COMBINATIONS') : name.replace(/^jform\[|\]$/g, '').replace(/\]\[/g, ' ');
+        const language = languageOf(element);
+        const inLanguage = (text) => (language !== '' && text !== '' ? say('COM_ALFA_COMBINATION_DIRTY_LANGUAGE', text, language) : text);
+        const row = element.closest(ROW);
+
+        // An aria-label is the field's whole name, its row's included (the labels table: "Shown: Sale").
+        if (element.getAttribute('aria-label')) {
+            return inLanguage(element.getAttribute('aria-label').trim());
+        }
+
+        if (!row) {
+            return inLanguage(ownName(element, form)) || Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_OTHER');
+        }
+
+        const block = captionFrom(row.parentElement, form);
+        const number = rowNumber(row);
+
+        if (isNewRow(row)) {
+            return say('COM_ALFA_COMBINATION_DIRTY_ROW_ADDED', block, number);
+        }
+
+        const field = inLanguage(ownName(element, row));
+
+        return field !== '' ? say('COM_ALFA_COMBINATION_DIRTY_ROW_FIELD', block, number, field) : say('COM_ALFA_COMBINATION_DIRTY_ROW', block, number);
     };
 
     const changedFieldLabels = () => {
         const now = formState();
-        const names = new Set([...(formBaseline || new Map()).keys(), ...now.keys()]);
+        const before = formBaseline || new Map();
         const labels = [];
-
-        for (const name of names) {
-            const before = (formBaseline && formBaseline.get(name)) || [];
-            const after = now.get(name) || [];
-
-            if (before.join('\u0001') !== after.join('\u0001')) {
-                const label = labelFor(name);
-
-                if (!labels.includes(label)) {
-                    labels.push(label);
-                }
+        const add = (label) => {
+            if (label !== '' && !labels.includes(label)) {
+                labels.push(label);
             }
+        };
+
+        for (const name of new Set([...before.keys(), ...now.keys()])) {
+            if ((before.get(name) || []).join('\u0001') !== (now.get(name) || []).join('\u0001')) {
+                add(labelFor(name));
+            }
+        }
+
+        // Rows moved and nothing else: the same values in another order (a subform's rows, the pictures), said by the
+        // block whose first field out of place sits in.
+        const kept = (state) => [...state.keys()].filter((name) => before.has(name) && now.has(name));
+        const was = kept(before);
+        const moved = kept(now).find((name, index) => name !== was[index]);
+
+        if (moved !== undefined) {
+            const element = fieldNamed(moved);
+            const row = element ? element.closest(ROW) : null;
+            const block = row ? captionFrom(row.parentElement, itemForm()) : (element ? ownName(element, itemForm()) : '');
+
+            add(block !== '' ? say('COM_ALFA_COMBINATION_DIRTY_ORDER', block) : Joomla.Text._('COM_ALFA_COMBINATION_DIRTY_OTHER'));
         }
 
         return labels;
