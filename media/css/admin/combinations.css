@@ -758,6 +758,35 @@ body:has(.studio) {
   text-decoration-thickness: 2px;
 }
 
+/* What a variant holds of its own, as small tags under its name and values: one row that wraps, each tag a button
+   opening the variant on the tab that holds it. */
+:where(.alfa-app) .combinations .variant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+:where(.alfa-app) .combinations button.chip {
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+/* The Edit window: a field's own value note beside its label, and the count on a tab's title. */
+:where(.alfa-app) .studio .studio-own {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+:where(.alfa-app) .studio-own-count {
+  margin-inline-start: 0.25rem;
+  font-weight: 400;
+}
+
 /* A row's selection box, default radio and published button: one narrow column each, the control centred, as in
    Joomla's lists. */
 :where(.alfa-app) .combinations .combi-control {

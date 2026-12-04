@@ -121,7 +121,6 @@ $combinations = is_array($this->itemCombinations ?? null) ? $this->itemCombinati
 $descriptors = is_array($this->combinationOverrideFields ?? null) ? $this->combinationOverrideFields : [];
 $allFields = is_array($this->itemFieldsData ?? null) ? $this->itemFieldsData : [];
 
-$scalarNames = array_keys(array_filter($descriptors, static fn ($d) => !$d->multilingual));
 
 // Every field is uniform: variations come from choice (non-informational)
 // fields, informational fields carry specs. A field's plugin adds Configure
@@ -507,7 +506,13 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                         <span class="visually-hidden"><?php echo Text::_('JSTATUS'); ?></span>
                                     </th>
                                     <th class="variant-image-cell"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_IMAGE'); ?></th>
-                                    <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?></th>
+                                    <th>
+                                        <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?>
+                                        <?php // Said once for the column: the tags under a variant are what it holds of its own. ?>
+                                        <span class="icon-info-circle quick-info" aria-hidden="true"
+                                              title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT_DESC')); ?>"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT_DESC'); ?></span>
+                                    </th>
                                     <th>
                                         <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_NAME'); ?>
                                         <span class="icon-info-circle quick-info" aria-hidden="true"
@@ -526,7 +531,6 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                         <span class="icon-info-circle quick-info" aria-hidden="true"
                                               title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_ANYCONTEXT_DESC')); ?>"></span>
                                     </th>
-                                    <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_CUSTOMIZED'); ?></th>
                                     <th class="text-end"></th>
                                 </tr>
                                 </thead>
@@ -535,13 +539,18 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                     $combinationId = (int) $combination->id;
                                     $base = 'jform[combinations][' . $combinationId . ']';
 
-                                    // Summary chips: what does this variant customize?
-                                    $priceRows = (array) ($combination->price_rows ?? []);
-                                    $priceCount = count(array_filter($priceRows, static fn ($r) => ((array) $r)['_mode'] !== 'adjust'));
-                                    $adjustCount = count($priceRows) - $priceCount;
-                                    $mediaCount = (int) ($combination->media_count ?? 0);
-                                    $overrideCount = count(array_filter($scalarNames, static fn ($n) => $combination->{$n} !== null));
-                                    $textCount = count((array) ($combination->translations ?? []));
+                                    // What the variant holds of its own, counted as its Edit window's tabs count it.
+                                    $own = ItemFieldsAdminHelper::ownValues(combination: $combination, descriptors: $descriptors);
+                                    $mediaCount = $own['images'];
+                                    $ownTab = '';
+
+                                    // The tag of its own values opens the window on the first tab holding one; a name of its
+                                    // own alone, above the tabs, leaves the window on its tab.
+                                    foreach (['combo-general', 'combo-logistics', 'combo-pricing'] as $tab) {
+                                        if ($ownTab === '' && \in_array($tab, array_column($own['fields'], 'tab'), true)) {
+                                            $ownTab = $tab;
+                                        }
+                                    }
                                     ?>
                                     <tr data-combination-id="<?php echo $combinationId; ?>" data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
                                         <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
@@ -577,6 +586,22 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                         <td>
                                             <?php // The label opens the variant's Edit window, as a Joomla list's title opens its edit. ?>
                                             <?php echo $variantLayout->render(['combination' => $combination, 'badge' => false, 'open' => true]); ?>
+                                            <?php // What it holds of its own, each tag opening the window on the tab that holds it; none
+                                                  // when it follows the product in everything (the column's heading says so). ?>
+                                            <?php $tags = array_values(array_filter([
+                                                ['tab' => 'combo-pricing', 'words' => $own['prices'] ? Text::plural('COM_ALFA_COMBINATION_CHIP_PRICES', $own['prices']) : '', 'fields' => ''],
+                                                ['tab' => 'combo-pricing', 'words' => $own['adjusts'] ? Text::plural('COM_ALFA_COMBINATION_CHIP_ADJUSTS', $own['adjusts']) : '', 'fields' => ''],
+                                                ['tab' => 'combo-media', 'words' => $mediaCount ? Text::plural('COM_ALFA_COMBINATION_CHIP_IMAGES', $mediaCount) : '', 'fields' => ''],
+                                                ['tab' => $ownTab, 'words' => $own['fields'] ? Text::plural('COM_ALFA_COMBINATION_CHIP_OVERRIDES', \count($own['fields'])) : '', 'fields' => implode(', ', array_column($own['fields'], 'label'))],
+                                            ], static fn (array $tag): bool => $tag['words'] !== '')); ?>
+                                            <?php if ($tags) : ?>
+                                                <span class="variant-chips">
+                                                    <?php foreach ($tags as $tag) : ?>
+                                                        <button type="button" class="chip" data-open-edit data-open-tab="<?php echo $tag['tab']; ?>"
+                                                                <?php echo $tag['fields'] !== '' ? 'title="' . $this->escape($tag['fields']) . '" aria-label="' . $this->escape($tag['words'] . ': ' . $tag['fields']) . '"' : ''; ?>><?php echo $this->escape($tag['words']); ?></button>
+                                                    <?php endforeach; ?>
+                                                </span>
+                                            <?php endif; ?>
                                         </td>
                                         <td><?php echo $nameControl($combination); ?></td>
                                         <td>
@@ -605,23 +630,6 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                                 'priceCoef'    => $priceCoef,
                                                 'openEdit'     => true,
                                             ]); ?>
-                                        </td>
-                                        <td>
-                                            <?php if ($priceCount) : ?>
-                                                <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_PRICES', $priceCount); ?></span>
-                                            <?php endif; ?>
-                                            <?php if ($adjustCount) : ?>
-                                                <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_ADJUSTS', $adjustCount); ?></span>
-                                            <?php endif; ?>
-                                            <?php if ($mediaCount) : ?>
-                                                <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_IMAGES', $mediaCount); ?></span>
-                                            <?php endif; ?>
-                                            <?php if ($overrideCount + $textCount) : ?>
-                                                <span class="chip is-set"><?php echo Text::plural('COM_ALFA_COMBINATION_CHIP_OVERRIDES', $overrideCount + $textCount); ?></span>
-                                            <?php endif; ?>
-                                            <?php if (!$priceCount && !$adjustCount && !$mediaCount && !($overrideCount + $textCount)) : ?>
-                                                <span class="chip"><?php echo Text::_('COM_ALFA_COMBINATION_CHIP_INHERITS'); ?></span>
-                                            <?php endif; ?>
                                         </td>
                                         <td class="text-end">
                                             <?php // Two icon buttons of one size, named with the variant, in one group that never stacks. ?>

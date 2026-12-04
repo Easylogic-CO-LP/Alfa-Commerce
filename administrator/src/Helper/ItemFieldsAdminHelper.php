@@ -357,6 +357,104 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The tab of a variant's Edit window each overridable field is on; a scalar not named here is on the Stock tab, and
+     * the name, above the tabs, is on none ('').
+     *
+     * @var array<string, string>
+     *
+     * @since  2.3.0
+     */
+    public const OWN_VALUE_TABS = [
+        'name' => '',
+        'short_desc' => 'combo-general',
+        'full_desc' => 'combo-general',
+        'stock_low_message' => 'combo-logistics',
+        'stock_zero_message' => 'combo-logistics',
+        'discount_rules' => 'combo-pricing',
+    ];
+
+    /**
+     * What a variant holds of its own rather than as its product: the one count the variants table's tags and the
+     * Edit window's tab badges are made from.
+     *
+     * Each overridable field the variant gives a value of its own is one entry, named with its field's label, and a
+     * text is one entry per language it is written in (Name (English)). A quantity rule of exactly 0 follows the
+     * product as a blank one does, so it is not its own. The price rows, the price adjustments and the images are
+     * counted apart, each on its tab.
+     *
+     *   weight 2, width 2, height 2, depth 2   -> 4 fields on the Stock tab: Weight, Width, Height, Depth
+     *   a name in English and in Greek         -> 2 fields above the tabs: Name (English), Name (Ελληνικά)
+     *   2 price rows, 1 adjustment, 3 images   -> prices 2, adjusts 1, images 3; tabs: Prices 3, Images 3
+     *
+     * @param object $combination The variant as the editor reads it (getItemCombinations(), getCombination()).
+     * @param array<string, object> $descriptors The overridable fields (getCombinationOverrideDescriptors()).
+     *
+     * @return array{fields: list<array{field: string, label: string, tab: string}>, prices: int, adjusts: int, images: int, tabs: array<string, int>}
+     *
+     * @since  2.3.0
+     */
+    public static function ownValues(object $combination, array $descriptors): array
+    {
+        $fields = [];
+        $languageTitles = null;
+
+        foreach ($descriptors as $name => $descriptor) {
+            $tab = self::OWN_VALUE_TABS[$name] ?? 'combo-logistics';
+
+            if (!$descriptor->multilingual) {
+                $value = $combination->{$name} ?? null;
+                $own = $value !== null && !(\in_array($name, ['quantity_min', 'quantity_max', 'quantity_step'], true)
+                    && ($rule = QuantityDecimal::parse(value: $value)) !== null && QuantityDecimal::isZero(a: $rule));
+
+                if ($own) {
+                    $fields[] = ['field' => $name, 'label' => (string) $descriptor->label, 'tab' => $tab];
+                }
+
+                continue;
+            }
+
+            foreach ((array) ($combination->translations ?? []) as $key => $row) {
+                if (trim(strip_tags((string) (((array) $row)[$name] ?? ''))) !== '') {
+                    $languageTitles ??= self::languageTitles();
+                    $fields[] = ['field' => $name, 'label' => $descriptor->label . ' (' . ($languageTitles[$key] ?? $key) . ')', 'tab' => $tab];
+                }
+            }
+        }
+
+        $rows = (array) ($combination->price_rows ?? []);
+        $adjusts = \count(array_filter($rows, static fn ($row): bool => (((array) $row)['_mode'] ?? 'price') === 'adjust'));
+        $prices = \count($rows) - $adjusts;
+        $images = (int) ($combination->media_count ?? 0);
+        $tabs = array_count_values(array_filter(array_column($fields, 'tab')));
+        $tabs['combo-pricing'] = ($tabs['combo-pricing'] ?? 0) + $prices + $adjusts;
+        $tabs['combo-media'] = $images;
+
+        return ['fields' => $fields, 'prices' => $prices, 'adjusts' => $adjusts, 'images' => $images, 'tabs' => array_filter($tabs)];
+    }
+
+    /**
+     * Each content language by its own name without its country, by its table key: en_gb => English, el_gr => Ελληνικά.
+     *
+     * @return array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private static function languageTitles(): array
+    {
+        static $titles = null;
+
+        if ($titles === null) {
+            $titles = [];
+
+            foreach (\Joomla\CMS\Language\LanguageHelper::getLanguages('lang_code') as $code => $language) {
+                $titles[strtolower(str_replace('-', '_', (string) $code))] = (string) preg_replace('/\s*\(.*\)$/', '', (string) ($language->title_native ?? $code));
+            }
+        }
+
+        return $titles;
+    }
+
+    /**
      * The value a combination's "inherit the item" option must post.
      *
      * Blank is the natural choice and stays the default. It is only wrong when

@@ -2080,6 +2080,45 @@
         }
     });
 
+    // A field of the variant's own in the Studio, given back to the product: its control is emptied (a select or the
+    // radio buttons to their first choice, As the product; a box or an editor to nothing in every language), which
+    // its Save stores as no value of its own. Its note goes, and its tab's count drops by what it held.
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-own-clear]');
+        const holder = button ? button.closest('[data-own-value]') : null;
+
+        if (!holder) {
+            return;
+        }
+
+        holder.querySelectorAll('select').forEach((select) => { select.selectedIndex = 0; });
+        holder.querySelectorAll('input[type="radio"]').forEach((radio, index) => { radio.checked = index === 0; });
+        holder.querySelectorAll('input[type="text"], input[type="number"], textarea').forEach((box) => {
+            const editor = window.Joomla && Joomla.editors && Joomla.editors.instances ? Joomla.editors.instances[box.id] : null;
+
+            if (editor) {
+                editor.setValue('');
+            } else {
+                box.value = '';
+            }
+        });
+        holder.querySelector('input, select, textarea')?.dispatchEvent(new Event('change', { bubbles: true }));
+
+        const tab = button.dataset.ownTab || '';
+        const weight = Number(button.dataset.ownWeight || 1);
+
+        button.closest('[data-own-note]')?.remove();
+
+        if (tab) {
+            document.querySelectorAll('[data-own-count="' + tab + '"]').forEach((badge) => {
+                const left = Number(badge.textContent) - weight;
+
+                badge.textContent = String(left);
+                badge.hidden = left <= 0;
+            });
+        }
+    });
+
     // The variant's shipping list in the Studio: the methods select shows while the chosen methods are the choice.
     document.addEventListener('change', (event) => {
         const scope = event.target.closest('[data-studio-shipping-scope]');
