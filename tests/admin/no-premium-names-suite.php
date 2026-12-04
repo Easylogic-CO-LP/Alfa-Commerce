@@ -6,8 +6,8 @@
  * Whoever has a premium plugin knows they have it; Alfa Commerce neither mentions it nor depends on it. The words of an
  * item field's placement sent the shop to "the editor's Alfa Commerce button, on its Fields tab", which only a premium
  * plugin adds; the forms, the docblocks and the 2.3.0 notes named that plugin, its codes and its button's key, and the
- * API routes' search gave a premium connector's routes as its example. Each now says what the core itself does, and
- * its examples are made up (system.mycodes, {mycard 12}, plg_alfa_mypack).
+ * API routes' search gave a premium connector's routes as its example. Each now says what the core itself does; where
+ * a code needs a name to show its form, the name is made up (system.mycodes, {mycard 12}, plg_alfa_mypack).
  *
  *   [NP1] the judge: it finds the name in any case and inside a longer name, in a compressed copy too, and leaves out
  *         a third-party library shipped as its release made it.
@@ -285,7 +285,7 @@ foreach (['COM_ALFA_FORM_DESC_ITEMFIELD_PLACEMENT', 'COM_ALFA_FORM_NOTE_ITEMFIEL
     ], [true, 0]);
 }
 
-$check('[NP4] the API routes\' search gives an example of the core\'s and says where the extensions\' routes are', $word('COM_ALFA_TOOLS_API_ROUTES_SEARCH_DESC'), 'Search in the endpoints, for example orders, or ext/ for the ones the extensions add.');
+$check('[NP4] the API routes\' search says what it finds, with no example, and where the extensions\' routes are', $word('COM_ALFA_TOOLS_API_ROUTES_SEARCH_DESC'), 'Finds the endpoints whose address holds the text typed, in capitals or not. ext/ finds the ones the extensions add.');
 
 // NP5
 echo "NP5 the notes and the code\n";
