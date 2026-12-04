@@ -601,6 +601,16 @@ class FieldsHelper
      */
     private static function resolveLayoutPath(string $layoutValue, string $type): ?string
     {
+        // The type and the chosen layout are stored values: a type that names no plugin, or a template or a layout
+        // that is a path, is never read. The field draws nothing, and the log says why.
+        try {
+            $id = PluginId::from('alfa-form-fields', $type);
+        } catch (InvalidArgumentException) {
+            self::layoutRefused(sprintf('A checkout field of the type "%s" is not drawn: its type names no plugin.', $type));
+
+            return null;
+        }
+
         $template = null;
         $name = 'default';
 
@@ -613,24 +623,26 @@ class FieldsHelper
             }
         }
 
+        if (($template !== null && preg_match('/^[\w-]+$/', $template) !== 1) || !PluginLayoutHelper::isLayoutName($name) || str_contains($name, ':')) {
+            self::layoutRefused(sprintf('A checkout field of the type "%s" is not drawn: its chosen layout "%s" is no layout of a template.', $id->element, $layoutValue));
+
+            return null;
+        }
+
         $candidates = [];
 
         if ($template !== null) {
             // Explicit template override chosen by admin.
             $candidates[] = JPATH_SITE . '/templates/' . $template
-                          . '/html/plg_alfa-form-fields_' . $type . '/' . $name . '.php';
+                          . '/html/plg_alfa-form-fields_' . $id->element . '/' . $name . '.php';
         } else {
             // No explicit template: the plugin helper resolves the active
             // template's override, else the plugin's default.
-            try {
-                $candidates[] = AlfaPluginHelper::get()->layoutPath(PluginId::from('alfa-form-fields', $type), $name);
-            } catch (InvalidArgumentException) {
-                // A type that names no plugin has no layout of its own.
-            }
+            $candidates[] = AlfaPluginHelper::get()->layoutPath($id, $name);
         }
 
         // Last-resort fallback: plugin's default.php for this type.
-        $candidates[] = JPATH_PLUGINS . '/alfa-form-fields/' . $type . '/tmpl/default.php';
+        $candidates[] = JPATH_PLUGINS . '/alfa-form-fields/' . $id->element . '/tmpl/default.php';
 
         foreach ($candidates as $path) {
             if ($path && is_file($path)) {
@@ -639,6 +651,25 @@ class FieldsHelper
         }
 
         return null;
+    }
+
+    /**
+     * Say in the log why a checkout field is not drawn.
+     *
+     * @param string $message The reason, in English.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    private static function layoutRefused(string $message): void
+    {
+        try {
+            AlfaLog::register();
+            Log::add($message, Log::WARNING, 'com_alfa');
+        } catch (Throwable) {
+            // The field is left out whether or not the log can be written.
+        }
     }
 
     /**

@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use InvalidArgumentException;
@@ -120,6 +121,11 @@ class Layout
     public static function pluginLayout($pluginType, $pluginName, $fileName): FileLayout
     {
         if (empty($pluginType) || empty($pluginName) || empty($fileName)) {
+            return self::getEmptyLayout();
+        }
+
+        // A layout a plugin took from a record's settings is a stored value: one that is a path is never read.
+        if (!PluginLayoutHelper::isLayoutName((string) $fileName)) {
             return self::getEmptyLayout();
         }
 

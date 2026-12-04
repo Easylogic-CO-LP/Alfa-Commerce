@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginType;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 
@@ -41,6 +43,31 @@ class FormfieldTable extends Table
         $this->typeAlias = 'com_alfa.formfield';
         parent::__construct('#__alfa_form_fields', 'id', $db);
         $this->setColumnAlias('published', 'state');
+    }
+
+    /**
+     * The row's checks before it is stored: its type is an installed plugin of the formfields group, or the one the row
+     * already holds ({@see PluginType}); a refusal says why, and nothing is stored.
+     *
+     * @return bool True when the row may be stored.
+     *
+     * @since  2.3.0
+     */
+    public function check()
+    {
+        if (!parent::check()) {
+            return false;
+        }
+
+        $refusal = PluginType::rowRefusal(table: $this, group: AlfaHelper::pluginGroup(type: 'formfields'));
+
+        if ($refusal !== '') {
+            $this->setError($refusal);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

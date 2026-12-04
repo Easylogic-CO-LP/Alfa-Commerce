@@ -76,6 +76,12 @@ class PluginLayoutHelper
             return self::getEmptyLayout();
         }
 
+        if (!self::isLayoutName($fileName)) {
+            self::warn("pluginLayout() called with a layout name that is no file name: type=\"{$pluginType}\", name=\"{$pluginName}\", file=\"{$fileName}\".");
+
+            return self::getEmptyLayout();
+        }
+
         // Step 1: Try plugin's own tmpl/ directory (the template's override first), through the plugin helper
         try {
             $pluginPath = dirname(AlfaPluginHelper::get()->layoutPath(PluginId::from($pluginType, $pluginName), $fileName));
@@ -134,6 +140,23 @@ class PluginLayoutHelper
             return self::getEmptyLayout();
         }
 
+        // Both name folders and the layout a file: a stored type or layout that is a path is never read.
+        try {
+            $id = PluginId::from($pluginType, $pluginName);
+        } catch (InvalidArgumentException) {
+            self::warn("storefrontLayout() called with a plugin that cannot exist: type=\"{$pluginType}\", name=\"{$pluginName}\". Nothing will render for this field.");
+
+            return self::getEmptyLayout();
+        }
+
+        if (!self::isLayoutName($fileName)) {
+            self::warn("storefrontLayout() called with a layout name that is no file name: type=\"{$pluginType}\", name=\"{$pluginName}\", file=\"{$fileName}\". Nothing will render for this field.");
+
+            return self::getEmptyLayout();
+        }
+
+        $pluginType = $id->group;
+        $pluginName = $id->element;
         $folders = [];
 
         foreach (self::siteTemplates() as $template) {
@@ -157,6 +180,24 @@ class PluginLayoutHelper
         );
 
         return self::getEmptyLayout();
+    }
+
+    /**
+     * Whether a layout name names a file and nothing more: letters, digits, hyphens and underscores, in parts joined
+     * by a dot (a sub-folder, as Joomla reads a layout name) or by one colon (Joomla's template:layout). A layout name a
+     * plugin takes from a record's settings (a field's chosen layout) is a stored value: one with a slash is a path and
+     * is never read.
+     *
+     *   item-select, default_cart_view, cassiopeia:item-select   -> true
+     *   ../../tmp/x, item/../../x, ''                            -> false
+     *
+     * @param string $name The layout name, without .php.
+     *
+     * @since  2.3.0
+     */
+    public static function isLayoutName(string $name): bool
+    {
+        return preg_match('/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?(?:\.[A-Za-z0-9_-]+)*$/', $name) === 1;
     }
 
     /**
