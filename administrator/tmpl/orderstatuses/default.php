@@ -84,7 +84,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </th>
 
                     <th scope="col">
-                        <?php echo HTMLHelper::_('searchtools.sort','Name','a.name', $listDirn, $listOrder); ?>
+                        <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ORDERSTATUSES_NAME', 'name', $listDirn, $listOrder); ?>
                     </th>
 
                     <th scope="col">
@@ -92,7 +92,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </th>
 
                     <th scope="col">
-                        <?php echo HTMLHelper::_('searchtools.sort','Operation','a.stock_operation', $listDirn, $listOrder); ?>
+                        <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_FORM_LBL_STOCK_OPERATION', 'a.stock_operation', $listDirn, $listOrder); ?>
                     </th>
 
                     <th scope="col" class="w-3 d-none d-lg-table-cell" >
@@ -168,7 +168,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                         </td>
 
                         <td>
-                            <?php echo $item->stock_operation?'Keep in stock':'Remove from stock'; ?>
+                            <?php echo Text::_($item->stock_operation ? 'COM_ALFA_ORDERSTATUS_STOCK_KEEP' : 'COM_ALFA_ORDERSTATUS_STOCK_REMOVE'); ?>
                         </td>
 
                         <td class="d-none d-lg-table-cell text-center">

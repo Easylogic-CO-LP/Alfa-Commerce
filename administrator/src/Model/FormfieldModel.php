@@ -27,6 +27,7 @@ use Exception;
 use Joomla\CMS\Event\Model;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
@@ -898,7 +899,10 @@ class FormfieldModel extends AlfaAdminModel
 
     /**
      * Where the shop's settings name a checkout field by its name: the customer and administrator e-mails of every
-     * status in every language ({field_<name>} in their texts), each as a phrase staff recognise.
+     * status in every language ({field_<name>} in their texts), each as a phrase staff recognise. The status is named
+     * as the Order Statuses list shows it to the staff member (his language, else the shop's default language), the
+     * e-mail's language as the status form's language tabs show it (its native title), whatever language the text
+     * naming the field is in: "the customer e-mail of the status Επιστροφή χρημάτων (English (United Kingdom))".
      *
      * @param string $name The field's name.
      *
@@ -913,8 +917,8 @@ class FormfieldModel extends AlfaAdminModel
         $token = '{field_' . $name . '}';
         $tables = array_map('strtolower', $db->getTableList());
 
-        foreach (MultilingualHelper::getLanguageTags() as $tag) {
-            $table = '#__alfa_orders_statuses_' . MultilingualHelper::normaliseTag($tag);
+        foreach (LanguageHelper::getLanguages('lang_code') ?: [] as $code => $language) {
+            $table = '#__alfa_orders_statuses_' . MultilingualHelper::normaliseTag((string) $code);
 
             if (!\in_array(strtolower($db->replacePrefix($table)), $tables, true)) {
                 continue;
@@ -922,14 +926,21 @@ class FormfieldModel extends AlfaAdminModel
 
             $rows = $db->setQuery(
                 $db->getQuery(true)
-                    ->select($db->quoteName(['name', 'email_positions_customer', 'email_positions_admin']))
+                    ->select($db->quoteName(['id_orderstatus', 'email_positions_customer', 'email_positions_admin']))
                     ->from($db->quoteName($table)),
             )->loadObjectList() ?: [];
+            $languageName = (string) ($language->title_native ?? '') !== '' ? (string) $language->title_native : (string) $code;
 
             foreach ($rows as $status) {
                 foreach (['email_positions_customer' => 'COM_ALFA_FORMFIELD_RENAME_USED_BY_EMAIL_CUSTOMER', 'email_positions_admin' => 'COM_ALFA_FORMFIELD_RENAME_USED_BY_EMAIL_ADMIN'] as $column => $key) {
                     if (str_contains((string) ($status->{$column} ?? ''), $token)) {
-                        $uses[] = Text::sprintf($key, (string) ($status->name ?? ''), $tag);
+                        $statusName = MultilingualHelper::getTranslatedValue(
+                            id: (int) $status->id_orderstatus,
+                            tableName: '#__alfa_orders_statuses',
+                            primaryColumnName: 'id_orderstatus',
+                            field: 'name',
+                        );
+                        $uses[] = Text::sprintf($key, $statusName !== '' ? $statusName : '#' . (int) $status->id_orderstatus, $languageName);
                     }
                 }
             }
