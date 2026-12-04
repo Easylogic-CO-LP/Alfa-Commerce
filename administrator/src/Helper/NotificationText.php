@@ -404,16 +404,32 @@ final class NotificationText implements JsonSerializable
      */
     public static function snapshot(self $text): string
     {
+        return self::snapshotWithLanguage(text: $text)[0];
+    }
+
+    /**
+     * The snapshot and the language it is said in, as a tag (el-GR): what a message that names its language needs, as
+     * a staff e-mail's lang does. A text no language can say is its key and literals, named English, the language every
+     * key of core is written in.
+     *
+     * @param self $text The text.
+     *
+     * @return array{0: string, 1: string} The text and its language.
+     *
+     * @since  2.3.0
+     */
+    public static function snapshotWithLanguage(self $text): array
+    {
         foreach (array_unique([self::defaultAdministratorLanguage(), 'en-GB']) as $tag) {
             $language = self::language(tag: $tag, domain: $text->domain);
             $said = $language === null ? null : $text->renderIn(language: $language, contentTag: MultilingualHelper::getDefaultLanguageTag());
 
             if ($said !== null) {
-                return $said;
+                return [$said, $tag];
             }
         }
 
-        return trim($text->key . ' ' . implode(' ', array_filter($text->args, 'is_scalar')));
+        return [trim($text->key . ' ' . implode(' ', array_filter($text->args, 'is_scalar'))), 'en-GB'];
     }
 
     /**

@@ -117,11 +117,14 @@ final class OrderDisputeEmail extends OrderTaskHandler implements TaskSettleReco
 
         try {
             [$title, $message] = DisputeLedger::noticeTexts(record: $record, state: (string) ($payload['state'] ?? $record->state));
+            // The message names the language its text is said in (the shop's administrator language, else English).
+            [$text, $language] = NotificationText::snapshotWithLanguage(text: $message);
             [$outcome, $error] = EmailService::sendStaffMessage(
                 recipient: $address,
                 subject: NotificationText::snapshot(text: $title),
-                text: NotificationText::snapshot(text: $message),
+                text: $text,
                 orderId: (int) $record->id_order,
+                language: $language,
             );
         } catch (Throwable $e) {
             // Raised before the message was handed over: nothing was delivered.

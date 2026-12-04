@@ -1099,20 +1099,21 @@ class EmailService
      * @param string $subject The subject, plain text.
      * @param string $text The message, plain text.
      * @param int $orderId The order it is about.
+     * @param string $language The language the text is written in, a tag (el-GR): the message's lang
+     *                         (NotificationText::snapshotWithLanguage() says it for a notice's text).
      *
      * @return array{0: string, 1: string} The outcome (self::OUTCOME_*) and its error.
      *
      * @since  2.3.0
      */
-    public static function sendStaffMessage(string $recipient, string $subject, string $text, int $orderId): array
+    public static function sendStaffMessage(string $recipient, string $subject, string $text, int $orderId, string $language): array
     {
         $watch = null;
         $sent = false;
 
         try {
             $link = SiteAddress::root() . 'administrator/index.php?option=com_alfa&task=order.edit&id=' . $orderId;
-            $html = '<p>' . nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8')) . '</p>'
-                . '<p><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '</a></p>';
+            $html = self::staffMessageHtml(subject: $subject, text: $text, link: $link, language: $language);
             $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
             $mailer->isHtml(true);
             $mailer->addRecipient($recipient);
@@ -1131,6 +1132,28 @@ class EmailService
 
             return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e)];
         }
+    }
+
+    /**
+     * A staff message as the e-mail's HTML: a whole document whose lang is the language its text is written in, so mail
+     * programs and screen readers read it in that language; the application's when the tag names none.
+     *
+     * @param string $subject The subject, plain text: the document's title.
+     * @param string $text The message, plain text.
+     * @param string $link The order's address on the administrator.
+     * @param string $language The text's language, a tag.
+     *
+     * @since  2.3.0
+     */
+    private static function staffMessageHtml(string $subject, string $text, string $link, string $language): string
+    {
+        $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        $tag = self::languageTag(tag: $language) ?? Factory::getApplication()->getLanguage()->getTag();
+
+        return '<!DOCTYPE html><html lang="' . $esc($tag) . '"><head><meta charset="UTF-8"><title>' . $esc($subject) . '</title></head><body>'
+            . '<p>' . nl2br($esc($text)) . '</p>'
+            . '<p><a href="' . $esc($link) . '">' . $esc($link) . '</a></p>'
+            . '</body></html>';
     }
 
     /**
@@ -1461,9 +1484,12 @@ class EmailService
         $language = Factory::getApplication()->getLanguage();
         $language->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR);
 
-        $emailLangTag = (string) ($context['langTag'] ?? '');
+        // The language the e-mail is said in: the render's own (the order's on a send, the one Preview email or Send
+        // test asked for), its words loaded below; the application's when it names none or names no language. The
+        // layout writes it as the e-mail's lang, so the words and the lang never come from two places.
+        $emailLangTag = self::languageTag(tag: (string) ($context['langTag'] ?? '')) ?? $language->getTag();
 
-        if ($emailLangTag !== '' && $emailLangTag !== $language->getTag()) {
+        if ($emailLangTag !== $language->getTag()) {
             $language->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR, lang: $emailLangTag);
         }
 
@@ -1472,6 +1498,7 @@ class EmailService
         $tokens = self::htmlTokens($tokens);
 
         $dataContext = array_merge(self::displayDataSkeleton(), $context, [
+            'langTag' => $emailLangTag,
             'tokens' => $tokens,
             'positions' => $positions,
         ]);
@@ -1494,6 +1521,19 @@ class EmailService
         );
 
         return self::applyTokens(template: $rendered, tokens: $tokens);
+    }
+
+    /**
+     * A language tag as an e-mail's lang writes it (BCP 47: el-GR, en-GB, sr-Latn-RS), or null for one that names no
+     * language (empty, a path, markup), which is never loaded.
+     *
+     * @param string $tag The tag.
+     *
+     * @since  2.3.0
+     */
+    private static function languageTag(string $tag): ?string
+    {
+        return preg_match('/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/', $tag) === 1 ? $tag : null;
     }
 
     /**
