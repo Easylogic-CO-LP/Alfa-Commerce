@@ -4,7 +4,9 @@
  * A row's variant cell lists what its product offers (its combinations, dimensions and options), so when the row's
  * product changes in its picker, the cell is asked for again: the server draws it with the field's own layout
  * (task=item.relatedVariant, the address on the tab's wrapper) and the script swaps it in. The script builds no
- * markup and keeps nothing: a row whose answer fails keeps the cell it had, and the save judges what is posted.
+ * markup and keeps nothing: a row whose answer fails keeps the cell it had, and the save judges what is posted. A
+ * refused answer (the page outlived the session, a right taken away) says its sentence under the cell
+ * (Alfa.refusal), until the next answer draws the cell again.
  */
 (function () {
     'use strict';
@@ -30,11 +32,11 @@
         address.searchParams.set('control', control);
 
         fetch(address.toString(), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-            .then(function (response) {
-                return response.ok ? response.json() : null;
-            })
+            .then(Alfa.refusal.read)
             .then(function (answer) {
-                if (!answer || !answer.success || !answer.data || typeof answer.data.html !== 'string') {
+                if (!answer.success || !answer.data || typeof answer.data.html !== 'string') {
+                    Alfa.refusal.show(cell, answer.message);
+
                     return;
                 }
 
@@ -47,7 +49,7 @@
                 }
             })
             .catch(function () {
-                // The cell keeps what it showed; the save judges what is posted.
+                // Not answered at all (the network): the cell keeps what it showed; the save judges what is posted.
             });
     });
 })();

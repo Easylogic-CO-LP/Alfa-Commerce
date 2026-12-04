@@ -40,6 +40,8 @@ $attr2 = !empty($class) ? ' class="' . $escape((string) $class) . '"' : '';
 $attr2 .= ' placeholder="' . $escape((string) ($hint ?: Text::_('COM_ALFA_PLACES_PARENT_SEARCH'))) . '"';
 $attr2 .= ' search-placeholder="' . $escape(Text::_('COM_ALFA_PLACES_PARENT_SEARCH')) . '"';
 $attr2 .= ' remote-search url="' . $escape((string) $url) . '" term-key="term" min-term-length="2"';
+// A search refused (the page outlived the session, a right taken away) says why under the picker (Alfa.refusal).
+$attr2 .= ' data-alfa-search';
 
 if (!empty($required)) {
     $attr .= ' required class="required"';
@@ -57,6 +59,7 @@ Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
 Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
 Factory::getApplication()->getDocument()->getWebAssetManager()
     ->usePreset('choicesjs')
-    ->useScript('webcomponent.field-fancy-select');
+    ->useScript('webcomponent.field-fancy-select')
+    ->useScript('com_alfa.admin.refusal');
 ?>
 <joomla-field-fancy-select<?php echo $attr2; ?>><?php echo $select; ?></joomla-field-fancy-select>

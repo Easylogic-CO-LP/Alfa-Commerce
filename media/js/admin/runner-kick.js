@@ -17,8 +17,9 @@
  * shown again, it goes on at once. One request at a time.
  *
  * On the Dashboard, while its background-work card is on the page (options.cardUrl), the card is drawn again by the
- * server after each answer and swapped in, so it follows the job; when nothing is left to show, the card goes.
- * No timer of its own: it rides on the ticks.
+ * server after each answer and swapped in, so it follows the job; when nothing is left to show, the card goes. A
+ * refused card (the session ended, a right taken away) keeps what it showed and says the refusal's sentence in it
+ * (Alfa.refusal). No timer of its own: it rides on the ticks.
  *
  * A page loaded while nothing was due but a job starts soon (options.startInMs: a check gathering a burst of changes
  * into one run) asks at that moment instead of at load, so the job starts on time with no cron and no other page load.
@@ -47,7 +48,8 @@
 
     const visible = () => document.visibilityState === 'visible';
 
-    // The background-work card, drawn again by its own layout on the server; left as it was when that fails.
+    // The background-work card, drawn again by its own layout on the server; left as it was when that fails, with the
+    // sentence of a refusal in it.
     const refreshCard = () => {
         const node = options.cardUrl ? document.querySelector('[data-background-card]') : null;
 
@@ -64,6 +66,10 @@
             .then((response) => response.json())
             .then((reply) => {
                 if (!reply || !reply.success || !reply.data || typeof reply.data.html !== 'string') {
+                    if (reply && reply.success === false) {
+                        Alfa.refusal.show(node, reply.message);
+                    }
+
                     return;
                 }
 

@@ -1477,9 +1477,14 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            const json = await Alfa.refusal.read(response);
 
-            if (json?.data?.html) {
+            // Refused (the page outlived the session, a right taken away): the popup says why in place of its
+            // spinner; closing and reopening asks again.
+            if (!json.success || !json.data?.html) {
+                container.replaceChildren();
+                Alfa.refusal.show(container, json.message);
+            } else {
                 event.target.dataset.loaded = '1';
                 container.outerHTML = json.data.html;
 
@@ -2083,9 +2088,14 @@
                     body: params,
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 });
-                const json = await response.json();
+                const json = await Alfa.refusal.read(response);
 
-                if (json?.data?.html) {
+                // Refused (the page outlived the session, a right taken away): the popup says why in place of its
+                // spinner.
+                if (!json.success || !json.data?.html) {
+                    body.replaceChildren();
+                    Alfa.refusal.show(body, json.message);
+                } else {
                     body.innerHTML = json.data.html;
                     const aso = body.querySelector('.aso[data-config]');
 

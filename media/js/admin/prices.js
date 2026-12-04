@@ -715,11 +715,21 @@
                 body: params,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const json = await response.json();
+            const json = await Alfa.refusal.read(response);
 
             if (sequence !== row.previewSequence) {
                 return;
             }
+
+            // Refused (the page outlived the session, a right taken away): the row says why under its figures, which
+            // stay as they were; the next answered preview takes the sentence away.
+            if (!response.ok) {
+                Alfa.refusal.show(row, json.message);
+
+                return;
+            }
+
+            Alfa.refusal.clear(row);
 
             if (json && json.data && !json.error) {
                 openFinal(row);

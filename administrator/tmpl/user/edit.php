@@ -169,8 +169,9 @@ $this->editUrl    = $linkedUser
                 fetch('index.php?option=com_alfa&task=user.deleteUserinfo&format=json', { method: 'POST', body: data })
                     .then(function (r) { return r.json(); })
                     .then(function (json) {
-                        if (json && json.success) { window.location.reload(); } else { Alfa.alert((json && json.message) || 'Failed'); }
-                    });
+                        if (json && json.success) { window.location.reload(); } else { Alfa.alert((json && json.message) || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); }
+                    })
+                    .catch(function () { Alfa.alert(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); });
             });
         })();
         </script>

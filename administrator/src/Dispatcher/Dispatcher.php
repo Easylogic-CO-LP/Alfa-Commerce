@@ -84,9 +84,11 @@ class Dispatcher extends ComponentDispatcher
         $this->warnSyncPluginOff();
 
         // The words of the administrator's own popup (in place of the browser's confirm() and alert()), on every Alfa
-        // administrator page, for any script that asks through it.
+        // administrator page, for any script that asks through it; and the sentence a script says where the person
+        // acted when an endpoint's answer cannot be read at all (media/js/admin/refusal.js).
         if ($app->isClient('administrator') && RequestScalar::cmd($this->input, 'format', 'html') === 'html') {
             Dialogs::strings();
+            Text::script('COM_ALFA_ANSWER_UNREADABLE');
         }
 
         // Register the item-fields plugins' getSubscribedEvents maps (their ambient

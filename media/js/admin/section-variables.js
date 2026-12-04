@@ -99,9 +99,10 @@
 
         let timer = 0;
 
-        // A refresh that fails says so in Joomla's message area; the panel and the count keep what they showed.
+        // A refresh that fails (refused: the page outlived the session, a right taken away) says why in the panel, under
+        // what it showed, which it keeps with the count; the next answered refresh takes the sentence away.
         const failed = (message) => {
-            Joomla.renderMessages({ error: [message || Joomla.Text._('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED')] });
+            Alfa.refusal.show(panel, message || Joomla.Text._('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED'));
         };
 
         const refresh = () => {
@@ -140,6 +141,8 @@
 
                         return;
                     }
+
+                    Alfa.refusal.clear(panel);
 
                     const fields = panel.querySelector('[data-section-fields]');
                     const reach = document.querySelector('[data-section-reach]');

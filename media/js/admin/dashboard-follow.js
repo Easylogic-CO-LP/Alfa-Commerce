@@ -13,8 +13,8 @@
  * When one has, the answer carries the top line and every surface drawn again by their own layouts on the server, and
  * the charts' data: each takes its place ([data-dashboard-surface]), the charts are drawn again, and the page goes on
  * with the runs the new line names, so each tile shows its new result as its check ends and nothing else moves. It
- * stops when no run is left, when an answer is a refusal, and after data-cap milliseconds (the next page load follows
- * again). A run that waits for its start (data-starts-in milliseconds ahead) is first asked about at that moment, and
+ * stops when no run is left, when an answer is a refusal (its sentence is said on the line: the page outlived the
+ * session, a right taken away; Alfa.refusal), and after data-cap milliseconds (the next page load follows again). A run that waits for its start (data-starts-in milliseconds ahead) is first asked about at that moment, and
  * the cap counts from then; each line put in place is followed so, from its own data-starts-in, and a page shown again
  * after it was hidden begins a new stretch. The runs are worked by the runner (the staff kick of the open page, the
  * schedule), never by this script, and it builds no markup.
@@ -89,6 +89,10 @@
             .then((response) => response.json())
             .then((reply) => {
                 if (!reply || !reply.success || !reply.data) {
+                    if (reply && reply.success === false) {
+                        Alfa.refusal.show(current, reply.message);
+                    }
+
                     return;
                 }
 

@@ -526,7 +526,9 @@
                     body: formData,
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 })
-                    .then(response => response.json())
+                    // A refusal (status 403, an expired form token) or an answer that is not JSON is said under the
+                    // address, as the address's own errors are.
+                    .then(Alfa.refusal.read)
                     .then(data => {
                         if (data.success) {
                             this.addPreviewToContainer(data.html);
@@ -536,10 +538,12 @@
                         } else {
                             urlError.innerText = data.message;
                             urlError.classList.add('visible');
-                            console.error('Error:', data.message);
                         }
                     })
-                    .catch(error => console.error('Fetch error:', error));
+                    .catch(() => {
+                        urlError.innerText = this.getText(this.config.messages.loadPreviewError, 'Error');
+                        urlError.classList.add('visible');
+                    });
             });
         },
 

@@ -125,7 +125,9 @@ class CartruleGroupsField extends FormField
         $wa->usePreset('choicesjs')
             ->useScript('webcomponent.field-fancy-select')
             ->useStyle('com_alfa.admin')
-            ->useScript('com_alfa.cartrule.conditions');
+            ->useScript('com_alfa.cartrule.conditions')
+            // The values search refused (the page outlived the session) says why under the picker (data-alfa-search).
+            ->useScript('com_alfa.admin.refusal');
 
         Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
         Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
@@ -349,7 +351,7 @@ class CartruleGroupsField extends FormField
         return '<joomla-field-fancy-select class="condition-values"'
             . ' placeholder="' . $this->esc(Text::_('JGLOBAL_TYPE_OR_SELECT_SOME_OPTIONS')) . '"'
             . ' remote-search term-key="term" min-term-length="1"'
-            . ' url="' . $this->esc($url) . '" data-condition-values>'
+            . ' url="' . $this->esc($url) . '" data-condition-values data-alfa-search>'
             . $select
             . '</joomla-field-fancy-select>';
     }

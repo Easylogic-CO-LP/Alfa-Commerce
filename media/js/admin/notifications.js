@@ -203,7 +203,18 @@
             },
             body: body.toString()
         })
-            .then(function () { refresh(); })
+            .then(Alfa.refusal.read)
+            .then(function (answer) {
+                // Refused (the page outlived the session, a right taken away): the open panel says why, and nothing
+                // changed, so it is not drawn again.
+                if (answer.success === false) {
+                    Alfa.refusal.show(panel(), answer.message);
+
+                    return;
+                }
+
+                refresh();
+            })
             .catch(function () {});
     }
 

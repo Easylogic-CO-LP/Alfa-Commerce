@@ -50,7 +50,8 @@ $wa->useScript('keepalive')
     // behave exactly as the customer saw them.
     ->useStyle('com_alfa.item')
     ->useScript('com_alfa.showon.engine')
-    ->useScript('com_alfa.admin.cart-builder-line');
+    ->useScript('com_alfa.admin.cart-builder-line')
+    ->useScript('com_alfa.admin.refusal');
 
 $cartId  = (int) $this->builderCartId;
 $line    = $this->configLine;
@@ -267,15 +268,28 @@ if ($hasItem) {
             fetch(searchUrl.value + '&q=' + encodeURIComponent(query), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             })
-            .then(function (response) { return response.json(); })
+            .then(Alfa.refusal.read)
             .then(function (payload) {
                 showSpinner(false);
-                renderResults((payload && payload.data && payload.data.results) || []);
+
+                // Refused (the page outlived the session, a right taken away): the list says why, not that nothing
+                // was found.
+                if (!payload.success) {
+                    searchResults.replaceChildren();
+                    Alfa.refusal.show(searchResults, payload.message);
+                    searchResults.classList.add('show');
+
+                    return;
+                }
+
+                renderResults((payload.data && payload.data.results) || []);
             })
             .catch(function () {
+                // Not answered at all (the network): said in the list, where the search was typed.
                 showSpinner(false);
-                hideResults();
-                Joomla.renderMessages({ error: [Joomla.Text._('COM_ALFA_SEARCH_ERROR')] });
+                searchResults.replaceChildren();
+                Alfa.refusal.show(searchResults, Joomla.Text._('COM_ALFA_SEARCH_ERROR'));
+                searchResults.classList.add('show');
             });
         }
 
