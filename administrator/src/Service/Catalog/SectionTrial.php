@@ -134,9 +134,13 @@ final class SectionTrial
     }
 
     /**
-     * The answer: whether the product's page in the language tried shows the section to the visitor, why not, the
-     * section as it stands there (its title, and its body drawn), its methods, and the notes on what the administrator
-     * does not draw.
+     * The answer: whether the product's page in the language tried shows the section to the visitor and why not; and,
+     * only when it does, the section as it stands there (its title, and its body drawn), its methods, and the notes on
+     * what the administrator does not draw. A section the page does not show has nothing under its reasons: its title
+     * alone would read as if the page showed it.
+     *
+     *   shown                    -> reasons [], title, body, methods, notes
+     *   not shown (no English)   -> reasons [It has no text in English, ...], title '', body '', methods [], notes []
      *
      * @param DatabaseInterface $db The database.
      * @param array $section The section ({@see self::sectionOf()}).
@@ -399,10 +403,6 @@ final class SectionTrial
             return $answer;
         }
 
-        if ($standing['source'] === 'product') {
-            $answer['notes'][] = Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_TEXT');
-        }
-
         $body = $standing['raw'] === '' ? '' : TextVariables::prepare(text: $standing['raw'], context: TextVariables::PRODUCT_CONTEXT);
 
         $reasons = [...$reasons, ...self::textReasons(
@@ -418,6 +418,15 @@ final class SectionTrial
 
         $answer['shown'] = $reasons === [];
         $answer['reasons'] = $reasons;
+
+        if (!$answer['shown']) {
+            return $answer;
+        }
+
+        if ($standing['source'] === 'product') {
+            $answer['notes'][] = Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_TEXT');
+        }
+
         $answer['title'] = $standing['title'];
         $answer['body'] = $body;
         $answer['methods'] = self::methods(db: $db, text: $standing['raw'], item: $item, visitor: $visitor, groups: $groups);
