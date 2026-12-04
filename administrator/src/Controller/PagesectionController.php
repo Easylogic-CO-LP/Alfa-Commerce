@@ -128,6 +128,7 @@ class PagesectionController extends FormController
         $posted = (array) $this->input->post->get('jform', [], 'array');
         $itemId = (int) ($posted['trial_item'] ?? 0);
         $groupId = (int) ($posted['trial_visitor'] ?? 0);
+        $language = SectionTrial::language(posted: (string) ($posted['trial_language'] ?? ''));
 
         if ($itemId <= 0) {
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_PICK_PRODUCT'), true);
@@ -159,7 +160,7 @@ class PagesectionController extends FormController
             echo new JsonResponse([
                 'trial' => LayoutHelper::render(
                     'pagesection.trial',
-                    SectionTrial::run(db: $db, section: SectionTrial::sectionOf(data: $data), itemId: $itemId, visitor: $visitor, visitorName: $visitorName),
+                    SectionTrial::run(db: $db, section: SectionTrial::sectionOf(data: $data, language: $language), itemId: $itemId, visitor: $visitor, visitorName: $visitorName, language: $language),
                     null,
                     ['component' => 'com_alfa', 'client' => 1],
                 ),

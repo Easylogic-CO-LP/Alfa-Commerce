@@ -56,8 +56,10 @@
              the products list once saved (SectionreachField). -->
         <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
 
-        <!-- Try on a product: a product and a visitor, and the button that asks whether the product's page shows them the
-             section as the form holds it (SectiontrialField, the task pagesection.trial). None of the three is saved. -->
+        <!-- Try on a product: a product, a visitor and a language, and the button that asks whether the product's page in
+             that language shows them the section as the form holds it (SectiontrialField, the task pagesection.trial).
+             None of them is saved. The language is one of the site's, the administrator's own at first
+             (SectiontriallanguageField); a shop of one language is not asked it. -->
         <field name="trial_item" type="Modal_Item" filter="unset"
                select="true" new="false" edit="false" clear="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_ITEM" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM"/>
@@ -66,6 +68,9 @@
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_VISITOR" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_VISITOR">
             <option value="0">COM_ALFA_PAGESECTION_TRIAL_GUEST</option>
         </field>
+
+        <field name="trial_language" type="sectiontriallanguage" filter="unset"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_LANGUAGE" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE"/>
 
         <field name="trial" type="sectiontrial" editor_field="body" filter="unset" label="COM_ALFA_PAGESECTION_TRIAL"/>
 

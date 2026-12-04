@@ -37,12 +37,21 @@
  *         product page come first.
  *   [ST7] the trial's visitor and section: a visitor not logged in is Joomla's guest; a group's customer holds the
  *         group's line and the access levels whose rules hold one of it, Public among them; a group that does not exist
- *         is no visitor; the posted section is read in the default language, its dates as filtered, its categories as
- *         numbers once.
+ *         is no visitor; the posted section is read in the language tried and in the default one, its dates as
+ *         filtered, its categories as numbers once.
  *   [ST8] the task and the page read as text: the posted section is filtered as a save filters it, the product model is
- *         the storefront's, read for the visitor without the fields' plugins, in the default language restored after,
- *         with the storefront's words under the administrator's, and judges the catalogue's access lists for its
- *         visitor; the form's script watches the placement.
+ *         the storefront's, read for the visitor without the fields' plugins, in the language tried, its content texts
+ *         weighed as the storefront weighs them, both put back after, with the storefront's words under the
+ *         administrator's, and judges the catalogue's access lists for its visitor; the form's script watches the
+ *         placement.
+ *   [ST9] ★ a product only for some: the answer names whose list turns the visitor away (the product's own, or its
+ *         main category's by name) and whom it holds (the groups by title, the customers by name, three then how many
+ *         more), each list that refuses him, the groups first; nothing for lists that admit him; the lists are the
+ *         catalogue's own (CatalogAccessPolicy::itemAudience(), read with the conditions its queries ask).
+ *   [ST10] ★ the language tried: a section without text in it is said to have none (and why the default language's
+ *         does not stand in, when the Options leave a missing translation empty), never blamed on its variables; no
+ *         title names the languages weighed; only a text of variables that show nothing is blamed on them; the task
+ *         reads the language beside the visitor, the answer names it, and a shop of one language is not asked it.
  *
  *   php tests/item/section-trial-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-suite.php
@@ -365,15 +374,19 @@ namespace {
     is_same('[ST7] ★ a group\'s customer: no account, logged in, the group\'s line, the levels whose rules hold one of it with Public', [(int) $wholesale?->id, (int) $wholesale?->guest, $wholesale?->getAuthorisedGroups(), $wholesale?->getAuthorisedViewLevels()], [0, 0, [1, 2, 8], [1, 2, 6]]);
     is_same('[ST7] a group that does not exist is no visitor', SectionTrialVisitor::of(db: $levels, groupId: 99), null);
 
-    is_same('[ST7] ★ the posted section, filtered: its texts in the default language, its dates as filtered (UTC), none for an empty one, its categories as numbers once', SectionTrial::sectionOf(data: [
+    $postedSection = [
         'id' => '12', 'title_en_gb' => 'Delivery', 'title_el_gr' => 'Αποστολή', 'body_en_gb' => '<p>{ashipping}</p>', 'placement' => 'price', 'state' => '1', 'access' => '2',
         'publish_up' => '2026-12-01 08:00:00', 'publish_down' => '', 'with_subcategories' => '0', 'categories' => ['3', '0', '3'], 'excluded_categories' => ['20'],
-    ]), [
+    ];
+    is_same('[ST7] ★ the posted section, filtered: its texts in the language tried and in the default one, its dates as filtered (UTC), none for an empty one, its categories as numbers once', SectionTrial::sectionOf(data: $postedSection, language: 'el_gr'), [
         'id' => 12, 'placement' => 'price', 'state' => 1, 'access' => 2, 'publish_up' => '2026-12-01 08:00:00', 'publish_down' => null,
-        'with_subcategories' => false, 'categories' => [3], 'excluded' => [20], 'title' => 'Delivery', 'body' => '<p>{ashipping}</p>',
+        'with_subcategories' => false, 'categories' => [3], 'excluded' => [20], 'title' => 'Αποστολή', 'body' => '',
         'default_title' => 'Delivery', 'default_body' => '<p>{ashipping}</p>',
     ]);
-    is_same('[ST7] a placement no writer stores reads as the sections under the product, as the page reads it', SectionTrial::sectionOf(data: ['placement' => 'nowhere', 'access' => '1'])['placement'], 'sections');
+    is_same('[ST7] tried in the default language, its texts are the default\'s twice', array_intersect_key(SectionTrial::sectionOf(data: $postedSection, language: 'en_gb'), ['title' => 0, 'body' => 0, 'default_title' => 0, 'default_body' => 0]), [
+        'title' => 'Delivery', 'body' => '<p>{ashipping}</p>', 'default_title' => 'Delivery', 'default_body' => '<p>{ashipping}</p>',
+    ]);
+    is_same('[ST7] a placement no writer stores reads as the sections under the product, as the page reads it', SectionTrial::sectionOf(data: ['placement' => 'nowhere', 'access' => '1'], language: 'en_gb')['placement'], 'sections');
 
     // [ST8] The task and the page, read as text.
     $controller = $read['PagesectionController'];
@@ -384,11 +397,11 @@ namespace {
         str_contains($trialTask, "AlfaHelper::can(section: 'pagesections', action: 'edit')"),
     ], [true, true, true]);
     $trialService = (string) file_get_contents((new \ReflectionClass(SectionTrial::class))->getFileName());
-    is_same('[ST8] ★ the storefront\'s product model, read for the visitor without the fields\' plugins, in the default language restored after', [
+    is_same('[ST8] ★ the storefront\'s product model, read for the visitor without the fields\' plugins, in the language tried, the content texts weighed as the storefront weighs them, both put back after', [
         str_contains($trialService, "Models::create(SiteItemModel::class, ['ignore_request' => true])"),
         str_contains($trialService, "setState('plugin.layouts', false)"),
         str_contains($trialService, 'setCurrentUser($visitor)'),
-        (bool) preg_match('/setContentLanguage\(MultilingualHelper::getDefaultLanguageTag\(\)\);\s*\n\s*try \{.*\} finally \{\s*PageProduct::set\(\$pageProduct\);\s*MultilingualHelper::setContentLanguage\(\$override\);/s', $trialService),
+        (bool) preg_match('/setContentLanguage\(\$language\);\s*\n\s*\$storefront = MultilingualHelper::readAsStorefront\(true\);\s*\n\s*try \{.*\} finally \{\s*PageProduct::set\(\$pageProduct\);\s*MultilingualHelper::readAsStorefront\(\$storefront\);\s*MultilingualHelper::setContentLanguage\(\$override\);/s', $trialService),
     ], [true, true, true, true]);
     is_same('[ST8] ★ the product model judges the catalogue\'s access lists for its visitor, never the application\'s identity', [
         substr_count($read['ItemModel'], '$this->accessPolicy()->apply'),
@@ -399,7 +412,71 @@ namespace {
         str_contains($read['SectionVariablesScript'], "'jform[placement]'"),
         str_contains($read['SectionVariablesScript'], 'editors.instances[editorId].getValue()'),
     ], [true, true]);
-    is_same('[ST8] ★ the page\'s own words are the storefront\'s (a section of {ashipping} alone is titled with the buy box\'s heading, not its key), the administrator\'s put back over them, before the product is read', (bool) preg_match('/->load\(\'com_alfa\', JPATH_SITE\);\s*\n\s*\$language->load\(\'com_alfa\', JPATH_ADMINISTRATOR, null, true\);.*self::item\(/s', $trialService), true);
+    is_same('[ST8] ★ the page\'s own words are the storefront\'s (a section of {ashipping} alone is titled with the buy box\'s heading, not its key), the administrator\'s put back over them, before the product is read', (bool) preg_match('/->load\(\'com_alfa\', JPATH_SITE\);\s*\n\s*\$words->load\(\'com_alfa\', JPATH_ADMINISTRATOR, null, true\);.*self::item\(/s', $trialService), true);
+
+    // [ST9] A product only for some.
+    $people = new TableRows([
+        '#__usergroups' => [['id' => 8, 'name' => 'Super Users'], ['id' => 9, 'name' => 'Wholesale']],
+        '#__users' => [['id' => 41, 'name' => 'Nikos'], ['id' => 42, 'name' => 'anna'], ['id' => 43, 'name' => 'Maria'], ['id' => 44, 'name' => 'Zoe'], ['id' => 45, 'name' => 'Bill']],
+    ]);
+    $refusals = new \ReflectionMethod(SectionTrial::class, 'audienceRefusals');
+    $list = static fn (string $from, array $ids, bool $admits): array => ['from' => $from, 'ids' => $ids, 'admits' => $admits];
+    $open = $list('none', [], true);
+    is_same('[ST9] ★ its own user groups, by title, and the visitor not in them (the owner\'s Super Users product)', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('item', [8], false)], 'Not logged in'), [
+        'COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS:Super Users|Not logged in',
+    ]);
+    is_same('[ST9] ★ its main category\'s user groups, the category by name', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('category', [9, 8], false)], 'Registered'), [
+        'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS:Clothes|Super Users, Wholesale|Registered',
+    ]);
+    is_same('[ST9] ★ its own customers by name, in name order, three then how many more; one with no name by its number', $refusals->invoke(null, $people, ['category' => 3, 'users' => $list('item', [41, 42, 43, 44, 45, 77], false), 'groups' => $open], 'Wholesale'), [
+        'COM_ALFA_PAGESECTION_TRIAL_OWN_USERS:COM_ALFA_PAGESECTION_TRIAL_MORE:#77, anna, Bill|3|Wholesale',
+    ]);
+    is_same('[ST9] both lists refusing: the groups first, then the customers, of the main category', $refusals->invoke(null, $people, ['category' => 20, 'users' => $list('category', [43], false), 'groups' => $list('category', [9], false)], 'Not logged in'), [
+        'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS:Gift cards|Wholesale|Not logged in',
+        'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_USERS:Gift cards|Maria|Not logged in',
+    ]);
+    is_same('[ST9] lists that admit him, or a product that does not exist, say nothing', [
+        $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('item', [8], true)], 'Super Users'),
+        $refusals->invoke(null, $people, null, 'Not logged in'),
+    ], [[], []]);
+    $policySource = (string) file_get_contents(\dirname((new \ReflectionClass(SectionTrial::class))->getFileName()) . '/CatalogAccessPolicy.php');
+    is_same('[ST9] ★ the lists are the catalogue\'s own: the queries and the one product\'s answer read the same two conditions, the trial asks them and no second rule', [
+        str_contains($policySource, 'foreach ($this->itemDimensions(alias: $alias) as $condition) {'),
+        str_contains($policySource, "\$dimensions = \$this->itemDimensions(alias: 'a');"),
+        substr_count($policySource, "ownTable:   '#__alfa_items_usergroups'"),
+        str_contains($trialService, 'self::audienceRefusals(db: $db, audience: $policy->itemAudience($itemId), visitorName: $visitorName)'),
+        str_contains($trialService, 'PRODUCT_RESTRICTED'),
+    ], [true, true, 1, true, false]);
+
+    // [ST10] The language tried.
+    $texts = new \ReflectionMethod(SectionTrial::class, 'textReasons');
+    $why = static fn (string $language, string $title, bool $hasText, bool $shows, bool $fallsBack, bool $defaultHasText): array => $texts->invoke(null, $language, $title, $hasText, $shows, $fallsBack, $defaultHasText);
+    is_same('[ST10] ★ a Greek text only, tried in English, the Options leaving a missing translation empty: no text in English, and why the Greek does not stand in (section 164)', $why('el_gr', 'Δώρο', false, false, false, true), [
+        'COM_ALFA_PAGESECTION_TRIAL_NO_TEXT:Greek', 'COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_OPTION:English|COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY',
+    ]);
+    is_same('[ST10] ★ no text in either language weighed, or in the default language tried: said so, never its variables', [
+        $why('el_gr', 'Δώρο', false, false, true, false), $why('en_gb', 'Gift', false, false, true, false), $why('el_gr', 'Δώρο', false, false, false, false),
+    ], [['COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_EITHER:Greek|English'], ['COM_ALFA_PAGESECTION_TRIAL_NO_TEXT:English'], ['COM_ALFA_PAGESECTION_TRIAL_NO_TEXT:Greek']]);
+    is_same('[ST10] no title names the languages weighed', [$why('el_gr', '', true, false, true, true), $why('en_gb', '', true, false, true, true)], [
+        ['COM_ALFA_PAGESECTION_TRIAL_NO_TITLE_EITHER:Greek|English'], ['COM_ALFA_PAGESECTION_TRIAL_NO_TITLE:English'],
+    ]);
+    is_same('[ST10] ★ only a text whose variables show nothing is blamed on them; one that shows says nothing', [$why('el_gr', 'Δώρο', true, false, false, true), $why('el_gr', 'Δώρο', true, true, false, true)], [['COM_ALFA_PAGESECTION_TRIAL_EMPTY'], []]);
+    $helperSource = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/src/Helper/MultilingualHelper.php') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/src/Helper/MultilingualHelper.php');
+    $formSource = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/forms/pagesection.xml') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/forms/pagesection.xml');
+    $answerLayout = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/layouts/pagesection/trial.php') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/layouts/pagesection/trial.php');
+    $languageField = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/src/Field/SectiontriallanguageField.php') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/src/Field/SectiontriallanguageField.php');
+    is_same('[ST10] ★ the task reads the language beside the visitor, the section and the page in it; the answer names it', [
+        str_contains($trialTask, "\$language = SectionTrial::language(posted: (string) (\$posted['trial_language'] ?? ''));"),
+        str_contains($trialTask, 'SectionTrial::sectionOf(data: $data, language: $language)'),
+        str_contains($trialTask, 'visitorName: $visitorName, language: $language)'),
+        (bool) preg_match('/name="trial_visitor".*<\/field>\s*<field name="trial_language" type="sectiontriallanguage" filter="unset"/s', $formSource),
+        str_contains($answerLayout, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', \$esc(\$displayData['product']), \$esc(\$displayData['visitor']), \$esc(\$displayData['language']))"),
+    ], [true, true, true, true, true]);
+    is_same('[ST10] the storefront\'s reading pinned while the page is stood, the Options then deciding; a shop of one language is not asked', [
+        (bool) preg_match('/function contentTextFallsBack\(\): bool\s*\{\s*if \(self::\$storefrontReading\) \{\s*return self::optionShowsDefault\(\);/', $helperSource),
+        str_contains($languageField, '$this->hidden = \count(MultilingualHelper::publishedLanguages()) < 2;'),
+        str_contains($languageField, "SectionTrial::language(posted: '')"),
+    ], [true, true, true]);
 
     // The suite's site is taken away: only the files it wrote.
     foreach ([$child . 'default.php', $child . 'default_buy.php', $parent . 'default.php', $parent . 'default_extra.php', $parent . 'compact.php', $parent . 'compact_side.php'] as $file) {
@@ -469,6 +546,12 @@ namespace Alfa\Component\Alfa\Administrator\Helper {
         public static function buildLangFieldKey(string $field, string $tag): string
         {
             return $field . '_' . $tag;
+        }
+
+        /** A language named: English, Greek. */
+        public static function languageName(string $langCode): string
+        {
+            return ['en_gb' => 'English', 'el_gr' => 'Greek'][$langCode] ?? $langCode;
         }
 
         public static function addMultilingualJoinToQuery(mixed $query, string $mainAlias, string $mainPrimaryColumn, string $langTableBase, string $langPrimaryColumn, array $fields): void

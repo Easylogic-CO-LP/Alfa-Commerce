@@ -9,14 +9,15 @@
 
 /**
  * The answer of a page section's Try on a product (the task pagesection.trial, SectionTrial): whether the product's
- * page shows the section to the visitor, every reason it does not, the section as it stands there (its title and its
+ * page, in the language tried, shows the section to the visitor, every reason it does not, the section as it stands there (its title and its
  * body as the page draws the shop's variables), each method its text names with whether the page shows it and why
  * not, and what the administrator does not draw.
  * Overridable as html/layouts/com_alfa/pagesection/trial.php.
  *
- * @var array{product: string, visitor: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>} $displayData
+ * @var array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>} $displayData
  *      product  The product's name.
  *      visitor  The visitor: Not logged in, or the user group's name.
+ *      language The language tried, named for the administrator (Αγγλικά (English) on a Greek screen).
  *      opened   Whether the visitor can open the product's page at all.
  *      shown    Whether the page shows the section to him.
  *      reasons  Why not, each in a sentence; empty when it is shown.
@@ -31,7 +32,7 @@
 use Joomla\CMS\Language\Text;
 
 $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-$who = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', $esc($displayData['product']), $esc($displayData['visitor']));
+$who = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', $esc($displayData['product']), $esc($displayData['visitor']), $esc($displayData['language']));
 ?>
 <div class="alert <?php echo $displayData['shown'] ? 'alert-success' : 'alert-warning'; ?> small mb-2">
     <p class="mb-1"><strong><?php echo Text::_(match (true) {

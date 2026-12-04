@@ -48,6 +48,12 @@ use RuntimeException;
  * ({@see ProductMethods::of()}); one that is not is not published, its plugin is off, it is not set to show on the
  * product page, or the one judge of the method lists refuses it ({@see AlfaHelper::methodRefusals()}), each reason named.
  *
+ * The page is tried in one of the site's languages, chosen beside the visitor ({@see self::language()}: the
+ * administrator's own when it is one of them), its texts weighed as the storefront weighs them: the section's title in
+ * that language, else in the default one; its body in that language, else in the default one only where the Options
+ * show the default language for a missing translation ({@see MultilingualHelper::readAsStorefront()}). The answer names
+ * the language, and a section left without text in it is said to be so, never blamed on its variables.
+ *
  * The administrator draws the shop's own codes only: Joomla's plugin tags ({loadmodule} and the like) and an
  * extension's codes are drawn on the site, and the answer says so when the text holds them.
  *
@@ -56,21 +62,56 @@ use RuntimeException;
 final class SectionTrial
 {
     /**
+     * How many customers or user groups a refusal names before it says how many more.
+     *
+     * @since  2.3.0
+     */
+    private const FEW = 3;
+
+    /**
+     * The language a trial is asked in, lower-snake: the one posted when it is one of the site's published content
+     * languages, else the administrator's own when it is one, else the shop's default language. What the language
+     * box beside the visitor starts on (posted '').
+     *
+     *   posted en-GB, the site in el-GR and en-GB       -> en_gb
+     *   nothing posted, the administrator in el-GR      -> el_gr
+     *   posted fr-FR, not a language of the site        -> the administrator's, else the default
+     *
+     * @param string $posted The language posted, Joomla's form (en-GB); '' for none.
+     *
+     * @since  2.3.0
+     */
+    public static function language(string $posted): string
+    {
+        $published = array_values(MultilingualHelper::publishedLanguages());
+
+        foreach ([$posted, Factory::getApplication()->getLanguage()->getTag()] as $tag) {
+            $tag = trim($tag);
+
+            if ($tag !== '' && \in_array(MultilingualHelper::normaliseTag(tag: $tag), $published, true)) {
+                return MultilingualHelper::normaliseTag(tag: $tag);
+            }
+        }
+
+        return MultilingualHelper::getDefaultLanguageTag();
+    }
+
+    /**
      * The section as the trial reads it from its form's data, filtered as a save filters it (dates in UTC): its number
-     * (0 while new), its title and body in the shop's default language, its placement, state, access level, dates and
-     * categories.
+     * (0 while new), its title and body in the language tried and in the shop's default language, its placement,
+     * state, access level, dates and categories.
      *
      * @param array $data The form's data, filtered, with the texts per language (title_<language>, body_<language>).
+     * @param string $language The language tried, lower-snake ({@see self::language()}).
      *
      * @return array{id: int, placement: string, state: int, access: int, publish_up: ?string, publish_down: ?string, with_subcategories: bool, categories: list<int>, excluded: list<int>, title: string, body: string, default_title: string, default_body: string}
      *
      * @since  2.3.0
      */
-    public static function sectionOf(array $data): array
+    public static function sectionOf(array $data, string $language): array
     {
-        $tag = MultilingualHelper::getDefaultLanguageTag();
-        $title = (string) ($data[MultilingualHelper::buildLangFieldKey('title', $tag)] ?? '');
-        $body = (string) ($data[MultilingualHelper::buildLangFieldKey('body', $tag)] ?? '');
+        $default = MultilingualHelper::getDefaultLanguageTag();
+        $text = static fn (string $field, string $tag): string => (string) ($data[MultilingualHelper::buildLangFieldKey($field, $tag)] ?? '');
         $ids = static fn (mixed $values): array => array_values(array_unique(array_filter(array_map('intval', (array) $values), static fn (int $id): bool => $id > 0)));
         $moment = static function (mixed $value): ?string {
             $value = trim((string) $value);
@@ -89,33 +130,36 @@ final class SectionTrial
             'with_subcategories' => (string) ($data['with_subcategories'] ?? '1') !== '0',
             'categories' => $ids($data['categories'] ?? []),
             'excluded' => $ids($data['excluded_categories'] ?? []),
-            'title' => $title,
-            'body' => $body,
-            'default_title' => $title,
-            'default_body' => $body,
+            'title' => $text('title', $language),
+            'body' => $text('body', $language),
+            'default_title' => $text('title', $default),
+            'default_body' => $text('body', $default),
         ];
     }
 
     /**
-     * The answer: whether the product's page shows the section to the visitor, why not, the section as it stands there
-     * (its title, and its body drawn), its methods, and the notes on what the administrator does not draw.
+     * The answer: whether the product's page in the language tried shows the section to the visitor, why not, the
+     * section as it stands there (its title, and its body drawn), its methods, and the notes on what the administrator
+     * does not draw.
      *
      * @param DatabaseInterface $db The database.
      * @param array $section The section ({@see self::sectionOf()}).
      * @param int $itemId The product.
      * @param User $visitor The visitor ({@see SectionTrialVisitor::of()}).
      * @param string $visitorName The visitor in words: Not logged in, or the group's name.
+     * @param string $language The language tried, lower-snake ({@see self::language()}).
      *
-     * @return array{product: string, visitor: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>}
+     * @return array{product: string, visitor: string, language: string, opened: bool, shown: bool, reasons: list<string>, title: string, body: string, methods: list<array{kind: string, name: string, shown: bool, reasons: list<string>}>, notes: list<string>}
      *
      * @since  2.3.0
      */
-    public static function run(DatabaseInterface $db, array $section, int $itemId, User $visitor, string $visitorName): array
+    public static function run(DatabaseInterface $db, array $section, int $itemId, User $visitor, string $visitorName, string $language): array
     {
         $groups = PriceContext::customerGroups(customer: $visitor);
         $answer = [
             'product' => AdminItemModel::nameForStaff(itemId: $itemId),
             'visitor' => $visitorName,
+            'language' => MultilingualHelper::languageName(langCode: $language),
             'opened' => false,
             'shown' => false,
             'reasons' => [],
@@ -125,10 +169,10 @@ final class SectionTrial
             'notes' => [],
         ];
 
-        $closed = self::productClosed(db: $db, itemId: $itemId, groups: $groups, now: ActiveDateCondition::now());
+        $closed = self::productClosed(db: $db, itemId: $itemId, groups: $groups, visitorName: $visitorName, now: ActiveDateCondition::now());
 
-        if ($closed !== null) {
-            $answer['reasons'][] = $closed;
+        if ($closed !== []) {
+            $answer['reasons'] = $closed;
 
             return $answer;
         }
@@ -140,20 +184,22 @@ final class SectionTrial
         // The page's own words (the methods' headings a section of {ashipping} alone is titled with, the blocks the
         // variables draw) are the storefront's; the administrator's are put back over them, so the answer's words, and
         // a key both catalogues carry, read as the administrator says them.
-        $language = Factory::getApplication()->getLanguage();
-        $language->load('com_alfa', JPATH_SITE);
-        $language->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
+        $words = Factory::getApplication()->getLanguage();
+        $words->load('com_alfa', JPATH_SITE);
+        $words->load('com_alfa', JPATH_ADMINISTRATOR, null, true);
 
-        // The page in the shop's default language, the language of the form's texts the trial reads.
-        MultilingualHelper::setContentLanguage(MultilingualHelper::getDefaultLanguageTag());
+        // The page in the language tried, its content texts weighed as the storefront weighs them.
+        MultilingualHelper::setContentLanguage($language);
+        $storefront = MultilingualHelper::readAsStorefront(true);
 
         try {
             $item = self::item(itemId: $itemId, visitor: $visitor);
             PageProduct::set($item);
 
-            $answer = self::judge(db: $db, section: $section, item: $item, visitor: $visitor, groups: $groups, answer: $answer);
+            $answer = self::judge(db: $db, section: $section, item: $item, visitor: $visitor, groups: $groups, language: $language, answer: $answer);
         } finally {
             PageProduct::set($pageProduct);
+            MultilingualHelper::readAsStorefront($storefront);
             MultilingualHelper::setContentLanguage($override);
         }
 
@@ -161,19 +207,22 @@ final class SectionTrial
     }
 
     /**
-     * Why the visitor cannot open the product's page at all, as the storefront's product model refuses it; null when he
-     * can: the product does not exist, is not published, its dates do not hold the moment, its access lists (its
-     * own, else its main category's) do not admit him ({@see CatalogAccessPolicy::canSeeItem()}), or none of its
-     * categories opens to him while the Options hide such products (Products of an unpublished category).
+     * Why the visitor cannot open the product's page at all, as the storefront's product model refuses it; empty when
+     * he can: the product does not exist, is not published, its dates do not hold the moment, its access lists (its
+     * own, else its main category's) do not admit him ({@see self::audienceRefusals()}), or none of its categories
+     * opens to him while the Options hide such products (Products of an unpublished category).
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
      * @param list<int> $groups The visitor's user groups.
+     * @param string $visitorName The visitor in words.
      * @param string $now The moment, UTC.
+     *
+     * @return list<string>
      *
      * @since  2.3.0
      */
-    private static function productClosed(DatabaseInterface $db, int $itemId, array $groups, string $now): ?string
+    private static function productClosed(DatabaseInterface $db, int $itemId, array $groups, string $visitorName, string $now): array
     {
         $row = $db->setQuery(
             $db->getQuery(true)
@@ -184,21 +233,96 @@ final class SectionTrial
         )->loadObject();
 
         if ($row === null) {
-            return Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_MISSING', $itemId);
+            return [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_MISSING', $itemId)];
         }
 
         $start = self::moment($row->publish_up);
         $end = self::moment($row->publish_down);
-        $policy = new CatalogAccessPolicy(userId: 0, groups: $groups, db: $db);
-
-        return match (true) {
+        $closed = match (true) {
             (int) $row->state !== 1 => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_UNPUBLISHED'),
             $start !== null && $start > $now => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_NOT_STARTED', self::date($start)),
             $end !== null && $end < $now => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_ENDED', self::date($end)),
-            !$policy->canSeeItem($itemId, CatalogAccessPolicy::CATEGORIES_NOT_ASKED) => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_RESTRICTED'),
-            !$policy->canSeeItem($itemId) => Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_CATEGORIES_HIDDEN'),
             default => null,
         };
+
+        if ($closed !== null) {
+            return [$closed];
+        }
+
+        $policy = new CatalogAccessPolicy(userId: 0, groups: $groups, db: $db);
+        $refused = self::audienceRefusals(db: $db, audience: $policy->itemAudience($itemId), visitorName: $visitorName);
+
+        if ($refused !== []) {
+            return $refused;
+        }
+
+        return $policy->canSeeItem($itemId) ? [] : [Text::_('COM_ALFA_PAGESECTION_TRIAL_PRODUCT_CATEGORIES_HIDDEN')];
+    }
+
+    /**
+     * Why the product's access lists turn the visitor away, as the catalogue's rule decides it for him
+     * ({@see CatalogAccessPolicy::itemAudience()}, the conditions its queries ask): for each list that does not admit
+     * him, whose list it is (the product's own, or its main category's, by name) and whom it holds (the user groups by
+     * title, the customers by name, a few, then how many more). Empty when both admit him.
+     *
+     *   own user groups Super Users, tried as Not logged in
+     *     -> The product has its own user groups: Super Users. The visitor Not logged in is in none of them.
+     *   no lists of its own, its main category Wholesale for six customers, tried as Registered
+     *     -> The product follows the customers of its main category, Wholesale: Anna, Maria, Nikos and 3 more. The
+     *        visitor Registered is not one of them.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param array{category: int, users: array{from: string, ids: list<int>, admits: bool}, groups: array{from: string, ids: list<int>, admits: bool}}|null $audience
+     *        The product's audience for the visitor; null for a product that does not exist.
+     * @param string $visitorName The visitor in words.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function audienceRefusals(DatabaseInterface $db, ?array $audience, string $visitorName): array
+    {
+        $reasons = [];
+
+        foreach (['groups' => ['#__usergroups', 'title'], 'users' => ['#__users', 'name']] as $dimension => [$table, $column]) {
+            $list = $audience[$dimension] ?? null;
+
+            if ($list === null || $list['admits'] || $list['from'] === 'none') {
+                continue;
+            }
+
+            $names = self::few(names: self::names(db: $db, table: $table, key: 'id', column: $column, ids: $list['ids']), ids: $list['ids']);
+            $category = (int) $audience['category'];
+            $categoryName = $list['from'] === 'category' ? self::list(CategoryPickerPolicy::names([$category]), [$category]) : '';
+
+            $reasons[] = match ($dimension . ' ' . $list['from']) {
+                'groups category' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS', $categoryName, $names, $visitorName),
+                'users category' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_USERS', $categoryName, $names, $visitorName),
+                'groups item' => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS', $names, $visitorName),
+                default => Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_USERS', $names, $visitorName),
+            };
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * Rows named for a sentence, in the order of their names: a few, then how many more (Anna, Maria, Nikos and 3
+     * more); a row with no name by its number.
+     *
+     * @param array<int, string> $names The names by number.
+     * @param list<int> $ids The numbers.
+     *
+     * @since  2.3.0
+     */
+    private static function few(array $names, array $ids): string
+    {
+        $named = array_map(static fn (int $id): string => ($names[$id] ?? '') !== '' ? $names[$id] : '#' . $id, $ids);
+        sort($named, SORT_NATURAL | SORT_FLAG_CASE);
+        $shown = implode(', ', \array_slice($named, 0, self::FEW));
+        $more = \count($named) - self::FEW;
+
+        return $more > 0 ? Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_MORE', $shown, $more) : $shown;
     }
 
     /**
@@ -235,13 +359,14 @@ final class SectionTrial
      * @param object $item The product as the page read it.
      * @param User $visitor The visitor.
      * @param list<int> $groups The visitor's user groups.
+     * @param string $language The language tried, lower-snake.
      * @param array $answer The answer so far.
      *
      * @return array The answer.
      *
      * @since  2.3.0
      */
-    private static function judge(DatabaseInterface $db, array $section, object $item, User $visitor, array $groups, array $answer): array
+    private static function judge(DatabaseInterface $db, array $section, object $item, User $visitor, array $groups, string $language, array $answer): array
     {
         $now = ActiveDateCondition::now();
         $reasons = [];
@@ -284,11 +409,14 @@ final class SectionTrial
 
         $body = $standing['raw'] === '' ? '' : TextVariables::prepare(text: $standing['raw'], context: TextVariables::PRODUCT_CONTEXT);
 
-        if ($standing['title'] === '') {
-            $reasons[] = Text::_('COM_ALFA_PAGESECTION_TRIAL_NO_TITLE');
-        } elseif (!PageSections::shows(title: $standing['title'], body: $body)) {
-            $reasons[] = Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY');
-        }
+        $reasons = [...$reasons, ...self::textReasons(
+            language: $language,
+            title: $standing['title'],
+            hasText: $standing['raw'] !== '',
+            shows: PageSections::shows(title: $standing['title'], body: $body),
+            fallsBack: MultilingualHelper::contentTextFallsBack(),
+            defaultHasText: ItemSections::hasContent([$section['default_body']]),
+        )];
 
         $reasons = [...$reasons, ...SectionTemplateCheck::lines(gaps: SectionTemplateCheck::gaps(placements: [PageSectionPlacement::of($section['placement'])]))];
 
@@ -307,6 +435,59 @@ final class SectionTrial
         }
 
         return $answer;
+    }
+
+    /**
+     * Why the page leaves the section out for its texts, in the language tried, the texts weighed as the storefront
+     * weighs them ({@see PageSections::section()}); empty when they show. In this order:
+     *
+     *   no text in that language (nor in the default one, where the Options show it for a missing translation)
+     *     -> It has no text in English, so the page leaves it out.
+     *        (and, the default language's text not standing in for it as the Options say: Its text in Greek does not
+     *        stand in for it, as the Options say for a missing translation: Leave it empty.)
+     *   no title, in that language nor in the default one, and a text that is not one variable alone
+     *     -> It has no title in English nor in the shop's default language, Greek, ...
+     *   a text whose variables show nothing on this product
+     *     -> Its text shows nothing on this product: each variable in it has nothing to show here, ...
+     *
+     * @param string $language The language tried, lower-snake.
+     * @param string $title The title the page names it with.
+     * @param bool $hasText Whether a text stands for it in that language, as the storefront weighs them.
+     * @param bool $shows Whether its text, drawn, shows something ({@see PageSections::shows()}).
+     * @param bool $fallsBack Whether the default language's text stands in for a missing translation.
+     * @param bool $defaultHasText Whether the section has a text in the default language.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function textReasons(string $language, string $title, bool $hasText, bool $shows, bool $fallsBack, bool $defaultHasText): array
+    {
+        $default = MultilingualHelper::getDefaultLanguageTag();
+        $named = MultilingualHelper::languageName(langCode: $language);
+        $other = $language !== $default;
+
+        if (!$hasText) {
+            if ($other && $fallsBack) {
+                return [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_EITHER', $named, MultilingualHelper::languageName(langCode: $default))];
+            }
+
+            $reasons = [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT', $named)];
+
+            if ($other && $defaultHasText) {
+                $reasons[] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_OPTION', MultilingualHelper::languageName(langCode: $default), Text::_('COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY'));
+            }
+
+            return $reasons;
+        }
+
+        if ($title === '') {
+            return [$other
+                ? Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TITLE_EITHER', $named, MultilingualHelper::languageName(langCode: $default))
+                : Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TITLE', $named)];
+        }
+
+        return $shows ? [] : [Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY')];
     }
 
     /**

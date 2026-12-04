@@ -172,6 +172,14 @@ class MultilingualHelper
     private static ?string $contentLanguageOverride = null;
 
     /**
+     * Whether this request reads the content texts as the storefront does though it is not the storefront's: set while
+     * a page section's Try on a product stands the product's page ({@see self::readAsStorefront()}).
+     *
+     * @since  2.3.0
+     */
+    private static bool $storefrontReading = false;
+
+    /**
      * Every table of the database, read once per request ({@see self::fetchTableList()}) and kept
      * current with the language tables this class creates ({@see self::createLangTable()}): a fill
      * that follows the language sync in the same request sees the tables the sync made. null until read.
@@ -1192,6 +1200,41 @@ class MultilingualHelper
     }
 
     /**
+     * A content language named for the administrator: in the words of his own language where PHP's intl extension
+     * knows them, with its own name after it in brackets when that differs, else its own name alone
+     * ({@see self::languageTitle()}). Plain text.
+     *
+     *   English, named on a Greek screen      -> Αγγλικά (English)
+     *   English, named on an English screen   -> English
+     *   Greek, without the intl extension     -> Ελληνικά
+     *
+     * @param string $langCode The language, lower-snake ("en_gb") or Joomla's form ("en-GB").
+     *
+     * @since  2.3.0
+     */
+    public static function languageName(string $langCode): string
+    {
+        $own = self::languageTitle(langCode: $langCode);
+
+        if (!class_exists(\Locale::class)) {
+            return $own;
+        }
+
+        try {
+            $screen = Factory::getApplication()->getLanguage()->getTag();
+        } catch (Throwable) {
+            return $own;
+        }
+
+        $words = trim((string) \Locale::getDisplayLanguage(self::displayTag(tag: self::normaliseTag(tag: $langCode)), $screen));
+
+        // Its own name without a region it may carry in brackets: English (United Kingdom) is named English.
+        $short = trim((string) preg_replace('/\s*\(.*\)\s*$/u', '', $own)) ?: $own;
+
+        return $words === '' || mb_strtolower($words) === mb_strtolower($short) ? $own : $words . ' (' . $short . ')';
+    }
+
+    /**
      * Load all multilingual data for one record, keyed by lower-snake language code.
      *
      * Returns:  [ 'en_gb' => ['name' => '...', 'alias' => '...'], 'el_gr' => [...], ... ]
@@ -1416,6 +1459,10 @@ class MultilingualHelper
      */
     public static function contentTextFallsBack(): bool
     {
+        if (self::$storefrontReading) {
+            return self::optionShowsDefault();
+        }
+
         try {
             if (!Factory::getApplication()->isClient('site')) {
                 return true;
@@ -1425,6 +1472,26 @@ class MultilingualHelper
         }
 
         return self::optionShowsDefault();
+    }
+
+    /**
+     * Read the content texts as the storefront reads them ({@see self::contentTextFallsBack()}: as the Options say for
+     * a missing translation) though the request is the administrator's, or stop. A page section's Try on a product
+     * stands the product's page so: a section with a Greek body only, tried in English on a shop whose Options leave a
+     * missing translation empty, is left out, as the English page leaves it out. Request-scoped, put back by the caller.
+     *
+     * @param bool $storefront Whether to read as the storefront.
+     *
+     * @return bool What it was before, to put back.
+     *
+     * @since  2.3.0
+     */
+    public static function readAsStorefront(bool $storefront): bool
+    {
+        $before = self::$storefrontReading;
+        self::$storefrontReading = $storefront;
+
+        return $before;
     }
 
     /**

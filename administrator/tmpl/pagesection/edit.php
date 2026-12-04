@@ -103,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <p class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL_HELP'); ?></p>
                 <?php echo $this->form->renderField('trial_item'); ?>
                 <?php echo $this->form->renderField('trial_visitor'); ?>
+                <?php echo $this->form->renderField('trial_language'); ?>
                 <?php echo $this->form->getInput('trial'); ?>
             </fieldset>
         </div>

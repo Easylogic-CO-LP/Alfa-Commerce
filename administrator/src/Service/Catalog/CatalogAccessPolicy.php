@@ -261,29 +261,10 @@ final class CatalogAccessPolicy
     public function applyToItems(QueryInterface $query, string $alias = 'a', string $categories = self::CATEGORIES_PUBLISHED): void
     {
         $id = $this->db->quoteName($alias . '.id');
-        $default = $this->db->quoteName($alias . '.id_category_default');
 
-        $query->where($this->dimension(
-            ownKey:     $id,
-            inheritKey: $default,
-            ownTable:   '#__alfa_items_users',
-            ownFk:      'item_id',
-            catTable:   '#__alfa_categories_users',
-            catFk:      'category_id',
-            column:     'user_id',
-            permitted:  $this->userId > 0 ? [$this->userId] : [],
-        ));
-
-        $query->where($this->dimension(
-            ownKey:     $id,
-            inheritKey: $default,
-            ownTable:   '#__alfa_items_usergroups',
-            ownFk:      'item_id',
-            catTable:   '#__alfa_categories_usergroups',
-            catFk:      'category_id',
-            column:     'usergroup_id',
-            permitted:  $this->groups,
-        ));
+        foreach ($this->itemDimensions(alias: $alias) as $condition) {
+            $query->where($condition);
+        }
 
         if ($categories === self::CATEGORIES_NOT_ASKED || !self::categoriesHideProducts()) {
             return;
@@ -298,6 +279,105 @@ final class CatalogAccessPolicy
         if ($condition !== null) {
             $query->where($condition);
         }
+    }
+
+    /**
+     * The two dimensions of the rule for a product, each a condition on `#__alfa_items` under the alias: the users it is
+     * for, then the user groups, each the product's own list where it names anyone, else its default category's
+     * ({@see self::dimension()}). The one place they are built: the queries ask them ({@see self::applyToItems()}), and
+     * {@see self::itemAudience()} reads them for one product.
+     *
+     * @param string $alias The alias `#__alfa_items` is joined under.
+     *
+     * @return array{users: string, groups: string}
+     *
+     * @since  2.3.0
+     */
+    private function itemDimensions(string $alias): array
+    {
+        $id = $this->db->quoteName($alias . '.id');
+        $default = $this->db->quoteName($alias . '.id_category_default');
+
+        return [
+            'users' => $this->dimension(
+                ownKey:     $id,
+                inheritKey: $default,
+                ownTable:   '#__alfa_items_users',
+                ownFk:      'item_id',
+                catTable:   '#__alfa_categories_users',
+                catFk:      'category_id',
+                column:     'user_id',
+                permitted:  $this->userId > 0 ? [$this->userId] : [],
+            ),
+            'groups' => $this->dimension(
+                ownKey:     $id,
+                inheritKey: $default,
+                ownTable:   '#__alfa_items_usergroups',
+                ownFk:      'item_id',
+                catTable:   '#__alfa_categories_usergroups',
+                catFk:      'category_id',
+                column:     'usergroup_id',
+                permitted:  $this->groups,
+            ),
+        ];
+    }
+
+    /**
+     * Who may see one product, as the rule decides it for this visitor, per dimension: the list that holds on it (the
+     * product's own where it names anyone, else its default category's), where that list comes from, and whether it
+     * admits the visitor, read with the very conditions the catalogue's queries ask ({@see self::itemDimensions()}).
+     * What a refusal is explained with (a page section's Try on a product), so the words never tell another rule than
+     * the one applied. The categories' states are not asked here ({@see self::canSeeItem()} asks them).
+     *
+     *   own user groups Super Users, a guest     -> groups: item, [8], admits no; users: none, [], admits yes
+     *   no lists of its own, its default
+     *   category Wholesale for the group Trade   -> groups: category, [Trade], admits as the visitor holds Trade
+     *
+     * @param int $itemId The product.
+     *
+     * @return array{category: int, users: array{from: string, ids: list<int>, admits: bool}, groups: array{from: string, ids: list<int>, admits: bool}}|null
+     *         from is item, category or none; category is the default category, 0 for none. Null for a product that
+     *         does not exist.
+     *
+     * @since  2.3.0
+     */
+    public function itemAudience(int $itemId): ?array
+    {
+        if ($itemId <= 0) {
+            return null;
+        }
+
+        $dimensions = $this->itemDimensions(alias: 'a');
+        $row = $this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select([
+                    $this->db->quoteName('a.id_category_default', 'category'),
+                    $dimensions['users'] . ' AS ' . $this->db->quoteName('users'),
+                    $dimensions['groups'] . ' AS ' . $this->db->quoteName('groups'),
+                ])
+                ->from($this->db->quoteName('#__alfa_items', 'a'))
+                ->where($this->db->quoteName('a.id') . ' = ' . $itemId),
+            0,
+            1,
+        )->loadObject();
+
+        if ($row === null) {
+            return null;
+        }
+
+        $category = (int) $row->category;
+        $own = $this->audienceOf(id: $itemId, usersTable: '#__alfa_items_users', groupsTable: '#__alfa_items_usergroups', foreignKey: 'item_id');
+        $inherited = $this->audienceOfCategory($category);
+        $audience = ['category' => $category];
+
+        foreach (['users', 'groups'] as $dimension) {
+            $from = $own[$dimension] !== [] ? 'item' : ($inherited[$dimension] !== [] ? 'category' : 'none');
+            $ids = $from === 'item' ? $own[$dimension] : ($from === 'category' ? $inherited[$dimension] : []);
+            sort($ids);
+            $audience[$dimension] = ['from' => $from, 'ids' => array_values(array_unique($ids)), 'admits' => (bool) $row->{$dimension}];
+        }
+
+        return $audience;
     }
 
     /**
