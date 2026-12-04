@@ -80,7 +80,8 @@
     </field>
 
     <!-- Sale-tag badge: the discount's name rendered in a surface slot, on the catalogue card and on the product page,
-         each its own slot; Not shown (empty, the default) draws no badge there. -->
+         each its own slot; Not shown automatically (empty, the default) draws no badge there, and the discount stays
+         in the product's price ($this->item->price->getDiscounts()->getApplied()) for an override. -->
     <field
             name="tag_list_slot"
             type="labelslot"

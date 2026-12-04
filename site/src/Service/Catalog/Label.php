@@ -17,7 +17,8 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 
 /**
  * One label a product shows: a short text in a badge, with its colours, an extra class for the template, where it
- * shows on a catalogue card and on the product page (no slot: not shown there), and its corner of the image. Four kinds
+ * shows on a catalogue card and on the product page (no slot: Not shown automatically there, drawn nowhere by itself
+ * and kept in the product's labels for a template override, {@see Labels::carried()}), and its corner of the image. Four kinds
  * wear the same badge (the item.label layout): a discount's sale tag, the automatic New label, one of the shop's
  * predefined labels (the Labels screen, Product data > Labels) and a product's own label. {@see Labels} decides which
  * labels a product shows.
@@ -62,8 +63,8 @@ final readonly class Label
      * @param string $bg The background colour (CSS); '' = the storefront's token.
      * @param string $color The text colour (CSS); '' = the storefront's token.
      * @param string $class Extra CSS class(es) on the badge; '' = none.
-     * @param string $listSlot The card's slot (an ItemListSurface value); '' = not shown on cards.
-     * @param string $itemSlot The page's slot (an ItemSurface value); '' = not shown on the product page.
+     * @param string $listSlot The card's slot (an ItemListSurface value); '' = not shown automatically on cards.
+     * @param string $itemSlot The page's slot (an ItemSurface value); '' = not shown automatically on the product page.
      * @param LabelCorner $corner Its corner of the image, when its slot is the image.
      *
      * @since  2.3.0
@@ -113,7 +114,8 @@ final readonly class Label
     }
 
     /**
-     * Whether the label shows in a context: it has a text and a slot there.
+     * Whether the label is drawn by itself in a context: it has a text and a slot there. One that is not is Not shown
+     * automatically there: still among the product's labels ($this->item->labels), for a template override to print.
      *
      * @param bool $isListing True for a catalogue card, false for the product page.
      *

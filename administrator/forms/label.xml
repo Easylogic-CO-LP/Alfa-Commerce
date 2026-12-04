@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One of the shop's labels (the Labels screen, LabelModel): its name per language in the language tables, its look,
-     where it shows on a card and on the product page (Not shown: no slot there), its corner of the image (offered while
+     where it shows on a card and on the product page (Not shown automatically: no slot there, drawn nowhere by itself
+     and kept in $this->item->labels for an override), its corner of the image (offered while
      it sits in the image on a card or on the page), whether the storefront filters offer it, and when it is published.
      A product ticks it on its Labels tab. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">

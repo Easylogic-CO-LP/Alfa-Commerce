@@ -49,6 +49,10 @@
  *         the operator's date order): an own label's period with Z or an offset is that moment, one without is read
  *         in the API user's time zone, as the product's own publish_up is; run as the API application, no row
  *         written.
+ *   [LB13] ★ a label Not shown automatically, through the storefront models: on the product page (the site's item model)
+ *         Bestseller, which the shop does not show on pages, is in $item->labels with its name and says it is not drawn
+ *         by itself, and stands on no slot of the page; on a card of the listing (the site's items model, its slots
+ *         drawn), the own label off the cards likewise, the labels shown there on their slots.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -592,7 +596,44 @@ try {
         $filtered['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
     }
 
-    $result = ['shop' => $shopLabels, 'stored' => $stored, 'newColumn' => $newColumn, 'form' => $formValues, 'shown' => $shown, 'many' => $many, 'placed' => $placed, 'restShown' => $restShown, 'restReset' => $restReset, 'dated' => $dated, 'noDays' => $noDays,
+    // [LB13] A label Not shown automatically, through the storefront models: the product page of the product with
+    // Bestseller ticked, which the label does not show on pages, and the card of the product whose own label Begun is
+    // off the cards, with its slots drawn as the listing draws them.
+    $notShown = ['error' => null];
+
+    try {
+        Labels::forget();
+        $carriedOf = static fn (object $item, bool $isListing): array => array_map(
+            static fn (Label $label): array => [$label->key, $label->name, $label->shownOn($isListing)],
+            array_values(array_filter((array) ($item->labels ?? []), static fn (mixed $label): bool => $label instanceof Label)),
+        );
+        $onSlots = static function (object $item): array {
+            $onSlot = [];
+
+            foreach ($item->surfaces ?? [] as $descriptors) {
+                foreach ((array) $descriptors as $descriptor) {
+                    foreach ((array) ($descriptor['layoutData']['labels'] ?? []) as $label) {
+                        // A discount of the shop's own may wear its sale tag on the page: not this run's.
+                        if ($label instanceof Label && $label->kind !== Label::KIND_SALE) {
+                            $onSlot[] = $label->key;
+                        }
+                    }
+                }
+            }
+
+            sort($onSlot);
+
+            return $onSlot;
+        };
+        $page = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($pHot);
+        $card = ($listed(['filter.id' => [$pMany], 'plugin.layouts' => true])->getItems() ?: [null])[0];
+        $notShown['page'] = \is_object($page) ? ['labels' => $carriedOf($page, false), 'slots' => $onSlots($page)] : null;
+        $notShown['card'] = \is_object($card) ? ['labels' => $carriedOf($card, true), 'slots' => $onSlots($card)] : null;
+    } catch (\Throwable $e) {
+        $notShown['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+    }
+
+    $result = ['notShown' => $notShown, 'shop' => $shopLabels, 'stored' => $stored, 'newColumn' => $newColumn, 'form' => $formValues, 'shown' => $shown, 'many' => $many, 'placed' => $placed, 'restShown' => $restShown, 'restReset' => $restReset, 'dated' => $dated, 'noDays' => $noDays,
         'noDaysChoices' => $noDaysChoices, 'later' => $later, 'image' => $image, 'page' => $pageSlots, 'placedSlots' => $placedSlots, 'three' => $three,
         'queries' => $labelQueries, 'batched' => $batched, 'chips' => $chips, 'chipQueries' => $chipQueries, 'filtered' => $filtered,
         'ids' => ['bf' => $lBf, 'hot' => $lHot, 'soon' => $lSoon, 'ticked' => $pTicked, 'over' => $pOver, 'later' => $pLater, 'phot' => $pHot,
@@ -709,6 +750,19 @@ if (isset($result['error'])) {
         sort($keptNew);
         check('[LB8] ★ it counts a product as its New choice says: the one always new is kept though made sixty days ago, the two never new are dropped though made today', $chose, $keptNew);
         check('[LB8] ★ with no days it keeps the product always new alone', $result['filtered']['choseNoDays'], [$result['ids']['always']]);
+    }
+}
+
+echo "\na label not shown automatically\n";
+
+if (isset($result['notShown'])) {
+    if ($result['notShown']['error'] !== null) {
+        check('[LB13] ★ the storefront models run in this process', $result['notShown']['error'], null);
+    } else {
+        check('[LB13] ★ the product page: Bestseller, Not shown automatically on pages, is in $item->labels and says it is not drawn by itself; only the New label stands on a slot',
+            $result['notShown']['page'], ['labels' => [['new', 'Fresh', true], [(string) $result['ids']['hot'], 'LB disposable hot ' . $run, false]], 'slots' => ['new']]);
+        check('[LB13] ★ a card: the own label Begun, off the cards, is in $item->labels and says it is not drawn by itself; only Always stands on a slot',
+            $result['notShown']['card'], ['labels' => [['custom-1', 'Always', true], ['custom-3', 'Begun', false]], 'slots' => ['custom-1']]);
     }
 }
 

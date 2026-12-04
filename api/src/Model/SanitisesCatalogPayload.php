@@ -76,11 +76,11 @@ trait SanitisesCatalogPayload
      * method credentials.
      *
      * @param object $item Item assembled by a site model, modified in place.
-     *
+     * @param bool $isListing True for an item of the catalogue list (a card), false for the product's own resource.
      *
      * @since  2.0.0
      */
-    protected function sanitiseCatalogItem(object $item): void
+    protected function sanitiseCatalogItem(object $item, bool $isListing): void
     {
         // The scale an option's money delta is stated at: the priced result's currency, read before it is converted.
         $scale = ($item->price ?? null) instanceof PriceResult || ($item->price ?? null) instanceof Money
@@ -112,9 +112,10 @@ trait SanitisesCatalogPayload
             ));
         }
 
-        // The labels the storefront shows on the product in this context (Labels): key, name and corner each. A
-        // discount's sale tag is the discount's, stated in the price's breakdown with its tag fields.
-        $item->labels = Labels::forWire(labels: \is_array($item->labels ?? null) ? $item->labels : []);
+        // The labels the storefront shows on the product in this context (Labels): key, name and corner each; one Not
+        // shown automatically there is not stated. A discount's sale tag is the discount's, stated in the price's
+        // breakdown with its tag fields.
+        $item->labels = Labels::forWire(labels: \is_array($item->labels ?? null) ? $item->labels : [], isListing: $isListing);
 
         // The resolver's verdict, flattened to plain scalars/arrays.
         if (isset($item->variant) && \is_object($item->variant)) {
