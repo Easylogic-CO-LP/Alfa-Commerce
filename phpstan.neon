@@ -33,6 +33,7 @@ parameters:
     # which docblock and why.
     stubFiles:
         - .github/phpstan-stubs/JsonapiDocument.stub
+        - .github/phpstan-stubs/Uri.stub
 
     # JDEBUG is the site's Debug System option: Joomla defines it from configuration.php when it boots. The bootstrap
     # defines it only so the code loads; its 0 is not the value the code runs with.

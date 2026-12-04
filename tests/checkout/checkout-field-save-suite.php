@@ -24,14 +24,20 @@
  *   [FS6] ★ inside a transaction already open, a save that would change a column is refused, 409, and nothing changes.
  *   [FS7] ★ over the REST API a PATCH of another type is answered with the model's refusal, its status 409 and its
  *         sentence, not core's 400.
+ *   [FS8] ★ a new field whose column type is not one a checkout field can have: refused with the sentence, 409, no
+ *         row and no column (it threw, and the edit screen showed an error page).
+ *   [FS9] ★ a rename keeps the column's type, collation and comment, read from the column as it stands (it kept only
+ *         the type).
+ *   [FS10] ★ a place field's column gets its key in the table the model works on, the stand-in here; the shop's
+ *         customers' details keep the keys they had (the keys were made on the shop's table whatever the model's).
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables).
  *
  * Fixtures: the run's own checkout fields, saved through the edit screen's path (the form, its validation, the
  * model's save), and a stand-in for the customers' details (#__alfa_user_info_fs<run>: an id per address, and the
  * run's columns) that the model is pointed at. A schema change commits by itself, so the run holds no transaction:
- * every fixture is removed at the end, whatever failed. A save that makes a column then keys the shop's place
- * columns that have no key, as the installation does. Both connections wait for a table at most 30 seconds, so a save
+ * every fixture is removed at the end, whatever failed. A save that makes a column keys the place columns of the
+ * stand-in only. Both connections wait for a table at most 30 seconds, so a save
  * that waits longer fails here instead of holding the run. FS1 and FS3 each wait SchemaChange::LOCK_WAIT seconds.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/checkout-field-save-suite.php
@@ -56,10 +62,13 @@ $_SERVER['REQUEST_METHOD'] = 'POST';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SchemaChange;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\FormfieldModel;
+use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -395,6 +404,68 @@ try {
         [$answer, $held($id, [$renamed])],
         [[RefusedException::class, 409, Text::sprintf('COM_ALFA_FORMFIELD_TYPE_LOCKED', $renamed)], $kept],
     );
+
+    // ── FS8 a column type that is not one ───────────────────────────────────
+    echo "FS8 a column type a checkout field cannot have\n";
+    $badType = 'fs' . $run . '_e';
+    $refused = $formSave($fieldData($badType, 'FS bad type ' . $run, 0, 'text', 'varchar(255) DEFAULT 1'));
+    check(
+        '[FS8] ★ refused with the sentence, 409; no row, no column',
+        [$refused['saved'], $refused['error'], $refused['status'], $held(0, [$badType])['rows_by_name'], $held(0, [$badType])['columns']],
+        [false, Text::_('COM_ALFA_FORMFIELD_SQL_TYPE_REFUSED'), 409, 0, []],
+    );
+
+    // ── FS9 a rename keeps the column's definition ──────────────────────────
+    echo "FS9 a rename keeps the column's type, collation and comment\n";
+    $before9 = 'fs' . $run . '_c';
+    $after9 = 'fs' . $run . '_d';
+    $made9 = $formSave($fieldData($before9, 'FS kept ' . $run));
+    $definitionOf = static function (string $column) use ($oracle, $scratch): array {
+        $row = $oracle->setQuery('SHOW FULL COLUMNS FROM ' . $oracle->quoteName($scratch) . ' LIKE ' . $oracle->quote($column))->loadAssoc();
+
+        return $row === null ? [] : [(string) $row['Type'], (string) $row['Collation'], (string) $row['Null'], (string) $row['Comment']];
+    };
+
+    if (!$made9['saved']) {
+        check('[FS9] fixture: the field to rename is saved', $made9['error'], '');
+    } else {
+        $db->setQuery(
+            'ALTER TABLE ' . $db->quoteName($scratch) . ' MODIFY ' . $db->quoteName($before9)
+            . " varchar(191) COLLATE utf8mb4_bin NULL COMMENT 'kept by a rename'",
+        )->execute();
+        $renamed9 = $formSave($fieldData($after9, 'FS kept ' . $run, (int) $made9['id']));
+        check(
+            '[FS9] ★ the renamed column is varchar(191), utf8mb4_bin, NULL, its comment kept; the old name gone',
+            [$renamed9['saved'], $renamed9['error'], $definitionOf($after9), $definitionOf($before9)],
+            [true, '', ['varchar(191)', 'utf8mb4_bin', 'YES', 'kept by a rename'], []],
+        );
+    }
+
+    // ── FS10 a place field's key ────────────────────────────────────────────
+    echo "FS10 a place field's column is keyed in the table the model works on\n";
+    $placeTypes = array_map(static fn ($plugin): string => (string) $plugin->element, AlfaPluginHelper::get()->available(AlfaHelper::pluginGroup(type: 'formfields')));
+
+    if (!\in_array(FieldsHelper::PLACE_FIELD_TYPE, $placeTypes, true)) {
+        skip('[FS10] the place field type (' . FieldsHelper::PLACE_FIELD_TYPE . ') is not an enabled checkout field type on this shop');
+    } else {
+        $keysOf = static function (string $table) use ($oracle): array {
+            $keys = array_map(
+                static fn (array $key): string => $key['Key_name'] . '(' . $key['Seq_in_index'] . ':' . $key['Column_name'] . ')',
+                $oracle->setQuery('SHOW KEYS FROM ' . $oracle->quoteName($table))->loadAssocList() ?: [],
+            );
+            sort($keys);
+
+            return $keys;
+        };
+        $shopKeys = $keysOf('#__alfa_user_info');
+        $place = 'fs' . $run . '_place';
+        $placed = $formSave($fieldData($place, 'FS place ' . $run, 0, FieldsHelper::PLACE_FIELD_TYPE, 'int(11)'));
+        check(
+            '[FS10] ★ saved; its column is keyed in the stand-in (idx_ and its name), the shop\'s customers\' details keep their keys',
+            [$placed['saved'], $placed['error'], \in_array('idx_' . $place . '(1:' . $place . ')', $keysOf($scratch), true), $keysOf('#__alfa_user_info') === $shopKeys],
+            [true, '', true, true],
+        );
+    }
 } catch (Throwable $e) {
     $fail++;
     echo '  FAIL stopped: ' . $e::class . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ")\n";

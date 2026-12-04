@@ -518,12 +518,10 @@ trait HasApiGuards
         } catch (Save $refused) {
             // A model that refused with a RefusedException said the status too (409 when the shop's data stands in the
             // way): execute() answers it, with its sentence and pointer, instead of core's 400.
-            foreach (array_reverse($this->alfaModelsOfSave) as $model) {
-                $error = method_exists($model, 'getError') ? $model->getError(null, false) : false;
+            $refusal = $this->refusalOfSave();
 
-                if ($error instanceof RefusedException) {
-                    throw $error;
-                }
+            if ($refusal !== null) {
+                throw $refusal;
             }
 
             $queued = $this->queuedRefusal(told: $told);
@@ -537,6 +535,27 @@ trait HasApiGuards
         } finally {
             $this->alfaModelsOfSave = null;
         }
+    }
+
+    /**
+     * The refusal a model made during this save set as its error, when it set a RefusedException: the last made first,
+     * so the model that refused is read before those that made it. Null when none did.
+     *
+     * @return RefusedException|null The refusal, or null.
+     *
+     * @since  2.3.0
+     */
+    private function refusalOfSave(): ?RefusedException
+    {
+        foreach (array_reverse($this->alfaModelsOfSave ?? []) as $model) {
+            $error = method_exists($model, 'getError') ? $model->getError(null, false) : false;
+
+            if ($error instanceof RefusedException) {
+                return $error;
+            }
+        }
+
+        return null;
     }
 
     /**

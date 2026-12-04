@@ -437,7 +437,7 @@ $formfield = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Mo
 $save = (string) strstr((string) strstr($formfield, '    public function save($data)'), '    private function takeColumnChange(): array', true);
 $madeAt = strpos($save, '$change();');
 $committedAt = strpos($save, 'TransactionState::commitLevel(db: $db);', (int) $madeAt);
-$keyedAt = strpos($save, 'AddressPlaces::ensureKeys(db: $keys)', (int) $committedAt);
+$keyedAt = strpos($save, 'AddressPlaces::ensureKeys(db: $keys, table: $this->orderUserInfoTableName)', (int) $committedAt);
 check('[PG9] a checkout field\'s save keys the place columns once the column it made or renamed is committed',
     [$madeAt !== false, $committedAt !== false, $keyedAt !== false], [true, true, true]);
 

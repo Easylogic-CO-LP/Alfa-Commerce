@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FreeName;
 use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -623,6 +624,13 @@ class FormfieldModel extends AlfaAdminModel
 
         $data = $asked;
 
+        // The column's type is written into the column's definition, so it must be one a checkout field can have: a type
+        // that is not one (the form sends the field type's own, a crafted write may send anything) is refused before
+        // anything is written. Checked as Alfa's before-save leaves the data, which may change it.
+        if (!self::isAllowedSqlType((string) ($data['formfieldsparams']['sql_type'] ?? 'text'))) {
+            return $this->refuseSave(code: 'sql_type_refused', sentence: Text::_('COM_ALFA_FORMFIELD_SQL_TYPE_REFUSED'));
+        }
+
         // The column the field's values are kept in, and its change (made, or renamed), worked out from the customers'
         // details before the transaction: read inside it, they would be held, and the change waits for every reader.
         $data['field_name'] = $this->manageUserInfoTable($data);
@@ -721,12 +729,12 @@ class FormfieldModel extends AlfaAdminModel
                 $keys = SchemaChange::connection();
 
                 try {
-                    $unkeyed = AddressPlaces::ensureKeys(db: $keys);
+                    $unkeyed = AddressPlaces::ensureKeys(db: $keys, table: $this->orderUserInfoTableName);
                 } finally {
                     $keys->disconnect();
                 }
             } catch (Throwable $e) {
-                $unkeyed = ['#__alfa_user_info' => ErrorText::of($e)];
+                $unkeyed = [$this->orderUserInfoTableName => ErrorText::of($e)];
             }
 
             foreach ($unkeyed as $column => $reason) {
@@ -1196,27 +1204,23 @@ class FormfieldModel extends AlfaAdminModel
     }
 
     /**
-     *  Alters the table keeping track of each order's user info.
-     *      - If the id of the field is 0 (new entry), we add a new column to the table.
-     *      - Otherwise, we check to see if the name of the field has been changed.
-     *          - If it has, we update the column's name.
-     *          - If it hasn't, we don't do anything.
+     * The column a field's values are kept in, and its change in the customers' details, worked out for save() to run
+     * after the row is written ({@see self::takeColumnChange()}): a new field, or one whose column is missing, gets a
+     * column of its column type; a renamed field's column is renamed, keeping its definition; otherwise nothing
+     * changes. A name another column has gets the first free number after it.
      *
-     * @param array $data The data given by the user.
+     * @param array $data The field as save() has it, its column type already checked ({@see self::isAllowedSqlType()}):
+     *                    that type is written into the new column's definition.
      *
-     * @return string The column the field's values are kept in (incremented when the name it asks for is taken).
+     * @return string The column the field's values are kept in.
+     *
+     * @since  1.0.0
      */
-
-    //	TODO: HANDLE DUPLICATES
-
     protected function manageUserInfoTable(array $data): string
     {
         $this->pendingUserInfoDdl = null;
         $this->pendingUserInfoUndo = null;
-        $type = $data['formfieldsparams']['sql_type'] ?? 'text';
-        if (!self::isAllowedSqlType($type)) {
-            throw new RuntimeException('Invalid sql_type for form field: ' . $type);
-        }
+        $type = (string) ($data['formfieldsparams']['sql_type'] ?? 'text');
 
         $db = $this->getDatabase();
         $origTable = $this->getTable();
@@ -1254,17 +1258,18 @@ class FormfieldModel extends AlfaAdminModel
             $newTableColumnName = $freeColumn($newTableColumnName);
             // DEFERRED: run the rename only after the row save succeeds (see save()).
             $fromColumn = $origTable->field_name;
-            $columnType = $previousColumn->Type;
+            // The column keeps what it is: its type, its collation and its comment, read from it as it stands.
+            $definition = self::columnDefinition(column: $previousColumn, db: $db);
             // NOT a static closure: the DDL helpers are instance methods and need $this.
             $this->pendingUserInfoDdl = fn () => $this->updateUserInfoField(
                 previousFieldName: $fromColumn,
                 newFieldName:      $newTableColumnName,
-                fieldType:         $columnType,
+                fieldType:         $definition,
             );
             $this->pendingUserInfoUndo = fn () => $this->updateUserInfoField(
                 previousFieldName: $newTableColumnName,
                 newFieldName:      $fromColumn,
-                fieldType:         $columnType,
+                fieldType:         $definition,
             );
         } elseif (
             $isNew ||                   // New record to insert
@@ -1308,12 +1313,12 @@ class FormfieldModel extends AlfaAdminModel
     }
 
     /**
-     * Rename a field's column in the customers' details, keeping its type and its values, on a connection of its own
-     * ({@see SchemaChange::apart()}).
+     * Rename a field's column in the customers' details, keeping its definition and its values, on a connection of its
+     * own ({@see SchemaChange::apart()}).
      *
      * @param string $previousFieldName The column's name now.
      * @param string $newFieldName Its new name.
-     * @param string $fieldType Its type, as the table reports it.
+     * @param string $fieldType Its whole definition, as {@see self::columnDefinition()} reads it from the column.
      *
      * @return void
      *
@@ -1327,8 +1332,35 @@ class FormfieldModel extends AlfaAdminModel
 
         SchemaChange::apart(
             statement: 'ALTER TABLE ' . $db->quoteName($this->orderUserInfoTableName) . ' CHANGE '
-                . $db->quoteName($previousFieldName) . ' ' . $db->quoteName($newFieldName) . ' ' . $fieldType . ' NULL',
+                . $db->quoteName($previousFieldName) . ' ' . $db->quoteName($newFieldName) . ' ' . $fieldType,
         );
+    }
+
+    /**
+     * A column's definition as it stands, for a CHANGE that renames it: its type, its collation and its comment, as
+     * the table reports them (SHOW FULL COLUMNS), and NULL, which every checkout field's column takes, so a form that
+     * leaves the field out still saves.
+     *
+     * @param object $column The column, as getTableColumns() reads it in full (Type, Collation, Comment).
+     * @param \Joomla\Database\DatabaseInterface $db The connection, to quote the comment.
+     *
+     * @return string The definition, after the column's name.
+     *
+     * @since  2.3.0
+     */
+    private static function columnDefinition(object $column, \Joomla\Database\DatabaseInterface $db): string
+    {
+        $definition = (string) $column->Type;
+        $collation = (string) ($column->Collation ?? '');
+
+        if ($collation !== '' && preg_match('/^[A-Za-z0-9_]+$/', $collation) === 1) {
+            $definition .= ' COLLATE ' . $collation;
+        }
+
+        $definition .= ' NULL';
+        $comment = (string) ($column->Comment ?? '');
+
+        return $comment !== '' ? $definition . ' COMMENT ' . $db->quote($comment) : $definition;
     }
 
     /**
@@ -1381,12 +1413,15 @@ class FormfieldModel extends AlfaAdminModel
     {
         $db = $this->getDatabase();
 
-        return array_map('strval', $db->setQuery(
-            $db->getQuery(true)
+        return array_map('strval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
                 ->select($db->quoteName(['id', 'field_name']))
                 ->from($db->quoteName('#__alfa_form_fields'))
                 ->whereIn($db->quoteName('id'), $pks),
-        )->loadAssocList('id', 'field_name') ?: []);
+            key: 'id',
+            column: 'field_name',
+        ));
     }
 
     /**
