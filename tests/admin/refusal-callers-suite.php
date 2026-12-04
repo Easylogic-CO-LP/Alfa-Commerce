@@ -23,10 +23,12 @@
  *         request was made for (Alfa.refusal.show(), or the script's own place for its errors), or in the
  *         administrator's own dialog or notice right after the click (Alfa.alert(), Alfa.refused(), Alfa.notify()).
  *   [R3] ★ none says it in the browser's alert() or in the console.
- *   [R4] ★ Joomla's fancy selects that search an endpoint (places, accounts, a cart rule's values) are marked
- *         data-alfa-search and their pages load the shared reader, which reads the field's own request when it ends;
- *         Joomla's field still asks in requestLookup() through Joomla.request() held in activeXHR, which that reading
- *         needs.
+ *   [R4] ★ every one of Joomla's fancy selects that searches an endpoint as typed (remote-search) in the
+ *         administrator's templates, layouts and fields is listed (places, a price row's account, the account pickers,
+ *         a cart rule's values); each is marked data-alfa-search, the mark counted as an attribute of its own and never
+ *         by the attributes beside it, and its page loads the shared reader, which reads the field's own request when
+ *         it ends; Joomla's field still asks in requestLookup() through Joomla.request() held in activeXHR, which that
+ *         reading needs.
  *   [R5] the shared reader: Alfa.refusal.read(), show() and clear(); an answer that cannot be read says
  *         COM_ALFA_ANSWER_UNREADABLE, a word every Alfa administrator page has; the asset is registered, and every
  *         script or template that uses it loads it.
@@ -145,14 +147,17 @@ const OTHER_REQUESTS = [
 ];
 
 /**
- * Joomla's fancy selects searching a JSON endpoint as staff type: endpoint, the file that draws the field, and what
- * that file holds (the mark, the shared reader loaded).
+ * Joomla's fancy selects searching a JSON endpoint as staff type: endpoint, the file that draws the field, and how
+ * that file loads the shared reader ('' for one whose page script depends on it).
  */
 const FANCY_SEARCHES = [
-    ['Cartrule::conditionValues', 'administrator/src/Field/CartruleGroupsField.php', [' data-condition-values data-alfa-search>', "->useScript('com_alfa.admin.refusal');"]],
-    ['Places::search', 'administrator/layouts/places/picker.php', ["\$attr2 .= ' data-alfa-search';", "->useScript('com_alfa.admin.refusal');"]],
+    ['Cartrule::conditionValues', 'administrator/src/Field/CartruleGroupsField.php', "->useScript('com_alfa.admin.refusal')"],
+    ['Places::search', 'administrator/layouts/places/picker.php', "->useScript('com_alfa.admin.refusal')"],
     // com_alfa.prices, which the price editor loads, depends on the shared reader.
-    ['Users::search', 'administrator/layouts/prices/row.php', ['<joomla-field-fancy-select remote-search data-alfa-search']],
+    ['Users::search', 'administrator/layouts/prices/row.php', ''],
+    // The account pickers: ScopeusersField (a rule's or a method's accounts), StaffusersField (an order status's
+    // administrator recipients).
+    ['Users::search', 'administrator/layouts/form/field/accounts.php', "->useScript('com_alfa.admin.refusal')"],
 ];
 
 /**
@@ -425,19 +430,55 @@ $check('[R3] ★ none says it in the browser\'s alert() or in the console', $con
 
 // ── R4 ──────────────────────────────────────────────────────────────────────
 echo "R4 Joomla's fancy selects\n";
-$unmarked = [];
 
-foreach (FANCY_SEARCHES as [$endpoint, $file, $texts]) {
-    $source = $read($file);
+/**
+ * A PHP file without its comments, so a docblock that names an attribute does not count as drawing it.
+ */
+$phpCode = static function (string $source): string {
+    $kept = '';
 
-    foreach ($texts as $text) {
-        if (!str_contains($source, $text)) {
-            $unmarked[] = "{$endpoint} ({$file}): {$text}";
+    foreach (token_get_all($source) as $token) {
+        if (!\is_array($token) || !\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+            $kept .= \is_array($token) ? $token[1] : $token;
         }
+    }
+
+    return $kept;
+};
+// An attribute, as a word of its own: never read by the attribute before or after it.
+$attribute = static fn (string $name): string => '/(?<![\w-])' . preg_quote($name, '/') . '(?![\w-])/';
+$drawers = [];
+
+foreach ($scanned as $file => $source) {
+    if (str_ends_with($file, '.php') && preg_match($attribute('remote-search'), $phpCode($source)) === 1) {
+        $drawers[] = $file;
     }
 }
 
-$check('[R4] ★ the places, accounts and cart rule values searches are marked data-alfa-search and load the shared reader', $unmarked, []);
+$listed = array_values(array_unique(array_column(FANCY_SEARCHES, 1)));
+sort($drawers);
+sort($listed);
+$check('[R4] ★ every fancy select searching as typed (remote-search) in the templates, layouts and fields is drawn by a listed file (' . \count($drawers) . ' files)', [
+    'not listed' => array_values(array_diff($drawers, $listed)),
+    'draws none' => array_values(array_diff($listed, $drawers)),
+], ['not listed' => [], 'draws none' => []]);
+$unmarked = [];
+
+foreach (FANCY_SEARCHES as [$endpoint, $file, $loads]) {
+    $drawn = $phpCode($read($file));
+    $searches = preg_match_all($attribute('remote-search'), $drawn);
+    $marks = preg_match_all($attribute('data-alfa-search'), $drawn);
+
+    if ($searches === 0 || $marks !== $searches) {
+        $unmarked[] = "{$endpoint} ({$file}): {$marks} of {$searches} searches marked data-alfa-search";
+    }
+
+    if ($loads !== '' && !str_contains($drawn, $loads)) {
+        $unmarked[] = "{$endpoint} ({$file}): the reader not loaded ({$loads})";
+    }
+}
+
+$check('[R4] ★ each is marked data-alfa-search, as an attribute of its own, and loads the shared reader', $unmarked, []);
 $joomlaField = (string) file_get_contents($fancySelect);
 $assets = json_decode($read('media/joomla.asset.json'), true)['assets'] ?? [];
 $pricesScript = array_values(array_filter($assets, static fn (array $asset): bool => $asset['name'] === 'com_alfa.prices' && $asset['type'] === 'script'))[0] ?? [];
