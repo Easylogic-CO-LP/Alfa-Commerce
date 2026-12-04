@@ -23,6 +23,7 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 
 extract($displayData);
 
@@ -157,12 +158,9 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
                                 <div class="hide-aware-inline-help d-none">
                                     <small class="form-text">
                                         <?php echo $esc($setting['description']); ?>
-                                        <?php if ($setting['variables'] !== []) : ?>
-                                            <?php echo $esc(Text::_('MOD_ALFA_CATALOG_LOOK_VARIABLES')); ?>
-                                            <?php echo implode(', ', array_map(static fn (string $variable): string => '<code>' . $esc($variable) . '</code>', $setting['variables'])); ?>
-                                        <?php endif; ?>
                                     </small>
                                 </div>
+                                <?php echo LayoutHelper::render('form.cssvariables', ['variables' => $setting['variables'], 'class' => 'hide-aware-inline-help d-none'], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </div>
                         </div>
                     <?php else : ?>

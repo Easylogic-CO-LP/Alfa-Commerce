@@ -297,7 +297,7 @@
                 </fieldset>
 
             </fieldset>
-            <fieldset name="style" label="MOD_ALFA_CART_STYLE_FIELDSET">
+            <fieldset name="style" label="MOD_ALFA_CART_STYLE_FIELDSET" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
                 <field type="note" name="style_note"
                        label="MOD_ALFA_CART_STYLE_NOTE"
@@ -305,14 +305,14 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-surface"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_SURFACE_LBL"
                        description="MOD_ALFA_CART_STYLE_SURFACE_DESC"
                 />
                 <field name="style_surface_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-surface"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_SURFACE_DARK_LBL"
@@ -320,14 +320,14 @@
                 />
 
                 <field name="style_text"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-surface-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_TEXT_LBL"
                        description="MOD_ALFA_CART_STYLE_TEXT_DESC"
                 />
                 <field name="style_text_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-surface-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_TEXT_DARK_LBL"
@@ -335,14 +335,14 @@
                 />
 
                 <field name="style_muted"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-muted"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_MUTED_LBL"
                        description="MOD_ALFA_CART_STYLE_MUTED_DESC"
                 />
                 <field name="style_muted_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-muted"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_MUTED_DARK_LBL"
@@ -350,14 +350,14 @@
                 />
 
                 <field name="style_hairline"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-hairline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_HAIRLINE_LBL"
                        description="MOD_ALFA_CART_STYLE_HAIRLINE_DESC"
                 />
                 <field name="style_hairline_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--alfa-cart-hairline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_STYLE_HAIRLINE_DARK_LBL"
@@ -365,14 +365,14 @@
                 />
 
                 <field name="togglerColor"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-toggler-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_COLOR_LBL"
                        description="MOD_ALFA_CART_TOGGLER_COLOR_DESC"
                 />
                 <field name="togglerColor_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-toggler-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_COLOR_DARK_LBL"
@@ -380,14 +380,14 @@
                 />
 
                 <field name="togglerCounterColor"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-counter-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_BACKGROUND_COLOR_LBL"
                        description="MOD_ALFA_CART_TOGGLER_BACKGROUND_COLOR_DESC"
                 />
                 <field name="togglerCounterColor_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-counter-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_TOGGLER_BACKGROUND_COLOR_DARK_LBL"
@@ -395,14 +395,14 @@
                 />
 
                 <field name="checkoutColor"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-checkout-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_COLOR_LBL"
                        description="MOD_ALFA_CART_CHECKOUT_COLOR_DESC"
                 />
                 <field name="checkoutColor_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-checkout-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_COLOR_DARK_LBL"
@@ -410,14 +410,14 @@
                 />
 
                 <field name="checkoutTextColor"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-checkout-text-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_TEXT_COLOR_LBL"
                        description="MOD_ALFA_CART_CHECKOUT_TEXT_COLOR_DESC"
                 />
                 <field name="checkoutTextColor_dark"
-                       type="color"
+                       type="Stylecolor" cssvariables="--mod-alfa-cart-checkout-text-color"
                        format="hex"
                        default=""
                        label="MOD_ALFA_CART_CHECKOUT_TEXT_COLOR_DARK_LBL"
@@ -425,7 +425,7 @@
                 />
 
                 <field name="style_radius"
-                       type="number"
+                       type="Stylenumber" cssvariables="--alfa-cart-radius"
                        min="0"
                        max="80"
                        step="1"
