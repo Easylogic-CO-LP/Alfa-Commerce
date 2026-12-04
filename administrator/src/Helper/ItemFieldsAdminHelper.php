@@ -1183,24 +1183,20 @@ class ItemFieldsAdminHelper
                     );
                     $db->execute();
                 } else {
-                    $row = (object) [
-                        'item_id' => $itemId,
-                        'signature' => $signature,
-                        'sku' => '',
-                        'gtin' => '',
-                        'mpn' => '',
-                        'default_on' => 0,
-                        'weight' => null,
-                        'width' => null,
-                        'height' => null,
-                        'depth' => null,
-                        'state' => 1,
-                        'ordering' => $ordering++,
-                        'created_by' => $userId,
-                        'modified_by' => 0,
-                    ];
-                    $db->insertObject('#__alfa_item_combinations', $row, 'id');
-                    $combinationId = (int) $row->id;
+                    // A new variant follows the product in everything it may hold of its own: each override written
+                    // NULL in the statement itself. insertObject() leaves a null out, and the column's default then
+                    // decides, which on a shop installed before 2.0.0 was 0: a weight of 0 in place of the product's.
+                    $overrides = array_keys(self::COMBINATION_OVERRIDE_CASTS);
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->insert($db->qn('#__alfa_item_combinations'))
+                            ->columns($db->qn(['item_id', 'signature', 'sku', 'gtin', 'mpn', 'default_on', 'state', 'ordering', 'created_by', 'modified_by', ...$overrides]))
+                            ->values(implode(', ', [
+                                $itemId, $db->q($signature), $db->q(''), $db->q(''), $db->q(''), 0, 1, $ordering++, $userId, 0,
+                                ...array_fill(0, \count($overrides), 'NULL'),
+                            ])),
+                    )->execute();
+                    $combinationId = (int) $db->insertid();
                 }
 
                 foreach ($tuple as $valueId) {

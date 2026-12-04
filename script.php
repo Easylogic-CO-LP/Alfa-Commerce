@@ -1033,6 +1033,49 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
+     * Name the products whose variants hold some of their weight, width, height and depth at 0 and others not, after the
+     * update gave back to the product the variants whose four were all 0 (a default of 0 on shops installed before 2.0.0,
+     * 2.3.0.sql). Such a variant may have been set so by the merchant, so it is kept and said once, the products by id,
+     * the first twenty, with how many there are: the merchant opens each and clears a size meant to follow the product
+     * with its Same as the product button. Nothing is said when there is none, or when the table cannot be read.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    private function namePartialZeroSizes(): void
+    {
+        try
+        {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $zero = static fn (string $column): string => $db->quoteName($column) . ' = 0';
+            $sizes = ['weight', 'width', 'height', 'depth'];
+            $itemIds = $db->setQuery(
+                $db->getQuery(true)
+                    ->select('DISTINCT ' . $db->quoteName('item_id'))
+                    ->from($db->quoteName('#__alfa_item_combinations'))
+                    ->where('(' . implode(' OR ', array_map($zero, $sizes)) . ')')
+                    ->where('NOT (' . implode(' AND ', array_map($zero, $sizes)) . ')')
+                    ->order($db->quoteName('item_id')),
+            )->loadColumn() ?: [];
+        }
+        catch (\Throwable $e)
+        {
+            return;
+        }
+
+        if ($itemIds === [])
+        {
+            return;
+        }
+
+        Factory::getApplication()->enqueueMessage(
+            Text::sprintf('COM_ALFA_INSTALL_PARTIAL_ZERO_SIZES', \count($itemIds), implode(', ', array_map('intval', \array_slice($itemIds, 0, 20)))),
+            'warning',
+        );
+    }
+
+    /**
      * Make longer the columns this release widens ({@see self::WIDER_COLUMNS}), each only where the table holds it
      * shorter: the length read from the database's catalogue decides, never the version recorded, so a fresh install
      * and an update run again change nothing. Widening keeps every value. A table that refuses is named in an error
@@ -2284,6 +2327,13 @@ class com_alfaInstallerScript extends InstallerScript
         if ($type === 'update')
         {
             $this->uncacheModules();
+        }
+
+        // On update, the variants left with some of their weight and sizes 0 and others not are named: the update gave
+        // back to the product only the variants whose four were all 0 (2.3.0.sql).
+        if ($type === 'update')
+        {
+            $this->namePartialZeroSizes();
         }
 
         // File integrity is verified online against the signed canonical checksums on the
