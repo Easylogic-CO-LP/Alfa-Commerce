@@ -57,6 +57,8 @@ class OrderstatusController extends FormController
      *                         positions JSON to read.
      *
      * Behaviour:
+     *   - A GET without a token by design: it only shows a sample e-mail to the signed-in member of staff who opened it,
+     *     and changes no record, so another site can make a browser load it but cannot read what it shows.
      *   - Requires orderstatuses.edit and orders.view, before any read.
      *   - A refusal, a status not saved yet, a status that cannot be
      *     read and a failure are said in the frame in words

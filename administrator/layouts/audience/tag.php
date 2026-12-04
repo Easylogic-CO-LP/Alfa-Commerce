@@ -7,13 +7,14 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * Who sees a product or a category, as a small neutral tag under its name in the Products and the Categories lists,
- * only when not everyone does (AudienceTags::read()): Joomla's lock icon, the user groups by title and the customers
- * by name, two at most, then how many more; the main category when the lists come from it; every name, list by list,
- * in its title. The icon is hidden from screen readers, which read the words beside it.
+ * only when not everyone does (AudienceTags::read()): Joomla's users icon (never the lock, which Joomla's lists show
+ * for a record someone has open), the user groups by title and the customers by name, two at most, then how many more;
+ * the main category when the lists come from it; every name, list by list, in its title. The icon is hidden from
+ * screen readers, which read the words beside it.
  *
- *   own user groups Super Users                      -> [lock] Super Users
- *   its main category Clothes for Wholesale           -> [lock] Wholesale (from the category Clothes)
- *   own customers Anna, Maria, Nikos, Zoe             -> [lock] Anna, Maria +2
+ *   own user groups Super Users                      -> [users] Super Users
+ *   its main category Clothes for Wholesale           -> [users] Wholesale (from the category Clothes)
+ *   own customers Anna, Maria, Nikos, Zoe             -> [users] Anna, Maria +2
  *
  * Override at html/layouts/com_alfa/audience/tag.php.
  *
@@ -69,6 +70,6 @@ if (count($sources) === 2) {
 }
 ?>
 <div class="audience-tag" title="<?php echo $esc(Text::_('COM_ALFA_AUDIENCE_ONLY') . "\n" . implode("\n", $lines)); ?>">
-    <span class="icon-lock" aria-hidden="true"></span>
+    <span class="icon-users" aria-hidden="true"></span>
     <span><span class="visually-hidden"><?php echo Text::_('COM_ALFA_AUDIENCE_ONLY'); ?> </span><?php echo $esc($shown); ?></span>
 </div>

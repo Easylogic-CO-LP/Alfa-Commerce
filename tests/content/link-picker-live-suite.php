@@ -264,12 +264,22 @@ $route = static fn (string $uri): string => Route::link(client: 'site', url: $ur
 
 /**
  * What the site's router reads from an address: its query, with the query of the menu item it lands on, as the
- * storefront takes a page's request from both.
+ * storefront takes a page's request from both. The address is read as the storefront receives it, with its scheme and
+ * host, as every request has them; the scheme is https, as on a site that serves its pages only over https (Force
+ * HTTPS: Entire Site), where Joomla's router sends any other request to its https copy before reading it. A bare path
+ * has no scheme, so on such a site the router answered it with a redirect to https:// with no host, which ends the
+ * process.
  *
  * @return array<string, mixed>
  */
 $read = static function (string $address) use ($siteRouter, $siteApp): array {
     $uri = new Uri($address);
+
+    if ($uri->getHost() === null) {
+        $uri->setScheme('https');
+        $uri->setHost($_SERVER['HTTP_HOST']);
+    }
+
     $vars = $siteRouter->parse($uri);
     $itemId = (int) ($vars['Itemid'] ?? 0);
     $menuItem = $itemId > 0 ? $siteApp->getMenu()->getItem($itemId) : null;

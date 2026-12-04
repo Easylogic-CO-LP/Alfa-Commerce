@@ -26,8 +26,8 @@ defined('_JEXEC') or die;
  *              someone reads: the shop's own codes ({afield 3}, {aproduct weight}, {apayment}, {ashipping}), Joomla's
  *              own ({loadmodule mod_custom,Title}, {loadmoduleid 5}, {loadposition banner}, {emailcloak=off},
  *              {field 3}, {fieldgroup 2}) and the codes an extension declares on onAlfaTextCodes
- *              ({@see TextCodesEvent}), {aitem 12} once Spotlight declares aitem. Any other text in braces stays as
- *              typed: "sizes {S M}", "{aitems 3}", which is no code, and the tags of an extension that declares none.
+ *              ({@see TextCodesEvent}), {mycard 12} once a plugin declares mycard. Any other text in braces stays as
+ *              typed: "sizes {S M}", "{mycards 3}", which is no code, and the tags of an extension that declares none.
  *   any tag    whether a text holds a tag of any content plugin at all (holdsAny()): a word in lower case in braces,
  *              whoever reads it. For example the page section's trial says such a text needs the content plugins.
  *
@@ -74,8 +74,8 @@ final class PluginTokens
     }
 
     /**
-     * The text with every tag someone reads taken out, its HTML kept: "Winter {aitem 12}{loadposition banner} sale"
-     * reads "Winter  sale" with Spotlight installed, "Winter {aitem 12} sale" without it.
+     * The text with every tag someone reads taken out, its HTML kept: "Winter {mycard 12}{loadposition banner} sale"
+     * reads "Winter  sale" while a plugin declares mycard, "Winter {mycard 12} sale" while none does.
      *
      * @param string $html The text, HTML.
      *
@@ -100,7 +100,7 @@ final class PluginTokens
 
     /**
      * Whether a text holds a tag of any content plugin, whoever reads it: "{gallery}stories{/gallery}" and
-     * "{aitem 12}" do, "sizes {S M}" does not.
+     * "{mycard 12}" do, "sizes {S M}" does not.
      *
      * @param string $html The text, HTML.
      *

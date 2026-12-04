@@ -95,6 +95,13 @@ final class PageSectionRecords
     public const KEY_LENGTH = 64;
 
     /**
+     * What a key of digits alone takes before it, so it never reads as a section's number ({@see self::key()}).
+     *
+     * @since  2.3.0
+     */
+    public const NUMBER_KEY_PREFIX = 'section-';
+
+    /**
      * The label of the work a committed write of the sections leaves: the pages Joomla's page cache stored, dropped.
      *
      * @since  2.3.0
@@ -118,8 +125,9 @@ final class PageSectionRecords
     private static ?array $parents = null;
 
     /**
-     * A key as the page uses it: lower-case letters, digits and hyphens, at most 64 characters; '' when nothing of it
-     * is left.
+     * A key as the page uses it: lower-case letters, digits and hyphens, at most 64 characters, never digits alone;
+     * '' when nothing of it is left. Digits alone name a section by its number in a text's code ({asection 164}), so
+     * such a key takes section- before it: 2026 is kept as section-2026, Delivery 2026 as delivery-2026.
      *
      * @param string $key The key as typed or stored.
      *
@@ -127,9 +135,58 @@ final class PageSectionRecords
      */
     public static function key(string $key): string
     {
-        $key = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower(trim($key))), '-');
+        $key = self::readsAsNumber($key) ? self::NUMBER_KEY_PREFIX . self::slug($key) : self::slug($key);
 
         return rtrim(substr($key, 0, self::KEY_LENGTH), '-');
+    }
+
+    /**
+     * Whether a key as typed is digits alone once written as the page writes keys, so a text's code would read it as a
+     * section's number: 2026 and " 2026 " do, Delivery 2026 does not. {@see self::key()} gives such a key section-.
+     *
+     * @param string $key The key as typed or stored.
+     *
+     * @since  2.3.0
+     */
+    public static function readsAsNumber(string $key): bool
+    {
+        return preg_match('/^\d+$/', self::slug($key)) === 1;
+    }
+
+    /**
+     * A key in lower-case letters, digits and hyphens, nothing else, before its length and its digits are weighed.
+     *
+     * @param string $key The key as typed or stored.
+     *
+     * @since  2.3.0
+     */
+    private static function slug(string $key): string
+    {
+        return trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower(trim($key))), '-');
+    }
+
+    /**
+     * How a section placed Not shown automatically is printed, with its own number: its code for a product's text and
+     * the call for a template override. A section not saved yet has no number: id 0, code and call '', and the screen
+     * says it gets one on its first save.
+     *
+     *   section 164  -> code {asection 164}, call PageSections::one($this->item, 164)
+     *
+     * @param int $id The section's number, 0 for one not saved yet.
+     *
+     * @return array{id: int, code: string, call: string}
+     *
+     * @since  2.3.0
+     */
+    public static function printedBy(int $id): array
+    {
+        $id = max(0, $id);
+
+        return [
+            'id' => $id,
+            'code' => $id > 0 ? TextTokens::sectionCode(section: $id) : '',
+            'call' => $id > 0 ? 'PageSections::one($this->item, ' . $id . ')' : '',
+        ];
     }
 
     /**

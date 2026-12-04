@@ -1,0 +1,433 @@
+<?php
+
+/**
+ * A RECORD IS SAVED ONLY WITH A TYPE THAT IS AN INSTALLED PLUGIN OF ITS GROUP, FROM THE EDIT SCREEN AND THE REST API.
+ *
+ * A payment method, a shipping method, a product field and a checkout field keep the element of the plugin that runs
+ * them as their type, and the code builds file paths from it. The Type list was never checked on save: a posted type
+ * that is a path, or one no plugin has, was stored.
+ *
+ *   [PS1] ★ through the edit screen's path (its form, the form's validation, the model's save), a record of each kind
+ *         with a type that is a path, or a type no plugin of its group has, is refused with the sentence that says
+ *         why, and no row is written.
+ *   [PS2] ★ with an installed type, a payment method, a shipping method and a product field are saved. A checkout
+ *         field's row with one passes its table's check: a checkout field's save adds a column to the checkout's
+ *         table, which no transaction takes back, so it is not saved here.
+ *   [PS3] ★ through the REST API (POST, the controller's own save): the same refusals with the same sentences, and an
+ *         installed type saved.
+ *   [PS4] ★ a payment method whose plugin was uninstalled after it was made keeps its type on save; changed to another
+ *         type no plugin has, it is refused.
+ *   [PS5] the shop's records whose stored type is not an installed plugin of its group, counted (a note).
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
+ *         own meanwhile (harness BackgroundTables).
+ *
+ * Fixtures: records of this run's own, written inside one transaction that is rolled back.
+ *
+ *   cd <docroot> && php administrator/components/com_alfa/tests/admin/plugin-type-save-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+\defined('JDEBUG') or \define('JDEBUG', false);
+define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'POST';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Api\Controller\FormfieldsController;
+use Alfa\Component\Alfa\Api\Controller\ItemfieldsController;
+use Alfa\Component\Alfa\Api\Controller\PaymentmethodsController;
+use Alfa\Component\Alfa\Api\Controller\ShipmentmethodsController;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Session\SessionInterface;
+
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+CliSessionRow::watch();
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->getLanguage()->load('com_alfa', JPATH_SITE);
+$app->createExtensionNamespaceMap();
+MailOff::engage();
+
+\defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+\defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+
+$app->loadDocument();
+
+// The administrator's forms draw through its template, which a suite run from the site docroot does not find among
+// the installed templates: an installed one is pinned, as the suites that draw the administrator's forms do.
+$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
+
+if ($installedTemplates !== []) {
+    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
+        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
+    $app->set('themeInherits', '');
+}
+
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+$conf = $app->getConfig();
+$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
+    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
+    'database' => $conf->get('db'), 'prefix' => $p,
+]);
+
+$pass = 0;
+$fail = 0;
+$skipped = 0;
+
+function check(string $what, $got, $want): void
+{
+    global $pass, $fail;
+
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+}
+
+/** An arm this shop cannot run, said with its reason: never a pass. */
+function skip(string $reason): void
+{
+    global $skipped;
+
+    $skipped++;
+    echo "  SKIP {$reason}\n";
+}
+
+// The REST controllers with their own save reachable: the POST a client sends, from its data to the model's save.
+final class PluginTypeSavePayments extends PaymentmethodsController
+{
+    protected $option = 'com_alfa';
+
+    public function saveHere(): mixed
+    {
+        return $this->save();
+    }
+}
+
+final class PluginTypeSaveShipments extends ShipmentmethodsController
+{
+    protected $option = 'com_alfa';
+
+    public function saveHere(): mixed
+    {
+        return $this->save();
+    }
+}
+
+final class PluginTypeSaveItemfields extends ItemfieldsController
+{
+    protected $option = 'com_alfa';
+
+    public function saveHere(): mixed
+    {
+        return $this->save();
+    }
+}
+
+final class PluginTypeSaveFormfields extends FormfieldsController
+{
+    protected $option = 'com_alfa';
+
+    public function saveHere(): mixed
+    {
+        return $this->save();
+    }
+}
+
+echo "A record is saved only with a type that is an installed plugin of its group\n", str_repeat('=', 70), "\n";
+
+/** Every table's row count, on the second connection. */
+$census = static function () use ($oracle, $p): array {
+    $out = [];
+
+    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
+        if (str_contains($table, 'session')) {
+            continue;
+        }
+
+        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
+    }
+
+    return $out;
+};
+
+$before = $census();
+
+$super = (int) $db->setQuery(
+    "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
+    0,
+    1,
+)->loadResult();
+check('fixture: a Super User acts', $super > 0, true);
+$superUser = new User($super);
+$app->loadIdentity($superUser);
+
+$run = substr(bin2hex(random_bytes(4)), 0, 8);
+$factory = $app->bootComponent('com_alfa')->getMVCFactory();
+$tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
+
+/** The record's texts in every content language, as the edit screen posts them. */
+$texts = static function (array $fields, string $base) use ($tags): array {
+    $data = [];
+
+    foreach ($tags as $tag) {
+        foreach ($fields as $field) {
+            $data[MultilingualHelper::buildLangFieldKey($field, (string) $tag)] = $base;
+        }
+    }
+
+    return $data;
+};
+/** The same texts as a REST client sends them. */
+$translations = static function (array $fields, string $base) use ($tags): array {
+    $out = [];
+
+    foreach ($tags as $tag) {
+        $out[(string) $tag] = array_fill_keys($fields, $base);
+    }
+
+    return ['translations' => $out];
+};
+
+// Each kind: its model, its REST controller, its table, its texts, what its form needs besides, and an installed type.
+$kinds = [
+    'payments' => ['model' => 'Payment', 'rest' => PluginTypeSavePayments::class, 'table' => 'alfa_payments', 'texts' => ['name'], 'extra' => [], 'prefer' => 'standard', 'saved' => true],
+    'shipments' => ['model' => 'Shipment', 'rest' => PluginTypeSaveShipments::class, 'table' => 'alfa_shipments', 'texts' => ['name'], 'extra' => ['price_entry_mode' => 'tax_included'], 'prefer' => 'standard', 'saved' => true],
+    'itemfields' => ['model' => 'Itemfield', 'rest' => PluginTypeSaveItemfields::class, 'table' => 'alfa_item_fields', 'texts' => ['name'], 'extra' => [], 'prefer' => 'choice', 'saved' => true],
+    'formfields' => ['model' => 'Formfield', 'rest' => PluginTypeSaveFormfields::class, 'table' => 'alfa_form_fields', 'texts' => ['name', 'field_label'], 'extra' => [], 'prefer' => 'text', 'saved' => false],
+];
+$plugins = AlfaPluginHelper::get();
+
+foreach ($kinds as $kind => $about) {
+    $group = AlfaHelper::pluginGroup(type: $kind);
+    $enabled = array_map(static fn ($id): string => $id->element, $plugins->available($group));
+    $kinds[$kind]['group'] = $group;
+    $kinds[$kind]['installed'] = \in_array($about['prefer'], $enabled, true) ? $about['prefer'] : ($enabled[0] ?? null);
+}
+
+$rows = static fn (string $table): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
+$path = '../../../../tmp/pt-' . $run;
+$unknown = 'noplugin' . $run;
+$notAName = Text::sprintf('COM_ALFA_PLUGIN_TYPE_NOT_A_NAME', $path);
+$notInstalled = Text::sprintf('COM_ALFA_PLUGIN_TYPE_NOT_INSTALLED', $unknown);
+
+/** The edit screen's save: the form, its validation, the model's save, the post as the screen sends it. */
+$formSave = static function (string $kind, array $data) use ($app, $factory, $kinds): array {
+    $model = $factory->createModel($kinds[$kind]['model'], 'Administrator', ['ignore_request' => true]);
+    $app->getInput()->post->set('jform', $data);
+    $app->getMessageQueue(true);
+
+    try {
+        $form = $model->getForm($data, false);
+        $valid = $form ? $model->validate($form, $data) : false;
+
+        if ($valid === false) {
+            return ['saved' => false, 'error' => 'not valid: ' . implode(' ', array_map(static fn ($e): string => $e instanceof \Throwable ? $e->getMessage() : (string) $e, $model->getErrors())), 'id' => 0];
+        }
+
+        $saved = (bool) $model->save($valid);
+
+        return ['saved' => $saved, 'error' => $saved ? '' : (string) $model->getError(), 'id' => $saved ? (int) $model->getState($model->getName() . '.id') : 0];
+    } catch (\Throwable $e) {
+        return ['saved' => false, 'error' => $e::class . ': ' . $e->getMessage(), 'id' => 0];
+    } finally {
+        $app->getInput()->post->set('jform', null);
+        $app->getMessageQueue(true);
+    }
+};
+
+$apiApp = $container->get(\Joomla\CMS\Application\ApiApplication::class);
+$apiApp->loadLanguage($app->getLanguage());
+$apiApp->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$apiFactory = $apiApp->bootComponent('com_alfa')->getMVCFactory();
+
+/** A REST POST: the body as a client sends it, through the controller's own save. */
+$restSave = static function (string $kind, array $body) use ($app, $apiApp, $apiFactory, $kinds, $superUser): array {
+    Factory::$application = $apiApp;
+    $input = $apiApp->getInput();
+    $input->set('option', 'com_alfa');
+    $input->set('data', $body);
+    $input->server->set('REQUEST_METHOD', 'POST');
+    $apiApp->loadIdentity($superUser);
+    $apiApp->getMessageQueue(true);
+
+    try {
+        $controller = $kinds[$kind]['rest'];
+        $id = (new $controller([], $apiFactory, $apiApp, $input))->saveHere();
+
+        return ['saved' => true, 'error' => '', 'id' => (int) $id];
+    } catch (\Throwable $e) {
+        return ['saved' => false, 'error' => $e->getMessage(), 'id' => 0];
+    } finally {
+        foreach (['data', 'jform'] as $key) {
+            $input->set($key, null);
+        }
+
+        $input->post->set('jform', null);
+        $input->server->set('REQUEST_METHOD', 'GET');
+        $apiApp->getMessageQueue(true);
+        Factory::$application = $app;
+    }
+};
+
+// The texts' language tables, before the transaction: a save that finds one missing makes it, and DDL is not rolled back.
+foreach (['alfa_payments' => 'id_payment', 'alfa_shipments' => 'id_shipment'] as $table => $key) {
+    MultilingualHelper::ensureLangSchemaForData(tableName: '#__' . $table, primaryColumnName: $key, data: $texts(['name'], 'PT'));
+}
+
+$db->transactionStart();
+
+try {
+    // ── PS1 / PS2 the edit screen ───────────────────────────────────────────
+    echo "PS1 the edit screen refuses a type that is a path or names no plugin\n";
+
+    foreach ($kinds as $kind => $about) {
+        $data = static fn (string $type): array => ['id' => 0, 'state' => 0, 'type' => $type] + $texts($about['texts'], "PT {$kind} {$run}") + $about['extra'];
+        $held = $rows($about['table']);
+        $refused = [$formSave($kind, $data($path)), $formSave($kind, $data($unknown))];
+        check(
+            "[PS1] ★ {$kind}: a type that is a path and a type no plugin of {$about['group']} has are refused with the sentence, no row written",
+            [array_map(static fn (array $save): array => [$save['saved'], $save['error']], $refused), $rows($about['table'])],
+            [[[false, $notAName], [false, $notInstalled]], $held],
+        );
+
+        if ($about['installed'] === null) {
+            skip("[PS2] {$kind}: no plugin of {$about['group']} is enabled on this shop");
+
+            continue;
+        }
+
+        if ($about['saved']) {
+            $saved = $formSave($kind, $data($about['installed']));
+            $kinds[$kind]['formId'] = $saved['id'];
+            check("[PS2] ★ {$kind}: with the installed type {$about['installed']} it is saved", [$saved['saved'], $saved['error'], $rows($about['table'])], [true, '', $held + 1]);
+        } else {
+            $table = $factory->createModel($about['model'], 'Administrator', ['ignore_request' => true])->getTable();
+            $table->bind(['id' => 0, 'type' => $about['installed']]);
+            check("[PS2] ★ {$kind}: a row with the installed type {$about['installed']} passes its table's check (not saved: its save adds a column)", [$table->check(), (string) $table->getError()], [true, '']);
+        }
+    }
+
+    // ── PS3 REST ────────────────────────────────────────────────────────────
+    echo "PS3 the REST API likewise\n";
+
+    foreach ($kinds as $kind => $about) {
+        $body = static fn (string $type): array => ['type' => $type] + $translations($about['texts'], "PT rest {$kind} {$run}") + $about['extra'];
+        $held = $rows($about['table']);
+        $refused = [$restSave($kind, $body($path)), $restSave($kind, $body($unknown))];
+        check(
+            "[PS3] ★ {$kind}: POST with a type that is a path and with a type no plugin has is refused with the sentence, no row written",
+            [array_map(static fn (array $save): bool => $save['saved'], $refused), str_contains($refused[0]['error'], $notAName), str_contains($refused[1]['error'], $notInstalled), $rows($about['table'])],
+            [[false, false], true, true, $held],
+        );
+
+        if ($refused[0]['error'] !== '' && !str_contains($refused[0]['error'], $notAName)) {
+            echo "  note [PS3] {$kind} answered: {$refused[0]['error']}\n";
+        }
+
+        if ($about['installed'] === null || !$about['saved']) {
+            continue;
+        }
+
+        $saved = $restSave($kind, $body($about['installed']));
+        check("[PS3] ★ {$kind}: POST with the installed type {$about['installed']} is saved", [$saved['saved'], $saved['error'], $rows($about['table'])], [true, '', $held + 1]);
+    }
+
+    // ── PS4 a method whose plugin is gone ───────────────────────────────────
+    echo "PS4 a method keeps the type of a plugin uninstalled since\n";
+    $methodId = (int) ($kinds['payments']['formId'] ?? 0);
+
+    if ($methodId <= 0) {
+        skip('[PS4] no payment method was saved in PS2 to keep its type');
+    } else {
+        $gone = 'gone' . $run;
+        $db->setQuery("UPDATE `{$p}alfa_payments` SET type = " . $db->quote($gone) . " WHERE id = {$methodId}")->execute();
+        $again = static fn (string $type): array => ['id' => $methodId, 'state' => 0, 'type' => $type] + $texts(['name'], "PT payments kept {$run}");
+        $kept = $formSave('payments', $again($gone));
+        $changed = $formSave('payments', $again('other' . $run));
+        $stored = (string) $db->setQuery("SELECT type FROM `{$p}alfa_payments` WHERE id = {$methodId}")->loadResult();
+        check(
+            '[PS4] ★ saved with its own type unchanged though no plugin has it; changed to another type no plugin has, refused, the stored type kept',
+            [$kept['saved'], $kept['error'], $changed['saved'], $changed['error'], $stored],
+            [true, '', false, Text::sprintf('COM_ALFA_PLUGIN_TYPE_NOT_INSTALLED', 'other' . $run), $gone],
+        );
+    }
+} finally {
+    $db->transactionRollback();
+}
+
+// ── PS5 the shop's own records ───────────────────────────────────────────────
+echo "PS5 the shop's records whose type is not an installed plugin of its group\n";
+$stray = [];
+
+foreach (['alfa_payments' => 'alfa-payments', 'alfa_shipments' => 'alfa-shipments', 'alfa_form_fields' => 'alfa-form-fields', 'alfa_item_fields' => 'alfa-item-fields'] as $table => $group) {
+    $found = $oracle->setQuery(
+        "SELECT t.id, t.type, t.type COLLATE utf8mb4_bin REGEXP '^[a-z0-9_-]+$' AS is_a_name FROM `{$p}{$table}` t"
+        . " LEFT JOIN `{$p}extensions` e ON e.type = 'plugin' AND e.folder = " . $oracle->quote($group) . ' AND e.element COLLATE utf8mb4_bin = t.type COLLATE utf8mb4_bin'
+        . ' WHERE e.extension_id IS NULL ORDER BY t.id',
+    )->loadObjectList() ?: [];
+    $stray[$table] = array_map(static fn (object $row): string => '#' . $row->id . ' ' . json_encode((string) $row->type, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ((int) $row->is_a_name === 1 ? '' : ' (no plugin name)'), $found);
+}
+
+foreach ($stray as $table => $found) {
+    echo "  note [PS5] {$table}: " . \count($found) . ($found === [] ? '' : ': ' . implode(', ', $found)) . "\n";
+}
+
+// ── T1 ──────────────────────────────────────────────────────────────────────
+$after = $census();
+$moved = [];
+
+foreach ($before as $key => $count) {
+    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
+        $moved[$key] = [$count, $after[$key] ?? null];
+    }
+}
+
+$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+
+if ($busy !== '') {
+    echo "  note [T1] {$busy}\n";
+}
+
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+
+echo "\nplugin type save: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
+
+exit($fail === 0 ? 0 : 1);

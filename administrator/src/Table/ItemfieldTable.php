@@ -13,6 +13,8 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginType;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseDriver;
@@ -53,6 +55,7 @@ class ItemfieldTable extends Table
     /**
      * The row's contract for every writer, the form and the REST API alike: the placement is one of the product page
      * places ({@see FieldPlacement}), the default when none is given; any other value is refused.
+     * Its type is an installed plugin of the product fields' group, or the one the row already holds ({@see PluginType}).
      *
      * @return bool True when the row may be stored.
      *
@@ -61,6 +64,14 @@ class ItemfieldTable extends Table
     public function check()
     {
         if (!parent::check()) {
+            return false;
+        }
+
+        $refusal = PluginType::rowRefusal(table: $this, group: AlfaHelper::pluginGroup(type: 'itemfields'));
+
+        if ($refusal !== '') {
+            $this->setError($refusal);
+
             return false;
         }
 

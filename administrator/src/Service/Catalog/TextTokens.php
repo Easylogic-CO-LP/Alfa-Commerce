@@ -24,6 +24,9 @@ use Joomla\CMS\Language\Text;
  *   {apayment}, {ashipping}        the payment or shipping methods that apply to the product, as the buy box shows them;
  *                                  show=label their names; {apayment 2} method 2 only, show=label its name,
  *                                  show=content its description
+ *   {asection 164}                 page section 164, placed Not shown automatically, as a block of its title and its
+ *                                  text; {asection delivery} the same by its key, own-5 for the product's own section 5.
+ *                                  Digits alone are always a number: a key is never digits alone
  *
  * A field or a detail also reads item=, {afield 3 item=2542}: the same of product 2542. That one names a product other
  * than the page's, so the product page leaves it as typed, for an extension that draws it ({@see self::namesAnother()}).
@@ -55,13 +58,16 @@ final class TextTokens
     /** The shipping methods. */
     public const SHIPPING = 'ashipping';
 
+    /** A section of the page, placed Not shown automatically. */
+    public const SECTION = 'asection';
+
     /**
      * Every code's name.
      *
      * @var list<string>
      * @since  2.3.0
      */
-    public const NAMES = [self::FIELD, self::PRODUCT, self::PAYMENT, self::SHIPPING];
+    public const NAMES = [self::FIELD, self::PRODUCT, self::PAYMENT, self::SHIPPING, self::SECTION];
 
     /**
      * The details of a product {aproduct} names, in the order the variables panel offers them.
@@ -128,6 +134,7 @@ final class TextTokens
         self::PRODUCT => ['item' => 'id', 'show' => ['label', 'value']],
         self::PAYMENT => ['show' => ['label', 'content']],
         self::SHIPPING => ['show' => ['label', 'content']],
+        self::SECTION => [],
     ];
 
     /**
@@ -240,6 +247,20 @@ final class TextTokens
             $detail = strtolower((string) $subject);
 
             if (!\in_array($detail, self::DETAILS, true)) {
+                return self::NAMES_NOTHING;
+            }
+        } elseif ($name === self::SECTION) {
+            // A section by its number, or by its key: digits alone are a number, anything else a key as the page
+            // writes keys (lower-case letters, digits and hyphens).
+            $subject = strtolower((string) $subject);
+
+            if (preg_match('/^\d+$/', $subject) === 1) {
+                $id = (int) $subject;
+            } elseif (preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $subject) === 1) {
+                $detail = $subject;
+            }
+
+            if ($id <= 0 && $detail === '') {
                 return self::NAMES_NOTHING;
             }
         } elseif ($subject !== null) {
@@ -468,6 +489,21 @@ final class TextTokens
         }
 
         return false;
+    }
+
+    /**
+     * The code that prints a section placed Not shown automatically, as the shop copies it into a product's text: by its
+     * number, the one that never changes, or by its key, or own-<id> for the product's own section.
+     *
+     *   164 -> {asection 164}, 'delivery' -> {asection delivery}, 'own-5' -> {asection own-5}
+     *
+     * @param int|string $section The section's number, its key, or own-<id>.
+     *
+     * @since  2.3.0
+     */
+    public static function sectionCode(int|string $section): string
+    {
+        return '{' . self::SECTION . ' ' . $section . '}';
     }
 
     /**

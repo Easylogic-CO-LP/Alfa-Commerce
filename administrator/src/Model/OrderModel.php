@@ -3979,7 +3979,7 @@ class OrderModel extends AlfaAdminModel
             Log::add('Order ' . $orderId . ' was not deleted: its plugin of record cannot be asked (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.orders');
             // The plugin by the name Extensions: Plugins shows, and why it cannot be asked: delete() says it
             // once, as the delete's own error.
-            $name = $plugins->name(PluginId::from($group, $type));
+            $name = $plugins->storedName($group, $type);
             $this->deleteRefusals[] = $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
                 ? Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_STAFF', $name)
                 : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));

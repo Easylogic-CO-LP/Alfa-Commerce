@@ -445,7 +445,7 @@ final class OrderHistoryHelper
 
         return Text::sprintf(
             'COM_ALFA_ORDER_HISTORY_CALLBACK_REJECTED',
-            AlfaPluginHelper::get()->name(PluginId::from('alfa-payments', $gateway)),
+            AlfaPluginHelper::get()->storedName('alfa-payments', $gateway),
             (int) ($context['attempt'] ?? 0),
             $reference !== '' ? $reference : '-',
         );

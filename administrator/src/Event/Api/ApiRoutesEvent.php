@@ -67,7 +67,7 @@ final class ApiRoutesEvent extends AbstractEvent
     }
 
     /**
-     * The plugin's element, as it stands in its addresses (base for plg_alfa_base).
+     * The plugin's element, as it stands in its addresses (mypack for plg_alfa_mypack).
      *
      * @since  2.3.0
      */

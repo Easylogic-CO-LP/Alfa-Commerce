@@ -20,7 +20,7 @@
  *         before it starts; a save leaves the drop of the stored pages waiting for its commit.
  *   [SP2] ★ each placement draws there: the section's block, its title and its content, is in its place's slot and in
  *         no other, the one in the description inside the description section; one with the sections under the
- *         product is among them and in no slot.
+ *         product is among them and in no slot; one placed Not shown automatically is nowhere.
  *   [SP3] ★ a product's section that replaces a placed section is drawn at that place with its own title and content;
  *         one that hides a placed section leaves its place empty; one of its own is with the sections under the
  *         product; one of its own placed under the price is drawn there, after the page section's place, and is not
@@ -308,13 +308,14 @@ try {
     $drawn = [];
 
     foreach ($placed as $value => $saved) {
-        $expected[$value] = [$value];
+        // Placed Not shown automatically: nowhere by itself, only where a text writes its code.
+        $expected[$value] = PageSectionPlacement::from($value)->drawnByItself() ? [$value] : [];
         $drawn[$value] = $whereIs($item, (string) $saved['id']);
     }
 
     $expected['unplaced'] = ['sections'];
     $drawn['unplaced'] = $whereIs($item, (string) $unplaced['id']);
-    check('[SP2] ★ each section is drawn at its place and at no other; with the sections under the product, among them and in no slot', $drawn, $expected);
+    check('[SP2] ★ each section is drawn at its place and at no other; with the sections under the product, among them and in no slot; placed Not shown automatically, nowhere', $drawn, $expected);
 
     $price = Surface::render($item, ItemSurface::Price);
     check('[SP2] ★ under the price, the block holds the section\'s title and its content', [

@@ -18,8 +18,10 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
  * default, where the menu item's presentation applies (one under the other, tabs or an accordion); or one of the
  * places an informational field can be shown at ({@see \Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement}),
  * where the section is a small block of its title and its content, contributed to that place's slot of
- * {@see ItemSurface}. Each value is its slot's, so a template reads the slot it prints. The cases are listed in the
- * order the section form offers them.
+ * {@see ItemSurface}. Each value is its slot's, so a template reads the slot it prints. Or nowhere by itself (manual),
+ * as a field can be Not shown automatically: the section is printed where a product's text writes its code,
+ * {asection 164}, or where a template override asks for it ({@see \Alfa\Component\Alfa\Site\Helper\PageSections::one()}).
+ * The cases are listed in the order the section form offers them.
  *
  * @since  2.3.0
  */
@@ -45,6 +47,9 @@ enum PageSectionPlacement: string
 
     /** In the buy box, with the specifications: the Specifications slot inside the buy form. */
     case Specifications = 'specifications';
+
+    /** Nowhere by itself: where a product's text writes its code, {asection 164}, or a template override prints it. */
+    case Manual = 'manual';
 
     /**
      * The placement of a section as the storefront reads it: the one it stores, the default when it stores none or a
@@ -75,13 +80,27 @@ enum PageSectionPlacement: string
 
     /**
      * The product page slot a section of this placement is contributed to; null for the sections under the product,
-     * which draw it among themselves.
+     * which draw it among themselves, and for a section placed nowhere by itself, which no slot draws.
      *
      * @since  2.3.0
      */
     public function surface(): ?ItemSurface
     {
-        return $this === self::Sections ? null : ItemSurface::from($this->value);
+        return match ($this) {
+            self::Sections, self::Manual => null,
+            default => ItemSurface::from($this->value),
+        };
+    }
+
+    /**
+     * Whether the product page draws a section of this placement by itself: every placement but manual, whose section
+     * is printed only by its code in a text or by a template override.
+     *
+     * @since  2.3.0
+     */
+    public function drawnByItself(): bool
+    {
+        return $this !== self::Manual;
     }
 
     /**

@@ -12,7 +12,8 @@
  *   [AR1] ★ every layout, field and helper of ours outside the component's own views that asks for a com_alfa asset by
  *         its name reads com_alfa's registry first, in the same function (or through one of its file that does).
  *   [AR2] ★ each layout draws on a page of another component: no unknown asset, its assets in use.
- *   [AR3] ★ each field draws there too.
+ *   [AR3] ★ each field draws there too, named by the type its forms give it; and each type names a class file of
+ *         exactly that name, as Joomla finds the class on a server's case-sensitive disk.
  *   [AR4] the helpers the layouts draw through (the popup, the chart) likewise.
  *
  * Joomla's administrator application on a page that is not the component's, with the asset registry Joomla starts
@@ -432,16 +433,25 @@ $check('[AR2] ★ list.filter_form: no unknown asset, com_alfa.list, com_alfa.se
 
 // ── AR3 ─────────────────────────────────────────────────────────────────────
 echo "AR3 the fields\n";
+// Each type as the forms write it. Joomla makes the class name from the type (CartruleGroups gives
+// CartruleGroupsField) and loads the file of that name: a type in other letters finds the file on a Mac's disk, which
+// ignores case, and nothing on a server's, where Joomla draws a text field in its place, with no asset.
 $fields = [
     'sectiontrial' => ['<field name="trial" type="sectiontrial"/>', ['com_alfa.section-trial'], null],
     'sectionvariables' => ['<field name="variables" type="sectionvariables"/>', ['com_alfa.section-variables'], null],
-    'cartrulegroups' => ['<field name="groups" type="cartrulegroups"/>', ['com_alfa.admin', 'com_alfa.admin.refusal', 'com_alfa.cartrule.conditions'], null],
-    'documentlayout' => ['<field name="layout" type="documentlayout"/>', ['com_alfa.admin-field-typehaschanged', 'com_alfa.core-loader'], null],
-    'orderstatusemaillayout' => ['<field name="email_layout" type="orderstatusemaillayout"/>', ['com_alfa.admin-field-typehaschanged', 'com_alfa.core-loader'], null],
+    'CartruleGroups' => ['<field name="groups" type="CartruleGroups"/>', ['com_alfa.admin', 'com_alfa.admin.refusal', 'com_alfa.cartrule.conditions'], null],
+    'DocumentLayout' => ['<field name="layout" type="DocumentLayout"/>', ['com_alfa.admin-field-typehaschanged', 'com_alfa.core-loader'], null],
+    'OrderStatusEmailLayout' => ['<field name="email_layout" type="OrderStatusEmailLayout"/>', ['com_alfa.admin-field-typehaschanged', 'com_alfa.core-loader'], null],
     'type' => ['<field name="type" type="type" plugin_type="payments" list_value="name" list_text="name"/>', ['com_alfa.admin-field-typehaschanged', 'com_alfa.core-loader'], null],
     'alfaprices' => ['<field name="prices" type="alfaprices"/>', ['com_alfa.prices'], null],
-    'emailpositions' => ['<field name="positions" type="emailpositions"/>', ['com_alfa.email-positions'], null],
+    'EmailPositions' => ['<field name="positions" type="EmailPositions"/>', ['com_alfa.email-positions'], null],
 ];
+$fieldFiles = scandir($adminSrc . '/Field') ?: [];
+$check(
+    '[AR3] ★ each type names a class file of exactly that name (' . \count($fields) . ' types)',
+    array_values(array_filter(array_keys($fields), static fn (string $type): bool => !\in_array(ucfirst($type) . 'Field.php', $fieldFiles, true))),
+    [],
+);
 
 foreach ($fields as $type => [$xml, $wanted, $prime]) {
     $result = $drawn($field($xml, $prime));

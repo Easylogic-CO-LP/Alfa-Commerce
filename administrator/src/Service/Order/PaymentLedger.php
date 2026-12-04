@@ -14996,7 +14996,7 @@ final class PaymentLedger
 
             // The plugin by the name Extensions: Plugins shows and why it cannot be asked; the order page
             // gives this case a heading and line of its own, since no provider reported anything.
-            $name = $plugins->name(PluginId::from('alfa-payments', $element));
+            $name = $plugins->storedName('alfa-payments', $element);
             $notLoaded = $unavailable instanceof PluginUnavailable && $unavailable->reason === PluginUnavailable::NOT_LOADED;
 
             return [

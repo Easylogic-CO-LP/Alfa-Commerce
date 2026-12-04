@@ -2372,11 +2372,7 @@ class ActionRegistry
     {
         $reason = strstr($unavailable, ':', true);
 
-        try {
-            $name = AlfaPluginHelper::get()->name(PluginId::from($group, $type));
-        } catch (InvalidArgumentException) {
-            $name = $type;
-        }
+        $name = AlfaPluginHelper::get()->storedName($group, $type);
 
         if ($reason === PluginUnavailable::NOT_LOADED) {
             return Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_STAFF', $name);

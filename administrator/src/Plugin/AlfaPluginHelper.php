@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorCheckout;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
 use Closure;
+use InvalidArgumentException;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -179,6 +180,39 @@ final class AlfaPluginHelper
         }
 
         return $this->names[$id->key()];
+    }
+
+    /**
+     * The name of the plugin a stored type names, for a sentence staff read: {@see self::name()} for a plugin's
+     * identity, and for a stored value that names no plugin (a path, an empty type) a fixed phrase, never the value.
+     *
+     *   storedName('alfa-payments', 'standard')     -> "Alfa Payments - Standard"
+     *   storedName('alfa-payments', '../../tmp/x')  -> "a type that names no plugin"
+     *
+     * @param string $group The plugin group.
+     * @param string $element The stored type.
+     *
+     * @since  2.3.0
+     */
+    public function storedName(string $group, string $element): string
+    {
+        try {
+            return $this->name(PluginId::from($group, $element));
+        } catch (InvalidArgumentException) {
+            return Text::_('COM_ALFA_PLUGIN_NAME_NONE');
+        }
+    }
+
+    /**
+     * Whether a plugin is installed on the site, enabled or not: Joomla's extensions table holds it in its group.
+     *
+     * @param PluginId $id The plugin.
+     *
+     * @since  2.3.0
+     */
+    public function isInstalled(PluginId $id): bool
+    {
+        return $this->layer->rowEnabled($id) !== null;
     }
 
     /**

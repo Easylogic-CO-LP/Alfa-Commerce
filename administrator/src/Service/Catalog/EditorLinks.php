@@ -36,8 +36,8 @@ final class EditorLinks
     /**
      * The tabs, by their key in Joomla's list of link sources (editor-link-providers), in the order the window lists them,
      * after Joomla's own: the administrator list each tab opens in its modal layout, the language key of the tab's name
-     * (System - Alfa Commerce Sync's language file) and its icon. The keys are Alfa's own, so they meet none of Joomla's
-     * (article, contact, menu, media) nor Alfa Spotlight's button (alfaspotlight).
+     * (System - Alfa Commerce Sync's language file) and its icon. The keys are Alfa's own, alfa_ and the record, so they
+     * meet none of Joomla's (article, contact, menu, media) nor a key another extension names after itself.
      *
      * @var array<string, array{view: string, title: string, icon: string}>
      *
