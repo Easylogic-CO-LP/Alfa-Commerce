@@ -44,6 +44,12 @@ $wa->useStyle('com_alfa.admin')
 
 Text::script('JCLOSE'); //used by actions modal popups
 
+// The words orders-list.js says after a status change from the list, and when the list cannot be drawn again.
+Text::script('COM_ALFA_ORDERS_STATUS_SAVED');
+Text::script('COM_ALFA_ORDERS_STATUS_NOT_SAVED');
+Text::script('COM_ALFA_ORDERS_STATUS_NO_ANSWER');
+Text::script('COM_ALFA_ORDERS_REFRESH_FAILED');
+
 // NOTE: table.columns deliberately NOT loaded; it adds "X/X Columns"
 // dropdown to ALL <table> elements including inner detail panel tables.
 

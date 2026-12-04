@@ -90,15 +90,23 @@ const FIRST_BUILD = [
  */
 const SHOP_BUILDS = [
     '2.3.0' => [
-        'b1e539482785f74e22f8b49a4896fd6937efa83d' => 'build 56 (the demo, 4 Dec)',
+        // After the address step: a shop this build made has the address columns. The demo is not such a shop (FIRST_BUILD).
+        'b1e539482785f74e22f8b49a4896fd6937efa83d' => 'build 56 (4 Dec)',
     ],
 ];
+
+/**
+ * The commit that brought script.php's address step (addAddressFields(), run once on the update from below 2.3.0). A
+ * shop made by a build before it lacks the address, city and postcode columns until they are added there by hand; the
+ * demo is such a shop. A build after it makes them, so an arm of such a build never names the demo (SD4).
+ */
+const ADDRESS_STEP = '870f70d1aa4ba16d39dbee7ed6b2952bee6f3d7c';
 
 const INSTALL_SQL = 'administrator/sql/install.mysql.utf8.sql';
 const UPDATES = 'administrator/sql/updates/mysql';
 
 if (in_array('--commits', $argv, true)) {
-    echo implode(' ', [...array_values(RELEASES), ...array_values(FIRST_BUILD), ...array_merge([], ...array_map('array_keys', array_values(SHOP_BUILDS)))]), "\n";
+    echo implode(' ', [...array_values(RELEASES), ...array_values(FIRST_BUILD), ...array_merge([], ...array_map('array_keys', array_values(SHOP_BUILDS))), ADDRESS_STEP]), "\n";
     exit(0);
 }
 
@@ -726,7 +734,22 @@ foreach (array_keys(RELEASES) as $release) {
     $check("[SD3] {$release}: every key as a fresh install makes it", array_values(array_filter($lines, static fn (string $line): bool => preg_match('/^\S+ key /', $line) === 1)), []);
 }
 
-echo "\nA shop already at {$version}, made by its first build\n";
+// The arms' names say what their shops hold: the demo, a shop made before the address step, is named only on an arm of a
+// build before it, never on one whose script.php made the address columns.
+$step = substr(ADDRESS_STEP, 0, 9);
+$check("[SD0] the address step came with {$step}: its script.php has it, the first build's has not", [
+    addressStepRuns((string) readAt($root, ADDRESS_STEP, 'script.php'), $last),
+    isset(FIRST_BUILD[$version]) && $byHand(FIRST_BUILD[$version]) !== [],
+], [true, true]);
+$firstName = "its first build, a build before {$step} (the address step), as the demo";
+$arms = (isset(FIRST_BUILD[$version]) ? [FIRST_BUILD[$version] => $firstName] : []) + (SHOP_BUILDS[$version] ?? []);
+$check("[SD4] the demo is named only on an arm of a build before the address step ({$step}): it lacks the address columns until they are added there by hand", array_values(array_filter(
+    $arms,
+    static fn (string $name, string $commit): bool => str_contains($name, 'the demo') && $byHand($commit) === [],
+    ARRAY_FILTER_USE_BOTH,
+)), []);
+
+echo "\nA shop already at {$version}, made by {$firstName}\n";
 
 if ($atFirstBuild === null) {
     $check("[SD4] the first build of {$version} is named (FIRST_BUILD) and its commit is readable", false, true);

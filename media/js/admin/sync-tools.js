@@ -239,6 +239,8 @@
         }
 
         return fetch(url, options)
+            // No answer at all (the connection dropped): said in the same plain sentence, never the browser's own words.
+            .catch(function () { throw new Error(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); })
             .then(function (r) {
                 if (!r.ok) {
                     // The answer's own message when it carries one, else a plain sentence with the status.
@@ -252,7 +254,7 @@
             })
             .then(function (json) {
                 if (!json || json.success === false) {
-                    throw new Error((json && json.message) || 'Request failed');
+                    throw new Error((json && json.message) || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
                 }
                 return json.data || {};
             });

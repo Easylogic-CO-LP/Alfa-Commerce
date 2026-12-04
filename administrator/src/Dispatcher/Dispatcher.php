@@ -85,10 +85,12 @@ class Dispatcher extends ComponentDispatcher
 
         // The words of the administrator's own popup (in place of the browser's confirm() and alert()), on every Alfa
         // administrator page, for any script that asks through it; and the sentence a script says where the person
-        // acted when an endpoint's answer cannot be read at all (media/js/admin/refusal.js).
+        // acted when an endpoint's answer cannot be read at all (media/js/admin/refusal.js); and the loader's name, which
+        // a screen reader says while it turns (media/js/admin/alfa-core-loader.js, on many screens and fields).
         if ($app->isClient('administrator') && RequestScalar::cmd($this->input, 'format', 'html') === 'html') {
             Dialogs::strings();
             Text::script('COM_ALFA_ANSWER_UNREADABLE');
+            Text::script('COM_ALFA_LOADING');
         }
 
         // Register the item-fields plugins' getSubscribedEvents maps (their ambient

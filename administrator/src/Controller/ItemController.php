@@ -1330,7 +1330,7 @@ class ItemController extends FormController
             $field = ItemFieldActions::field(fieldId: $fieldId);
 
             if (!$field) {
-                throw new RuntimeException("Item field #{$fieldId} not found.");
+                throw new RuntimeException(Text::_('COM_ALFA_ITEMFIELD_NOT_FOUND'));
             }
 
             $event = ItemFieldActions::run(

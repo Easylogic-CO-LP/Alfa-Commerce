@@ -355,7 +355,7 @@
                 refreshInProgress = false;
 
                 if (window.Alfa && Alfa.notify) {
-                    Alfa.notify('List refresh failed; reload the page manually', 'warning');
+                    Alfa.notify(Joomla.Text._('COM_ALFA_ORDERS_REFRESH_FAILED'), 'warning');
                 }
             });
     }
@@ -365,9 +365,9 @@
     //  When admin changes the status dropdown:
     //    1. Show "saving" CSS class (opacity + cursor)
     //    2. POST to order.updateOrder with { order_id, data: { id_order_status } }
-    //    3. Parse response as text (handles PHP notices before JSON)
+    //    3. Read the answer whatever its status (Alfa.refusal.read)
     //    4. Success: update colors, flash green, show toast
-    //    5. Error: revert value, flash red, show toast
+    //    5. Error: revert value, flash red, show toast with the reason in words
     //
     //  Status changes do NOT trigger refreshOrdersList(); the dropdown
     //  already reflects the new value visually and only the one row is
@@ -442,56 +442,50 @@
                 data:     { id_order_status: newStatusId }
             })
         })
-            .then(function (response) {
-                return response.text().then(function (text) {
-                    return { text: text, ok: response.ok };
-                });
-            })
-            .then(function (raw) {
+            // The answer whatever its status (a refusal is JSON with status 403); one that cannot be read says so.
+            // No answer at all (the connection dropped) gives null.
+            .then(Alfa.refusal.read, function () { return null; })
+            .then(function (result) {
                 select.classList.remove('saving');
 
-                var result;
-                try {
-                    result = JSON.parse(raw.text);
-                } catch (e) {
-                    select.value = originalStatusId;
-                    updateSelectColors(select);
-                    flashClass(select, 'error', 2000);
-                    if (window.Alfa && Alfa.notify) {
-                        var cleanMsg = raw.text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 200);
-                        Alfa.notify('Server error: ' + (cleanMsg || 'Invalid response'), 'error');
-                    }
-                    return;
-                }
-
-                if (result.success) {
+                if (result && result.success) {
                     updateSelectColors(select);
                     select.setAttribute('data-original', newStatusId);
                     flashClass(select, 'saved', 1500);
                     if (window.Alfa && Alfa.notify) {
                         var statusName = select.options[select.selectedIndex].text.trim();
-                        Alfa.notify('Order #' + orderId + ' -> ' + statusName, 'success', 'medium');
+                        Alfa.notify(words('COM_ALFA_ORDERS_STATUS_SAVED', [orderId, statusName]), 'success', 'medium');
                     }
                     showServerMessages(result.messages);
-                } else {
-                    select.value = originalStatusId;
-                    updateSelectColors(select);
-                    flashClass(select, 'error', 2000);
-                    if (window.Alfa && Alfa.notify) {
-                        Alfa.notify(result.message || 'Failed to update status', 'error');
-                    }
-                    showServerMessages(result.messages);
+
+                    return;
                 }
-            })
-            .catch(function () {
-                select.classList.remove('saving');
+
                 select.value = originalStatusId;
                 updateSelectColors(select);
                 flashClass(select, 'error', 2000);
                 if (window.Alfa && Alfa.notify) {
-                    Alfa.notify('Network error: status not saved', 'error');
+                    Alfa.notify(result
+                        ? result.message || Joomla.Text._('COM_ALFA_ORDERS_STATUS_NOT_SAVED')
+                        : Joomla.Text._('COM_ALFA_ORDERS_STATUS_NO_ANSWER'), 'error');
+                }
+                if (result) {
+                    showServerMessages(result.messages);
                 }
             });
+    }
+
+    /**
+     * A word of the page with its values in place: %1$s is the first value, %2$s the second.
+     *
+     * @param  {string}  key     The language key, registered by the page (Text::script)
+     * @param  {Array}   values  The values, in order
+     * @return {string}
+     */
+    function words(key, values) {
+        return values.reduce(function (sentence, value, index) {
+            return sentence.split('%' + (index + 1) + '$s').join(String(value));
+        }, Joomla.Text._(key));
     }
 
     //  PLUGIN ACTIONS: Lazy-loaded for detail panels

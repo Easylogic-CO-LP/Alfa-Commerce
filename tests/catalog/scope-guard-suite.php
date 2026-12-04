@@ -162,6 +162,35 @@ function check(string $what, $got, $want): void
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
 }
 
+/**
+ * The attributes of the first element of that name, each read on its own (a bare one is ''), its value unescaped:
+ * never by its place among the others, so a mark added beside them (data-alfa-search) changes nothing here.
+ *
+ * @return array<string, string>
+ */
+$attributesOf = static function (string $html, string $element): array {
+    if (!preg_match('~<' . preg_quote($element, '~') . '\b([^>]*)>~', $html, $tag)) {
+        return [];
+    }
+
+    preg_match_all('~([^\s=/>"]+)(?:="([^"]*)")?~', $tag[1], $pairs, PREG_SET_ORDER);
+    $attributes = [];
+
+    foreach ($pairs as $pair) {
+        $attributes[$pair[1]] = html_entity_decode($pair[2] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    return $attributes;
+};
+// The attributes the account pickers search by: as typed, the like term, from two letters, at that address.
+$searchOf = static fn (array $attributes, string $url): array => [
+    'remote-search' => $attributes['remote-search'] ?? null,
+    'term-key' => $attributes['term-key'] ?? null,
+    'min-term-length' => $attributes['min-term-length'] ?? null,
+    'url' => preg_match($url, $attributes['url'] ?? '') === 1,
+];
+$searchWant = ['remote-search' => '', 'term-key' => 'like', 'min-term-length' => '2', 'url' => true];
+
 echo "The last entry of a scope part is never removed silently\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
@@ -442,7 +471,7 @@ try {
     (new \ReflectionMethod($picker, 'getOptions'))->invoke($picker);
     $counted = $db->getCount() - $counted;
     $drawn = (string) $picker->input;
-    preg_match('~<joomla-field-fancy-select\b([^>]*)>~', $drawn, $element);
+    $element = $attributesOf($drawn, 'joomla-field-fancy-select');
     preg_match_all('~<option value="([^"]*)"([^>]*)>([^<]*)</option>~', $drawn, $listed, PREG_SET_ORDER);
     $offered = [];
 
@@ -451,8 +480,8 @@ try {
     }
 
     check('[SG10] ★ a users scope field is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token, from two letters',
-        [$picker instanceof ScopeusersField, (bool) preg_match('~^ remote-search term-key="like" min-term-length="2" url="index\.php\?option=com_alfa&amp;task=users\.search&amp;format=json&amp;[0-9a-f]{32}=1"~', $element[1] ?? '')],
-        [true, true]);
+        [$picker instanceof ScopeusersField, $searchOf($element, '~^index\.php\?option=com_alfa&task=users\.search&format=json&[0-9a-f]{32}=1$~')],
+        [true, $searchWant]);
     check('[SG10] ★ it offers All Users, the account the discount holds by name and the deleted one marked, both selected, and no other account',
         $offered,
         [
@@ -574,7 +603,7 @@ try {
     (new \ReflectionMethod($recipients, 'getOptions'))->invoke($recipients);
     $counted = $db->getCount() - $counted;
     $drawn = (string) $recipients->input;
-    preg_match('~<joomla-field-fancy-select\b([^>]*)>~', $drawn, $element);
+    $element = $attributesOf($drawn, 'joomla-field-fancy-select');
     preg_match_all('~<option value="([^"]*)"([^>]*)>([^<]*)</option>~', $drawn, $listed, PREG_SET_ORDER);
     $offered = [];
 
@@ -586,10 +615,10 @@ try {
     check('[SG13] ★ the order status\'s administrator recipients field is Joomla\'s fancy select searching the staff as typed (users.search, audience staff), with the form\'s token, from two letters',
         [
             $recipients instanceof StaffusersField,
-            (bool) preg_match('~^ remote-search term-key="like" min-term-length="2" url="index\.php\?option=com_alfa&amp;task=users\.search&amp;audience=staff&amp;format=json&amp;[0-9a-f]{32}=1"~', $element[1] ?? ''),
-            str_contains($element[1] ?? '', 'placeholder="' . htmlspecialchars(Text::sprintf('COM_ALFA_STAFF_USERS_SEARCH', AccountSearch::MIN_TERM), ENT_QUOTES, 'UTF-8') . '"'),
+            $searchOf($element, '~^index\.php\?option=com_alfa&task=users\.search&audience=staff&format=json&[0-9a-f]{32}=1$~'),
+            $element['placeholder'] ?? null,
         ],
-        [true, true, true]);
+        [true, $searchWant, Text::sprintf('COM_ALFA_STAFF_USERS_SEARCH', AccountSearch::MIN_TERM)]);
     check('[SG13] ★ it offers the recipients it holds by name and e-mail, the blocked one and the deleted one marked, all selected, and no other account',
         $offered,
         [

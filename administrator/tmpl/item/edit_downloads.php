@@ -31,8 +31,9 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
 
-// The administrator's own popup for the questions and failures below.
+// The administrator's own popup for the questions and failures below, and the shared reader of their answers.
 Dialogs::load();
+$this->getDocument()->getWebAssetManager()->useScript('com_alfa.admin.refusal');
 
 $itemId = (int) ($this->item->id ?? 0);
 // Item-wide files only; variant files are managed inside each Studio.
@@ -182,20 +183,22 @@ $downloads = array_values(array_filter(
                     method: 'POST',
                     body: formData
                 })
-                    .then(function (response) { return response.json(); })
+                    // The answer whatever its status; one that cannot be read says so in the site's words.
+                    .then(Alfa.refusal.read)
                     .then(function (json) {
-                        if (json && json.success) {
+                        if (json.success) {
                             window.location.reload();
                         } else {
-                            Alfa.alert((json && json.message) || 'Request failed');
+                            Alfa.alert(json.message || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
 
                             if (button) {
                                 button.disabled = false;
                             }
                         }
                     })
-                    .catch(function (error) {
-                        Alfa.alert(error.message || 'Request failed');
+                    .catch(function () {
+                        // No answer at all (the network): never the browser's own words.
+                        Alfa.alert(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
 
                         if (button) {
                             button.disabled = false;
