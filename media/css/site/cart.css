@@ -74,6 +74,36 @@
     margin-bottom: 1rem;
 }
 
+/* One payment or shipping method: its radio in a column of its own, its label (image, title, fee), its description
+   and what its plugin adds all in the second column, so the description starts under the title, never under the
+   radio. The radio sits on the title's first line (baseline), as it did inline; the label stays the radio's click
+   target. */
+:where(.alfa-app) .cart-method {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.5em;
+    align-items: baseline;
+}
+
+:where(.alfa-app) .cart-method + .cart-method {
+    margin-top: 0.5rem;
+}
+
+:where(.alfa-app) .cart-method > :not(input[type="radio"]) {
+    grid-column: 2;
+}
+
+:where(.alfa-app) .cart-method > input[type="radio"] {
+    margin: 0;
+}
+
+/* A method's description: a little smaller than its title, as on the product page's methods block
+   (.method-item-description). */
+:where(.alfa-app) .cart-method-desc {
+    margin: 0.25rem 0 0;
+    font-size: 0.875rem;
+}
+
 /* A payment or shipping method's image, before its title: held to the token's height, never wider than a
    few words, its own proportions kept. */
 :where(.alfa-app) :where(.method-image) {
