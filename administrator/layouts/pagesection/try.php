@@ -8,26 +8,29 @@
  */
 
 /**
- * A page section's Try on a product (SectiontrialField): the button that posts the section as the form holds it, with
- * the product and the visitor chosen above it, to the task pagesection.trial, and the box its answer (the layout
- * pagesection.trial) is put in. Nothing of it is saved.
+ * A page section's Try on a product popup, opened by the button above its editor (the layout pagesection.try_open):
+ * the product and the visitor, in a form of their own, the button that posts them with the section as the edit form
+ * holds it to the task pagesection.trial, and the box its answer (the layout pagesection.trial) is put in: whether
+ * the page shows the section, why not, and the section as the page draws it. The edit screen draws it after its form,
+ * so the product's own picker opens over it. Nothing of it is saved.
  * Overridable as html/layouts/com_alfa/pagesection/try.php.
  *
- * @var array{editor: string, address: string, token: string} $displayData
- *      editor   The id of the section's editor, without its language (jform_body).
- *      address  The task's address.
- *      token    The form's token.
+ * @var array{popup: string, fields: string} $displayData
+ *      popup   The popup's id, the button's data-bs-target.
+ *      fields  The product's and the visitor's fields, drawn.
  */
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
-$esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-?>
-<div class="alfa-section-trial" data-section-trial
-     data-editor="<?php echo $esc($displayData['editor']); ?>"
-     data-address="<?php echo $esc($displayData['address']); ?>" data-token="<?php echo $esc($displayData['token']); ?>">
-    <button type="button" class="btn btn-sm btn-primary" data-section-trial-run><?php echo Text::_('COM_ALFA_PAGESECTION_TRIAL_RUN'); ?></button>
-    <div class="mt-2" data-section-trial-answer aria-live="polite"></div>
-</div>
+$body = '<form class="alfa-section-trial form-vertical p-3" data-section-trial onsubmit="return false">'
+    . '<p class="small text-muted">' . Text::_('COM_ALFA_PAGESECTION_TRIAL_HELP') . '</p>'
+    . $displayData['fields']
+    . '<button type="button" class="btn btn-primary" data-section-trial-run>' . Text::_('COM_ALFA_PAGESECTION_TRIAL_RUN') . '</button>'
+    . '<div class="mt-3" data-section-trial-answer aria-live="polite"></div>'
+    . '</form>';
+
+// As tall as its answer: a long one scrolls the popup, as the page scrolls.
+echo HTMLHelper::_('bootstrap.renderModal', $displayData['popup'], ['title' => Text::_('COM_ALFA_PAGESECTION_TRIAL')], $body);

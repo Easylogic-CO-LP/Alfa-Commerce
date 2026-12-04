@@ -30,7 +30,8 @@
  *         tried in another, is left out with "no text in" that language and why the default's does not stand in when
  *         the Options leave a missing translation empty, shown with the default's text when they show it, shown in the
  *         default language; a text of variables that show nothing is the only one blamed on its variables; the answer
- *         names the language; the storefront's reading is put back after; a language the site has not is not tried.
+ *         names the language; the storefront's reading is put back after; the editor tab's language posted is
+ *         tried, one the site has not, or none, is the shop's default.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the run's template folder is gone.
  *
@@ -424,7 +425,9 @@ try {
         ], [true, true, true, MultilingualHelper::languageName(langCode: $default)]);
         check('[TL7] a text of variables that show nothing is the one blamed on its variables', $try($posted('TL vars ' . $run, '<p>{afield 2147483000}</p>'), $inA, 0, $otherTag)['reasons'], [Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY')]);
         check('[TL7] the storefront\'s reading is put back: the administrator reads the default language\'s texts again', MultilingualHelper::contentTextFallsBack(), true);
-        check('[TL7] a language posted is tried when the site has it; one it has not is not', [SectionTrial::language(posted: $otherTag), \in_array(SectionTrial::language(posted: 'xx-XX'), $languages, true)], [$other, true]);
+        check('[TL7] ★ the editor tab\'s language posted (en_gb) is tried when the site has it; one it has not, or none, is the shop\'s default', [
+            SectionTrial::language(posted: $other), SectionTrial::language(posted: $otherTag), SectionTrial::language(posted: 'xx_xx'), SectionTrial::language(posted: ''),
+        ], [$other, $other, $default, $default]);
     }
 } finally {
     $fx->rollback();

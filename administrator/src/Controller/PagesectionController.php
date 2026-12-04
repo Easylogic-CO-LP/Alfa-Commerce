@@ -104,8 +104,9 @@ class PagesectionController extends FormController
      * a visitor who is not logged in or to a customer of one user group, and why not; and which of the methods its text
      * names the page shows ({@see SectionTrial}). The posted section is filtered as a save filters it (its dates come
      * out in UTC); the product (jform[trial_item]) and the visitor (jform[trial_visitor], a user group, 0 for one not
-     * logged in) are the trial's own and never saved. Answers JSON {trial}, the answer as markup (the layout
-     * pagesection.trial).
+     * logged in) are the trial's own and never saved. The language is the editor tab's that was open when the trial
+     * was opened (trial_language, el_gr), the shop's default when none is posted. Answers JSON {trial}, the answer as
+     * markup (the layout pagesection.trial).
      *
      * @return void
      *
@@ -128,7 +129,7 @@ class PagesectionController extends FormController
         $posted = (array) $this->input->post->get('jform', [], 'array');
         $itemId = (int) ($posted['trial_item'] ?? 0);
         $groupId = (int) ($posted['trial_visitor'] ?? 0);
-        $language = SectionTrial::language(posted: (string) ($posted['trial_language'] ?? ''));
+        $language = SectionTrial::language(posted: $this->input->post->getString('trial_language', ''));
 
         if ($itemId <= 0) {
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_PICK_PRODUCT'), true);

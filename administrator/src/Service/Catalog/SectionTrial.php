@@ -69,31 +69,27 @@ final class SectionTrial
     private const FEW = 3;
 
     /**
-     * The language a trial is asked in, lower-snake: the one posted when it is one of the site's published content
-     * languages, else the administrator's own when it is one, else the shop's default language. What the language
-     * box beside the visitor starts on (posted '').
+     * The language a trial is asked in, lower-snake: the one posted, the language of the editor tab that was open when
+     * the trial was opened, when it is one of the site's published content languages, else the shop's default language
+     * (a shop of one language has no language tabs, so nothing is posted).
      *
-     *   posted en-GB, the site in el-GR and en-GB       -> en_gb
-     *   nothing posted, the administrator in el-GR      -> el_gr
-     *   posted fr-FR, not a language of the site        -> the administrator's, else the default
+     *   posted el_gr, the site in el-GR and en-GB       -> el_gr
+     *   nothing posted                                  -> the default language
+     *   posted fr_fr, not a language of the site        -> the default language
      *
-     * @param string $posted The language posted, Joomla's form (en-GB); '' for none.
+     * @param string $posted The language posted, the editor's (el_gr) or Joomla's form (el-GR); '' for none.
+     *
+     * @return string The language, lower-snake.
      *
      * @since  2.3.0
      */
     public static function language(string $posted): string
     {
-        $published = array_values(MultilingualHelper::publishedLanguages());
+        $tag = MultilingualHelper::normaliseTag(tag: trim($posted));
 
-        foreach ([$posted, Factory::getApplication()->getLanguage()->getTag()] as $tag) {
-            $tag = trim($tag);
-
-            if ($tag !== '' && \in_array(MultilingualHelper::normaliseTag(tag: $tag), $published, true)) {
-                return MultilingualHelper::normaliseTag(tag: $tag);
-            }
-        }
-
-        return MultilingualHelper::getDefaultLanguageTag();
+        return $tag !== '' && \in_array($tag, array_values(MultilingualHelper::publishedLanguages()), true)
+            ? $tag
+            : MultilingualHelper::getDefaultLanguageTag();
     }
 
     /**
