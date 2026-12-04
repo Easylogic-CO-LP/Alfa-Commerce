@@ -15,8 +15,11 @@
  *         added later and not refused here fails.
  *   [J1] ★ each, posted a bad token (a POST as the scripts send it, asking for JSON): status 403, a JSON content type,
  *         Joomla's JSON error with the invalid token sentence, nothing else; no redirect, no HTML page, no exception.
- *   [J2] ★ one way: no JSON endpoint checks the token or refuses a permission by Joomla's redirecting checkToken() or
- *         by throwing a 403 any more; the shared refusal is the one that says it.
+ *   [J2] ★ one way: no JSON endpoint, nor a method of its class it reaches, checks the token or refuses a permission
+ *         by Joomla's redirecting checkToken(), a 403 thrown or set by hand, or the token sentence said by hand; the
+ *         shared refusal is the one that says it.
+ *   [J3] the media card's script, which showed the refusal's sentence while it came with status 200, reads the JSON
+ *         of a 403 too.
  *
  * Each endpoint is posted in a process of its own, with Joomla's libraries and a stand-in administrator application
  * (a guest, a session in memory, close() caught): the token is refused before anything is read, so no database is
@@ -372,6 +375,18 @@ $check('[J2] the shared refusal: status 403, Joomla\'s JSON error with the sente
     str_contains($trait, 'echo new JsonResponse(null, $sentence, true);'),
     str_contains($trait, '$app->close();'),
 ], [true, true, true]);
+
+// ── J3 ──────────────────────────────────────────────────────────────────────
+echo "J3 the screen says it\n";
+// The media card's script showed the refusal's sentence when it came with status 200; with 403 it reads the JSON all
+// the same, so the editor still reads why (an expired token), not a generic error.
+$mediazoneFile = is_file($component . '/media/js/admin/mediazone.js') ? $component . '/media/js/admin/mediazone.js' : $docroot . '/media/com_alfa/js/admin/mediazone.js';
+$mediazone = is_file($mediazoneFile) ? (string) file_get_contents($mediazoneFile) : '';
+$check('[J3] the media card reads a refusal\'s JSON and shows its message, whatever the status', [
+    $mediazone !== '',
+    str_contains($mediazone, "if (!response.ok) throw new Error('Network response was not ok');"),
+    str_contains($mediazone, '.then(response => response.json().catch(() => {'),
+], [true, false, true]);
 
 echo "\njson refusal: {$pass} passed, {$fail} failed\n";
 
