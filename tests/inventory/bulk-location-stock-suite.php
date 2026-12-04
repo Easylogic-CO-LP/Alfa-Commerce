@@ -170,12 +170,9 @@ $reservedOf = static fn (int $item): array => array_map($num, $db->setQuery(
 $variantRows = static fn (int $item): array => $db->setQuery(
     "SELECT id, sku, state, default_on, ordering, manage_stock FROM `{$p}alfa_item_combinations` WHERE item_id = {$item} ORDER BY id",
 )->loadAssocList() ?: [];
-// A variant as the answers name it: its label, else its number.
-$label = static function (int $combination) use ($db, $p): string {
-    $text = (string) $db->setQuery("SELECT label FROM `{$p}alfa_item_combinations` WHERE id = {$combination}")->loadResult();
-
-    return $text !== '' ? $text : '#' . $combination;
-};
+// A variant as the answers name it: the variants grid's label, made of its values' names (a variant holds no label
+// column), else its number (ItemFieldsAdminHelper::combinationLabels(), which every message naming a variant reads).
+$label = static fn (int $item, int $combination): string => (string) ((new ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $item)[$combination] ?? '#' . $combination);
 
 try {
     $super = (int) $db->setQuery(
@@ -205,7 +202,7 @@ try {
     // [BS1] 8 at the first location, 6 at the second, for A, B and U.
     $mark = $lastMove($item);
     $first = ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vB, $vU], figures: [$locA => '8', $locB => '6']);
-    check('[BS1] ★ 2 variants at 2 locations; U passed over and named', $first, ['variants' => 2, 'locations' => 2, 'figures' => 2, 'untracked' => [$label($vU)]]);
+    check('[BS1] ★ 2 variants at 2 locations; U passed over and named', $first, ['variants' => 2, 'locations' => 2, 'figures' => 2, 'untracked' => [$label($item, $vU)]]);
     check('[BS1] ★ one adjustment line per changed figure, by the product (catalog_edit)', $movesAt($item, $mark), [
         [$vA, $locA, -2.0, 'adjust', 'catalog_edit', $item], [$vA, $locB, 3.0, 'adjust', 'catalog_edit', $item],
         [$vB, $locA, 4.0, 'adjust', 'catalog_edit', $item], [$vB, $locB, 6.0, 'adjust', 'catalog_edit', $item],
