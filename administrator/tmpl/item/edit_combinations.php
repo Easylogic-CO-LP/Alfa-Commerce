@@ -484,7 +484,10 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                             <p class="tools-hint mb-0"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_EMPTY'); ?></p>
                         </div>
                     <?php else : ?>
-                        <?php // Only the table scrolls sideways on a narrow screen, not the page. ?>
+                        <?php // Only the table scrolls sideways on a narrow screen, not the page. Its columns take no fixed
+                              // share of the width: each takes what its cells need, the room left going to the cells
+                              // that use it (the stock, the price), so from 1280 wide the table fits its panel
+                              // (combinations.css: boxes fill their column, headings and price parts wrap). ?>
                         <div class="table-responsive">
                             <table class="table table-sm align-middle mb-0 combinations">
                                 <thead>
@@ -493,22 +496,22 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                                     <th class="w-1"><input type="checkbox" class="form-check-input" id="combi-select-all" aria-label="<?php echo $this->escape(Text::_('JGLOBAL_CHECK_ALL')); ?>" data-select-all></th>
                                     <th class="variant-image-cell"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_IMAGE'); ?></th>
                                     <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?></th>
-                                    <th class="w-15">
+                                    <th>
                                         <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_NAME'); ?>
                                         <span class="icon-info-circle quick-info" aria-hidden="true"
                                               title="<?php echo $this->escape(Text::_('COM_ALFA_COMBINATION_NAME_TIP')); ?>"></span>
                                     </th>
-                                    <th class="w-15"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
-                                    <th class="w-10"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></th>
-                                    <th class="w-10">
+                                    <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
+                                    <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></th>
+                                    <th>
                                         <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_ADJUST'); ?>
                                         <span class="icon-info-circle quick-info" aria-hidden="true"
                                               title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_ANYCONTEXT_DESC')); ?>"></span>
                                     </th>
                                     <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_CUSTOMIZED'); ?></th>
-                                    <th class="w-5 text-center"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_DEFAULT'); ?></th>
-                                    <th class="w-5 text-center"><?php echo Text::_('JSTATUS'); ?></th>
-                                    <th class="w-10 text-end"></th>
+                                    <th class="text-center"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_DEFAULT'); ?></th>
+                                    <th class="text-center"><?php echo Text::_('JSTATUS'); ?></th>
+                                    <th class="text-end"></th>
                                 </tr>
                                 </thead>
                                 <tbody data-sortable-combinations>

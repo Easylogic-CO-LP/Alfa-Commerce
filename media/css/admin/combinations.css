@@ -136,6 +136,7 @@
 :where(.alfa-app) .combinations .variant-name input.form-control {
   display: block;
   width: 100%;
+  min-width: 5.5rem;
   max-width: 100%;
 }
 
@@ -528,6 +529,34 @@ body:has(.studio) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Atum draws a form control in a table cell at its own width (td .form-control: inline-size auto, about 163px for a
+   text box), which held the variants table wider than its panel. In the grid a box fills its column, never narrower
+   than a code or a figure still reads in, so the table shares its width among its columns. */
+:where(.alfa-app) .combinations td > input.form-control {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 5.5rem;
+}
+
+/* The quick price edit sits on one line where its column has the room; where it has not, its parts (the mode, the
+   amount, the figures) go under one another, each kept whole, so the table fits its panel with every control shown.
+   Its value box is as wide as the final price box beside it. */
+:where(.alfa-app) .combinations .quick-adjust:not(.is-locked) {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+
+:where(.alfa-app) .combinations .quick-part {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
+:where(.alfa-app) .combinations .quick-adjust .quick-value {
+  inline-size: 5.5rem;
+  flex: 0 0 auto;
+}
+
 /* Grouped settings: the FIELD is a header, its values are rows under it. */
 :where(.alfa-app) .combi-tools .settings-group {
   margin-bottom: 0.6rem;
@@ -605,9 +634,8 @@ body:has(.studio) {
 :where(.alfa-app) .combinations .quick-after {
   display: inline-flex;
   flex-direction: column;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   line-height: 1.1;
-  white-space: nowrap;
 }
 
 :where(.alfa-app) .combinations .quick-after-label {
@@ -618,6 +646,7 @@ body:has(.studio) {
 }
 
 :where(.alfa-app) .combinations .quick-after-value {
+  white-space: nowrap;
   font-size: 0.82rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -675,6 +704,17 @@ body:has(.studio) {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--alfa-ink-soft);
+  /* Atum keeps a table's headings on one line (.table thead th: nowrap), so the widest heading set each column's
+     width, wider than a radio or a checkbox needs. A heading wraps here, between its words, and a long word over a
+     narrow column (ΠΡΟΕΠΙΛΟΓΗ over a radio) with a hyphen where the page's language allows it. */
+  white-space: normal;
+  hyphens: auto;
+}
+
+/* A cell's chips and locked note wrap between their words where the column is narrow, as the headings do. */
+:where(.alfa-app) .combinations td .chip,
+:where(.alfa-app) .combinations td .quick-adjust.is-locked {
+  white-space: normal;
 }
 
 /* Studio, Images tab: the gallery on the left, the selected image on the right as stored, at most 320px wide,

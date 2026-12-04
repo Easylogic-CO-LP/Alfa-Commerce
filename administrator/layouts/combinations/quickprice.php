@@ -106,42 +106,51 @@ $quickDiscounts = !empty(($priceCoef['sets'][$quickRules] ?? $priceCoef)['discou
     <!-- Quick edit of the single any-context row: a full price
          OR a +/-/% adjust on the item price. The op-cycle and
          the net/final target show only in adjust mode. All three
-         are the same cycle-button chrome. -->
+         are the same cycle-button chrome. Three parts that each
+         stay whole: the mode, the amount (operation, value, target)
+         and the figures (final, after discounts). They sit on one
+         line where the column has the room, and the parts go under
+         one another where it has not (combinations.css), so the
+         table fits its panel without a control left out. -->
     <span class="quick-adjust" data-quick-sale-type="<?php echo $esc($quickSaleType); ?>" data-quick-sale-value="<?php echo $esc($quickSaleValue); ?>"
           data-quick-rules="<?php echo $esc($quickRules); ?>">
         <?php echo CycleButton::values($base . '[quick][mode]', $quickMode, [
             'adjust' => Text::_('COM_ALFA_PRICES_MODE_ADJUST'),
             'price' => Text::_('COM_ALFA_PRICES_MODE_PRICE'),
         ], 'data-quick-mode'); ?>
-        <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
-            <?php echo CycleButton::operation($base . '[quick][operation]', $quickOperation); ?>
-        </span>
-        <input type="number" step="0.00000001" class="form-control form-control-sm" data-quick-value
-               name="<?php echo $base; ?>[quick][value]"
-               value="<?php echo $quickRow !== null ? $esc($quickRow['value']) : ''; ?>"
-               placeholder="-">
-        <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
-            <?php echo CycleButton::values($base . '[quick][target]', $quickTarget, [
-                'final' => Text::_('COM_ALFA_PRICES_TARGET_GROSS'),
-                'start' => Text::_('COM_ALFA_PRICES_TARGET_NET'),
-            ]); ?>
-        </span>
-        <!-- Final (gross, BEFORE discounts), editable: typing here
-             back-computes the net value/adjust. Not posted (the net
-             value is the source). Same meaning as the Prices panel. -->
-        <input type="number" step="any" class="form-control form-control-sm quick-final"
-               id="combi-final-<?php echo $combinationId; ?>" data-quick-final
-               title="<?php echo $esc(Text::_('COM_ALFA_PRICES_FINAL')); ?>"
-               placeholder="<?php echo $esc(Text::_('COM_ALFA_PRICES_FINAL')); ?>">
-        <?php if ($quickDiscounts) : ?>
-            <!-- Read-only "after discounts" figure (JS-filled value),
-                 label over price like the Prices panel. Shown only while
-                 discounts run for the variant. Informational, never posted. -->
-            <span class="quick-after" data-quick-after hidden>
-                <span class="quick-after-label"><?php echo $esc(Text::_('COM_ALFA_PRICES_DISCOUNTED')); ?></span>
-                <strong class="quick-after-value" data-quick-after-value></strong>
+        <span class="quick-part">
+            <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
+                <?php echo CycleButton::operation($base . '[quick][operation]', $quickOperation); ?>
             </span>
-        <?php endif; ?>
+            <input type="number" step="0.00000001" class="form-control form-control-sm quick-value" data-quick-value
+                   name="<?php echo $base; ?>[quick][value]"
+                   value="<?php echo $quickRow !== null ? $esc($quickRow['value']) : ''; ?>"
+                   placeholder="-">
+            <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
+                <?php echo CycleButton::values($base . '[quick][target]', $quickTarget, [
+                    'final' => Text::_('COM_ALFA_PRICES_TARGET_GROSS'),
+                    'start' => Text::_('COM_ALFA_PRICES_TARGET_NET'),
+                ]); ?>
+            </span>
+        </span>
+        <span class="quick-part">
+            <!-- Final (gross, BEFORE discounts), editable: typing here
+                 back-computes the net value/adjust. Not posted (the net
+                 value is the source). Same meaning as the Prices panel. -->
+            <input type="number" step="any" class="form-control form-control-sm quick-final"
+                   id="combi-final-<?php echo $combinationId; ?>" data-quick-final
+                   title="<?php echo $esc(Text::_('COM_ALFA_PRICES_FINAL')); ?>"
+                   placeholder="<?php echo $esc(Text::_('COM_ALFA_PRICES_FINAL')); ?>">
+            <?php if ($quickDiscounts) : ?>
+                <!-- Read-only "after discounts" figure (JS-filled value),
+                     label over price like the Prices panel. Shown only while
+                     discounts run for the variant. Informational, never posted. -->
+                <span class="quick-after" data-quick-after hidden>
+                    <span class="quick-after-label"><?php echo $esc(Text::_('COM_ALFA_PRICES_DISCOUNTED')); ?></span>
+                    <strong class="quick-after-value" data-quick-after-value></strong>
+                </span>
+            <?php endif; ?>
+        </span>
     </span>
     <!-- The cell as rendered: the save writes only the fields
          changed on this page. -->
