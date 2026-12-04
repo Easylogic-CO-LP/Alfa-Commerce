@@ -1913,8 +1913,11 @@ class ItemModel extends AlfaAdminModel
                 // The variants' stock cells alone, judged before the transaction, through the stock ledger.
                 ItemFieldsAdminHelper::saveStockCells(itemId: $currentId, payload: $stockCells);
 
-                // The variants' stock by location alone, likewise, by the variant's Edit window's writer.
-                ItemFieldsAdminHelper::saveLocationStockCells(itemId: $currentId, cells: $locationCells);
+                // The variants' stock by location alone, likewise, by the variant's Edit window's writer; a variant it
+                // did not apply (it stopped keeping stock meanwhile) is said as a warning.
+                foreach (ItemFieldsAdminHelper::saveLocationStockCells(itemId: $currentId, cells: $locationCells) as $notApplied) {
+                    Factory::getApplication()->enqueueMessage($notApplied, 'warning');
+                }
 
                 // The variants' changed SKUs alone; the registry below judges them with the rest of the product's.
                 ItemFieldsAdminHelper::writeSkus(itemId: $currentId, skus: $skuCells);

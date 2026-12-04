@@ -3400,17 +3400,18 @@ class ItemFieldsAdminHelper
      *   2 variants that keep stock, Default 10, Store A 4  -> each converged to 10 and 4: 2 variants at 2 locations
      *   the same again                                     -> nothing moves: 0 variants
      *   1 variant that keeps no stock among them           -> passed over and named
+     *   1 of the 2 stops keeping stock while the save waits
+     *   for the product's stock lock                        -> 1 variant at 2 locations, the other said as not applied
      *
      * @param int $itemId The product.
      * @param int[] $combinationIds The selected variants.
      * @param array<int|string, mixed> $figures location id => figure, as posted.
      *
-     * @return array{figures: int, variants: int, locations: int, untracked: list<string>} How many figures were
-     *                                                                                       typed, how many variants
-     *                                                                                       had one changed, at how
-     *                                                                                       many locations, and the
-     *                                                                                       variants passed over as
-     *                                                                                       keeping no stock.
+     * @return array{figures: int, variants: int, locations: int, untracked: list<string>, notApplied: list<string>}
+     *         How many figures were typed, how many variants had one set, at how many locations (both counting only
+     *         the variants set), the variants passed over as keeping no stock (their names), and the sentences of the
+     *         variants the writer did not apply (markup, each naming its variant, escaped: the one the save warns
+     *         with on the product form).
      *
      * @throws RuntimeException When a figure is not a number or names no enabled location, or a target is refused
      *                          (the refusals, each naming its variant, as markup); nothing is written.
@@ -3437,7 +3438,7 @@ class ItemFieldsAdminHelper
             $targets[(int) $locationId] = $figure;
         }
 
-        $report = ['figures' => \count($targets), 'variants' => 0, 'locations' => 0, 'untracked' => []];
+        $report = ['figures' => \count($targets), 'variants' => 0, 'locations' => 0, 'untracked' => [], 'notApplied' => []];
 
         if ($targets === []) {
             return $report;
@@ -3446,7 +3447,8 @@ class ItemFieldsAdminHelper
         $labels = self::combinationLabels(itemId: $itemId);
         $inventory = new InventoryAvailabilityService();
         $cells = [];
-        $changed = [];
+        // The locations each variant's figures move, counted for the variants set.
+        $moved = [];
 
         foreach (array_unique(array_map('intval', $combinationIds)) as $combinationId) {
             if (!isset($labels[$combinationId])) {
@@ -3471,7 +3473,7 @@ class ItemFieldsAdminHelper
 
             if ($moves !== []) {
                 $cells[$combinationId] = $cell;
-                $changed += array_fill_keys(array_keys($moves), true);
+                $moved[$combinationId] = array_keys($moves);
             }
         }
 
@@ -3485,9 +3487,32 @@ class ItemFieldsAdminHelper
             throw new RuntimeException(implode('<br>', $refusals));
         }
 
-        self::saveLocationStockCells(itemId: $itemId, cells: $cells);
+        // A variant that stopped keeping stock, or went, while the save waited for the product's stock lock is not
+        // set: said, and left out of the counts.
+        $notApplied = self::saveLocationStockCells(itemId: $itemId, cells: $cells);
 
-        return ['variants' => \count($cells), 'locations' => \count($changed)] + $report;
+        return self::bulkStockCounts(moved: $moved, notApplied: $notApplied) + ['notApplied' => array_values($notApplied)] + $report;
+    }
+
+    /**
+     * The bulk Set stock's counts, of the variants set alone: those whose figures moved, less those the writer did not
+     * apply, and the locations their figures moved at.
+     *
+     *   moved 11 at 1 and 2, 12 at 2, 13 at 3; 13 not applied  -> 2 variants at 2 locations
+     *
+     * @param array<int, list<int>> $moved The locations each variant's figures move, by combination id.
+     * @param array<int, string> $notApplied The variants the writer did not apply, by combination id.
+     *
+     * @return array{variants: int, locations: int}
+     *
+     * @since  2.3.0
+     */
+    private static function bulkStockCounts(array $moved, array $notApplied): array
+    {
+        $set = array_diff_key($moved, $notApplied);
+        $locations = $set === [] ? [] : array_unique(array_merge(...array_values($set)));
+
+        return ['variants' => \count($set), 'locations' => \count($locations)];
     }
 
     /**
@@ -3495,24 +3520,29 @@ class ItemFieldsAdminHelper
      * through the stock ledger by the writer the variant's Edit window uses (applyCombinationLocationStock(): one
      * adjustment of the variant's changed locations, reservations untouched), so a figure posted back as it was drawn
      * moves nothing and nothing else of a variant is touched. Under the product's stock-record lock, in one transaction:
-     * a refusal rolls every variant back and is thrown with its sentence. A variant that does not track stock, or went,
-     * is passed over and said.
+     * a refusal rolls every variant back and is thrown with its sentence. A variant that does not track stock, or went
+     * (read under the lock, so one that stopped while the save waited for it too), is passed over and returned with
+     * its sentence, for the caller to say as it speaks: the product form's save as a warning, the grid's bulk Set
+     * stock in its answer.
      *
      * @param int $itemId The product.
      * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells locationStockCells().
+     *
+     * @return array<int, string> The variants not applied, by combination id: why, in one sentence naming the variant
+     *                            (markup, its name escaped). Empty when every variant was set.
      *
      * @throws RuntimeException When a figure is refused; nothing is written.
      *
      * @since  2.3.0
      */
-    public static function saveLocationStockCells(int $itemId, array $cells): void
+    public static function saveLocationStockCells(int $itemId, array $cells): array
     {
         if ($itemId <= 0 || $cells === []) {
-            return;
+            return [];
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $warnings = [];
+        $notApplied = [];
 
         $db->transactionStart(true);
 
@@ -3520,12 +3550,16 @@ class ItemFieldsAdminHelper
             (new InventoryService())->lockItemStock(itemId: $itemId);
 
             foreach ($cells as $combinationId => $cell) {
-                array_push($warnings, ...self::applyCombinationLocationStock(
+                $said = self::applyCombinationLocationStock(
                     itemId: $itemId,
                     combinationId: $combinationId,
                     posted: $cell['stock'],
                     baseline: $cell['stock_baseline'],
-                ));
+                );
+
+                if ($said !== []) {
+                    $notApplied[(int) $combinationId] = implode(' ', $said);
+                }
             }
 
             TransactionState::commitLevel(db: $db);
@@ -3535,9 +3569,7 @@ class ItemFieldsAdminHelper
             throw $e;
         }
 
-        foreach ($warnings as $warning) {
-            Factory::getApplication()->enqueueMessage($warning, 'warning');
-        }
+        return $notApplied;
     }
 
     /**
