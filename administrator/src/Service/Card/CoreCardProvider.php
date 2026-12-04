@@ -313,7 +313,7 @@ final class CoreCardProvider
 
     /**
      * The jobs running or waiting, as the Dashboard's background-work card lists them: the job's label and how
-     * far it is ("Recreate thumbnails: 640 of 1500 (42%)", or what its state means while its total is not known), and
+     * far it is ("Create thumbnails: 640 of 1500 (42%)", or what its state means while its total is not known), and
      * its progress page on the Background screen, running first. The Dashboard's Update all, while any of its checks
      * waits or runs, is one entry ("Updating the Dashboard: 2 of 5") leading to the Dashboard, where each tile shows its
      * own; its checks are not listed again one by one. A failed read lists none, logged.
