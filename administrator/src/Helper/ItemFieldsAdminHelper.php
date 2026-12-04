@@ -3391,6 +3391,106 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * THE VARIANTS GRID'S BULK STOCK: the figures the window was given, one per enabled stock location (an empty box is
+     * no figure), set for each selected variant that keeps stock. They are a stock window's cells (each figure posted
+     * against the variant's figure there now), so they are judged by the variant's Edit window's own rule
+     * (locationStockRefusals()) and written by its writer (saveLocationStockCells(): an adjustment through the stock
+     * ledger under the product's stock lock, all or nothing), never written into a stock column.
+     *
+     *   2 variants that keep stock, Default 10, Store A 4  -> each converged to 10 and 4: 2 variants at 2 locations
+     *   the same again                                     -> nothing moves: 0 variants
+     *   1 variant that keeps no stock among them           -> passed over and named
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The selected variants.
+     * @param array<int|string, mixed> $figures location id => figure, as posted.
+     *
+     * @return array{figures: int, variants: int, locations: int, untracked: list<string>} How many figures were
+     *                                                                                       typed, how many variants
+     *                                                                                       had one changed, at how
+     *                                                                                       many locations, and the
+     *                                                                                       variants passed over as
+     *                                                                                       keeping no stock.
+     *
+     * @throws RuntimeException When a figure is not a number or names no enabled location, or a target is refused
+     *                          (the refusals, each naming its variant, as markup); nothing is written.
+     *
+     * @since  2.3.0
+     */
+    public static function bulkLocationStock(int $itemId, array $combinationIds, array $figures): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $enabled = LocationPolicy::enabledIds(db: $db);
+        $targets = [];
+
+        foreach ($figures as $locationId => $figure) {
+            $figure = \is_scalar($figure) ? trim((string) $figure) : '';
+
+            if ($figure === '') {
+                continue;
+            }
+
+            if (!\in_array((int) $locationId, $enabled, true) || !is_numeric($figure)) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
+            }
+
+            $targets[(int) $locationId] = $figure;
+        }
+
+        $report = ['figures' => \count($targets), 'variants' => 0, 'locations' => 0, 'untracked' => []];
+
+        if ($targets === []) {
+            return $report;
+        }
+
+        $labels = self::combinationLabels(itemId: $itemId);
+        $inventory = new InventoryAvailabilityService();
+        $cells = [];
+        $changed = [];
+
+        foreach (array_unique(array_map('intval', $combinationIds)) as $combinationId) {
+            if (!isset($labels[$combinationId])) {
+                continue;
+            }
+
+            if (self::combinationTracks(itemId: $itemId, combinationId: $combinationId) !== true) {
+                $report['untracked'][] = $labels[$combinationId];
+
+                continue;
+            }
+
+            // Each figure against the variant's figure at that location now: one the same moves nothing.
+            $now = [];
+
+            foreach ($inventory->locationBreakdown(itemId: $itemId, combinationId: $combinationId) as $location) {
+                $now[(int) $location['location_id']] = InventoryAvailabilityService::formatQuantity(value: (float) $location['physical']);
+            }
+
+            $cell = ['stock' => $targets, 'stock_baseline' => array_intersect_key($now + array_fill_keys(array_keys($targets), '0'), $targets)];
+            $moves = self::changedLocationFigures(posted: $cell['stock'], baseline: $cell['stock_baseline']);
+
+            if ($moves !== []) {
+                $cells[$combinationId] = $cell;
+                $changed += array_fill_keys(array_keys($moves), true);
+            }
+        }
+
+        if ($cells === []) {
+            return $report;
+        }
+
+        $refusals = self::locationStockRefusals(itemId: $itemId, cells: $cells);
+
+        if ($refusals !== []) {
+            throw new RuntimeException(implode('<br>', $refusals));
+        }
+
+        self::saveLocationStockCells(itemId: $itemId, cells: $cells);
+
+        return ['variants' => \count($cells), 'locations' => \count($changed)] + $report;
+    }
+
+    /**
      * Write the variants' stock by location alone (locationStockCells()), each variant's changed figures converged to
      * through the stock ledger by the writer the variant's Edit window uses (applyCombinationLocationStock(): one
      * adjustment of the variant's changed locations, reservations untouched), so a figure posted back as it was drawn

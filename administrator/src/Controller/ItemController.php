@@ -1022,6 +1022,63 @@ class ItemController extends FormController
     }
 
     /**
+     * The variants grid's bulk Set stock (AJAX, a POST with the form token, for staff who may edit products): the
+     * figure typed for each enabled stock location, set for each selected variant that keeps stock, through the stock
+     * ledger by the variant's Edit window's own writer (ItemFieldsAdminHelper::bulkLocationStock()). Answered as JSON
+     * {figures, variants, locations, untracked, said, passed}: the counts, what changed in words (else why nothing
+     * did), and the variants passed over as keeping no stock; a refusal as the dialog's markup, nothing written. The
+     * page is then drawn again through item.reload, so unsaved product changes survive.
+     *
+     * @return void Emits JSON and closes the application.
+     *
+     * @since  2.3.0
+     */
+    public function bulkStock(): void
+    {
+        $this->checkToken();
+
+        $app = WebApp::of(Factory::getApplication());
+
+        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
+            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
+        }
+
+        $itemId = RequestScalar::int($this->input, 'id');
+        $ids = array_values(array_filter(
+            array_map('intval', (array) $this->input->get('ids', [], 'array')),
+            static fn (int $id): bool => $id > 0,
+        ));
+        $figures = (array) $this->input->get('stock', [], 'array');
+
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
+
+        try {
+            $result = ItemFieldsAdminHelper::bulkLocationStock(itemId: $itemId, combinationIds: $ids, figures: $figures);
+
+            // What changed, in words: the count of variants and of locations, else why nothing did.
+            $said = match (true) {
+                $result['variants'] > 0  => Text::plural('COM_ALFA_COMBI_BULK_STOCK_DONE', $result['variants'], Text::plural('COM_ALFA_COMBI_BULK_STOCK_AT', $result['locations'])),
+                $result['figures'] === 0 => Text::_('COM_ALFA_COMBI_BULK_STOCK_EMPTY'),
+                $result['untracked'] === [] => Text::_('COM_ALFA_COMBI_BULK_STOCK_SAME'),
+                default                  => '',
+            };
+
+            echo new \Joomla\CMS\Response\JsonResponse($result + [
+                'said' => $said,
+                'passed' => $result['untracked'] === [] ? '' : Text::sprintf('COM_ALFA_COMBI_BULK_STOCK_UNTRACKED', implode(', ', $result['untracked'])),
+            ]);
+        } catch (ExecutionFailureException | ConnectionFailureException $e) {
+            echo $this->databaseRefused(endpoint: 'bulkStock', itemId: $itemId, failure: $e);
+        } catch (RuntimeException $e) {
+            // A figure refused, each naming its variant: the dialog shows it as markup, nothing was written.
+            echo new \Joomla\CMS\Response\JsonResponse(['markup' => true], $e->getMessage(), true);
+        }
+
+        $app->close();
+    }
+
+    /**
      * The variants grid's delete, asked the moment it is pressed (AJAX, a POST with the form token, for staff who may
      * edit products): whether the variants chosen may be deleted now, by the item save's own rule
      * (ItemFieldsAdminHelper::combinationDeleteAnswer()). Answered as JSON {allowed, refused, html}: the variants

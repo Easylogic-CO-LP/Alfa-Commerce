@@ -97,6 +97,12 @@ Text::script('COM_ALFA_TAB_ITEM_COMBINATIONS');
 Text::script('JCANCEL');
 Text::script('COM_ALFA_COMBI_GENERATE_NONE');
 Text::script('COM_ALFA_COMBI_BULK_STOCK_PROMPT');
+Text::script('COM_ALFA_COMBI_BULK_STOCK');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_TITLE');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_NONE_TRACKED');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_NO_LOCATION');
+Text::script('COM_ALFA_COMBI_BULK_STOCK_EMPTY');
+Text::script('COM_ALFA_ITEM_COMBINATIONS_STOCK');
 Text::script('COM_ALFA_COMBI_BULK_DELETE_CONFIRM');
 // The popups' titles and actions: the bulk delete, a refused delete, leaving a variant with unsaved changes.
 Text::script('COM_ALFA_COMBI_BULK_DELETE_TITLE');
@@ -419,7 +425,12 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                     <ul class="dropdown-menu">
                                         <li><button type="button" class="dropdown-item" data-bulk-state="1"><?php echo Text::_('COM_ALFA_COMBINATIONS_BULK_ENABLED'); ?></button></li>
                                         <li><button type="button" class="dropdown-item" data-bulk-state="0"><?php echo Text::_('COM_ALFA_COMBINATIONS_BULK_DISABLED'); ?></button></li>
-                                        <li><button type="button" class="dropdown-item" data-bulk-stock><?php echo Text::_('COM_ALFA_COMBI_BULK_STOCK'); ?></button></li>
+                                        <?php // The window's boxes: one per enabled stock location, named (one, labelled plainly, on a shop with one). ?>
+                                        <li><button type="button" class="dropdown-item" data-bulk-stock
+                                                    data-bulk-stock-locations="<?php echo $this->escape(json_encode(array_map(
+                                                        static fn (int $id): array => ['id' => $id, 'title' => (string) ($stockLocationTitles[$id] ?? ('#' . $id))],
+                                                        $enabledLocationIds,
+                                                    ), JSON_UNESCAPED_UNICODE)); ?>"><?php echo Text::_('COM_ALFA_COMBI_BULK_STOCK'); ?></button></li>
                                         <li><hr class="dropdown-divider"></li>
                                         <li><button type="button" class="dropdown-item text-danger" data-bulk-delete><?php echo Text::_('JACTION_DELETE'); ?></button></li>
                                     </ul>
@@ -552,7 +563,7 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                         }
                                     }
                                     ?>
-                                    <tr data-combination-id="<?php echo $combinationId; ?>" data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
+                                    <tr data-combination-id="<?php echo $combinationId; ?>"<?php echo (int) ($combination->manage_stock ?? $itemStockTracking ?? 0) === 1 ? ' data-keeps-stock' : ''; ?> data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
                                         <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
                                         <td class="combi-control"><input type="checkbox" class="form-check-input" id="combi-select-<?php echo $combinationId; ?>" aria-label="<?php echo $this->escape($combination->label); ?>" data-select-row></td>
                                         <td class="combi-control">

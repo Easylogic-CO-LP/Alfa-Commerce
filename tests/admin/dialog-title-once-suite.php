@@ -17,6 +17,8 @@
  *   [D4] ★ media maintenance: a delete of the selection (files or records) or of all of a kind says how many went, as
  *        a success, when one or more did; when none did, why, as information, in words of its own for each.
  *   [D5] the minified popup script is made from its source.
+ *   [D6] a prompt can ask several things at once (the variants' bulk Set stock: a box per stock location), each box
+ *        labelled above it, the answer each box's value by its key.
  *
  * Reads files only: nothing is written.
  *
@@ -182,6 +184,13 @@ $check('[D4] no count said any other way', preg_match_all("/setMessage\\(Text::s
 foreach (['COM_ALFA_TOOLSMEDIA_NONE_FILES_DELETED', 'COM_ALFA_TOOLSMEDIA_NONE_DELETED', 'COM_ALFA_TOOLSMEDIA_NONE_UNTRACKED_DELETED', 'COM_ALFA_TOOLSMEDIA_NONE_ORPHAN_DELETED', 'COM_ALFA_TOOLSMEDIA_NONE_MISSING_DELETED'] as $key) {
     $check("[D4] {$key} is in the language file", isset($english[$key]) && $english[$key] !== '', true);
 }
+
+echo "\nD6 a prompt of several boxes\n";
+$check('[D6] each box labelled above it and tied to it, the answer each box\'s value by its key', [
+    str_contains($open, "const label = node('label', 'form-label mb-1' + (index > 0 ? ' mt-2' : ''), String(field.label));"),
+    str_contains($open, 'label.htmlFor = box.id;'),
+    str_contains($open, ': (boxes[0][0] === null ? input.value : Object.fromEntries(boxes.map(([key, box]) => [key, box.value])));'),
+], [true, true, true]);
 
 echo "\nD5 built\n";
 $check('[D5] the minified popup has no heading in its body', [str_contains($read($media . '/js/admin/dialogs.min.js'), 'textHeader'), (bool) preg_match('/\(\s*"h4"|\(\s*\'h4\'/', $read($media . '/js/admin/dialogs.min.js'))], [true, false]);

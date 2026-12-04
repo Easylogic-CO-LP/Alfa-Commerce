@@ -1666,6 +1666,106 @@
         (row) => !row.hidden && row.querySelector('[data-select-row]')?.checked,
     );
 
+    // What the bulk Set stock said, shown once the page is drawn again: its counts as a success, the variants passed
+    // over as a warning.
+    const bulkStockKey = () => 'alfaBulkStock:' + (new URLSearchParams(window.location.search).get('id') || '0');
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const kept = sessionStorage.getItem(bulkStockKey());
+
+        if (kept === null) {
+            return;
+        }
+
+        sessionStorage.removeItem(bulkStockKey());
+
+        const { said, passed } = JSON.parse(kept);
+        const escape = (text) => { const span = document.createElement('span'); span.textContent = text; return span.innerHTML; };
+        const messages = {};
+
+        if (said) {
+            messages.message = [escape(said)];
+        }
+
+        if (passed) {
+            messages.warning = [escape(passed)];
+        }
+
+        Joomla.renderMessages(messages);
+    });
+
+    const setBulkStock = async (button, rows) => {
+        const locations = JSON.parse(button.dataset.bulkStockLocations || '[]');
+        const keeping = rows.filter((row) => row.hasAttribute('data-keeps-stock'));
+        const title = Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_TITLE');
+
+        if (locations.length === 0) {
+            Alfa.alert(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_NO_LOCATION'), { title });
+
+            return;
+        }
+
+        if (keeping.length === 0) {
+            Alfa.alert(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_NONE_TRACKED'), { title });
+
+            return;
+        }
+
+        const figures = await Alfa.prompt(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_PROMPT'), {
+            title,
+            type: 'number',
+            confirm: Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK'),
+            fields: locations.length === 1
+                ? [{ key: String(locations[0].id), label: Joomla.Text._('COM_ALFA_ITEM_COMBINATIONS_STOCK') }]
+                : locations.map((location) => ({ key: String(location.id), label: location.title })),
+        });
+
+        if (figures === null) {
+            return;
+        }
+
+        if (Object.values(figures).every((figure) => String(figure).trim() === '')) {
+            Alfa.alert(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_EMPTY'), { title });
+
+            return;
+        }
+
+        const params = new URLSearchParams();
+        params.set(Joomla.getOptions('csrf.token', ''), '1');
+        params.set('id', new URLSearchParams(window.location.search).get('id') || '0');
+        rows.forEach((row) => params.append('ids[]', row.dataset.combinationId));
+        Object.entries(figures).forEach(([locationId, figure]) => params.set('stock[' + locationId + ']', String(figure).trim()));
+
+        try {
+            const response = await fetch('index.php?option=com_alfa&task=item.bulkStock&format=json', {
+                method: 'POST',
+                body: params,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            const json = await response.json();
+
+            if (refused(json)) {
+                refusedDialog(json.message || '', !!json.data && json.data.markup === true);
+
+                return;
+            }
+
+            const answer = json.data || {};
+
+            // Nothing moved: said here, and the page stays as it is.
+            if (!(answer.variants > 0)) {
+                Alfa.alert([answer.said, answer.passed], { title });
+
+                return;
+            }
+
+            sessionStorage.setItem(bulkStockKey(), JSON.stringify({ said: answer.said, passed: answer.passed }));
+            reloadItemPage();
+        } catch (error) {
+            Alfa.alert(error.message || 'Request failed', { title });
+        }
+    };
+
     const updateBulkBar = () => {
         const trigger = document.querySelector('[data-bulk-trigger]');
 
@@ -1872,23 +1972,14 @@
             return;
         }
 
-        // The stock asked in the administrator's own popup; cancelling it changes nothing.
-        if (event.target.closest('[data-bulk-stock]')) {
-            const rows = selectedRows();
+        // The stock asked in the administrator's own popup, a box for each enabled stock location (one, labelled
+        // plainly, on a shop with one), then set at once for the selected variants that keep stock through the stock
+        // ledger (item.bulkStock), as the variant's Edit window sets it; the page is drawn again with the outcome.
+        // Cancelling changes nothing, and nothing is ever passed over unsaid.
+        const bulkStock = event.target.closest('[data-bulk-stock]');
 
-            Alfa.prompt(Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_PROMPT'), { type: 'number' }).then((stock) => {
-                if (stock === null) {
-                    return;
-                }
-
-                for (const row of rows) {
-                    const input = row.querySelector('input[name$="[stock]"]');
-
-                    if (input) {
-                        input.value = stock;
-                    }
-                }
-            });
+        if (bulkStock) {
+            setBulkStock(bulkStock, selectedRows());
 
             return;
         }
