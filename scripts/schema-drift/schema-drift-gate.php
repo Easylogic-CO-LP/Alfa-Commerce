@@ -1,0 +1,605 @@
+<?php
+
+/**
+ * Schema drift gate: a shop installed from any release and updated to this tree has the tables a fresh install of this
+ * tree makes.
+ *
+ * A column the install SQL changed without an update stayed as it was on every shop installed before: the variants'
+ * weight, width, height and depth kept a default of 0 on shops installed before 2.0.0, where the install SQL says NULL
+ * (inherit the product). This gate rebuilds, from git, the tables of a shop installed from each release and updated
+ * release by release the way Joomla updates it, then compares them with the tables this tree's install SQL makes.
+ *
+ * The path of a shop installed from release R:
+ *   - R's install SQL makes its tables; its schema version is the highest update file R's package holds;
+ *   - each later release's package, in order, then this tree: Joomla runs the package's update files whose version is
+ *     above the shop's schema version, in version order, and the schema version becomes the package's highest;
+ *   - this tree's script.php then makes its schema steps: the tables of NEW_TABLES, the columns of NEW_COLUMNS, the
+ *     keys of NEW_KEYS, the widths of WIDER_COLUMNS, the discount badge places of DISCOUNT_TAG_SLOTS, the columns of
+ *     LEFTOVER_COLUMNS and LEFTOVER_STATUS_TEXT_COLUMNS dropped, all read from script.php as it is; and the steps of
+ *     its own code, each named in scriptSteps() below: a step added to script.php is named there too, or the gate
+ *     reports its tables as a drift.
+ *
+ *   SD0  the judge itself: a column the install SQL adds and no update does, a default the install SQL changes, and a
+ *        key it drops are each found; the tree as it is is not judged by them
+ *   SD1  every table the install SQL makes is on the updated shop, and no other Alfa table
+ *   SD2  every column has the install SQL's type, nullability, default, auto increment and on update
+ *   SD3  every key has the install SQL's columns, order, uniqueness and prefix lengths
+ *
+ * Not compared: comments, character sets, collations and the order of the columns. A shop installed from a
+ * development build before 2.0.0 is not a release and is not rebuilt here: tests/setup/schema-parity-suite.php
+ * compares such a shop's own database with a fresh install, run on it.
+ *
+ * Reads files and git only: no Joomla, no database, no write. Needs the release commits (RELEASES); a shallow clone
+ * fetches them first:
+ *
+ *   git fetch --no-tags --depth=1 origin $(php scripts/schema-drift/schema-drift-gate.php --commits)
+ *   php scripts/schema-drift/schema-drift-gate.php
+ *
+ * Exit code 0 when every arm passes.
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+/** The releases a shop may be installed from, each with the commit it was made from, oldest first. */
+const RELEASES = [
+    '2.0.0' => 'be2a7d76cb02ed175a8178ec5721521ff90d6660',
+    '2.0.1' => '03f5c01fb868c07d63d544e5e3fc9ccdcfc793d2',
+    '2.1.0' => '8e34b002b39cb8a2990608b272540343f226e580',
+    '2.1.1' => '6ee3d24086c83056e19d9d7021e561578a64a662',
+    '2.1.4' => '991e6941dc1782b5fc5ab17cab0973e7627c77f5',
+    '2.2.0' => 'e2b67e343eb03f30f0ea3ba658f82f0ef28ad434',
+    '2.2.1' => '5f03dca9b650b3fdbd7d67765c68fcdbe5e8bf83',
+];
+
+const INSTALL_SQL = 'administrator/sql/install.mysql.utf8.sql';
+const UPDATES = 'administrator/sql/updates/mysql';
+
+if (in_array('--commits', $argv, true)) {
+    echo implode(' ', RELEASES), "\n";
+    exit(0);
+}
+
+$root = dirname(__DIR__, 2);
+
+/** A file of a commit, or of this tree when $commit is null; null when it is not there. */
+function readAt(string $root, ?string $commit, string $path): ?string
+{
+    if ($commit === null) {
+        return is_file($root . '/' . $path) ? (string) file_get_contents($root . '/' . $path) : null;
+    }
+
+    exec('git -C ' . escapeshellarg($root) . ' show ' . escapeshellarg($commit . ':' . $path) . ' 2>/dev/null', $lines, $code);
+
+    return $code === 0 ? implode("\n", $lines) . "\n" : null;
+}
+
+/** The update files of a commit, or of this tree: version => SQL, in version order. */
+function updatesAt(string $root, ?string $commit): array
+{
+    $names = [];
+
+    if ($commit === null) {
+        $names = array_map('basename', glob($root . '/' . UPDATES . '/*.sql') ?: []);
+    } else {
+        exec('git -C ' . escapeshellarg($root) . ' ls-tree --name-only ' . escapeshellarg($commit) . ' ' . escapeshellarg(UPDATES . '/') . ' 2>/dev/null', $lines);
+        $names = array_map('basename', array_filter($lines, static fn (string $line): bool => str_ends_with($line, '.sql')));
+    }
+
+    $files = [];
+
+    foreach ($names as $name) {
+        $files[basename($name, '.sql')] = (string) readAt($root, $commit, UPDATES . '/' . $name);
+    }
+
+    uksort($files, 'version_compare');
+
+    return $files;
+}
+
+/** The statements of an SQL file, its comments left out (a CAN FAIL marker is a comment). */
+function statements(string $sql): array
+{
+    $out = [];
+    $current = '';
+    $quote = null;
+    $length = strlen($sql);
+
+    for ($i = 0; $i < $length; $i++) {
+        $char = $sql[$i];
+
+        if ($quote !== null) {
+            $current .= $char;
+
+            if ($char === '\\' && $quote !== '`') {
+                $current .= $sql[++$i] ?? '';
+            } elseif ($char === $quote) {
+                if (($sql[$i + 1] ?? '') === $quote) {
+                    $current .= $sql[++$i];
+                } else {
+                    $quote = null;
+                }
+            }
+
+            continue;
+        }
+
+        if ($char === '-' && preg_match('/\G--(\s|$)/', $sql, $m, 0, $i) === 1 || $char === '#') {
+            $end = strpos($sql, "\n", $i);
+            $i = $end === false ? $length : $end;
+            $current .= "\n";
+        } elseif ($char === '/' && ($sql[$i + 1] ?? '') === '*') {
+            $end = strpos($sql, '*/', $i + 2);
+            $i = $end === false ? $length : $end + 1;
+            $current .= ' ';
+        } elseif ($char === "'" || $char === '"' || $char === '`') {
+            $quote = $char;
+            $current .= $char;
+        } elseif ($char === ';') {
+            trim($current) === '' || $out[] = trim($current);
+            $current = '';
+        } else {
+            $current .= $char;
+        }
+    }
+
+    trim($current) === '' || $out[] = trim($current);
+
+    return $out;
+}
+
+/** The parts of a list split at its commas outside brackets and quotes. */
+function splitTop(string $text): array
+{
+    $parts = [];
+    $depth = 0;
+    $quote = null;
+    $current = '';
+
+    for ($i = 0, $length = strlen($text); $i < $length; $i++) {
+        $char = $text[$i];
+
+        if ($quote !== null) {
+            $current .= $char;
+
+            if ($char === '\\' && $quote !== '`') {
+                $current .= $text[++$i] ?? '';
+            } elseif ($char === $quote) {
+                if (($text[$i + 1] ?? '') === $quote) {
+                    $current .= $text[++$i];
+                } else {
+                    $quote = null;
+                }
+            }
+
+            continue;
+        }
+
+        if ($char === "'" || $char === '"' || $char === '`') {
+            $quote = $char;
+        } elseif ($char === '(') {
+            $depth++;
+        } elseif ($char === ')') {
+            $depth--;
+        } elseif ($char === ',' && $depth === 0) {
+            $parts[] = trim($current);
+            $current = '';
+
+            continue;
+        }
+
+        $current .= $char;
+    }
+
+    trim($current) === '' || $parts[] = trim($current);
+
+    return $parts;
+}
+
+/** A column's definition, what the gate compares of it: type, NULL, default, auto increment, on update. */
+function column(string $definition): string
+{
+    $definition = (string) preg_replace("/\\s+COMMENT\\s+'(?:[^'\\\\]|\\\\.|'')*'/is", '', $definition);
+    preg_match('/^\s*([a-z]+)\s*(\([^)]*\))?\s*(unsigned)?/i', $definition, $m);
+    $base = strtolower($m[1] ?? '?');
+    $arguments = str_replace([' ', '"'], ['', "'"], $m[2] ?? '');
+
+    // An integer's display width is not kept by MySQL 8, but tinyint(1), which reads as a switch.
+    if (in_array($base, ['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint'], true) && !($base === 'tinyint' && $arguments === '(1)')) {
+        $arguments = '';
+    }
+
+    $base = $base === 'integer' ? 'int' : $base;
+    $rest = (string) preg_replace('/CHARACTER\s+SET\s+\w+|COLLATE\s+\w+/i', '', $definition);
+    $bare = (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $rest);
+    $auto = preg_match('/\bAUTO_INCREMENT\b/i', $bare) === 1;
+    $nullable = preg_match('/\bNOT\s+NULL\b/i', $bare) !== 1 && !$auto;
+    $default = $nullable ? 'NULL' : '(none)';
+
+    if (preg_match("/\\bDEFAULT\\s+('(?:[^'\\\\]|\\\\.|'')*'|[A-Za-z_0-9.+-]+(?:\\(\\))?)/i", $rest, $d) === 1) {
+        $value = $d[1];
+
+        if ($value[0] === "'") {
+            $value = str_replace("''", "'", substr($value, 1, -1));
+        }
+
+        if (strtoupper($value) === 'NULL') {
+            $default = 'NULL';
+        } else {
+            if (preg_match('/^current_timestamp(\(\))?$/i', $value) === 1) {
+                $value = 'CURRENT_TIMESTAMP';
+            } elseif (is_numeric($value) && preg_match('/^(decimal|float|double|tinyint|smallint|mediumint|int|bigint)/', $base) === 1) {
+                $value = rtrim(rtrim(number_format((float) $value, 8, '.', ''), '0'), '.');
+            }
+
+            $default = "'" . $value . "'";
+        }
+    }
+
+    return $base . $arguments . (empty($m[3]) ? '' : ' unsigned') . ($nullable ? ' NULL' : ' NOT NULL') . ' DEFAULT ' . $default
+        . ($auto ? ' AUTO_INCREMENT' : '') . (preg_match('/ON\s+UPDATE\s+current_timestamp/i', $bare) === 1 ? ' ON UPDATE' : '');
+}
+
+/** A key's columns as compared: lower case, no quotes or spaces, prefix lengths kept. */
+function keyColumns(string $list): string
+{
+    return strtolower((string) preg_replace('/[`\s]/', '', (string) preg_replace('/^\(|\)$/', '', trim($list))));
+}
+
+/** A table's name without its quotes, lower case. */
+function tableName(string $name): string
+{
+    return strtolower(trim($name, "` \n"));
+}
+
+/** A key added to a table model: false when the table has one of that name already (an update that runs again). */
+function addKey(array &$table, string $definition): bool
+{
+    if (preg_match('/^PRIMARY\s+KEY\s*(?:USING\s+\w+\s*)?(\(.*\))/is', $definition, $m) === 1) {
+        $table['keys']['PRIMARY'] = 'UNIQUE (' . keyColumns($m[1]) . ')';
+
+        foreach (explode(',', keyColumns($m[1])) as $name) {
+            $name = (string) preg_replace('/\(\d+\)$/', '', $name);
+
+            if (isset($table['cols'][$name])) {
+                // A key's column is NOT NULL, whatever its definition said.
+                $table['cols'][$name] = (string) preg_replace(['/(?<!NOT) NULL DEFAULT NULL/', '/(?<!NOT) NULL DEFAULT/'], [' NOT NULL DEFAULT (none)', ' NOT NULL DEFAULT'], $table['cols'][$name], 1);
+            }
+        }
+
+        return true;
+    }
+
+    if (preg_match('/FOREIGN\s+KEY/i', $definition) === 1 || preg_match('/^(?:CONSTRAINT\s+`?\w*`?\s+)?(UNIQUE|FULLTEXT|SPATIAL)?\s*(?:KEY|INDEX)?\s*`?(\w+)?`?\s*(?:USING\s+\w+\s*)?(\(.*\))/is', $definition, $m) !== 1) {
+        return false;
+    }
+
+    $name = strtolower($m[2] !== '' ? $m[2] : explode(',', keyColumns($m[3]))[0]);
+
+    if (isset($table['keys'][$name])) {
+        return false;
+    }
+
+    $table['keys'][$name] = ($m[1] !== '' ? strtoupper($m[1]) . ' ' : '') . '(' . keyColumns($m[3]) . ')';
+
+    return true;
+}
+
+/** One statement applied to the tables: what it changes of their shape; rows and other statements change nothing. */
+function apply(array &$tables, string $statement): void
+{
+    // The definitions end at the bracket before the table's options, whose comment may hold brackets of its own.
+    if (preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(`?[#\w]+`?)\s*\((.*)\)\s*(?:ENGINE\b.*)?$/is', $statement, $m) === 1) {
+        $name = tableName($m[1]);
+
+        if (!str_starts_with($name, '#__alfa_') || isset($tables[$name])) {
+            return;
+        }
+
+        $table = ['cols' => [], 'keys' => []];
+
+        foreach (splitTop($m[2]) as $definition) {
+            if (preg_match('/^`([^`]+)`\s+(.*)$/s', $definition, $c) === 1) {
+                $table['cols'][strtolower($c[1])] = column($c[2]);
+
+                if (preg_match('/\bPRIMARY\s+KEY\b/i', (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $c[2])) === 1) {
+                    addKey($table, 'PRIMARY KEY (`' . $c[1] . '`)');
+                }
+            } else {
+                addKey($table, $definition);
+            }
+        }
+
+        $tables[$name] = $table;
+
+        return;
+    }
+
+    if (preg_match('/^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(.*)$/is', $statement, $m) === 1) {
+        foreach (explode(',', $m[1]) as $name) {
+            unset($tables[tableName($name)]);
+        }
+
+        return;
+    }
+
+    if (preg_match('/^ALTER\s+(?:IGNORE\s+)?TABLE\s+(`?[#\w]+`?)\s+(.*)$/is', $statement, $m) !== 1 || !isset($tables[tableName($m[1])])) {
+        return;
+    }
+
+    $table = &$tables[tableName($m[1])];
+    $position = '(\s+(?:FIRST|AFTER\s+`?\w+`?))?$';
+
+    foreach (splitTop($m[2]) as $spec) {
+        if (preg_match('/^ADD\s+(?:COLUMN\s+)?`([^`]+)`\s+(.*?)' . $position . '/is', $spec, $c) === 1) {
+            $table['cols'][strtolower($c[1])] ??= column($c[2]);
+        } elseif (preg_match('/^ADD\s+(.*)$/is', $spec, $c) === 1) {
+            addKey($table, $c[1]);
+        } elseif (preg_match('/^MODIFY\s+(?:COLUMN\s+)?`([^`]+)`\s+(.*?)' . $position . '/is', $spec, $c) === 1 && isset($table['cols'][strtolower($c[1])])) {
+            $table['cols'][strtolower($c[1])] = column($c[2]);
+        } elseif (preg_match('/^CHANGE\s+(?:COLUMN\s+)?`([^`]+)`\s+`([^`]+)`\s+(.*?)' . $position . '/is', $spec, $c) === 1 && isset($table['cols'][strtolower($c[1])])) {
+            unset($table['cols'][strtolower($c[1])]);
+            $table['cols'][strtolower($c[2])] = column($c[3]);
+        } elseif (preg_match('/^DROP\s+(?:KEY|INDEX)\s+`?(\w+)`?$/is', $spec, $c) === 1) {
+            unset($table['keys'][strtolower($c[1])]);
+        } elseif (preg_match('/^DROP\s+PRIMARY\s+KEY$/is', $spec) === 1) {
+            unset($table['keys']['PRIMARY']);
+        } elseif (preg_match('/^DROP\s+(?:COLUMN\s+)?`?(\w+)`?$/is', $spec, $c) === 1) {
+            // A column dropped leaves every key it was in, and a key of that column alone goes with it.
+            $name = strtolower($c[1]);
+            unset($table['cols'][$name]);
+
+            foreach ($table['keys'] as $key => $definition) {
+                preg_match('/^(\w+ )?\((.*)\)$/', $definition, $k);
+                $left = array_values(array_filter(explode(',', $k[2] ?? ''), static fn (string $part): bool => preg_replace('/\(\d+\)$/', '', $part) !== $name));
+
+                if ($left === []) {
+                    unset($table['keys'][$key]);
+                } else {
+                    $table['keys'][$key] = ($k[1] ?? '') . '(' . implode(',', $left) . ')';
+                }
+            }
+        }
+    }
+}
+
+/** The tables an SQL text makes and changes, from a start. */
+function run(array $tables, string $sql): array
+{
+    foreach (statements($sql) as $statement) {
+        apply($tables, $statement);
+    }
+
+    return $tables;
+}
+
+/**
+ * The schema steps of script.php on an update to this tree, in the order postflight makes them: those it reads from its
+ * constants, as script.php has them now, and those of its own code, each named here with the method that makes it.
+ */
+function scriptSteps(array $tables, array $fresh, string $script): array
+{
+    $constant = static function (string $name) use ($script): array {
+        if (preg_match('/private const ' . $name . ' = (\[[^\n]*\]);/', $script, $m) !== 1 && preg_match('/private const ' . $name . ' = (\[.*?\n    \]);/s', $script, $m) !== 1) {
+            return [];
+        }
+
+        return eval('return ' . $m[1] . ';');
+    };
+    $asInstalled = static function (string $name) use (&$tables, $fresh): void {
+        if (isset($fresh[$name])) {
+            $tables[$name] = $fresh[$name];
+        }
+    };
+
+    // discountTagPlaces(), dropLeftoverColumns().
+    foreach ($constant('DISCOUNT_TAG_SLOTS') as $column => $definition) {
+        apply($tables, "ALTER TABLE `#__alfa_discounts` MODIFY `{$column}` {$definition}");
+    }
+
+    foreach ($constant('LEFTOVER_COLUMNS') as $name => $columns) {
+        foreach ($columns as $column) {
+            apply($tables, "ALTER TABLE `{$name}` DROP COLUMN `{$column}`");
+        }
+    }
+
+    foreach (array_keys($tables) as $name) {
+        if (preg_match('/^#__alfa_orders_statuses_[a-z]{2,3}_[a-z]{2,4}$/', $name) === 1) {
+            foreach ($constant('LEFTOVER_STATUS_TEXT_COLUMNS') as $column) {
+                unset($tables[$name]['cols'][$column]);
+            }
+        }
+    }
+
+    // recreateItemLabels(): the product labels' table of a build before the labels became records (it has label_key)
+    // is dropped, and createMissingTables() makes each table of NEW_TABLES a shop lacks, from the install SQL.
+    if (isset($tables['#__alfa_item_labels']['cols']['label_key'])) {
+        unset($tables['#__alfa_item_labels']);
+    }
+
+    foreach ($constant('NEW_TABLES') as $name) {
+        isset($tables[$name]) || $asInstalled($name);
+    }
+
+    // addMissingColumns(), widenColumns(), keyDiscountUnits(), addMissingKeys().
+    foreach ($constant('NEW_COLUMNS') as $name => $columns) {
+        foreach ($columns as $column => $definition) {
+            apply($tables, "ALTER TABLE `{$name}` ADD COLUMN `{$column}` {$definition[0]}");
+        }
+    }
+
+    foreach ($constant('WIDER_COLUMNS') as $name => $columns) {
+        foreach ($columns as $column => $definition) {
+            apply($tables, "ALTER TABLE `{$name}` MODIFY `{$column}` {$definition}");
+        }
+    }
+
+    foreach (['#__alfa_discount_items', '#__alfa_discount_excluded_items'] as $name) {
+        if (isset($tables[$name]) && !isset($tables[$name]['cols']['id'])) {
+            apply($tables, "ALTER TABLE `{$name}` DROP PRIMARY KEY, ADD COLUMN `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT FIRST, ADD PRIMARY KEY (`id`)");
+        }
+    }
+
+    foreach ($constant('NEW_KEYS') as $name => $keys) {
+        foreach ($keys as $definition) {
+            apply($tables, "ALTER TABLE `{$name}` ADD {$definition}");
+        }
+    }
+
+    // keyPlaceColumns() (AddressPlaces::ensureKeys()): a key of each place column of the addresses.
+    foreach ($fresh['#__alfa_user_info']['keys'] ?? [] as $key => $definition) {
+        if (isset($tables['#__alfa_user_info']) && str_starts_with($key, 'idx_')) {
+            $tables['#__alfa_user_info']['keys'][$key] ??= $definition;
+        }
+    }
+
+    // exactPriceValues(), wideMetaValues().
+    if (!str_starts_with($tables['#__alfa_items_prices']['cols']['value'] ?? 'decimal', 'decimal')) {
+        apply($tables, 'ALTER TABLE `#__alfa_items_prices` MODIFY `value` decimal(24,8) DEFAULT 0.00000000, MODIFY `override_value` decimal(24,8) DEFAULT NULL');
+    }
+
+    apply($tables, 'ALTER TABLE `#__alfa_meta` MODIFY `value` mediumtext NOT NULL');
+
+    // migratePriceIndex(): the price contexts and the price index made again from the install SQL, and the sets of
+    // pricing groups without prepared_at.
+    foreach (['#__alfa_price_contexts', '#__alfa_items_price_index', '#__alfa_items_price_index_discounts'] as $name) {
+        $asInstalled($name);
+    }
+
+    unset($tables['#__alfa_price_group_sets']['cols']['prepared_at']);
+
+    // addAddressFields() (AddressFieldsUpdate): the address, city and postcode columns of the addresses.
+    foreach (['address', 'city', 'postcode'] as $column) {
+        if (isset($tables['#__alfa_user_info'], $fresh['#__alfa_user_info']['cols'][$column])) {
+            $tables['#__alfa_user_info']['cols'][$column] ??= $fresh['#__alfa_user_info']['cols'][$column];
+        }
+    }
+
+    // importPlaces() (PlaceImport): a place's name moves to the language tables, and the column goes.
+    unset($tables['#__alfa_places']['cols']['name']);
+
+    return $tables;
+}
+
+/** What differs between the tables a fresh install makes and an updated shop's, each a line. */
+function drift(array $fresh, array $shop): array
+{
+    $lines = [];
+
+    foreach (array_diff(array_keys($fresh), array_keys($shop)) as $name) {
+        $lines[] = "{$name}: missing on the updated shop";
+    }
+
+    foreach (array_diff(array_keys($shop), array_keys($fresh)) as $name) {
+        $lines[] = "{$name}: on the updated shop only";
+    }
+
+    foreach (array_intersect(array_keys($fresh), array_keys($shop)) as $name) {
+        foreach (['cols' => '', 'keys' => ' key'] as $part => $word) {
+            foreach (array_unique(array_merge(array_keys($fresh[$name][$part]), array_keys($shop[$name][$part]))) as $what) {
+                $want = $fresh[$name][$part][$what] ?? '(none)';
+                $got = $shop[$name][$part][$what] ?? '(none)';
+
+                if ($want !== $got) {
+                    $lines[] = "{$name}{$word} {$what}: fresh {$want}, updated {$got}";
+                }
+            }
+        }
+    }
+
+    return $lines;
+}
+
+/** A shop installed from a release and updated release by release to this tree, as tables. */
+function updatedShop(string $root, string $release, ?string $install = null, ?array $tree = null): ?array
+{
+    $sql = readAt($root, RELEASES[$release], INSTALL_SQL);
+
+    if ($sql === null) {
+        return null;
+    }
+
+    $tables = run([], $sql);
+    $files = updatesAt($root, RELEASES[$release]);
+    $schema = $files === [] ? '0' : (string) array_key_last($files);
+    $later = array_slice(array_keys(RELEASES), array_search($release, array_keys(RELEASES), true) + 1);
+
+    foreach ([...array_map(static fn (string $next): ?string => RELEASES[$next], $later), null] as $commit) {
+        $package = $commit === null ? ($tree ?? updatesAt($root, null)) : updatesAt($root, $commit);
+
+        foreach ($package as $version => $update) {
+            if (version_compare((string) $version, $schema, '>')) {
+                $tables = run($tables, $update);
+            }
+        }
+
+        if ($package !== [] && version_compare((string) array_key_last($package), $schema, '>')) {
+            $schema = (string) array_key_last($package);
+        }
+    }
+
+    return scriptSteps($tables, run([], $install ?? (string) readAt($root, null, INSTALL_SQL)), (string) readAt($root, null, 'script.php'));
+}
+
+$pass = 0;
+$fail = 0;
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$label}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$label}\n";
+
+    foreach ((array) $got as $line) {
+        echo '       ' . (is_string($line) ? $line : json_encode($line)) . "\n";
+    }
+};
+
+echo "Schema drift: a shop installed from any release and updated has the tables of a fresh install\n" . str_repeat('=', 70) . "\n";
+
+$install = readAt($root, null, INSTALL_SQL);
+
+if ($install === null || readAt($root, RELEASES['2.2.1'], INSTALL_SQL) === null) {
+    fwrite(STDERR, "The install SQL or a release commit is not readable: run from a checkout with the release commits (--commits).\n");
+    exit(2);
+}
+
+$fresh = run([], $install);
+$last = array_key_last(RELEASES);
+
+echo "SD0 the judge\n";
+$planted = (string) preg_replace('/(CREATE TABLE IF NOT EXISTS `#__alfa_item_combinations` \()/', "$1\n  `planted_column` int(11) NOT NULL DEFAULT 0,", $install, 1);
+$check('[SD0] a column the install SQL adds and no update does is found', drift(run([], $planted), updatedShop($root, $last, $planted) ?? []), ['#__alfa_item_combinations planted_column: fresh int NOT NULL DEFAULT \'0\', updated (none)']);
+$planted = (string) preg_replace('/(`#__alfa_item_combinations` \(.*?`depth` decimal\(24,8\)) DEFAULT NULL/s', '$1 DEFAULT 0.00000000', $install, 1);
+$check('[SD0] a default the install SQL changes and no update does is found', drift(run([], $planted), updatedShop($root, $last, $planted) ?? []), ['#__alfa_item_combinations depth: fresh decimal(24,8) NULL DEFAULT \'0\', updated decimal(24,8) NULL DEFAULT NULL']);
+$tree = updatesAt($root, null);
+$tree['2.3.0'] = str_replace('MODIFY `depth` decimal(24,8) DEFAULT NULL', 'MODIFY `depth` decimal(24,8) DEFAULT 0', $tree['2.3.0'] ?? '');
+$check('[SD0] an update that leaves a default other than the install SQL\'s is found', drift($fresh, updatedShop($root, '2.2.1', null, $tree) ?? []), ['#__alfa_item_combinations depth: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'0\'']);
+
+foreach (array_keys(RELEASES) as $release) {
+    $shop = updatedShop($root, $release);
+
+    if ($shop === null) {
+        $check("[SD1] {$release}: its commit is readable", false, true);
+
+        continue;
+    }
+
+    $lines = drift($fresh, $shop);
+    echo "\nInstalled from {$release}, updated to this tree\n";
+    $check("[SD1] {$release}: every table of a fresh install, no other", array_values(array_filter($lines, static fn (string $line): bool => str_ends_with($line, 'updated shop') || str_ends_with($line, 'shop only'))), []);
+    $check("[SD2] {$release}: every column as a fresh install makes it", array_values(array_filter($lines, static fn (string $line): bool => preg_match('/^\S+ (?!key )\S+: fresh/', $line) === 1)), []);
+    $check("[SD3] {$release}: every key as a fresh install makes it", array_values(array_filter($lines, static fn (string $line): bool => preg_match('/^\S+ key /', $line) === 1)), []);
+}
+
+echo "\nschema drift: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);

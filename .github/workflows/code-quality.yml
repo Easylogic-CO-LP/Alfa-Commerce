@@ -78,6 +78,14 @@ jobs:
           git fetch --no-tags --depth=1 origin main
           php scripts/obsolete-files/obsolete-files-suite.php --base=FETCH_HEAD
 
+      # A shop installed from any release and updated to this tree has the tables a fresh install makes: every table,
+      # column (type, NULL, default) and key, the update files and script.php's schema steps applied in Joomla's order
+      # (the rules are in the gate's docblock). The release commits it reads are fetched first.
+      - name: Run the schema drift gate
+        run: |
+          git fetch --no-tags --depth=1 origin $(php scripts/schema-drift/schema-drift-gate.php --commits)
+          php scripts/schema-drift/schema-drift-gate.php
+
   phpstan:
     name: PHPStan
     runs-on: ubuntu-latest
