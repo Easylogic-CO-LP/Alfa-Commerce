@@ -1,0 +1,23 @@
+<?php
+
+// Joomla's Uri::setVar() is documented as taking a string value. It keeps any value under the name, and the query is
+// built from the values with http_build_query() (AbstractUri::buildQuery()), so a list or a map is written as Joomla
+// reads it from an address: ?page[limit]=1&page[offset]=0 is the variable page holding ['limit' => '1', 'offset' =>
+// '0']. PHPStan reads the method's value as what it takes, so a REST list's page is set as Joomla holds it.
+
+namespace Joomla\Uri;
+
+class Uri
+{
+    /**
+     * Adds a query variable and value, replacing the value if it already exists and returning the old value.
+     *
+     * @param string $name Name of the query variable to set.
+     * @param mixed $value Its value: a string, or an array written as name[key]=value.
+     *
+     * @return mixed The previous value of the query variable, null when it had none.
+     */
+    public function setVar($name, $value)
+    {
+    }
+}
