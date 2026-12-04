@@ -54,7 +54,11 @@ final class Dialogs
     public static function load(): void
     {
         try {
-            WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()->useScript('com_alfa.dialogs');
+            // The popup opens outside the component too (a layout drawn on another page), where the component's asset
+            // registry is not read yet.
+            $assets = WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager();
+            $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+            $assets->useScript('com_alfa.dialogs');
         } catch (Throwable) {
             // A document with no assets (a JSON answer) shows no popup.
         }

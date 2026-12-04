@@ -63,8 +63,10 @@ if ($readonly) {
 Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
 Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
 
-Factory::getApplication()->getDocument()->getWebAssetManager()
-    ->usePreset('choicesjs')
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->usePreset('choicesjs')
     ->useScript('webcomponent.field-fancy-select')
     ->useScript('com_alfa.admin.refusal');
 ?>

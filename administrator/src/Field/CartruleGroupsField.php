@@ -121,7 +121,10 @@ class CartruleGroupsField extends FormField
     {
         $app = WebApp::of(Factory::getApplication());
 
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
         $wa = $app->getDocument()->getWebAssetManager();
+        $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
         $wa->usePreset('choicesjs')
             ->useScript('webcomponent.field-fancy-select')
             ->useStyle('com_alfa.admin')

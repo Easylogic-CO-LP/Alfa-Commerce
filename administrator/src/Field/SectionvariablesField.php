@@ -75,8 +75,11 @@ class SectionvariablesField extends FormField
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $editor = $this->formControl . '_' . (string) ($this->element['editor_field'] ?? 'body');
 
-        WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager()
-            ->useScript('com_alfa.section-variables')
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $assets = WebApp::of(Factory::getApplication())->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useScript('com_alfa.section-variables')
             ->useStyle('com_alfa.section-variables');
         Text::script('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED');
 

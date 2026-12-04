@@ -173,8 +173,11 @@ class AlfapricesField extends FormField
         $app = WebApp::of(Factory::getApplication());
 
         // A row's User is Joomla's fancy select searching the accounts as typed (AccountSearch, users.search).
-        $app->getDocument()->getWebAssetManager()
-            ->useStyle('com_alfa.prices')
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.prices')
             ->useScript('com_alfa.prices')
             ->usePreset('choicesjs')
             ->useScript('webcomponent.field-fancy-select');

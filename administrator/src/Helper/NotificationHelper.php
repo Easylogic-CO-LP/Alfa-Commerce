@@ -1459,11 +1459,13 @@ class NotificationHelper
         }
 
         // The component owns the assets + script options (page-load only; the AJAX
-        // refresh returns clean markup with no asset/scriptOptions noise).
+        // refresh returns clean markup with no asset/scriptOptions noise). Its asset
+        // registry is read here too: a page of another component has not read it.
         $doc = WebApp::of(Factory::getApplication())->getDocument();
 
-        $doc->getWebAssetManager()
-            ->useStyle('com_alfa.notifications')
+        $assets = $doc->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.notifications')
             ->useScript('com_alfa.notifications')
             ->useScript('com_alfa.integrity-check');
 

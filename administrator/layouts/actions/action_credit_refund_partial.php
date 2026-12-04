@@ -37,8 +37,10 @@ if (!isset($payment, $remainder)) {
 
 // The action page is a real page, so the component's assets load normally.
 // AlfaAction (com_alfa.action-page) is already on every action page.
-Factory::getApplication()->getDocument()->getWebAssetManager()
-    ->useScript('com_alfa.credit-refund-partial');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useScript('com_alfa.credit-refund-partial');
 
 $scale = $remainder->getCurrency()->getDecimalPlaces();
 
