@@ -118,7 +118,8 @@
       "uri": "com_alfa/admin/section-trial.min.js",
       "dependencies": [
         "core",
-        "editors"
+        "editors",
+        "com_alfa.admin.refusal"
       ],
       "attributes": {
         "defer": true

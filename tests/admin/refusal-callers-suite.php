@@ -104,7 +104,7 @@ const CALLERS = [
         ['show(answer);'], ["error.textContent = ok ? '' : String((answer && answer.message) || options.failed || '');"]],
     // Where the trial's refusal is drawn (inside its popup) is tests/admin/popup-refusal-suite.php's.
     ['Pagesection::trial', 'media/js/admin/section-trial.js', "fetch(opener.getAttribute('data-address')", 1,
-        ['failed(reply && reply.message);'], []],
+        ['.then(Alfa.refusal.read)', 'failed(reply.message);'], ['answer.replaceChildren(said);']],
     ['Pagesection::variables', 'media/js/admin/section-variables.js', "fetch(panel.getAttribute('data-refresh')", 1,
         ['failed(answer && answer.message);', 'Alfa.refusal.clear(panel);'], ["Alfa.refusal.show(panel, message || Joomla.Text._('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED'));"]],
     ['Seo::getPreview', 'media/js/admin/seo.js', 'const response = await fetch(url, {', 1,

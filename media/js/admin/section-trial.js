@@ -9,12 +9,17 @@
  * section's form as it stands, with the text each of the section's editors holds then (under its textarea's name: the
  * editors whose id starts with the button's data-editor), and the popup's product, visitor and language, to the
  * button's address (the task pagesection.trial), and puts the markup it answers in [data-section-trial-answer]. A
- * refusal or a failure is said in Joomla's message area; the box keeps what it showed. Nothing it shows is made here:
- * the markup is the server's.
+ * refusal or an error is said in that box too, in place of what it showed, where the answer appears: never in Joomla's
+ * message area of the page behind the popup, under its backdrop. It says the answer's own sentence (no product
+ * chosen, the visitor's group gone, the form's token or the right refused by the server, the trial's own failure), an
+ * answer that cannot be read says COM_ALFA_ANSWER_UNREADABLE (Alfa.refusal.read), and no answer at all (the network)
+ * says COM_ALFA_PAGESECTION_TRIAL_FAILED. Nothing it shows is made here: the markup is the server's.
  *
  *   The editor on its Greek tab, Try on a product         -> Language: Ελληνικά, chosen
  *   English chosen instead, Try it                        -> jform[trial_language] en_gb
  *   A shop of one language: no list                       -> nothing posted, the trial reads that language
+ *   Try it with no product chosen                         -> the box: Choose the product to try the section on.
+ *   Try it after the session ended (status 403)           -> the box: The security token did not match...
  */
 (() => {
     'use strict';
@@ -62,8 +67,14 @@
             return open ? open.id.slice(prefix.length) : '';
         };
 
+        // A refusal or an error, in the answer box in place of what it showed.
         const failed = (message) => {
-            Joomla.renderMessages({ error: [message || Joomla.Text._('COM_ALFA_PAGESECTION_TRIAL_FAILED')] });
+            const said = document.createElement('div');
+
+            said.className = 'alert alert-danger small mb-2';
+            said.setAttribute('role', 'alert');
+            said.textContent = message || Joomla.Text._('COM_ALFA_PAGESECTION_TRIAL_FAILED');
+            answer.replaceChildren(said);
         };
 
         // Each opening chooses the language open then, when the list has it: an answer of another language is not left
@@ -101,10 +112,10 @@
             button.disabled = true;
 
             fetch(opener.getAttribute('data-address'), { method: 'POST', body: data, credentials: 'same-origin' })
-                .then((response) => response.json())
+                .then(Alfa.refusal.read)
                 .then((reply) => {
-                    if (!reply || !reply.success || !reply.data) {
-                        failed(reply && reply.message);
+                    if (!reply.success || !reply.data) {
+                        failed(reply.message);
 
                         return;
                     }
