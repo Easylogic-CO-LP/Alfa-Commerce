@@ -457,41 +457,41 @@ $partsOf = static fn (ShippingCharge|null $charge): array => $charge === null ? 
 // [C] the calculation
 sts_section('[C] the calculation (ShippingTaxSplit)');
 
-$book = ['rate' => 6.0, 'name' => 'VAT 6% ' . $tag, 'net' => $m('10.00')];
-$lamp = ['rate' => 24.0, 'name' => 'VAT 24% ' . $tag, 'net' => $m('50.00')];
+$productA = ['rate' => 6.0, 'name' => 'VAT 6% ' . $tag, 'net' => $m('10.00')];
+$productB = ['rate' => 24.0, 'name' => 'VAT 24% ' . $tag, 'net' => $m('50.00')];
 $mixed = [['6', 1000, 6000], ['24', 5000, 24000]];
 
-$c1 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$book, $lamp]);
+$c1 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$productA, $productB]);
 sts_check('[C1] the owner\'s example: 10.00 at 6% and 50.00 at 24%, shipping 5.00 without tax, is 0.83 + 0.05 at 6% and 4.17 + 1.00 at 24%: 6.05, a rate of 21.000, no chain of its own',
     [$partsOf($c1), $minor($c1->taxExcl), $minor($c1->tax), $minor($c1->taxIncl), ShippingTaxSplit::rateOf($c1->parts), $c1->chain, $c1->mode],
     [array_map(static fn (array $p): array => [$p[0], $p[1], $p[2], $p[3]], $splitNet(500, $mixed)), 500, 105, 605, $weighted($mixed), [], ShippingTaxMode::Proportional]);
 sts_check('[C1b] the figures are the owner\'s, literally', $partsOf($c1), [['6', 1000, 83, 5], ['24', 5000, 417, 100]]);
 
-$c2 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxIncluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$book, $lamp]);
+$c2 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxIncluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$productA, $productB]);
 sts_check('[C2] the same charge entered with tax included: the gross shared by value times (1 + rate), each part divided back at its rate, the customer pays exactly 5.00',
     [$partsOf($c2), $minor($c2->taxIncl)],
     [$splitGross(500, $mixed), 500]);
 
-$c3 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Highest, chain: [], goods: [$book, $lamp]);
+$c3 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Highest, chain: [], goods: [$productA, $productB]);
 sts_check('[C3] Highest rate of the items: the whole charge at 24%, one chain naming its rule, no parts',
     [$minor($c3->tax), $minor($c3->taxIncl), $c3->chain, $c3->parts, $c3->mode],
     [$half(500 * 24000, 100000), 620, [['rate' => '24', 'name' => 'VAT 24% ' . $tag]], [], ShippingTaxMode::Highest]);
 
 $vat24 = new AppliedTax(id: 0, name: 'Method VAT', rate: 24.0, jurisdiction: 'national');
-$c4 = ShippingTaxSplit::charge(entered: $m('10.00'), entry: ShippingPriceEntryMode::TaxIncluded, mode: ShippingTaxMode::Fixed, chain: [$vat24], goods: [$book, $lamp]);
+$c4 = ShippingTaxSplit::charge(entered: $m('10.00'), entry: ShippingPriceEntryMode::TaxIncluded, mode: ShippingTaxMode::Fixed, chain: [$vat24], goods: [$productA, $productB]);
 sts_check('[C4] Fixed: the method\'s own rule, whatever the items, exactly as before (10.00 with tax at 24% is 8.06 + 1.94)',
     [$minor($c4->taxExcl), $minor($c4->tax), $c4->chain, $c4->parts, $c4->mode],
     [806, 194, [['rate' => '24', 'name' => 'Method VAT']], [], ShippingTaxMode::Fixed]);
 
 $exempt = ['rate' => 0.0, 'name' => '', 'net' => $m('20.00')];
-$lamp40 = ['rate' => 24.0, 'name' => 'VAT 24% ' . $tag, 'net' => $m('40.00')];
-$c5 = ShippingTaxSplit::charge(entered: $m('6.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$exempt, $lamp40]);
+$productB40 = ['rate' => 24.0, 'name' => 'VAT 24% ' . $tag, 'net' => $m('40.00')];
+$c5 = ShippingTaxSplit::charge(entered: $m('6.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$exempt, $productB40]);
 sts_check('[C5] an item at 0% takes its part untaxed: 6.00 over 20.00 at 0% and 40.00 at 24% is 2.00 untaxed and 4.00 + 0.96',
     [$partsOf($c5), ShippingTaxSplit::rateOf($c5->parts)],
     [$splitNet(600, [['0', 2000, 0], ['24', 4000, 24000]]), $weighted([['0', 2000, 0], ['24', 4000, 24000]])]);
 
-// A lamp of 50.00 sold at 40.00 after its own discount weighs 40.00.
-$c6 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$book, $lamp40]);
+// Product B of 50.00 sold at 40.00 after its own discount weighs 40.00.
+$c6 = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$productA, $productB40]);
 sts_check('[C6] a discounted item weighs its net after its discount: 10.00 and 40.00 split 5.00 as 1.00 + 0.06 and 4.00 + 0.96, a rate of 20.400',
     [$partsOf($c6), ShippingTaxSplit::rateOf($c6->parts)],
     [$splitNet(500, [['6', 1000, 6000], ['24', 4000, 24000]]), '20.400']);
@@ -499,7 +499,7 @@ sts_check('[C6] a discounted item weighs its net after its discount: 10.00 and 4
 $c7a = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$exempt]);
 $c7b = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Highest, chain: [], goods: [$exempt]);
 $c7c = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: []);
-$c7d = ShippingTaxSplit::charge(entered: $m('10.00'), entry: ShippingPriceEntryMode::TaxIncluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$lamp, $lamp40]);
+$c7d = ShippingTaxSplit::charge(entered: $m('10.00'), entry: ShippingPriceEntryMode::TaxIncluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$productB, $productB40]);
 $c7e = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [
     ['rate' => 6.0, 'name' => 'A', 'net' => $m('0')], ['rate' => 24.0, 'name' => 'B', 'net' => $m('0')],
 ]);
@@ -641,8 +641,8 @@ $makeItem = static function (string $sku, int $virtual) use ($db, $itemNameTable
     return (int) $item->id;
 };
 
-$bookItem = $makeItem($tag . '-BOOK', 0);
-$lampItem = $makeItem($tag . '-LAMP', 0);
+$itemA = $makeItem($tag . '-A', 0);
+$itemB = $makeItem($tag . '-B', 0);
 $exemptItem = $makeItem($tag . '-EXEMPT', 0);
 $downloadItem = $makeItem($tag . '-DOWNLOAD', 1);
 
@@ -653,9 +653,9 @@ $line = static fn (int $itemId, string $excl, string $incl, float $rate, string 
     'total_price_tax_excl' => $excl, 'total_price_tax_incl' => $incl, 'tax_rate' => $rate, 'tax_name' => $taxName,
     'discount_amount_tax_excl' => $discountExcl, 'discount_amount_tax_incl' => $discountIncl,
 ];
-$bookLine = $line($bookItem, '10.00', '10.60', 6.0, 'VAT 6% ' . $tag);
-$lampLine = $line($lampItem, '50.00', '62.00', 24.0, 'VAT 24% ' . $tag);
-$lamp40Line = $line($lampItem, '40.00', '49.60', 24.0, 'VAT 24% ' . $tag, '10.00', '12.40');
+$lineA = $line($itemA, '10.00', '10.60', 6.0, 'VAT 6% ' . $tag);
+$lineB = $line($itemB, '50.00', '62.00', 24.0, 'VAT 24% ' . $tag);
+$lineB40 = $line($itemB, '40.00', '49.60', 24.0, 'VAT 24% ' . $tag, '10.00', '12.40');
 
 $makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag, &$state): int {
     $address = (object) ['id_user' => 0, 'name' => 'Shipping Tax ' . $who . ' ' . $tag, 'email' => 'shipping.tax.' . strtolower($who) . '@example.test'];
@@ -705,14 +705,14 @@ $storedParts = static fn (array $parts, array $names): array => array_map(
 );
 $mixedNames = ['VAT 6% ' . $tag, 'VAT 24% ' . $tag];
 
-$orderL1 = $makeOrder('L1', [$bookLine, $lampLine]);
+$orderL1 = $makeOrder('L1', [$lineA, $lineB]);
 [$parcelL1] = $enter($orderL1, $proportionalExcl, ['shipping_cost_tax_excl' => '5.00']);
-sts_check('[L1] Proportional, prices without tax: 5.00 entered alone on the book and the lamp is frozen as 5.00 net, 6.05 gross, 21.000, no chain, its two parts',
+sts_check('[L1] Proportional, prices without tax: 5.00 entered alone on product A and product B is frozen as 5.00 net, 6.05 gross, 21.000, no chain, its two parts',
     $parcel($parcelL1),
     ['excl' => 500, 'incl' => 605, 'rate' => $weighted($mixed), 'chain' => [], 'mode' => 'proportional',
         'parts' => $storedParts($splitNet(500, $mixed), $mixedNames), 'basis' => 'tax_excluded']);
 
-$orderL2 = $makeOrder('L2', [$bookLine, $lampLine]);
+$orderL2 = $makeOrder('L2', [$lineA, $lineB]);
 [$parcelL2] = $enter($orderL2, $proportionalIncl, ['shipping_cost_tax_incl' => '5.00']);
 $l2 = $splitGross(500, $mixed);
 sts_check('[L2] Proportional, prices with tax: 5.00 entered alone is the gross; the net and the parts are worked out',
@@ -720,13 +720,13 @@ sts_check('[L2] Proportional, prices with tax: 5.00 entered alone is the gross; 
     ['excl' => $l2[0][2] + $l2[1][2], 'incl' => 500, 'rate' => '21.000', 'chain' => [], 'mode' => 'proportional',
         'parts' => $storedParts($l2, $mixedNames), 'basis' => 'tax_included']);
 
-$orderL3 = $makeOrder('L3', [$bookLine, $lampLine]);
+$orderL3 = $makeOrder('L3', [$lineA, $lineB]);
 [$parcelL3] = $enter($orderL3, $highest, ['shipping_cost_tax_excl' => '5.00']);
-sts_check('[L3] Highest rate of the items: 5.00 net at 24%, one chain naming the lamp\'s rule, no parts',
+sts_check('[L3] Highest rate of the items: 5.00 net at 24%, one chain naming product B\'s rule, no parts',
     $parcel($parcelL3),
     ['excl' => 500, 'incl' => 620, 'rate' => '24.000', 'chain' => [['rate' => '24', 'name' => 'VAT 24% ' . $tag]], 'mode' => 'highest', 'parts' => [], 'basis' => 'tax_excluded']);
 
-$orderL4 = $makeOrder('L4', [$bookLine, $lampLine]);
+$orderL4 = $makeOrder('L4', [$lineA, $lineB]);
 [$parcelL4, $l4Queue] = $enter($orderL4, $fixed, ['shipping_cost_tax_excl' => '5.00']);
 [$parcelL4b] = $enter($orderL4, $fixed, ['shipping_cost_tax_excl' => '5.00', 'shipping_cost_tax_incl' => '5.00']);
 sts_check('[L4] Fixed, as before: a method with no shipping taxes is untaxed whatever the items, and its figures are stated whole (the net alone is refused: the gross reads as 0)',
@@ -734,7 +734,7 @@ sts_check('[L4] Fixed, as before: a method with no shipping taxes is untaxed wha
     [0, true, ['excl' => 500, 'incl' => 500, 'rate' => '0.000', 'chain' => [], 'mode' => 'fixed', 'parts' => [], 'basis' => 'tax_excluded']]);
 
 $zeroGroups = [['0', 2000, 0], ['24', 4000, 24000]];
-$orderL5 = $makeOrder('L5', [$line($exemptItem, '20.00', '20.00', 0.0, ''), $line($lampItem, '40.00', '49.60', 24.0, 'VAT 24% ' . $tag)]);
+$orderL5 = $makeOrder('L5', [$line($exemptItem, '20.00', '20.00', 0.0, ''), $line($itemB, '40.00', '49.60', 24.0, 'VAT 24% ' . $tag)]);
 [$parcelL5] = $enter($orderL5, $proportionalExcl, ['shipping_cost_tax_excl' => '6.00']);
 sts_check('[L5] a 0% item: 6.00 over 20.00 at 0% and 40.00 at 24% is a 0% part of 2.00 and 4.00 + 0.96, a rate of 16.000',
     $parcel($parcelL5),
@@ -742,9 +742,9 @@ sts_check('[L5] a 0% item: 6.00 over 20.00 at 0% and 40.00 at 24% is a 0% part o
         'parts' => $storedParts($splitNet(600, $zeroGroups), ['', 'VAT 24% ' . $tag]), 'basis' => 'tax_excluded']);
 
 $discountGroups = [['6', 1000, 6000], ['24', 4000, 24000]];
-$orderL6 = $makeOrder('L6', [$bookLine, $lamp40Line]);
+$orderL6 = $makeOrder('L6', [$lineA, $lineB40]);
 [$parcelL6] = $enter($orderL6, $proportionalExcl, ['shipping_cost_tax_excl' => '5.00']);
-sts_check('[L6] a discounted item: the lamp sold at 40.00 after 10.00 off weighs 40.00',
+sts_check('[L6] a discounted item: product B sold at 40.00 after 10.00 off weighs 40.00',
     $parcel($parcelL6),
     ['excl' => 500, 'incl' => 602, 'rate' => '20.400', 'chain' => [], 'mode' => 'proportional',
         'parts' => $storedParts($splitNet(500, $discountGroups), $mixedNames), 'basis' => 'tax_excluded']);
@@ -760,13 +760,13 @@ sts_check('[L7] only untaxed items: the shipping is untaxed under Proportional a
         ['excl' => 500, 'incl' => 500, 'rate' => '0.000', 'chain' => [], 'mode' => 'highest', 'parts' => [], 'basis' => 'tax_excluded'],
     ]);
 
-$orderL8 = $makeOrder('L8', [$line($downloadItem, '30.00', '31.80', 6.0, 'VAT 6% ' . $tag), $lampLine]);
+$orderL8 = $makeOrder('L8', [$line($downloadItem, '30.00', '31.80', 6.0, 'VAT 6% ' . $tag), $lineB]);
 [$parcelL8] = $enter($orderL8, $proportionalExcl, ['shipping_cost_tax_excl' => '5.00']);
-sts_check('[L8] a virtual product takes no part: beside the lamp, the shipping is all at 24%',
+sts_check('[L8] a virtual product takes no part: beside product B, the shipping is all at 24%',
     $parcel($parcelL8),
     ['excl' => 500, 'incl' => 620, 'rate' => '24.000', 'chain' => [['rate' => '24', 'name' => 'VAT 24% ' . $tag]], 'mode' => 'proportional', 'parts' => [], 'basis' => 'tax_excluded']);
 
-$orderL9 = $makeOrder('L9', [$bookLine, $lampLine]);
+$orderL9 = $makeOrder('L9', [$lineA, $lineB]);
 [$refusedL9, $queueL9] = $enter($orderL9, $proportionalExcl, ['shipping_cost_tax_excl' => '5.00', 'shipping_cost_tax_incl' => '6.00']);
 [$refusedL10, $queueL10] = $enter($orderL9, $proportionalExcl, ['shipping_cost_tax_excl' => '5.00', 'shipping_tax_rate' => '24']);
 sts_check('[L9] a gross that is not the calculation\'s is refused, naming the gross the items make and each part; nothing is written',
@@ -791,7 +791,7 @@ sts_check('[L12] a split parcel keeps its rate: a change stating another is refu
     [false, $before]);
 
 // The placement parcel: the order as placement hands it to the parcel writer, with the charge it froze.
-$orderL13 = $makeOrder('L13', [$bookLine, $lampLine]);
+$orderL13 = $makeOrder('L13', [$lineA, $lineB]);
 $placed = static function (int $orderId, int $methodId, Money $gross, Money $net, float $rate, array $parts) use ($oracle, $op): Order {
     $row = $oracle->setQuery("SELECT * FROM `{$op}alfa_orders` WHERE id = {$orderId}")->loadObject();
     $row->id_shipment_method = $methodId;
@@ -806,7 +806,7 @@ $placed = static function (int $orderId, int $methodId, Money $gross, Money $net
 
     return Order::of($row);
 };
-$c1Named = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$book, $lamp]);
+$c1Named = ShippingTaxSplit::charge(entered: $m('5.00'), entry: ShippingPriceEntryMode::TaxExcluded, mode: ShippingTaxMode::Proportional, chain: [], goods: [$productA, $productB]);
 $orderObject = $placed($orderL13, $proportionalExcl, $c1Named->taxIncl, $c1Named->taxExcl, $c1Named->taxRate, $c1Named->parts);
 $carrierParcel = (int) ShipmentLedger::for($orderObject)->pending()->cost($orderObject->shipmentTotal(), $orderObject->shipmentTotalExcl(), $orderObject->shipmentTaxRate())->save();
 sts_check('[L13] the placement parcel freezes the order\'s split: its parts, Proportional, no chain, the weighted rate, how its figures were formed',
@@ -814,7 +814,7 @@ sts_check('[L13] the placement parcel freezes the order\'s split: its parts, Pro
     ['excl' => 500, 'incl' => 605, 'rate' => '21.000', 'chain' => [], 'mode' => 'proportional',
         'parts' => $storedParts($splitNet(500, $mixed), $mixedNames), 'basis' => 'tax_excluded']);
 
-$orderL14 = $makeOrder('L14', [$bookLine, $lampLine]);
+$orderL14 = $makeOrder('L14', [$lineA, $lineB]);
 $wrong = $placed($orderL14, $proportionalExcl, $m('6.00'), $m('5.00'), 21.0, $c1Named->parts);
 $app->getMessageQueue(true);
 $refusedCarrier = ShipmentLedger::for($wrong)->pending()->cost($wrong->shipmentTotal(), $wrong->shipmentTotalExcl(), $wrong->shipmentTaxRate())->save();

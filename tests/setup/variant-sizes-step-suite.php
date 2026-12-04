@@ -318,7 +318,8 @@ namespace {
         preg_match('/UPDATE\s+`#__alfa_item_combinations`/', $update),
     ], [0, 0]);
     is_same('[V7] ★ postflight makes the step among the schema steps, on install and update alike, after the columns are widened; the partial ones are named only from it', [
-        (bool) preg_match('/\$this->widenColumns\(\);\s*\n\s*\$this->inheritVariantSizes\(\);/', $source),
+        // After the widening, in the same run of schema steps: another step may stand between them (the defaults).
+        (bool) preg_match('/\$this->widenColumns\(\);(?:\s*\n\s*\$this->\w+\(\);)*\s*\n\s*\$this->inheritVariantSizes\(\);/', $source),
         substr_count($source, '$this->namePartialZeroSizes()'),
         (bool) preg_match('/if \(\$tookDefault\) \{\s*\$this->namePartialZeroSizes\(\);/', $source),
     ], [true, 1, true]);

@@ -81,6 +81,16 @@ trait HasApiGuards
     public const LIST_PAGE_MOST = 100;
 
     /**
+     * The models the controller made while a save ran ({@see self::save()}), so that its refusal is read from the one
+     * that refused; null outside a save. Named for this trait alone: a class property of the same name would be a
+     * composition fatal.
+     *
+     * @var list<object>|null
+     * @since 2.3.0
+     */
+    private ?array $alfaModelsOfSave = null;
+
+    /**
      * Relation keys the admin model destroys when they are absent from a PATCH.
      * Each must be readable back off getItem() under the same name.
      *
@@ -492,6 +502,7 @@ trait HasApiGuards
      * @return mixed The saved record's key.
      *
      * @throws Save When the model refused the save.
+     * @throws RefusedException When the model refused it with one: answered with its status (execute()).
      * @throws RuntimeException What core's save and the model raise besides (no model, table or form; a write the
      *                          model gave up).
      *
@@ -500,10 +511,21 @@ trait HasApiGuards
     protected function save($recordKey = null)
     {
         $told = \count($this->app->getMessageQueue());
+        $this->alfaModelsOfSave = [];
 
         try {
             return parent::save($recordKey);
         } catch (Save $refused) {
+            // A model that refused with a RefusedException said the status too (409 when the shop's data stands in the
+            // way): execute() answers it, with its sentence and pointer, instead of core's 400.
+            foreach (array_reverse($this->alfaModelsOfSave) as $model) {
+                $error = method_exists($model, 'getError') ? $model->getError(null, false) : false;
+
+                if ($error instanceof RefusedException) {
+                    throw $error;
+                }
+            }
+
             $queued = $this->queuedRefusal(told: $told);
 
             // Core's sentence names the model's error at its end; with no error set, it ends there.
@@ -512,7 +534,31 @@ trait HasApiGuards
             }
 
             throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $queued), (int) $refused->getCode(), $refused);
+        } finally {
+            $this->alfaModelsOfSave = null;
         }
+    }
+
+    /**
+     * Core's making of a model, kept while a save runs ({@see self::$alfaModelsOfSave}).
+     *
+     * @param string $name The model's name.
+     * @param string $prefix The model's prefix.
+     * @param array $config Its configuration.
+     *
+     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel|false The model, false when none is made.
+     *
+     * @since  2.3.0
+     */
+    protected function createModel($name, $prefix = '', $config = [])
+    {
+        $model = parent::createModel($name, $prefix, $config);
+
+        if ($this->alfaModelsOfSave !== null && \is_object($model)) {
+            $this->alfaModelsOfSave[] = $model;
+        }
+
+        return $model;
     }
 
     /**

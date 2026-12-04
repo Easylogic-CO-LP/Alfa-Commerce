@@ -52,7 +52,7 @@ defined('_JEXEC') or die;
  *    divided back at its rate, rounded once, and its tax the rest, as a gross at one
  *    rate is split (TaxChain::netOf()). The customer pays exactly the price.
  *
- * Example: a book of 10.00 net at 6% and a lamp of 50.00 net at 24%, shipping 5.00
+ * Example: product A of 10.00 net at 6% and product B of 50.00 net at 24%, shipping 5.00
  * entered tax excluded: 0.83 at 6% (tax 0.05) and 4.17 at 24% (tax 1.00), 6.05 in
  * all; the exact parts are 0.8333 and 4.1667.
  *
