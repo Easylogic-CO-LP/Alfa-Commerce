@@ -58,6 +58,9 @@ class OrderstatusController extends FormController
      *
      * Behaviour:
      *   - Requires orderstatuses.edit and orders.view, before any read.
+     *   - A refusal, a status not saved yet, a status that cannot be
+     *     read and a failure are said in the frame in words
+     *     (framePage()), never a bare word or an empty frame.
      *   - Picks the most recent published `#__alfa_orders` row as the
      *     sample for token resolution. Falls back to a synthetic stub
      *     when the table is empty (fresh install).
@@ -70,20 +73,9 @@ class OrderstatusController extends FormController
     public function previewEmail(): void
     {
         $app = $this->app;
-        $user = $app->getIdentity();
+        $heading = Text::_('COM_ALFA_ORDERSTATUS_PREVIEW_FAILED_HEADING');
 
-        // The email tools render and send real orders (recent orders, their customers, their
-        // emails), so editing statuses is not enough: the orders must be viewable too.
-        if (
-            $user === null
-            || !AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user)
-            || !AlfaHelper::can(section: 'orders', action: 'view', user: $user)
-        ) {
-            $app->setHeader('status', '403 Forbidden', true);
-            $app->sendHeaders();
-            echo 'Forbidden';
-            $app->close();
-        }
+        $this->requireEmailToolRights(heading: $heading);
 
         $input = $app->getInput();
         $statusId = (int) RequestScalar::int($input, 'id');
@@ -96,9 +88,7 @@ class OrderstatusController extends FormController
         if ($langTag === '') {
             $langTag = $app->getLanguage()->getTag();
         }
-        if ($statusId <= 0) {
-            $this->emitPreviewError(message: 'Missing or invalid status id.');
-        }
+        $this->requireSavedStatus(statusId: $statusId, heading: $heading);
 
         try {
             $html = EmailService::previewForStatus(
@@ -106,263 +96,31 @@ class OrderstatusController extends FormController
                 langTag:   $langTag,
                 recipient: $recipient,
             );
-
-            $app->setHeader('Content-Type', 'text/html; charset=UTF-8', true);
-            $app->sendHeaders();
-            echo $html;
         } catch (Throwable $e) {
             Log::add(
                 entry:    'OrderstatusController::previewEmail failed: ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
-            $this->emitPreviewError(message: ErrorText::of($e));
+            $this->framePage(
+                heading:  Text::_('COM_ALFA_ORDERSTATUS_PREVIEW_FAILED_HEADING'),
+                sentence: Text::_('COM_ALFA_ORDERSTATUS_PREVIEW_FAILED'),
+                reason:   ErrorText::of($e),
+            );
+
+            return;
         }
 
-        $app->close();
-    }
-
-    /**
-     * Render the preview-modal shell page.
-     *
-     * Loaded inside the Bootstrap modal's iframe (via
-     * HTMLHelper::_('bootstrap.renderModal', ...)). The shell is a small
-     * Joomla-themed page with one tab per (language x recipient) combo
-     * and a single nested iframe whose `src` is swapped on tab change.
-     * Each inner iframe URL hits previewEmail() to render the actual
-     * email HTML.
-     *
-     * Output is a complete HTML document so the iframe doesn't depend
-     * on the parent admin chrome - keeps the rendering predictable.
-     *
-     *
-     * @since  1.0.0
-     */
-    public function previewShell(): void
-    {
-        $app = $this->app;
-        $user = $app->getIdentity();
-
-        // The email tools render and send real orders (recent orders, their customers, their
-        // emails), so editing statuses is not enough: the orders must be viewable too.
-        if (
-            $user === null
-            || !AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user)
-            || !AlfaHelper::can(section: 'orders', action: 'view', user: $user)
-        ) {
-            $app->setHeader('status', '403 Forbidden', true);
-            $app->sendHeaders();
-            echo 'Forbidden';
-            $app->close();
-        }
-
-        $statusId = (int) RequestScalar::int($app->getInput(), 'id');
-
-        if ($statusId <= 0) {
-            $this->emitPreviewError(message: 'Missing or invalid status id.');
-        }
-
-        $languages = LanguageHelper::getLanguages('lang_code') ?: [];
-
-        // Optional recipient scoping: the per-tab Preview button passes
-        // &recipient=customer|admin so the modal shows only that side.
-        // Omitted -> both (the combined view).
-        $only = (string) RequestScalar::cmd($app->getInput(), 'recipient');
-        $recipients = in_array($only, ['customer', 'admin'], true) ? [$only] : ['customer', 'admin'];
-
-        // Group by recipient: outer tabs (Customer / Admin) hold all
-        // languages, with a dropdown inside each pane when more than
-        // one language exists.
-        $groups = [];
-        foreach ($recipients as $recipient) {
-            $entries = [];
-
-            foreach ($languages as $langCode => $language) {
-                $entries[] = [
-                    'lang' => (string) $langCode,
-                    'label' => (string) ($language->title_native ?? $langCode),
-                    'url' => Route::_(
-                        sprintf(
-                            'index.php?option=com_alfa&task=orderstatus.previewEmail&format=raw&id=%d&recipient=%s&lang=%s',
-                            $statusId,
-                            urlencode($recipient),
-                            urlencode((string) $langCode),
-                        ),
-                        false,
-                    ),
-                ];
-            }
-
-            $groups[$recipient] = [
-                'key' => $recipient,
-                'label' => Text::_('COM_ALFA_FORM_FIELDSET_ORDER_STATUS_EMAILS_' . strtoupper($recipient)),
-                'languages' => $entries,
-            ];
+        // No email at all: the status could not be read (removed since the screen was opened), never an empty frame.
+        if ($html === '') {
+            $this->framePage(heading: $heading, sentence: Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND', $statusId));
         }
 
         $app->setHeader('Content-Type', 'text/html; charset=UTF-8', true);
         $app->sendHeaders();
-
-        echo $this->renderShellHtml(
-            groups:   $groups,
-            statusId: $statusId,
-        );
+        echo $html;
 
         $app->close();
-    }
-
-    /**
-     * Render the inner shell HTML for the preview modal iframe.
-     *
-     * Outer tabs: one per recipient variant (Customer / Admin). Each
-     * pane holds a language dropdown (only shown when 2+ languages
-     * exist) and a single iframe whose src swaps on tab + dropdown
-     * change. Saves horizontal space versus a flat tab-per-combo grid.
-     *
-     * Self-contained document; tiny vanilla JS handles tab and
-     * dropdown switching. Atum CSS provides Bootstrap visuals.
-     *
-     * @param array<string, array> $groups Map recipient -> [key, label,
-     *                                     languages[lang, label, url]].
-     * @param int $statusId Status PK, used only for
-     *                      the document title.
-     *
-     * @return string Complete HTML page.
-     *
-     * @since  1.0.0
-     */
-    private function renderShellHtml(array $groups, int $statusId): string
-    {
-        $titleText = htmlspecialchars(
-            Text::sprintf('COM_ALFA_ORDERSTATUS_PREVIEW_EMAIL_TITLE_WITH_ID', $statusId),
-            ENT_COMPAT,
-            'UTF-8',
-        );
-
-        // Empty-language guard: render a friendly message instead of
-        // a chrome with no content.
-        $hasAny = false;
-        foreach ($groups as $g) {
-            if (!empty($g['languages'])) {
-                $hasAny = true;
-                break;
-            }
-        }
-        if (!$hasAny) {
-            return '<!doctype html><html><body><p style="font-family:sans-serif;padding:24px;">No active languages.</p></body></html>';
-        }
-
-        $tabs = '';
-        $panes = '';
-        $first = true;
-
-        foreach ($groups as $recipient => $group) {
-            $paneId = 'preview-pane-' . $recipient;
-            $tabs .= sprintf(
-                '<li class="nav-item" role="presentation">'
-                    . '<button type="button" class="nav-link%s" data-preview-target="#%s" role="tab">%s</button>'
-                . '</li>',
-                $first ? ' active' : '',
-                htmlspecialchars($paneId, ENT_COMPAT, 'UTF-8'),
-                htmlspecialchars((string) ($group['label'] ?? $recipient), ENT_COMPAT, 'UTF-8'),
-            );
-
-            $entries = $group['languages'] ?? [];
-            $firstUrl = (string) ($entries[0]['url'] ?? '');
-
-            $picker = '';
-            if (count($entries) > 1) {
-                $options = '';
-                foreach ($entries as $i => $entry) {
-                    $options .= sprintf(
-                        '<option value="%s"%s>%s</option>',
-                        htmlspecialchars((string) $entry['url'], ENT_COMPAT, 'UTF-8'),
-                        $i === 0 ? ' selected' : '',
-                        htmlspecialchars((string) $entry['label'], ENT_COMPAT, 'UTF-8'),
-                    );
-                }
-
-                $pickerLabel = htmlspecialchars(
-                    Text::_('COM_ALFA_ORDEREMAIL_TEST_LBL_LANGUAGE'),
-                    ENT_COMPAT,
-                    'UTF-8',
-                );
-                $picker = sprintf(
-                    '<div class="d-flex align-items-center gap-2 px-3 py-2 bg-white border-bottom flex-shrink-0">'
-                        . '<label class="form-label text-uppercase fw-semibold small text-muted mb-0">%s</label>'
-                        . '<select class="form-select form-select-sm" style="max-width:240px;" data-preview-lang>%s</select>'
-                    . '</div>',
-                    $pickerLabel,
-                    $options,
-                );
-            }
-
-            $panes .= sprintf(
-                '<div class="flex-column flex-grow-1%s" id="%s" data-preview-pane style="min-height:0;">'
-                    . '%s'
-                    . '<div class="flex-grow-1 bg-light" style="min-height:0;"><iframe class="w-100 h-100 border-0 d-block" data-preview-frame src="%s"></iframe></div>'
-                . '</div>',
-                $first ? ' d-flex' : ' d-none',
-                htmlspecialchars($paneId, ENT_COMPAT, 'UTF-8'),
-                $picker,
-                htmlspecialchars($firstUrl, ENT_COMPAT, 'UTF-8'),
-            );
-
-            $first = false;
-        }
-
-        // The administrator template's stylesheet under the site's own path (a Joomla in a subfolder keeps it).
-        $stylesheetUrl = htmlspecialchars(Uri::root(true) . '/media/templates/administrator/atum/css/template.min.css', ENT_COMPAT, 'UTF-8');
-
-        return <<<HTML
-            <!doctype html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>{$titleText}</title>
-                <link rel="stylesheet" href="{$stylesheetUrl}">
-                <style>
-                    html, body { margin: 0; height: 100%; }
-                    body { display: flex; flex-direction: column; background: #f3f4f6; }
-                    .nav-tabs { padding: 10px 14px 0 14px; background: #fff; flex-shrink: 0; }
-                </style>
-            </head>
-            <body>
-                <ul class="nav nav-tabs" role="tablist">{$tabs}</ul>
-                {$panes}
-                <script>
-                    (function () {
-                        'use strict';
-
-                        // Outer tab switching: toggle d-none / d-flex on panes.
-                        const tabs  = document.querySelectorAll('.nav-tabs .nav-link[data-preview-target]');
-                        const panes = document.querySelectorAll('[data-preview-pane]');
-                        tabs.forEach(function (tab) {
-                            tab.addEventListener('click', function () {
-                                const target = tab.getAttribute('data-preview-target');
-                                tabs.forEach(function (t) { t.classList.remove('active'); });
-                                panes.forEach(function (p) { p.classList.remove('d-flex'); p.classList.add('d-none'); });
-                                tab.classList.add('active');
-                                const targetPane = document.querySelector(target);
-                                if (targetPane) { targetPane.classList.remove('d-none'); targetPane.classList.add('d-flex'); }
-                            });
-                        });
-
-                        // Per-pane language dropdown: swap iframe src.
-                        panes.forEach(function (pane) {
-                            const select = pane.querySelector('[data-preview-lang]');
-                            const frame  = pane.querySelector('[data-preview-frame]');
-                            if (!select || !frame) return;
-                            select.addEventListener('change', function () {
-                                frame.src = select.value;
-                            });
-                        });
-                    })();
-                </script>
-            </body>
-            </html>
-            HTML;
     }
 
     /**
@@ -382,25 +140,13 @@ class OrderstatusController extends FormController
     {
         $app = $this->app;
         $user = $app->getIdentity();
+        $heading = Text::_('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED');
 
-        // The email tools render and send real orders (recent orders, their customers, their
-        // emails), so editing statuses is not enough: the orders must be viewable too.
-        if (
-            $user === null
-            || !AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user)
-            || !AlfaHelper::can(section: 'orders', action: 'view', user: $user)
-        ) {
-            $app->setHeader('status', '403 Forbidden', true);
-            $app->sendHeaders();
-            echo 'Forbidden';
-            $app->close();
-        }
+        $this->requireEmailToolRights(heading: $heading);
 
         $statusId = (int) RequestScalar::int($app->getInput(), 'id');
 
-        if ($statusId <= 0) {
-            $this->emitPreviewError(message: 'Missing or invalid status id.');
-        }
+        $this->requireSavedStatus(statusId: $statusId, heading: $heading);
 
         $app->setHeader('Content-Type', 'text/html; charset=UTF-8', true);
         $app->sendHeaders();
@@ -428,33 +174,20 @@ class OrderstatusController extends FormController
     public function sendTestEmail(): void
     {
         $app = $this->app;
+        $heading = Text::_('COM_ALFA_ORDEREMAIL_TEST_RESULT_FAILED');
 
         // State-changing POST (renders and sends an email): require the anti-CSRF token.
         if (!Session::checkToken('post')) {
-            $app->setHeader('status', '403 Forbidden', true);
-            $app->sendHeaders();
-            echo 'Invalid token';
-            $app->close();
+            $this->framePage(heading: $heading, sentence: Text::_('JINVALID_TOKEN_NOTICE'), status: 403);
         }
 
-        $user = $app->getIdentity();
-
-        // The email tools render and send real orders (recent orders, their customers, their
-        // emails), so editing statuses is not enough: the orders must be viewable too.
-        if (
-            $user === null
-            || !AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user)
-            || !AlfaHelper::can(section: 'orders', action: 'view', user: $user)
-        ) {
-            $app->setHeader('status', '403 Forbidden', true);
-            $app->sendHeaders();
-            echo 'Forbidden';
-            $app->close();
-        }
+        $this->requireEmailToolRights(heading: $heading);
 
         $input = $app->getInput();
 
         $statusId = (int) RequestScalar::int($input, 'status_id');
+
+        $this->requireSavedStatus(statusId: $statusId, heading: $heading);
         $orderId = (int) RequestScalar::int($input, 'order_id');
         $langTag = trim((string) RequestScalar::string($input, 'lang'));
         $recipient = (string) RequestScalar::cmd($input, 'recipient', 'customer');
@@ -571,15 +304,17 @@ class OrderstatusController extends FormController
         $recipientEsc = htmlspecialchars($recipient, ENT_COMPAT, 'UTF-8');
         $langEsc = htmlspecialchars($lang, ENT_COMPAT, 'UTF-8');
         $token = Session::getFormToken();
+        $language = htmlspecialchars($this->app->getLanguage()->getTag(), ENT_COMPAT, 'UTF-8');
+        $pageTitle = htmlspecialchars(Text::_('COM_ALFA_ORDEREMAIL_TEST_MODAL_TITLE'), ENT_COMPAT, 'UTF-8');
         $stylesheetUrl = htmlspecialchars(Uri::root(true) . '/media/templates/administrator/atum/css/template.min.css', ENT_COMPAT, 'UTF-8');
 
         return <<<HTML
             <!doctype html>
-            <html lang="en">
+            <html lang="{$language}">
             <head>
                 <meta charset="UTF-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>Send test email</title>
+                <title>{$pageTitle}</title>
                 <link rel="stylesheet" href="{$stylesheetUrl}">
             </head>
             <body class="bg-light">
@@ -655,14 +390,15 @@ class OrderstatusController extends FormController
         // template's CSS; that ships Bootstrap so .alert / .btn-link work
         // without any local styles.
         $bootstrapUrl = Uri::root(true) . '/media/templates/administrator/atum/css/template.min.css';
+        $language = htmlspecialchars($this->app->getLanguage()->getTag(), ENT_COMPAT, 'UTF-8');
 
         return <<<HTML
             <!doctype html>
-            <html lang="en">
+            <html lang="{$language}">
             <head>
                 <meta charset="UTF-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>Send test email: result</title>
+                <title>{$title}</title>
                 <link rel="stylesheet" href="{$bootstrapUrl}">
             </head>
             <body class="p-4">
@@ -717,29 +453,84 @@ class OrderstatusController extends FormController
     }
 
     /**
-     * Render a minimal HTML error page in place of an email preview.
+     * Refuse, in the tool's frame, an account that may not use the email tools.
      *
-     * Used when previewEmail() can't build the payload (bad id, missing
-     * status row, render exception). The error stays visible in the
-     * modal's iframe so admin sees what went wrong without opening a
-     * separate log file.
+     * The tools render and send real orders (recent orders, their customers, their emails), so editing statuses is not
+     * enough: the orders must be viewable too. Refused with Joomla's own no-permission sentence under the tool's heading.
      *
-     * @param string $message Plain-text error message.
+     * @param string $heading The tool's heading, e.g. "Could not send the test" for Send test.
      *
      *
-     * @since  1.0.0
+     * @since  2.3.0
      */
-    private function emitPreviewError(string $message): void
+    private function requireEmailToolRights(string $heading): void
     {
-        $msg = htmlspecialchars($message, ENT_COMPAT, 'UTF-8');
+        $user = $this->app->getIdentity();
+
+        if (
+            $user === null
+            || !AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user)
+            || !AlfaHelper::can(section: 'orders', action: 'view', user: $user)
+        ) {
+            $this->framePage(heading: $heading, sentence: Text::_('JERROR_ALERTNOAUTHOR'), status: 403);
+        }
+    }
+
+    /**
+     * Stop, in the tool's frame, when the request names no saved order status.
+     *
+     * The tools read the status's saved emails, so a status that is not saved yet has none: the page says to save it
+     * first. The buttons show only on a saved status, so this is an address typed or kept from before.
+     *
+     * @param int $statusId The status the request names; 0 for none.
+     * @param string $heading The tool's heading, e.g. "The email preview could not be shown" for Preview email.
+     *
+     *
+     * @since  2.3.0
+     */
+    private function requireSavedStatus(int $statusId, string $heading): void
+    {
+        if ($statusId <= 0) {
+            $this->framePage(heading: $heading, sentence: Text::_('COM_ALFA_ORDERSTATUS_EMAIL_NOT_SAVED'));
+        }
+    }
+
+    /**
+     * Say why in the tool's own frame, and end the request.
+     *
+     * Preview email and Send test open in a frame of the status's edit screen, so this small page is what the person
+     * reads there: the tool's heading, a plain sentence of what happened and what to do, and below it the reason a
+     * failure gave, all in the administrator's language. For example, a preview whose email could not be put together
+     * shows "The email preview could not be shown", the sentence that says to correct it and save the status, and the
+     * failure's own line.
+     *
+     * @param string $heading The tool's heading.
+     * @param string $sentence What happened and what to do.
+     * @param string $reason The failure's own words, shown below the sentence; empty for none.
+     * @param int $status The answer's HTTP status: 403 for a refusal, 200 for anything else.
+     *
+     *
+     * @since  2.3.0
+     */
+    private function framePage(string $heading, string $sentence, string $reason = '', int $status = 200): void
+    {
+        $language = htmlspecialchars($this->app->getLanguage()->getTag(), ENT_COMPAT, 'UTF-8');
+        $heading = htmlspecialchars($heading, ENT_COMPAT, 'UTF-8');
+        $sentence = htmlspecialchars($sentence, ENT_COMPAT, 'UTF-8');
+        $reason = $reason !== '' ? '<p class="reason">' . htmlspecialchars($reason, ENT_COMPAT, 'UTF-8') . '</p>' : '';
+
+        if ($status !== 200) {
+            $this->app->setHeader('status', (string) $status, true);
+        }
 
         $this->app->setHeader('Content-Type', 'text/html; charset=UTF-8', true);
         $this->app->sendHeaders();
 
-        echo '<!doctype html><html><head><meta charset="UTF-8"><title>Preview error</title>'
-            . '<style>body{margin:0;padding:40px;font-family:-apple-system,Helvetica,Arial,sans-serif;background:#fef6ec;color:#a44a2b;}'
-            . 'h1{font-size:18px;margin:0 0 12px 0;}p{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#1c1814;}</style>'
-            . '</head><body><h1>Email preview could not be rendered</h1><p>' . $msg . '</p></body></html>';
+        echo '<!doctype html><html lang="' . $language . '"><head><meta charset="UTF-8"><title>' . $heading . '</title>'
+            . '<style>body{margin:0;padding:40px;font-family:-apple-system,Helvetica,Arial,sans-serif;background:#fef6ec;color:#1c1814;}'
+            . 'h1{font-size:18px;margin:0 0 12px 0;color:#a44a2b;}p{margin:0 0 12px 0;font-size:14px;line-height:1.5;}'
+            . '.reason{font-family:ui-monospace,Menlo,monospace;font-size:13px;}</style>'
+            . '</head><body><h1>' . $heading . '</h1><p>' . $sentence . '</p>' . $reason . '</body></html>';
 
         $this->app->close();
     }
