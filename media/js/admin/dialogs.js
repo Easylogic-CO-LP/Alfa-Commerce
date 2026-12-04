@@ -1,15 +1,16 @@
 /**
  * Alfa Commerce - the administrator's own popup, in place of the browser's confirm(), alert() and prompt(): the
- * layout and buttons of the form fields list's Delete popup. Joomla's dialog element (its header names the question),
- * the warning mark beside the title and the words, then under a line Cancel on the left and the action, red, on the
- * right. Built of Bootstrap's own classes, so it looks the same wherever Joomla places the dialog in the page.
+ * layout and buttons of the form fields list's Delete popup. Joomla's dialog element (its header names the question,
+ * once: the body never repeats it), the warning mark beside the words, then under a line Cancel on the left and the
+ * action, red, on the right. Built of Bootstrap's own classes, so it looks the same wherever Joomla places the dialog
+ * in the page.
  *
  *   Alfa.confirm(message, options) -> Promise<boolean>        true when the action is chosen
  *   Alfa.alert(message, options)   -> Promise<void>           one button, Close, in Cancel's place
  *   Alfa.prompt(message, options)  -> Promise<string|null>    the value typed, null when cancelled
  *
  * message: a text, or a list of texts (one paragraph each). options:
- *   title    the header and the title beside the mark (else "Please confirm", or "Please note" for an alert);
+ *   title    the header (else "Please confirm", or "Please note" for an alert); the message says only what follows;
  *   confirm  the action's label (else "Continue"); icon, its icon class (none by default);
  *   list     texts listed under the words; html: true when message is markup the caller escaped;
  *   value, type   a prompt's starting value and input type.
@@ -65,7 +66,6 @@
         words.style.overflowWrap = 'anywhere';
         markIcon.setAttribute('aria-hidden', 'true');
         mark.appendChild(markIcon);
-        words.appendChild(node('h4', 'text-danger mb-2', title));
 
         paragraphs.forEach((part, index) => {
             const paragraph = node('p', index === paragraphs.length - 1 && list.length === 0 && kind !== 'prompt' ? 'mb-0' : 'mb-2');

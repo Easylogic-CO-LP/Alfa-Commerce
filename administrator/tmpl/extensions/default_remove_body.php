@@ -22,7 +22,6 @@ use Joomla\CMS\Language\Text;
             <span class="icon-trash" aria-hidden="true"></span>
         </div>
         <div>
-            <h4 class="text-warning mb-2"><?php echo Text::_('COM_ALFA_EXTENSIONS_REMOVE_HEADER'); ?></h4>
             <p><?php echo Text::_('COM_ALFA_EXTENSIONS_REMOVE_CONFIRM'); ?></p>
         </div>
     </div>

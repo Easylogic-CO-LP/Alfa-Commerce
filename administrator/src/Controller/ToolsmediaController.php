@@ -50,7 +50,7 @@ class ToolsmediaController extends BaseController
                 $this->setMessage(Text::_('JERROR_NO_ITEMS_SELECTED'), 'warning');
             } elseif ($source === 'files') {
                 $deleted = MediaHelper::deleteUntrackedFiles(array_map('strval', $selection));
-                $this->setMessage(Text::sprintf('COM_ALFA_TOOLSMEDIA_N_FILES_DELETED', $deleted));
+                $this->sayDeleted(deleted: $deleted, done: 'COM_ALFA_TOOLSMEDIA_N_FILES_DELETED', none: 'COM_ALFA_TOOLSMEDIA_NONE_FILES_DELETED');
             } else {
                 $ids = array_values(array_filter(
                     array_map('intval', $selection),
@@ -58,7 +58,7 @@ class ToolsmediaController extends BaseController
                 ));
 
                 $deleted = MediaHelper::deleteMediaByIds($ids);
-                $this->setMessage(Text::sprintf('COM_ALFA_TOOLSMEDIA_N_DELETED', $deleted));
+                $this->sayDeleted(deleted: $deleted, done: 'COM_ALFA_TOOLSMEDIA_N_DELETED', none: 'COM_ALFA_TOOLSMEDIA_NONE_DELETED');
             }
         } catch (Throwable $e) {
             $this->setMessage(ErrorText::of($e), 'error');
@@ -122,11 +122,44 @@ class ToolsmediaController extends BaseController
 
         try {
             $deleted = MediaHelper::deleteAll(kind: $kind);
-            $this->setMessage(Text::sprintf($kind === 'untracked' ? 'COM_ALFA_TOOLSMEDIA_N_FILES_DELETED' : 'COM_ALFA_TOOLSMEDIA_N_DELETED', $deleted));
+            $this->sayDeleted(
+                deleted: $deleted,
+                done: $kind === 'untracked' ? 'COM_ALFA_TOOLSMEDIA_N_FILES_DELETED' : 'COM_ALFA_TOOLSMEDIA_N_DELETED',
+                none: match ($kind) {
+                    'untracked' => 'COM_ALFA_TOOLSMEDIA_NONE_UNTRACKED_DELETED',
+                    'missing'   => 'COM_ALFA_TOOLSMEDIA_NONE_MISSING_DELETED',
+                    default     => 'COM_ALFA_TOOLSMEDIA_NONE_ORPHAN_DELETED',
+                },
+            );
         } catch (Throwable $e) {
             $this->setMessage(ErrorText::of($e), 'error');
         }
 
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=toolsmedia', false));
+    }
+
+    /**
+     * Say what a delete did: how many went, as a success, when one or more did; when none did, why, as information
+     * (a 0 under a green success reads as if something went wrong unseen).
+     *
+     *   2 files deleted           -> success: "2 file(s) deleted from disk."
+     *   0, another tab took them  -> information: "No file was deleted: the selected ones are no longer on disk."
+     *
+     * @param int $deleted How many the delete removed.
+     * @param string $done The key of the count, with %d.
+     * @param string $none The key saying why nothing was removed.
+     *
+     *
+     * @since  2.3.0
+     */
+    private function sayDeleted(int $deleted, string $done, string $none): void
+    {
+        if ($deleted > 0) {
+            $this->setMessage(Text::sprintf($done, $deleted));
+
+            return;
+        }
+
+        $this->setMessage(Text::_($none), 'info');
     }
 }

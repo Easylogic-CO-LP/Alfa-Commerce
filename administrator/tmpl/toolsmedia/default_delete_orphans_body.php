@@ -22,7 +22,6 @@ use Joomla\CMS\Language\Text;
             <span class="icon-link" aria-hidden="true"></span>
         </div>
         <div>
-            <h4 class="mb-2"><?php echo Text::_('COM_ALFA_TOOLSMEDIA_DELETE_ORPHANS_HEADER'); ?></h4>
             <p class="mb-0"><?php echo Text::_('COM_ALFA_TOOLSMEDIA_DELETE_ORPHANS_CONFIRM'); ?></p>
         </div>
     </div>
