@@ -727,7 +727,7 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                         ?>
                                         <div class="settings-row" data-option-item="<?php echo $valueId; ?>">
                                             <span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span>
-                                            <span class="chip is-set"><?php echo $this->escape($poolValue->display_name); ?></span>
+                                            <span class="chip"><?php echo $this->escape($poolValue->display_name); ?></span>
                                             <span class="quick-adjust">
                                                 <?php echo $opCycle('jform[options][' . $valueId . '][operation]', $optionRow->operation); ?>
                                                 <input type="number" step="0.00000001" class="form-control form-control-sm row-amount"
@@ -843,7 +843,7 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                         ?>
                                         <div class="settings-row" data-info-item="<?php echo $valueId; ?>">
                                             <span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span>
-                                            <span class="chip is-set"><?php echo $this->escape($poolValue->display_name); ?></span>
+                                            <span class="chip"><?php echo $this->escape($poolValue->display_name); ?></span>
                                             <input type="hidden" name="jform[info_values][]" value="<?php echo $valueId; ?>">
                                             <button type="button" class="btn btn-sm btn-outline-danger" data-info-remove
                                                     aria-label="<?php echo Text::_('JACTION_DELETE'); ?>">

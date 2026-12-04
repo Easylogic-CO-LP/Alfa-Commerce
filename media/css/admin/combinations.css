@@ -1,26 +1,40 @@
 /**
  * Combination Studio: the variants workbench on the item edit screen.
  *
- * Aesthetic: precision operations console. Charcoal ink on the admin canvas,
- * one warm gold hairline as the Alfa signature, tabular numerals for money,
- * monospace for machine identities (signatures, SKUs), uppercase
- * letter-spaced micro-captions. Calm surfaces, sharp 1px edges, no noise.
+ * In the admin template's own colours (Atum's variables), so the tab reads as the rest of Joomla and follows the
+ * template's colours and its dark mode: tabular numerals for money, monospace for machine identities (signatures,
+ * SKUs), uppercase letter-spaced micro-captions.
  *
- * Naming: only document-facing roots are namespaced (.combi-tools,
- * .combinations, .studio and the :root design tokens). Everything
- * else is scoped under a root, so inner names stay plain.
+ * Naming: only document-facing roots are namespaced (.combi-tools, .combinations, .studio and the tokens on the
+ * .alfa-app wrapper). Everything else is scoped under a root, so inner names stay plain.
  */
 
-:root {
-  --alfa-ink: var(--body-color, #1f2327);
+/* The colours, each one of the template's own: one line here changes it everywhere in the variants. Set on the
+   wrapper, not :root, so each reads the template's value where the tab is drawn (its dark mode included). */
+:where(.alfa-app) {
+  --alfa-ink: var(--body-color, #212529);
   --alfa-ink-soft: var(--secondary-color, #4a5158);
-  --alfa-line: var(--border-color, #d8dce1);
+  --alfa-line: var(--border-color, #dee2e6);
   --alfa-line-soft: var(--border-color-translucent, #e8ebee);
-  --alfa-gold: #b3873a;
-  --alfa-gold-soft: #e7d9bd;
   --alfa-paper: var(--card-bg, #fff);
   --alfa-canvas: var(--tertiary-bg, #f6f7f8);
   --alfa-mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  /* The template's corner, on every box, button and tag. */
+  --combi-radius: var(--border-radius, 0.25rem);
+  /* Section captions: the body text. */
+  --combi-heading: var(--body-color, #212529);
+  /* Tags: a light badge of Joomla's, its grey, its border, the body text, the template's corner. */
+  --combi-tag-bg: var(--secondary-bg, #e8e8e8);
+  --combi-tag-line: var(--border-color, #dee2e6);
+  --combi-tag-text: var(--body-color, #212529);
+  --combi-tag-radius: var(--combi-radius);
+  /* Hover and active: the template's blue, as its links (a border, a mark) and its primary buttons (a fill). */
+  --combi-accent: var(--template-link-color, var(--link-color, #2a69b8));
+  --combi-accent-fill: var(--btn-primary-bg, var(--primary, #132f53));
+  --combi-accent-text: var(--btn-primary-color, #fff);
+  --combi-accent-soft: var(--primary-bg-subtle, #d4e1f1);
+  /* Focus: the template's own ring. */
+  --combi-focus: 0 0 0 var(--focus-ring-width, 0.25rem) var(--focus-ring-color, rgba(42, 105, 183, 0.25));
 }
 
 /* Value pills: a checkbox wearing a chip costume */
@@ -57,8 +71,8 @@
 }
 
 :where(.alfa-app) .combi-tools .value-pill input:focus-visible + label {
-  outline: 2px solid var(--alfa-gold);
-  outline-offset: 1px;
+  outline: 0;
+  box-shadow: var(--combi-focus);
 }
 
 /* Drag handle inside a picker pill. The pill is itself a big checkbox (the input
@@ -90,7 +104,7 @@
 }
 
 :where(.alfa-app) .combi-tools .value-pill.sortable-chosen label {
-  border-color: var(--alfa-gold);
+  border-color: var(--combi-accent);
 }
 
 /* Breathing room inside the lazy popups (generator / options / informational). */
@@ -145,28 +159,21 @@
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.12rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid var(--alfa-line);
-  background: var(--alfa-canvas);
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--combi-tag-radius);
+  border: 1px solid var(--combi-tag-line);
+  background: var(--combi-tag-bg);
   font-size: 0.72rem;
-  color: var(--alfa-ink-soft);
+  color: var(--combi-tag-text);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-:where(.alfa-app) .combinations .chip.is-set,
-:where(.alfa-app) .combi-tools .chip.is-set {
-  border-color: var(--alfa-gold);
-  background: var(--warning-bg-subtle, #fbf7ee);
-  color: var(--warning-text-emphasis, #7d5e23);
-}
-
 :where(.alfa-app) .combinations .chip.is-warning,
 :where(.alfa-app) .combi-tools .chip.is-warning {
-  border-color: #d9a40a;
-  background: var(--warning-bg-subtle, #fdf6e2);
-  color: var(--warning-text-emphasis, #8a6d08);
+  border-color: var(--warning-border-subtle, #ffe69c);
+  background: var(--warning-bg-subtle, #fff3cd);
+  color: var(--warning-text-emphasis, #664d03);
 }
 
 /* The Studio popup page (iframe, tmpl=component) */
@@ -238,7 +245,7 @@ body:has(.studio) {
 :where(.alfa-app) #combinationStudioModal .studio-nav button {
   border: 1px solid var(--alfa-line);
   background: var(--alfa-paper);
-  border-radius: 6px;
+  border-radius: var(--combi-radius);
   width: 1.9rem;
   height: 1.9rem;
   line-height: 1;
@@ -248,9 +255,9 @@ body:has(.studio) {
 }
 
 :where(.alfa-app) #combinationStudioModal .studio-nav button:hover:not(:disabled) {
-  background: var(--alfa-gold);
-  border-color: var(--alfa-gold);
-  color: #fff;
+  background: var(--combi-accent-fill);
+  border-color: var(--combi-accent-fill);
+  color: var(--combi-accent-text);
 }
 
 :where(.alfa-app) #combinationStudioModal .studio-nav button:disabled {
@@ -278,7 +285,7 @@ body:has(.studio) {
   position: relative;
   padding: 1.5rem 1rem 0.8rem;
   border: 1px dashed var(--alfa-line);
-  border-radius: 6px;
+  border-radius: var(--combi-radius);
 }
 
 :where(.alfa-app) .combi-tools .tools-caption {
@@ -288,7 +295,7 @@ body:has(.studio) {
   font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--alfa-gold);
+  color: var(--combi-heading);
   font-weight: 600;
 }
 
@@ -331,8 +338,8 @@ body:has(.studio) {
 }
 
 :where(.alfa-app) .combi-tools .tools-field.sortable-chosen {
-  background: var(--alfa-surface-soft, rgba(0, 0, 0, 0.04));
-  border-radius: 6px;
+  background: var(--combi-accent-soft);
+  border-radius: var(--combi-tag-radius);
 }
 
 /* Generator modal: locked-out dimensions (depth lock) read as inert. */
@@ -389,7 +396,7 @@ body:has(.studio) {
   position: relative;
   padding: 0.6rem 0.8rem 0.5rem;
   border: 1px dashed var(--alfa-line-soft);
-  border-radius: 6px;
+  border-radius: var(--combi-radius);
   margin-bottom: 0.7rem;
 }
 
@@ -444,7 +451,7 @@ body:has(.studio) {
 
 :where(.alfa-app) .combi-tools .sortable-handler:hover,
 :where(.alfa-app) .combinations .sortable-handler:hover {
-  color: var(--alfa-gold);
+  color: var(--combi-accent);
 }
 
 :where(.alfa-app) .combi-tools .sortable-handler:active,
@@ -455,7 +462,7 @@ body:has(.studio) {
 /* While a row is being dragged (SortableJS adds .sortable-chosen). */
 :where(.alfa-app) .combi-tools .settings-row.sortable-chosen,
 :where(.alfa-app) .combinations tr.sortable-chosen {
-  background: var(--alfa-row-active, rgba(0, 0, 0, 0.03));
+  background: var(--combi-accent-soft);
 }
 
 /* Group header: the field name with its drag handle (reorders the whole group). */
@@ -476,8 +483,8 @@ body:has(.studio) {
 
 /* The whole group lifts while it is being dragged by its header. */
 :where(.alfa-app) .combi-tools .settings-group.sortable-chosen {
-  background: var(--alfa-row-active, rgba(0, 0, 0, 0.03));
-  border-radius: 6px;
+  background: var(--combi-accent-soft);
+  border-radius: var(--combi-tag-radius);
 }
 
 /* Filter multiselects (core fancy-select) side by side. */
@@ -501,10 +508,10 @@ body:has(.studio) {
 :where(.alfa-app) .combi-tools .tools-label .chip {
   display: inline-flex;
   padding: 0.05rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid var(--alfa-gold);
-  background: var(--warning-bg-subtle, #fbf7ee);
-  color: var(--warning-text-emphasis, #7d5e23);
+  border-radius: var(--combi-tag-radius);
+  border: 1px solid var(--combi-tag-line);
+  background: var(--combi-tag-bg);
+  color: var(--combi-tag-text);
   font-size: 0.64rem;
   font-weight: 400;
 }
@@ -639,17 +646,21 @@ body:has(.studio) {
   color: var(--alfa-ink, #555);
   background: rgba(0, 0, 0, 0.04);
   border: 1px dashed rgba(0, 0, 0, 0.18);
-  border-radius: 4px;
+  border-radius: var(--combi-radius);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-:where(.alfa-app) .combinations .quick-adjust.is-locked:hover,
-:where(.alfa-app) .combinations .quick-adjust.is-locked:focus-visible {
+:where(.alfa-app) .combinations .quick-adjust.is-locked:hover {
   background: rgba(0, 0, 0, 0.07);
-  border-color: var(--alfa-gold, rgba(0, 0, 0, 0.35));
-  outline: none;
+  border-color: var(--combi-accent);
+}
+
+:where(.alfa-app) .combinations .quick-adjust.is-locked:focus-visible {
+  border-color: var(--combi-accent);
+  outline: 0;
+  box-shadow: var(--combi-focus);
 }
 
 /* Quick edit mode select (price | adjust) sits before the op/value. */
@@ -701,7 +712,7 @@ body:has(.studio) {
 :where(.alfa-app) .combinations .quick-adjust .form-control,
 :where(.alfa-app) .combi-tools .quick-adjust .op-cycle button,
 :where(.alfa-app) .combi-tools .quick-adjust .form-control {
-  border-radius: 4px;
+  border-radius: var(--combi-radius);
   margin-left: 0;
 }
 
@@ -758,6 +769,12 @@ body:has(.studio) {
   text-decoration-thickness: 2px;
 }
 
+:where(.alfa-app) .combinations .variant-open:focus-visible {
+  outline: 0;
+  border-radius: var(--combi-radius);
+  box-shadow: var(--combi-focus);
+}
+
 /* What a variant holds of its own, as small tags under its name and values: one row that wraps, each tag a button
    opening the variant on the tab that holds it. */
 :where(.alfa-app) .combinations .variant-chips {
@@ -771,6 +788,15 @@ body:has(.studio) {
   font-family: inherit;
   line-height: 1.4;
   cursor: pointer;
+}
+
+:where(.alfa-app) .combinations button.chip:hover {
+  border-color: var(--combi-accent);
+}
+
+:where(.alfa-app) .combinations button.chip:focus-visible {
+  outline: 0;
+  box-shadow: var(--combi-focus);
 }
 
 /* The Edit window: a field's own value note beside its label, and the count on a tab's title. */
@@ -831,15 +857,15 @@ body:has(.studio) {
   position: relative;
   padding: 0;
   border: 1px solid var(--alfa-line);
-  border-radius: 4px;
+  border-radius: var(--combi-radius);
   background: var(--alfa-paper);
   line-height: 0;
   cursor: pointer;
 }
 
 :where(.alfa-app) .combinations .variant-image-open:focus-visible {
-  outline: 2px solid var(--alfa-gold);
-  outline-offset: 1px;
+  outline: 0;
+  box-shadow: var(--combi-focus);
 }
 
 :where(.alfa-app) .combinations .variant-image-open img {
@@ -874,7 +900,7 @@ body:has(.studio) {
   margin: 0;
   padding: 0 0.15rem;
   border: 1px dashed var(--alfa-ink-soft);
-  border-radius: 4px;
+  border-radius: var(--combi-radius);
   color: var(--alfa-ink);
   background: var(--alfa-canvas);
   cursor: pointer;
@@ -895,8 +921,8 @@ body:has(.studio) {
 :where(.alfa-app) .combinations .variant-image-drop:hover,
 :where(.alfa-app) .combinations .variant-image-drop[data-over],
 :where(.alfa-app) .combinations .variant-image-drop:focus-within {
-  border-color: var(--alfa-gold);
-  background: var(--alfa-gold-soft);
+  border-color: var(--combi-accent);
+  background: var(--combi-accent-soft);
   color: var(--alfa-ink);
 }
 
@@ -917,7 +943,7 @@ body:has(.studio) {
 :where(.alfa-app) .combinations .variant-image[data-chosen] .variant-image-drop {
   padding: 0;
   border-style: solid;
-  border-color: var(--alfa-gold);
+  border-color: var(--combi-accent);
 }
 
 :where(.alfa-app) .combinations .variant-image-picked {
@@ -948,8 +974,8 @@ body:has(.studio) {
 }
 
 :where(.alfa-app) .combinations .variant-image-clear:focus-visible {
-  outline: 2px solid var(--alfa-gold);
-  outline-offset: 1px;
+  outline: 0;
+  box-shadow: var(--combi-focus);
 }
 
 /* Readable in the cell: 11px, under the zone, as wide as the column. */
@@ -1005,7 +1031,7 @@ body:has(.studio) {
 /* A variant's stock card (layout combinations.quickstock): a small grid of its figures, Atum's form control look (a
    light border, rounded corners, the soft background of a box). With several locations: the location on the left, then
    Available and Reserved right aligned, a row each, the total under a thin line; with one, only the two figures. A row
-   that opens the variant's stock is a button the width of the card: a background on hover, an outline on focus. A long
+   that opens the variant's stock is a button the width of the card: a background on hover, the template's ring on focus. A long
    location name ends in an ellipsis, its whole name in its tip. */
 
 :where(.alfa-app) .combinations .stock-card {
@@ -1076,8 +1102,8 @@ body:has(.studio) {
 }
 
 :where(.alfa-app) .combinations button.stock-card-row:focus-visible {
-  outline: 2px solid var(--template-link-color, #2a69b8);
-  outline-offset: -2px;
+  outline: 0;
+  box-shadow: var(--combi-focus);
 }
 
 :where(.alfa-app) .combinations .stock-card-total {
