@@ -12,9 +12,8 @@
  * title and its content (a text, a payment or shipment methods block, a field's values), at the place its Placement
  * on the product page names (Product data > Sections), for example under the price. The tabs and the accordion of the
  * sections under the product are not used here. Its element id is section-<key>, as under the product, so a link to the
- * section is the same wherever it is placed. A section placed Not shown automatically is drawn in it where a product's
- * text writes its code (tokens/asection). A presenter: PageSections decided the section is shown and built its
- * content.
+ * section is the same wherever it is placed. A section of any placement is drawn in it also where a product's text
+ * writes its code (tokens/asection). A presenter: PageSections decided the section is shown and built its content.
  *
  * Overridable as html/layouts/com_alfa/item/section_block.php.
  *

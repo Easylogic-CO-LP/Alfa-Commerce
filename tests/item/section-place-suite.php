@@ -20,7 +20,9 @@
  *         before it starts; a save leaves the drop of the stored pages waiting for its commit.
  *   [SP2] ★ each placement draws there: the section's block, its title and its content, is in its place's slot and in
  *         no other, the one in the description inside the description section; one with the sections under the
- *         product is among them and in no slot; one placed Not shown automatically is nowhere.
+ *         product is among them and in no slot; one placed Not shown automatically is nowhere by itself. The code of
+ *         the section placed under the price prints it where a product's text writes it, and it stays under the
+ *         price: a section shows by its code whatever its placement.
  *   [SP3] ★ a product's section that replaces a placed section is drawn at that place with its own title and content;
  *         one that hides a placed section leaves its place empty; one of its own is with the sections under the
  *         product; one of its own placed under the price is drawn there, after the page section's place, and is not
@@ -67,9 +69,12 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\Surface;
+use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
@@ -326,6 +331,23 @@ try {
 
     $byKey = array_column(PageSections::collect($item), null, 'key');
     check('[SP2] the section placed in the description is drawn inside the description section', str_contains((string) ($byKey[PageSections::DESCRIPTION]['body'] ?? ''), 'id="section-' . $placed['full-description']['id'] . '"'), true);
+
+    // A section placed under the price, written by its code in a product's text: shown there too.
+    $priceCode = TextTokens::sectionCode(section: (int) $placed['price']['id']);
+    $pageProduct = PageProduct::get();
+    PageProduct::set($item);
+
+    try {
+        $coded = TextVariables::prepare(text: '<p>' . $priceCode . '</p>', context: 'com_alfa.item');
+    } finally {
+        PageProduct::set($pageProduct);
+    }
+
+    check('[SP2] ★ the code of the section placed under the price prints it where a text writes it, and it stays under the price', [
+        PageSections::forCode(item: $item, token: TextTokens::of(text: $priceCode, names: [TextTokens::SECTION])[0]) !== null,
+        str_contains($coded, 'id="section-' . $placed['price']['id'] . '"') && str_contains($coded, 'Body price ' . $run),
+        str_contains(Surface::render($item, ItemSurface::Price), 'id="section-' . $placed['price']['id'] . '"'),
+    ], [true, true, true]);
 
     // [SP3] the product's own sections.
     ItemSections::replace(db: $db, itemId: $itemId, rows: ItemSections::posted([

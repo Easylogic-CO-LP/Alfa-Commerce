@@ -420,6 +420,33 @@ class com_alfaInstallerScript extends InstallerScript
     ];
 
     /**
+     * Columns a release gives a default: table => column => its definition, exactly as the install SQL's CREATE has it.
+     * Without one, a save that leaves the column out (a REST POST with no colours, a payment method saved from code)
+     * failed with the database's error. The installation gives each one a table holds with no default its definition
+     * ({@see self::giveColumnDefaults()}); the install SQL creates them so for a new shop. The defaults are the forms'.
+     *
+     * @var array<string, array<string, string>>
+     * @since 2.3.0
+     */
+    private const DEFAULTED_COLUMNS = [
+        '#__alfa_payments' => [
+            'color' => "varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it'",
+            'bg_color' => "varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it'",
+            'show_on_product' => "tinyint(4) NOT NULL DEFAULT 1 COMMENT '1 = the product page lists it; 0 = not'",
+        ],
+        '#__alfa_shipments' => [
+            'color' => "varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it'",
+            'bg_color' => "varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it'",
+            'params' => "longtext NOT NULL DEFAULT ('{}')",
+            'show_on_product' => "tinyint(4) NOT NULL DEFAULT 1 COMMENT '1 = the product page lists it; 0 = not'",
+        ],
+        '#__alfa_orders_statuses' => [
+            'color' => "varchar(50) NOT NULL DEFAULT 'rgba(0, 0, 0, 1)' COMMENT 'Text colour of its badge in the lists (CSS colour), as the form starts it'",
+            'bg_color' => "varchar(50) NOT NULL DEFAULT 'rgba(214, 214, 214, 1)' COMMENT 'Background colour of its badge in the lists (CSS colour), as the form starts it'",
+        ],
+    ];
+
+    /**
      * A variant's weight, width, height and depth: column => its definition, exactly as the install SQL's CREATE of
      * #__alfa_item_combinations has it since 2.0.0. NULL is "as the product". A shop made before 2.0.0 holds them with a
      * default of 0; the installation gives them this definition ({@see self::inheritVariantSizes()}).
@@ -1042,6 +1069,69 @@ class com_alfaInstallerScript extends InstallerScript
             $message = $this->installerText(
                 key:      'COM_ALFA_INSTALL_NEW_COLUMNS_FAILED',
                 fallback: 'Alfa Commerce %1$s could not add columns this version needs: %2$s. Install the package again; the pages that read them need them.',
+                values:   [$this->packageVersion, implode('; ', $failed)],
+            );
+            Factory::getApplication()->enqueueMessage($message, 'error');
+            self::maintenanceLog(line: $message, priority: \Joomla\CMS\Log\Log::ERROR);
+        }
+    }
+
+    /**
+     * Give the columns of {@see self::DEFAULTED_COLUMNS} their definition where a table holds one with no default: the
+     * default read from the database's catalogue decides, never the version recorded, so it runs on a shop already at
+     * this schema version too (2.3.0.sql does not run there again), and a fresh install, or an update run again, changes
+     * nothing. A column with a default of its own, set by hand, keeps it. Giving a default keeps every value. A table
+     * that refuses is named in an error and the maintenance log, and the next installation gives it.
+     *
+     *   #__alfa_payments.color NOT NULL with no default -> DEFAULT 'rgba(0, 0, 0, 1)': a save without a colour is saved
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function giveColumnDefaults(): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $failed = [];
+
+        foreach (self::DEFAULTED_COLUMNS as $name => $columns) {
+            $table = $db->replacePrefix($name);
+
+            try {
+                $clauses = [];
+
+                foreach ($db->setQuery(
+                    'SELECT ' . implode(', ', $db->quoteName(['COLUMN_NAME', 'COLUMN_DEFAULT', 'IS_NULLABLE']))
+                    . ' FROM ' . $db->quoteName('information_schema.COLUMNS')
+                    . ' WHERE ' . $db->quoteName('TABLE_SCHEMA') . ' = DATABASE()'
+                    . ' AND ' . $db->quoteName('TABLE_NAME') . ' = ' . $db->quote($table),
+                )->loadAssocList() ?: [] as $row) {
+                    $column = (string) $row['COLUMN_NAME'];
+
+                    // A table or a column the installation did not make is not this step's to change; a column with a
+                    // default, or one that takes NULL, has one.
+                    if (isset($columns[$column]) && $row['COLUMN_DEFAULT'] === null && strtoupper((string) $row['IS_NULLABLE']) === 'NO') {
+                        $clauses[$column] = 'MODIFY ' . $db->quoteName($column) . ' ' . $columns[$column];
+                    }
+                }
+
+                if ($clauses === []) {
+                    continue;
+                }
+
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . implode(', ', $clauses))->execute();
+                self::maintenanceLog(
+                    line: sprintf('Update to %s: %s gives %s a default.', self::SCHEMA_VERSION, $table, implode(', ', array_keys($clauses))),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
+            } catch (\Throwable $e) {
+                $failed[] = $table . ': ' . implode(', ', array_keys($columns)) . ' (' . $e->getMessage() . ')';
+            }
+        }
+
+        if ($failed !== []) {
+            $message = $this->installerText(
+                key:      'COM_ALFA_INSTALL_COLUMN_DEFAULTS_FAILED',
+                fallback: 'Alfa Commerce %1$s could not give columns the default this version needs: %2$s. Install the package again; until then a payment method, a shipping method or an order status saved without its colours is refused.',
                 values:   [$this->packageVersion, implode('; ', $failed)],
             );
             Factory::getApplication()->enqueueMessage($message, 'error');
@@ -2552,6 +2642,7 @@ class com_alfaInstallerScript extends InstallerScript
         $this->createMissingTables();
         $this->addMissingColumns();
         $this->widenColumns();
+        $this->giveColumnDefaults();
         $this->inheritVariantSizes();
         $this->keyDiscountUnits();
         $this->addMissingKeys();

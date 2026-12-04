@@ -18,7 +18,8 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
  * Where a label may sit: the slots of a catalogue card (ItemListSurface) or of the product page (ItemSurface) that
  * have room for a badge, each with the language key of its name. The one list wherever a label, a product's choice for
  * one or a discount's sale tag is set up; the slots of a payment or shipment method's part are not among them. A label
- * kept with no slot for a context ('') is not shown there.
+ * kept with no slot for a context ('') is not shown automatically there: drawn nowhere by itself, and still among the
+ * product's labels for a template override ({@see Labels::carried()}).
  *
  * @since  2.3.0
  */

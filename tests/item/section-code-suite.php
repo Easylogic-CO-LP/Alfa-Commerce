@@ -1,15 +1,17 @@
 <?php
 
 /**
- * A SECTION PLACED NOT SHOWN AUTOMATICALLY, PRINTED BY ITS CODE OR BY A TEMPLATE OVERRIDE.
+ * A SECTION IS PRINTED BY ITS CODE, WHATEVER ITS PLACEMENT; ONE PLACED NOT SHOWN AUTOMATICALLY ONLY THERE.
  *
- * A page section can be placed Not shown automatically (manual): it is drawn nowhere by itself, and the shop puts it
- * where it wants. A product's text prints it where it writes its code, {asection 164} by its number (which never
- * changes) or {asection warranty} by its key, and {asection own-5} prints the product's own section 5. The code prints
- * the section's title and text as a block, its variables filled and the product's own text in its place, only when it
- * applies to the product, and only for a section placed Not shown automatically: one placed elsewhere is on the page
- * already. A section printed by its code prints no other section's code, so a code never leads back to itself. A
- * template override prints any section that applies, whatever its placement, with PageSections::one($this->item, 164).
+ * A product's text prints a section where it writes its code, {asection 164} by its number, {asection delivery} by its
+ * key or {asection own-5} for the product's own section 5, as a block of its title and its text, on a product it
+ * applies to, whatever the section's placement, as {afield 3} prints a field whatever its placement: one placed
+ * elsewhere shows at its place and where its code is written, the shop's choice. A section placed Not shown
+ * automatically (manual) goes nowhere by itself: only where its code or a template override prints it. A section
+ * printed by its code prints no other section's code, so a code never leads back to itself. A template override prints
+ * any section that applies, whatever its placement, with PageSections::one($this->item, 164). The section's form shows,
+ * under the placement, for every placement, a box with the section's ID, its code and the call, and the help of the
+ * section's screens says what each field does in general words, with no example case.
  *
  *   [SC1] ★ the code: {asection 164} names section 164, {asection Warranty} the key warranty, {asection own-5} the
  *         product's own section 5; a code naming nothing, {asection 0}, {asection}, a key the page cannot write or an
@@ -25,24 +27,29 @@
  *   [SC4] ★ the product page: a section placed manual is neither under the product nor at a place, and never takes the
  *         methods block out of the buy form; the code in the description prints the section's block where it stands,
  *         taking its paragraph's place, its field variable filled; by its key the same; the code of a section placed
- *         elsewhere prints nothing and leaves no empty line; a section printed by its code prints no other section's
- *         code (nesting), and one that writes its own code ends (no loop); a section that does not apply, one the
- *         product hides and one with nothing to show print nothing; the product's own text in the section's place is
- *         printed; the product's own section by own-<id>, only when placed manual; on a page of no product the code
- *         prints nothing.
+ *         elsewhere prints it there too, by number and by key, and a section placed under the price whose code the
+ *         description writes shows in both places; a section printed by its code prints no other section's code
+ *         (nesting), and one that writes its own code ends (no loop), placed manual or with the sections; a section
+ *         that does not apply, one the product hides and one with nothing to show print nothing; the product's own
+ *         text in the section's place is printed; the product's own section by own-<id>, whatever its placement; on a
+ *         page of no product the code prints nothing.
  *   [SC5] ★ the helper for template overrides: PageSections::one($this->item, 164) gives the section ready to print,
  *         by its number or its key, whatever its placement, the codes in its text drawn as the page draws them; null
  *         when it does not apply, the product hides it or it has nothing to show; own-<id> too; its docblock shows the
  *         call.
- *   [SC6] ★ the screens: the section's form says how to print it with its own number, its code and the call, each
- *         selected whole by a click, and before its first save that the number comes with it; the list shows the code
- *         beside the placement; a product's own row placed manual shows its code; Try on a product says whether the
- *         section applies and gives its code; the checks are redrawn with the section's number.
- *   [SC7] ★ Try on a product, the codes: each section's code that prints nothing says why (no such section, placed
- *         elsewhere, does not apply, hidden by the product, nothing to show), and a product's text that writes the
- *         code of a section placed elsewhere is found, by number and by key.
- *   [SC8] the words: the placement's name is the item fields' own, its help gives the worked example, each sentence
- *         the screens use exists, none holds a long dash; the changelog tells it.
+ *   [SC6] ★ the screens: the box under the placement, for every placement, a field of its own with no showon, gives
+ *         the section's ID with its code and the call, each selected whole by a click, that the key works in place of
+ *         the ID but may change, and where the code shows it; placed manual, that it appears only where its code is
+ *         put; before its first save, that the ID and the code come with it; the list shows every section's code beside
+ *         its placement; a product's own row shows its code whatever its placement; Try on a product gives the code for
+ *         every placement, and says whether a manual section applies; the box is redrawn with the section's number.
+ *   [SC7] ★ Try on a product, the codes: each section's code that prints nothing says why (no such section, does not
+ *         apply, hidden by the product, nothing to show), a code of a section placed elsewhere prints; a product's text
+ *         that writes the code of the section tried is named, by number and by key, whatever its placement.
+ *   [SC8] the words: the placement's name is the item fields' own; the help of the section's screens, the product's
+ *         Sections tab and Try says what each field does, with no example case; the key's help says it is never a
+ *         number alone, so it never matches an ID; each sentence the screens use exists and the removed ones are gone,
+ *         none holds a long dash; the changelog tells it.
  *
  * Joomla is not booted and no database is read: the content plugins are played by a stand-in of ContentPrepare that
  * runs the component's own TextVariables::prepare() as the system plugin does, layouts are the component's own files
@@ -298,7 +305,7 @@ namespace {
     $words = \Joomla\CMS\Language\Text::$words;
     $manual = static fn (): mixed => \constant(PageSectionPlacement::class . '::Manual');
 
-    echo "A section placed Not shown automatically, printed by its code or by a template override\n" . str_repeat('=', 70) . "\n";
+    echo "A section printed by its code whatever its placement, or by a template override\n" . str_repeat('=', 70) . "\n";
 
     // ── SC1 ─────────────────────────────────────────────────────────────────
     echo "SC1 the code\n";
@@ -370,7 +377,10 @@ namespace {
         'alfa_page_sections' => [true, true, true],
         'alfa_item_sections' => [true, true, true],
     ]);
-    $check('[SC3] the REST view tells manual among the placements', str_contains($read('api/src/View/Pagesections/JsonapiView.php'), 'specifications, or manual for Not shown automatically'), true);
+    $check('[SC3] the REST view tells manual among the placements, and that the code prints a section of any placement', [
+        str_contains($read('api/src/View/Pagesections/JsonapiView.php'), 'specifications, or manual for Not shown automatically'),
+        str_contains($read('api/src/View/Pagesections/JsonapiView.php'), 'the code and an override print a'),
+    ], [true, true]);
 
     // ── SC4 ─────────────────────────────────────────────────────────────────
     echo "SC4 the product page\n";
@@ -426,11 +436,19 @@ namespace {
         \is_string($described) && !str_contains($described, '<p><section'),
     ], [true, true, true, true, true]);
     $check('[SC4] ★ by its key, the same', $try(static fn (): bool => $prepare('<p>{asection warranty}</p>') === $prepare('<p>{asection 164}</p>') && $prepare('<p>{asection 164}</p>') !== ''), true);
-    $check('[SC4] ★ the code of a section placed elsewhere prints nothing, its line goes, the words around stay', $try(static fn (): array => [
-        $prepare('<p>Intro.</p><p>{asection 165}</p>'),
-        $prepare('<p>Intro.</p><p>{asection delivery}</p>'),
-        $prepare('<p>Intro.</p><p>{asection 173}</p>'),
-    ]), ['<p>Intro.</p>', '<p>Intro.</p>', '<p>Intro.</p>']);
+    $placedCode = $try(static fn (): string => $prepare('<p>Intro.</p><p>{asection 165}</p>'));
+    $check('[SC4] ★ the code of a section placed elsewhere prints it there too, by number and by key; one with the sections too', [
+        \is_string($placedCode) && str_starts_with($placedCode, '<p>Intro.</p>') && $block($placedCode, '165') && str_contains($placedCode, 'In 2 days.'),
+        $try(static fn (): bool => $prepare('<p>{asection delivery}</p>') === $prepare('<p>{asection 165}</p>')),
+        $try(static fn (): bool => $block($prepare('<p>{asection 173}</p>'), '173')),
+    ], [true, true, true]);
+    $check('[SC4] ★ a section placed under the price whose code the description writes shows in both places', $try(static function () use ($item, $block): array {
+        $copy = clone $item;
+        $copy->full_desc = '<p>{asection 165}</p>';
+        $description = (string) (array_column(PageSections::collect($copy), 'body', 'key')['description'] ?? '');
+
+        return [$block($description, '165'), array_column(PageSections::placed($copy)['price'] ?? [], 'key')];
+    }), [true, ['165']]);
     $nested = $try(static fn (): string => $prepare('<p>{asection 166}</p>'));
     $check('[SC4] ★ nesting: a section printed by its code prints no other section\'s code, nor leaves it typed', [
         \is_string($nested) && $block($nested, '166'),
@@ -445,6 +463,20 @@ namespace {
         \is_string($looped) && str_contains($looped, 'Me again:'),
         ContentPrepare::$deepest,
     ], [true, true, 1]);
+    ContentPrepare::$deepest = 0;
+    $check('[SC4] ★ one with the sections that writes its own code ends too: drawn there, printed once inside by its code, no deeper', $try(static function () use ($item, $general): array {
+        $copy = clone $item;
+        $copy->pageSections = [...$item->pageSections, $general(174, 'me-too', 'sections', 'Me too', '<p>Me:</p><p>{asection 174}</p>')];
+        PageProduct::set($copy);
+
+        try {
+            $body = (string) (array_column(PageSections::collect($copy), 'body', 'key')['174'] ?? '');
+        } finally {
+            PageProduct::set($item);
+        }
+
+        return [substr_count($body, 'id="section-174"'), substr_count($body, 'Me:'), ContentPrepare::$deepest];
+    }), [1, 2, 2]);
     $check('[SC4] ★ a section that does not apply, one the product hides, one with nothing to show print nothing', $try(static fn (): array => [
         $prepare('<p>A.</p><p>{asection 169}</p>'),
         $prepare('<p>A.</p><p>{asection 168}</p>'),
@@ -457,11 +489,11 @@ namespace {
         \is_string($replaced) && !str_contains($replaced, 'The shop\'s text.'),
     ], [true, true]);
     $own = $try(static fn (): string => $prepare('<p>{asection own-5}</p>'));
-    $check('[SC4] ★ the product\'s own section by own-<id>, only when placed manual; one it does not have prints nothing', [
+    $check('[SC4] ★ the product\'s own section by own-<id>, whatever its placement; one it does not have prints nothing', [
         \is_string($own) && $block($own, 'own-5') && str_contains($own, 'Name engraved.'),
-        $try(static fn (): string => $prepare('<p>A.</p><p>{asection own-6}</p>')),
+        $try(static fn (): bool => $block($prepare('<p>{asection own-6}</p>'), 'own-6')),
         $try(static fn (): string => $prepare('<p>A.</p><p>{asection own-99}</p>')),
-    ], [true, '<p>A.</p>', '<p>A.</p>']);
+    ], [true, true, '<p>A.</p>']);
     $check('[SC4] ★ the code in the description as the page draws it, under the product', $try(static function () use ($item, $block): bool {
         $copy = clone $item;
         $copy->full_desc = '<p>Our offer.</p><p>{asection 164}</p>';
@@ -497,38 +529,54 @@ namespace {
         ['id' => 164, 'code' => '{asection 164}', 'call' => 'PageSections::one($this->item, 164)'],
         ['id' => 0, 'code' => '', 'call' => ''],
     ]);
-    $checks = $try(static fn (): string => $admin('pagesection/checks', ['warnings' => [], 'template' => [], 'manual' => PageSectionRecords::printedBy(id: 164)]));
-    $check('[SC6] ★ the form under the placement: the code and the call, each selected whole by a click, and when it prints', [
-        \is_string($checks) && str_contains($checks, 'alert-info'),
-        \is_string($checks) && str_contains($checks, $copyable('{asection 164}')),
-        \is_string($checks) && str_contains($checks, $copyable('PageSections::one($this->item, 164)')),
-        \is_string($checks) && str_contains($checks, (string) ($words['COM_ALFA_PAGESECTION_MANUAL_APPLIES'] ?? 'no words')),
-        \is_string($checks) && !str_contains($checks, 'alert-warning'),
+    $box = static fn (int $id, bool $manual): mixed => $try(static fn (): string => $admin('pagesection/checks', ['warnings' => [], 'template' => [], 'code' => PageSectionRecords::printedBy(id: $id), 'manual' => $manual]));
+    $said = static fn (string $key, mixed ...$args): string => vsprintf((string) ($words[$key] ?? $key . ' has no words'), $args);
+    $placedBox = $box(165, false);
+    $manualBox = $box(164, true);
+    $newBox = $box(0, true);
+    $check('[SC6] ★ the box under the placement, for a section placed elsewhere too: its ID, its code and the call, each selected whole by a click, the key, where it shows', [
+        \is_string($placedBox) && str_contains($placedBox, 'alert-info'),
+        \is_string($placedBox) && str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_ID', 165, $copyable('{asection 165}'), $copyable('PageSections::one($this->item, 165)'))),
+        \is_string($placedBox) && str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_KEY')),
+        \is_string($placedBox) && str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_APPLIES')),
+        \is_string($placedBox) && !str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_MANUAL')),
+        \is_string($placedBox) && !str_contains($placedBox, 'alert-warning'),
+    ], [true, true, true, true, true, true]);
+    $check('[SC6] ★ placed Not shown automatically, the box says it appears only where its code is put; before the first save, that the ID and the code come with it', [
+        \is_string($manualBox) && str_contains($manualBox, $said('COM_ALFA_PAGESECTION_CODEBOX_MANUAL')),
+        \is_string($manualBox) && str_contains($manualBox, $copyable('{asection 164}')),
+        \is_string($newBox) && str_contains($newBox, $said('COM_ALFA_PAGESECTION_CODEBOX_NEW')),
+        \is_string($newBox) && str_contains($newBox, $said('COM_ALFA_PAGESECTION_CODEBOX_MANUAL')),
+        \is_string($newBox) && !str_contains($newBox, '<code'),
     ], [true, true, true, true, true]);
-    $check('[SC6] ★ before its first save, that the number comes with it; another placement with nothing to warn, nothing', $try(static fn (): array => [
-        str_contains($admin('pagesection/checks', ['warnings' => [], 'template' => [], 'manual' => PageSectionRecords::printedBy(id: 0)]), (string) ($words['COM_ALFA_PAGESECTION_MANUAL_HELP_NEW'] ?? 'no words')),
-        trim($admin('pagesection/checks', ['warnings' => [], 'template' => [], 'manual' => null])),
-    ]), [true, '']);
+    $pageForm = simplexml_load_string($read('administrator/forms/pagesection.xml'));
+    $checksField = $pageForm?->xpath('//field[@name="checks"]')[0] ?? null;
+    $check('[SC6] ★ the box is a field of its own, shown for every placement with no showon, its data for every placement', [
+        (string) ($checksField['type'] ?? ''),
+        isset($checksField['showon']),
+        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'code' => PageSectionRecords::printedBy(id: \$id),"),
+        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'manual' => !\$placement->drawnByItself(),"),
+    ], ['sectionchecks', false, true, true]);
     $check('[SC6] ★ the checks are redrawn with the section\'s number', [
-        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'manual' => \$placement->drawnByItself() ? null : PageSectionRecords::printedBy(id: \$id),"),
+        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'code' => PageSectionRecords::printedBy(id: \$id),"),
         str_contains($read('administrator/src/Field/SectionchecksField.php'), "id: (int) \$this->form->getValue('id')"),
         str_contains($read('administrator/src/Controller/PagesectionController.php'), "id: RequestScalar::int(\$this->input->post, 'id')"),
         str_contains($read('media/js/admin/section-variables.js') ?: "data.append('id'", "data.append('id'"),
     ], [true, true, true, true]);
     $list = $read('administrator/tmpl/pagesections/default.php');
-    $check('[SC6] ★ the list shows the code beside the placement of a section placed manual', [
-        str_contains($list, '<?php if (!$placement->drawnByItself()) : ?>'),
+    $check('[SC6] ★ the list shows the code beside the placement of every section', [
+        !str_contains($list, '<?php if (!$placement->drawnByItself()) : ?>'),
         str_contains($list, '<code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>'),
     ], [true, true]);
     $form = simplexml_load_string($read('administrator/forms/item.xml'));
     $codeField = $form?->xpath('//field[@name="sections"]/form/field[@name="code"]')[0] ?? null;
-    $check('[SC6] ★ a product\'s own row placed manual shows its code, posting nothing', [
+    $check('[SC6] ★ a product\'s own row shows its code whatever its placement, posting nothing', [
         (string) ($codeField['type'] ?? ''), (string) ($codeField['filter'] ?? ''), (string) ($codeField['showon'] ?? ''),
         str_contains($read('administrator/src/Field/SectioncodeField.php'), "TextTokens::sectionCode(section: 'own-' . \$id)"),
-    ], ['sectioncode', 'unset', 'page_section_id:0[AND]placement:manual', true]);
-    $trial = static fn (bool $shown, array $printed): string => $admin('pagesection/trial', [
+    ], ['sectioncode', 'unset', 'page_section_id:0', true]);
+    $trial = static fn (bool $shown, array $printed, bool $manual = true): string => $admin('pagesection/trial', [
         'product' => 'Mug', 'visitor' => 'Guest', 'language' => 'English', 'opened' => true, 'shown' => $shown, 'reasons' => [],
-        'title' => $shown ? 'Warranty' : '', 'body' => $shown ? '<p>Two years.</p>' : '', 'methods' => [], 'notes' => [], 'manual' => $printed,
+        'title' => $shown ? 'Warranty' : '', 'body' => $shown ? '<p>Two years.</p>' : '', 'methods' => [], 'notes' => [], 'code' => $printed, 'manual' => $manual,
     ]);
     $check('[SC6] ★ Try on a product: whether the section applies, that it is not placed by itself, and its code', $try(static fn (): array => [
         str_contains($trial(true, PageSectionRecords::printedBy(id: 164)), (string) ($words['COM_ALFA_PAGESECTION_TRIAL_APPLIES'] ?? 'no words')),
@@ -536,6 +584,12 @@ namespace {
         str_contains($trial(false, PageSectionRecords::printedBy(id: 164)), $copyable('{asection 164}')),
         str_contains($trial(true, PageSectionRecords::printedBy(id: 0)), (string) ($words['COM_ALFA_PAGESECTION_TRIAL_MANUAL_NEW'] ?? 'no words')),
     ]), [true, true, true, true]);
+    $check('[SC6] ★ Try on a product, a section placed elsewhere: whether the page shows it, and that its code prints it too', $try(static fn (): array => [
+        str_contains($trial(true, PageSectionRecords::printedBy(id: 165), false), $said('COM_ALFA_PAGESECTION_TRIAL_SHOWN')),
+        str_contains($trial(true, PageSectionRecords::printedBy(id: 165), false), $said('COM_ALFA_PAGESECTION_TRIAL_CODE', $copyable('{asection 165}'), $copyable('PageSections::one($this->item, 165)'))),
+        str_contains($trial(true, PageSectionRecords::printedBy(id: 0), false), $said('COM_ALFA_PAGESECTION_TRIAL_CODE_NEW')),
+        str_contains($trial(true, PageSectionRecords::printedBy(id: 165), false), 'Not shown automatically'),
+    ]), [true, true, true, false]);
 
     // ── SC7 ─────────────────────────────────────────────────────────────────
     echo "SC7 Try on a product, the codes\n";
@@ -546,8 +600,7 @@ namespace {
     ], [...$item->pageSections, $general(169, 'elsewhere-only', 'manual', 'Not here', '<p>For other products.</p>')])]);
     $db = new \Joomla\Database\Sqlite\SqliteDriver(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'jos_']);
     $note = static fn (string $code): mixed => (new \ReflectionMethod(SectionTrial::class, 'codeNote'))->invoke(null, $db, $item, TextTokens::of(text: $code, names: ['asection'])[0]);
-    $said = static fn (string $key, string ...$args): string => vsprintf((string) ($words[$key] ?? $key), $args);
-    $check('[SC7] ★ why a code prints nothing: no such section, placed elsewhere, not for this product, hidden by it, nothing to show', $try(static fn (): array => [
+    $check('[SC7] ★ why a code prints nothing: no such section, not for this product, hidden by it, nothing to show; one placed elsewhere prints', $try(static fn (): array => [
         $note('{asection 164}'),
         $note('{asection 999}'),
         $note('{asection 165}'),
@@ -559,56 +612,74 @@ namespace {
     ]), [
         '',
         $said('COM_ALFA_PAGESECTION_CODE_UNKNOWN', '{asection 999}'),
-        $said('COM_ALFA_PAGESECTION_CODE_PLACED', '{asection 165}', (string) ($words['COM_ALFA_PAGESECTION_PLACEMENT_PRICE'] ?? '')),
+        '',
         $said('COM_ALFA_PAGESECTION_CODE_NOT_HERE', '{asection 169}'),
         $said('COM_ALFA_PAGESECTION_CODE_HIDDEN', '{asection 168}'),
         $said('COM_ALFA_PAGESECTION_CODE_EMPTY', '{asection 170}'),
-        $said('COM_ALFA_PAGESECTION_CODE_PLACED', '{asection own-6}', (string) ($words['COM_ALFA_PAGESECTION_PLACEMENT_SECTIONS'] ?? '')),
+        '',
         $said('COM_ALFA_PAGESECTION_CODE_UNKNOWN', '{asection own-99}'),
     ]);
-    $check('[SC7] ★ a product\'s text that writes the code of the section tried, placed elsewhere: found by number and by key, each once', $try(static function () use ($item): array {
+    $check('[SC7] ★ a product\'s text that writes the code of the section tried: found by number and by key, each once, whatever its placement', $try(static function () use ($item): array {
         $copy = clone $item;
-        $copy->full_desc = '<p>{asection 165}</p><p>{asection 165}</p>';
+        $copy->full_desc = '<p>{asection 165}</p><p>{asection 165}</p><p>{asection warranty}</p>';
         $copy->short_desc = '<p>{asection delivery}</p>';
+        $codesOf = new \ReflectionMethod(SectionTrial::class, 'codesOf');
 
-        return (new \ReflectionMethod(SectionTrial::class, 'codesOf'))->invoke(null, $copy, ['id' => 165, 'key' => 'delivery']);
-    }), ['{asection 165}', '{asection delivery}']);
+        return [$codesOf->invoke(null, $copy, ['id' => 165, 'key' => 'delivery']), $codesOf->invoke(null, $copy, ['id' => 164, 'key' => 'warranty'])];
+    }), [['{asection 165}', '{asection delivery}'], ['{asection warranty}']]);
     $trialSource = $read('administrator/src/Service/Catalog/SectionTrial.php');
-    $check('[SC7] the trial draws a manual section as its code does, and tells a nested code and a code placed twice', [
+    $check('[SC7] ★ the trial draws a manual section as its code does, tells a nested code, names each code of the section a text writes, and never refuses a code for a placement', [
         str_contains($trialSource, '$raw = $manual ? TextTokens::strip(text: $standing[\'raw\'], names: [TextTokens::SECTION]) : $standing[\'raw\'];'),
         str_contains($trialSource, "Text::sprintf('COM_ALFA_PAGESECTION_CODE_NESTED', \$token->typed)"),
-        str_contains($trialSource, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE', \$typed,"),
-    ], [true, true, true]);
+        str_contains($trialSource, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CODE_WRITTEN', \$typed)"),
+        str_contains($trialSource, 'COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE') || str_contains($trialSource, 'COM_ALFA_PAGESECTION_CODE_PLACED'),
+        str_contains($read('site/src/Helper/PageSections.php'), "PageSectionPlacement::of(\$found['placement'])->drawnByItself()"),
+    ], [true, true, true, false, false]);
 
     // ── SC8 ─────────────────────────────────────────────────────────────────
     echo "SC8 the words\n";
     $check('[SC8] the placement\'s name is the item fields\' own', [$words['COM_ALFA_PAGESECTION_PLACEMENT_MANUAL'] ?? null, $words['COM_ALFA_ITEMFIELD_PLACEMENT_MANUAL'] ?? null], ['Not shown automatically', 'Not shown automatically']);
-    $check('[SC8] its help gives the worked example, the code and the override', [
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', 'Not shown automatically: nowhere by itself'),
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', '{asection 164}'),
-        str_contains($words['COM_ALFA_PAGESECTION_MANUAL_HELP'] ?? '', 'write %1$s in a product\'s text'),
-        str_contains($words['COM_ALFA_PAGESECTION_MANUAL_HELP'] ?? '', 'with %2$s'),
-        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', '{asection own-5}'),
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', '2026 is saved as section-2026'),
-        str_contains($words['COM_ALFA_TOKEN_NAMES_NOTHING'] ?? '', '{asection 164}'),
-    ], [true, true, true, true, true, true, true]);
+    $check('[SC8] ★ the placement\'s help: where the section shows, manual only where its code is put, as the box below says', [
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', 'Not shown automatically: the section appears only where its code is put, as the box below says.'),
+        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'Not shown automatically: it appears only where its code is written in a text of this product.'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', '{asection'),
+        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', '{asection'),
+    ], [true, true, false, false]);
+    $check('[SC8] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID; codes and IDs are the box\'s', [
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'to find it by search in the Page sections list'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'Left empty, it is made from the title.'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'It cannot be a number alone, so that it never matches a section\'s ID.'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', '{asection'),
+        str_contains($words['COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER'] ?? '', 'would match a section\'s ID'),
+    ], [true, true, true, false, true]);
+    $check('[SC8] the code\'s syntax keeps its reference', str_contains($words['COM_ALFA_TOKEN_NAMES_NOTHING'] ?? '', '{asection 164}'), true);
+    $screens = array_filter($words, static fn (string $key): bool => preg_match('/^COM_ALFA_(FORM_DESC_PAGESECTION_|FORM_DESC_ITEM_SECTION_|ITEM_SECTION_|PAGESECTION_|PAGESECTIONS_)/', $key) === 1, ARRAY_FILTER_USE_KEY);
+    $check('[SC8] ★ the help of the section\'s screens, the product\'s Sections tab and Try holds no example case', array_keys(array_filter(
+        $screens,
+        static fn (string $text): bool => preg_match('/for example|e\.g\.|for instance|such as|Christmas|jumper|\bmug\b|Clothes|Gift wrapping|Gift cards|Shoes|loadmodule/i', $text) === 1,
+    )), []);
     $used = [
-        'COM_ALFA_PAGESECTION_MANUAL_HELP_NEW', 'COM_ALFA_PAGESECTION_MANUAL_APPLIES', 'COM_ALFA_PAGESECTIONS_CODE', 'COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER',
+        'COM_ALFA_PAGESECTION_CODEBOX_MANUAL', 'COM_ALFA_PAGESECTION_CODEBOX_ID', 'COM_ALFA_PAGESECTION_CODEBOX_NEW', 'COM_ALFA_PAGESECTION_CODEBOX_KEY',
+        'COM_ALFA_PAGESECTION_CODEBOX_APPLIES', 'COM_ALFA_PAGESECTIONS_CODE', 'COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER',
         'COM_ALFA_PAGESECTION_TRIAL_APPLIES', 'COM_ALFA_PAGESECTION_TRIAL_NOT_APPLIES', 'COM_ALFA_PAGESECTION_TRIAL_MANUAL', 'COM_ALFA_PAGESECTION_TRIAL_MANUAL_NEW',
-        'COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE', 'COM_ALFA_PAGESECTION_CODE_NESTED', 'COM_ALFA_PAGESECTION_CODE_UNKNOWN', 'COM_ALFA_PAGESECTION_CODE_PLACED',
-        'COM_ALFA_PAGESECTION_CODE_NOT_HERE', 'COM_ALFA_PAGESECTION_CODE_HIDDEN', 'COM_ALFA_PAGESECTION_CODE_EMPTY',
+        'COM_ALFA_PAGESECTION_TRIAL_CODE', 'COM_ALFA_PAGESECTION_TRIAL_CODE_NEW', 'COM_ALFA_PAGESECTION_TRIAL_CODE_WRITTEN',
+        'COM_ALFA_PAGESECTION_CODE_NESTED', 'COM_ALFA_PAGESECTION_CODE_UNKNOWN', 'COM_ALFA_PAGESECTION_CODE_NOT_HERE', 'COM_ALFA_PAGESECTION_CODE_HIDDEN', 'COM_ALFA_PAGESECTION_CODE_EMPTY',
         'COM_ALFA_FORM_LBL_ITEM_SECTION_CODE', 'COM_ALFA_FORM_DESC_ITEM_SECTION_CODE', 'COM_ALFA_ITEM_SECTION_CODE_AFTER_SAVE',
     ];
     $check('[SC8] each sentence the screens use exists, none with a long dash or a double hyphen', array_values(array_filter(
         $used,
         static fn (string $key): bool => !isset($words[$key]) || str_contains($words[$key], "\u{2014}") || str_contains($words[$key], '--'),
     )), []);
+    $check('[SC8] ★ the sentences of the refusal and of the box for manual only are gone', array_values(array_filter([
+        'COM_ALFA_PAGESECTION_CODE_PLACED', 'COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE', 'COM_ALFA_PAGESECTION_MANUAL_HELP', 'COM_ALFA_PAGESECTION_MANUAL_HELP_NEW', 'COM_ALFA_PAGESECTION_MANUAL_APPLIES',
+    ], static fn (string $key): bool => isset($words[$key]))), []);
     $changelog = $read('changelog.xml');
     $check('[SC8] the changelog tells the placement, the code and the helper', $changelog === '' ? 'not on a site' : [
         str_contains($changelog, 'A section can be placed Not shown automatically'),
         str_contains($changelog, '{asection 164} by its number or {asection delivery} by its key'),
         str_contains($changelog, 'PageSections::one($this-&gt;item, 164)'),
-    ], $changelog === '' ? 'not on a site' : [true, true, true]);
+        str_contains($changelog, 'The code prints a section whatever its placement'),
+    ], $changelog === '' ? 'not on a site' : [true, true, true, true]);
 
     echo "\nsection code: {$pass} passed, {$fail} failed\n";
 

@@ -1,0 +1,312 @@
+<?php
+
+/**
+ * A LABEL NOT SHOWN AUTOMATICALLY IS DRAWN NOWHERE BY ITSELF AND STAYS IN THE PRODUCT'S DATA FOR AN OVERRIDE.
+ *
+ * A label's card position and product page position (list_slot, item_slot) offer Not shown automatically, as an item
+ * field's placement does: the label is drawn on no slot of that place by itself, and a template override prints it where
+ * it wants from the product's labels, which the storefront models fill from Labels::carried(): $this->item->labels on
+ * the product page and on a card of the shop's listings, $item->labels on a card of the Alfa Catalog module. Each label
+ * there has its name, colours and class, and Label::shownOn() says whether it is drawn by itself.
+ *
+ *   [LN1] ★ the product page: a ticked label Not shown automatically on the page is in the page's labels with its name,
+ *         colours and class, and not drawn; the labels shown there are drawn, each once.
+ *   [LN2] ★ a card: a ticked label Not shown automatically on cards, and an own label shown nowhere automatically, are
+ *         in the card's labels and not drawn; the labels shown on cards are drawn.
+ *   [LN3] ★ the storefront models fill the product's labels from Labels::carried() on the product page, in the list
+ *         loop and on the single card a variant change draws; no model fills them from the drawn labels alone.
+ *   [LN4] ★ the REST API states, as before, the labels the storefront shows in the context, and none Not shown
+ *         automatically there.
+ *   [LN5] ★ the words: Not shown automatically, the item fields' own name for it; the card and the page positions' help
+ *         says where the label sits, that it is drawn nowhere by itself and the property an override reads, in general
+ *         words, with no example, no text code and no other extension named; a discount's badge positions say the same
+ *         of its badge, through the product's price.
+ *
+ * Joomla is not booted and no database is read: the shop's labels, the product's ticks and the New label's look are
+ * given to Labels' own memo of the request, a label's name in the shop's one language comes from a stand-in of
+ * MultilingualHelper, the pricing engine's clock is one moment (a stand-in of ActiveDateCondition), and the slots are drawn by the component's own layouts (item.labels, item.label), included by a
+ * stand-in of Layout as the slots' render includes them. Reads the component's files where the repository keeps them,
+ * or where an installed site does.
+ *
+ *   php tests/listing/label-not-shown-suite.php joomla=/path/to/a/joomla/docroot
+ *   cd <docroot> && php administrator/components/com_alfa/tests/listing/label-not-shown-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Administrator\Helper {
+    // The shop's languages: one, English, and a name by language read in it.
+    final class MultilingualHelper
+    {
+        public static function getDefaultLanguageTag(): string
+        {
+            return 'en-GB';
+        }
+
+        public static function getCurrentLanguageTag(): string
+        {
+            return 'en-GB';
+        }
+
+        public static function resolveLangMap($map, string $lang = ''): string
+        {
+            return \is_array($map) ? (string) ($map['en-GB'] ?? '') : (string) $map;
+        }
+
+        public static function resolveTextMap($map, string $lang = ''): string
+        {
+            return self::resolveLangMap($map, $lang);
+        }
+    }
+}
+
+namespace Alfa\Component\Alfa\Site\Helper {
+    // The component's own layouts, included as Joomla's layout file would include them.
+    final class Layout
+    {
+        /** @var \Closure(string): string Where a file named by its place in the repository is. */
+        public static \Closure $path;
+
+        public static function render(string $layout, array|object $data = [], string $pluginType = '', string $pluginName = ''): string
+        {
+            $file = (self::$path)('site/layouts/' . str_replace('.', '/', $layout) . '.php');
+
+            return is_file($file) ? self::draw($file, (array) $data) : '';
+        }
+
+        public static function draw(string $file, array $displayData): string
+        {
+            ob_start();
+            include $file;
+
+            return (string) ob_get_clean();
+        }
+    }
+}
+
+namespace Alfa\Component\Alfa\Site\Service\Pricing {
+    // The pricing engine's clock, which the drawing reads: one moment, the run's.
+    final class ActiveDateCondition
+    {
+        public static function now(): string
+        {
+            return '2026-12-04 12:00:00';
+        }
+    }
+}
+
+namespace {
+    PHP_SAPI === 'cli' or exit;
+
+    define('_JEXEC', 1);
+
+    $options = [];
+
+    foreach (\array_slice($argv, 1) as $argument) {
+        [$name, $value] = explode('=', $argument, 2) + [1 => ''];
+        $options[$name] = $value;
+    }
+
+    $docroot = rtrim((string) ($options['joomla'] ?? getcwd()), '/');
+
+    if (!is_file($docroot . '/libraries/vendor/autoload.php')) {
+        fwrite(STDERR, "No Joomla vendor folder under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+        exit(2);
+    }
+
+    $loader = require $docroot . '/libraries/vendor/autoload.php';
+    // The repository's root, or the installed component's administrator folder, which holds the tests.
+    $root = \dirname(__DIR__, 2);
+    $installed = !is_dir($root . '/administrator/src');
+    // Where a file named by its place in the repository is: there, or where Joomla installs it.
+    $path = static function (string $file) use ($root, $installed, $docroot): string {
+        if (!$installed) {
+            return $root . '/' . $file;
+        }
+
+        return match (true) {
+            str_starts_with($file, 'administrator/languages/') => $docroot . '/administrator/language/' . substr($file, \strlen('administrator/languages/')),
+            str_starts_with($file, 'administrator/') => $root . '/' . substr($file, \strlen('administrator/')),
+            str_starts_with($file, 'site/') => $docroot . '/components/com_alfa/' . substr($file, \strlen('site/')),
+            str_starts_with($file, 'api/') => $docroot . '/api/components/com_alfa/' . substr($file, \strlen('api/')),
+            default => $root . '/' . $file,
+        };
+    };
+    $loader->addPsr4('Alfa\\Component\\Alfa\\Administrator\\', $path('administrator/src'));
+    $loader->addPsr4('Alfa\\Component\\Alfa\\Site\\', $path('site/src'));
+    \Alfa\Component\Alfa\Site\Helper\Layout::$path = \Closure::fromCallable($path);
+
+    $read = static fn (string $file): string => is_file($path($file)) ? (string) file_get_contents($path($file)) : '';
+
+    if ($read('site/src/Service/Catalog/Labels.php') === '' || $read('administrator/languages/en-GB/com_alfa.ini') === '') {
+        fwrite(STDERR, "The component's files are neither where the repository nor where an installed site keeps them.\n");
+        exit(2);
+    }
+
+    use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
+    use Alfa\Component\Alfa\Site\Helper\Layout;
+    use Alfa\Component\Alfa\Site\Service\Catalog\Label;
+    use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+
+    $pass = 0;
+    $fail = 0;
+    $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+        if ($got === $want) {
+            $pass++;
+            echo "  ok    {$label}\n";
+
+            return;
+        }
+
+        $fail++;
+        echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+            . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    };
+    // What a check reads, or why it could not be read: a build without the feature fails the check, it does not stop
+    // the run.
+    $try = static function (callable $read): mixed {
+        try {
+            return $read();
+        } catch (\Throwable $e) {
+            return 'threw ' . $e::class . ': ' . $e->getMessage();
+        }
+    };
+
+    // The request's memo of the shop's labels, the product's ticks and the New label, as Labels reads them once.
+    // Gift wrap: on cards in the image, Not shown automatically on the product page. Outlet: on the page beside the
+    // title, Not shown automatically on cards. The New label: on both. Product 41 ticks both labels as the labels have
+    // them, always shows the New label, and has its own label Only here, shown nowhere automatically.
+    $memo = static function (string $name, mixed $value): void {
+        (new \ReflectionProperty(Labels::class, $name))->setValue(null, $value);
+    };
+    $memo('predefined', [
+        7 => Label::fromSettings(key: '7', kind: Label::KIND_PREDEFINED, settings: ['name' => 'Gift wrap', 'bg' => '#fde68a', 'color' => '#111111', 'class' => 'gift', 'list_slot' => 'image', 'item_slot' => '', 'corner' => 'top-left']),
+        8 => Label::fromSettings(key: '8', kind: Label::KIND_PREDEFINED, settings: ['name' => 'Outlet', 'bg' => '#1d4ed8', 'color' => '#ffffff', 'class' => 'outlet', 'list_slot' => '', 'item_slot' => 'title', 'corner' => 'top-right']),
+    ]);
+    $memo('new', Label::fromSettings(key: Labels::KEY_NEW, kind: Label::KIND_NEW, settings: ['name' => 'New', 'list_slot' => 'image', 'item_slot' => 'title', 'corner' => 'bottom-left']));
+    $memo('rows', [41 => [7 => ['corner' => null, 'list_slot' => null, 'item_slot' => null], 8 => ['corner' => null, 'list_slot' => null, 'item_slot' => null]]]);
+
+    $now = '2026-12-04 12:00:00';
+    /** The product as a storefront model hands it over: its columns, no price, an empty surface map. */
+    $product = static fn (): object => (object) [
+        'id' => 41, 'created' => '2026-01-01 00:00:00', 'publish_up' => null, 'new_label' => '1',
+        'label_settings' => json_encode(['own' => [['name' => ['en-GB' => 'Only here'], 'bg' => '#333333', 'color' => '#ffffff', 'class' => 'here', 'list_slot' => '', 'item_slot' => '', 'corner' => 'bottom-right', 'publish_up' => '', 'publish_down' => '']]]),
+        'price' => null,
+        'surfaces' => new SurfaceMap([]),
+    ];
+    /** A label as an override reads it: its key, name, colours, class, and whether it is drawn by itself there. */
+    $seen = static fn (Label $label, bool $isListing): array => [$label->key, $label->name, $label->bg, $label->color, $label->class, $label->shownOn($isListing)];
+    /** The labels the product carries, as the storefront models put them on the item. */
+    $carried = static fn (object $item): mixed => Labels::carried(item: $item, now: $now);
+    /** The labels drawn on the item's slots, by key, as the templates print the slots. */
+    $drawn = static function (object $item, bool $isListing) use ($now): array {
+        Labels::contribute(item: $item, isListing: $isListing);
+        $html = '';
+
+        foreach ($item->surfaces as $descriptors) {
+            foreach ($descriptors as $descriptor) {
+                $html .= Layout::render((string) $descriptor['layout'], (array) $descriptor['layoutData']);
+            }
+        }
+
+        preg_match_all('/data-label="([^"]+)"/', $html, $keys);
+        sort($keys[1]);
+
+        return $keys[1];
+    };
+
+    echo "A label not shown automatically is drawn nowhere by itself and stays in the product's data\n" . str_repeat('=', 70) . "\n";
+
+    // ── LN1 ─────────────────────────────────────────────────────────────────
+    echo "LN1 the product page\n";
+    $check('[LN1] ★ the page\'s labels hold every label the product carries: the New label, Gift wrap, Outlet, its own Only here', $try(static fn (): array => array_map(
+        static fn (Label $label): string => $label->key,
+        $carried($product()),
+    )), ['new', '7', '8', 'custom-1']);
+    $check('[LN1] ★ Gift wrap, Not shown automatically on the page, is there with its name, colours and class, and says it is not drawn by itself', $try(static function () use ($carried, $product, $seen): mixed {
+        foreach ($carried($product()) as $label) {
+            if ($label->key === '7') {
+                return $seen($label, false);
+            }
+        }
+
+        return null;
+    }), ['7', 'Gift wrap', '#fde68a', '#111111', 'gift', false]);
+    $check('[LN1] ★ the page draws the New label and Outlet, each once, and neither Gift wrap nor Only here', $try(static fn (): array => $drawn($product(), false)), ['8', 'new']);
+
+    // ── LN2 ─────────────────────────────────────────────────────────────────
+    echo "LN2 a card\n";
+    $check('[LN2] ★ Outlet, Not shown automatically on cards, and Only here are in the card\'s labels, each saying it is not drawn by itself there', $try(static function () use ($carried, $product, $seen): array {
+        $found = [];
+
+        foreach ($carried($product()) as $label) {
+            if (\in_array($label->key, ['8', 'custom-1'], true)) {
+                $found[] = $seen($label, true);
+            }
+        }
+
+        return $found;
+    }), [['8', 'Outlet', '#1d4ed8', '#ffffff', 'outlet', false], ['custom-1', 'Only here', '#333333', '#ffffff', 'here', false]]);
+    $check('[LN2] ★ the card draws the New label and Gift wrap, and neither Outlet nor Only here', $try(static fn (): array => $drawn($product(), true)), ['7', 'new']);
+    $check('[LN2] the labels a context shows are the carried ones drawn by themselves there', $try(static fn (): array => [
+        array_map(static fn (Label $label): string => $label->key, Labels::of(item: $product(), isListing: false, now: $now)),
+        array_map(static fn (Label $label): string => $label->key, Labels::of(item: $product(), isListing: true, now: $now)),
+    ]), [['new', '8'], ['new', '7']]);
+
+    // ── LN3 ─────────────────────────────────────────────────────────────────
+    echo "LN3 the storefront models\n";
+    $fills = static function (string $file): array {
+        preg_match_all('/->labels = Labels::(\w+)\(/', (string) file_get_contents($file), $calls);
+
+        return $calls[1];
+    };
+    $check('[LN3] ★ the product page, the list loop and the single card fill the product\'s labels from Labels::carried(), never from the drawn ones', [
+        $fills($path('site/src/Model/ItemModel.php')),
+        $fills($path('site/src/Model/ItemsModel.php')),
+    ], [['carried'], ['carried', 'carried']]);
+
+    // ── LN4 ─────────────────────────────────────────────────────────────────
+    echo "LN4 the REST API\n";
+    $check('[LN4] ★ the product\'s resource states the labels the page shows, a list\'s item those a card shows', $try(static fn (): array => [
+        array_column(Labels::forWire(labels: $carried($product()), isListing: false), 'key'),
+        array_column(Labels::forWire(labels: $carried($product()), isListing: true), 'key'),
+    ]), [['new', '8'], ['new', '7']]);
+    $check('[LN4] ★ each payload states its context', [
+        str_contains($read('api/src/Model/CatalogitemModel.php'), 'sanitiseCatalogItem(item: $item, isListing: false)'),
+        str_contains($read('api/src/Model/CatalogitemsModel.php'), 'sanitiseCatalogItem(item: $item, isListing: true)'),
+    ], [true, true]);
+
+    // ── LN5 ─────────────────────────────────────────────────────────────────
+    echo "LN5 the words\n";
+    $words = (array) parse_ini_string($read('administrator/languages/en-GB/com_alfa.ini'), false, INI_SCANNER_RAW);
+    $check('[LN5] ★ the choice is Not shown automatically, the item fields\' own name for it', [$words['COM_ALFA_LABEL_SLOT_NONE'] ?? null, $words['COM_ALFA_ITEMFIELD_PLACEMENT_MANUAL'] ?? null], ['Not shown automatically', 'Not shown automatically']);
+    // What a position's help must hold: where the label sits, the choice, that it is drawn nowhere by itself, the
+    // property an override reads with the label's name, colours and class, and how a label says it is drawn.
+    $holds = static function (string $key, array $parts) use ($words): array {
+        $text = (string) ($words[$key] ?? '');
+
+        return array_values(array_filter($parts, static fn (string $part): bool => !str_contains($text, $part)));
+    };
+    $check('[LN5] ★ the card position\'s help: where it sits, drawn nowhere by itself, $this->item->labels and the module\'s $item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
+        'Where the label sits on the product\'s card', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels', '$item->labels',
+        'Alfa Catalog module', 'its name, colours (bg, color) and class', 'shownOn(true)',
+    ]), []);
+    $check('[LN5] ★ the page position\'s help: where it sits, drawn nowhere by itself, $this->item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
+        'Where the label sits on the product\'s own page', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels',
+        'its name, colours (bg, color) and class', 'shownOn(false)',
+    ]), []);
+    $check('[LN5] ★ a discount\'s badge positions say Not shown automatically and where an override finds its badge', [
+        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
+        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
+    ], [[], []]);
+    $helps = array_map(static fn (string $key): string => (string) ($words[$key] ?? ''), [
+        'COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', 'COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT',
+    ]);
+    $check('[LN5] ★ no example, no text code, no other extension named, no long dash', array_values(array_filter($helps, static fn (string $text): bool => preg_match('/for example|e\.g\.|foreach|\{a[a-z]+|\bpro\b|premium|enterprise|\x{2014}|--/iu', $text) === 1)), []);
+
+    echo "\nlabel not shown: {$pass} passed, {$fail} failed\n";
+    exit($fail > 0 ? 1 : 0);
+}

@@ -55,6 +55,10 @@
  *   [ST11] ★ an answer of not shown has nothing under its reasons: the trial decides first and returns the reasons
  *         alone, no title, body, method or note; the popup draws the section's card only when the page shows it, so
  *         a section without English text tried in English (section 164) no longer shows its bare Greek title.
+ *   [ST12] ★ the names in the language tried: tried in Greek, the categories and the manufacturers the answer names
+ *         are named in Greek (a section excluded from Μόδα says Μόδα, not Fashion), a category without a Greek name
+ *         in the default language, one with neither by its number; the section's own categories, Except in and the
+ *         main category of a product only for some are named so too.
  *
  *   php tests/item/section-trial-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-suite.php
@@ -343,12 +347,13 @@ namespace {
     ]);
 
     $names = new TableRows([
+        '#__alfa_categories_en_gb' => [['id' => 3, 'name' => 'Clothes'], ['id' => 7, 'name' => 'Knitwear'], ['id' => 20, 'name' => 'Gift cards'], ['id' => 21, 'name' => 'Digital'], ['id' => 30, 'name' => 'Furniture']],
         '#__alfa_manufacturers_en_gb' => [['id' => 9, 'name' => 'Acme'], ['id' => 5, 'name' => 'Other']],
         '#__usergroups' => [['id' => 8, 'name' => 'Wholesale']],
         '#__users' => [['id' => 42, 'name' => 'Maria']],
     ]);
     $reasons = new \ReflectionMethod(SectionTrial::class, 'methodReasons');
-    $why = static fn (array $flags, ?object $loaded): array => $reasons->invoke(null, $names, 'shipment', $flags + ['id' => (int) ($loaded->id ?? 0), 'name' => 'x', 'published' => true, 'available' => true, 'show_on_product' => true], $loaded, $line, new User(), [1, 9]);
+    $why = static fn (array $flags, ?object $loaded): array => $reasons->invoke(null, $names, 'shipment', $flags + ['id' => (int) ($loaded->id ?? 0), 'name' => 'x', 'published' => true, 'available' => true, 'show_on_product' => true], $loaded, $line, new User(), [1, 9], 'en_gb');
     is_same('[ST6] ★ each reason in words, with what the method names: the categories it serves, those it does not deliver, its manufacturers, groups and customers, the product\'s own list', array_map(static fn (int $id): array => $why([], $shipping[$id]), [2, 3, 4, 5, 6, 7, 8]), [
         ['COM_ALFA_PAGESECTION_TRIAL_METHOD_CATEGORIES:Clothes'],
         ['COM_ALFA_PAGESECTION_TRIAL_METHOD_EXCLUDED:Gift cards'],
@@ -434,33 +439,34 @@ namespace {
     $people = new TableRows([
         '#__usergroups' => [['id' => 8, 'name' => 'Super Users'], ['id' => 9, 'name' => 'Wholesale']],
         '#__users' => [['id' => 41, 'name' => 'Nikos'], ['id' => 42, 'name' => 'anna'], ['id' => 43, 'name' => 'Maria'], ['id' => 44, 'name' => 'Zoe'], ['id' => 45, 'name' => 'Bill']],
+        '#__alfa_categories_en_gb' => [['id' => 3, 'name' => 'Clothes'], ['id' => 20, 'name' => 'Gift cards']],
     ]);
     $refusals = new \ReflectionMethod(SectionTrial::class, 'audienceRefusals');
     $list = static fn (string $from, array $ids, bool $admits): array => ['from' => $from, 'ids' => $ids, 'admits' => $admits];
     $open = $list('none', [], true);
-    is_same('[ST9] ★ its own user groups, by title, and the visitor not in them (the owner\'s Super Users product)', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('own', [8], false)], 'Not logged in'), [
+    is_same('[ST9] ★ its own user groups, by title, and the visitor not in them (the owner\'s Super Users product)', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('own', [8], false)], 'Not logged in', 'en_gb'), [
         'COM_ALFA_PAGESECTION_TRIAL_OWN_GROUPS:Super Users|Not logged in',
     ]);
-    is_same('[ST9] ★ its main category\'s user groups, the category by name', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('category', [9, 8], false)], 'Registered'), [
+    is_same('[ST9] ★ its main category\'s user groups, the category by name', $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('category', [9, 8], false)], 'Registered', 'en_gb'), [
         'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS:Clothes|Super Users, Wholesale|Registered',
     ]);
-    is_same('[ST9] ★ its own customers by name, in name order, three then how many more; one with no name by its number', $refusals->invoke(null, $people, ['category' => 3, 'users' => $list('own', [41, 42, 43, 44, 45, 77], false), 'groups' => $open], 'Wholesale'), [
+    is_same('[ST9] ★ its own customers by name, in name order, three then how many more; one with no name by its number', $refusals->invoke(null, $people, ['category' => 3, 'users' => $list('own', [41, 42, 43, 44, 45, 77], false), 'groups' => $open], 'Wholesale', 'en_gb'), [
         'COM_ALFA_PAGESECTION_TRIAL_OWN_USERS:COM_ALFA_PAGESECTION_TRIAL_MORE:#77, anna, Bill|3|Wholesale',
     ]);
-    is_same('[ST9] both lists refusing: the groups first, then the customers, of the main category', $refusals->invoke(null, $people, ['category' => 20, 'users' => $list('category', [43], false), 'groups' => $list('category', [9], false)], 'Not logged in'), [
+    is_same('[ST9] both lists refusing: the groups first, then the customers, of the main category', $refusals->invoke(null, $people, ['category' => 20, 'users' => $list('category', [43], false), 'groups' => $list('category', [9], false)], 'Not logged in', 'en_gb'), [
         'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS:Gift cards|Wholesale|Not logged in',
         'COM_ALFA_PAGESECTION_TRIAL_CATEGORY_USERS:Gift cards|Maria|Not logged in',
     ]);
     is_same('[ST9] lists that admit him, or a product that does not exist, say nothing', [
-        $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('own', [8], true)], 'Super Users'),
-        $refusals->invoke(null, $people, null, 'Not logged in'),
+        $refusals->invoke(null, $people, ['category' => 3, 'users' => $open, 'groups' => $list('own', [8], true)], 'Super Users', 'en_gb'),
+        $refusals->invoke(null, $people, null, 'Not logged in', 'en_gb'),
     ], [[], []]);
     $policySource = (string) file_get_contents(\dirname((new \ReflectionClass(SectionTrial::class))->getFileName()) . '/CatalogAccessPolicy.php');
     is_same('[ST9] ★ the lists are the catalogue\'s own: the queries and the one product\'s answer read the same two conditions, the trial asks them and no second rule', [
         str_contains($policySource, 'foreach ($this->itemDimensions(alias: $alias) as $condition) {'),
         str_contains($policySource, "\$dimensions = \$this->itemDimensions(alias: 'a');"),
         substr_count($policySource, "ownTable:   '#__alfa_items_usergroups'"),
-        str_contains($trialService, 'self::audienceRefusals(db: $db, audience: $policy->itemAudience($itemId), visitorName: $visitorName)'),
+        str_contains($trialService, 'self::audienceRefusals(db: $db, audience: $policy->itemAudience($itemId), visitorName: $visitorName, language: $language)'),
         str_contains($trialService, 'PRODUCT_RESTRICTED'),
     ], [true, true, 1, true, false]);
 
@@ -522,6 +528,7 @@ namespace {
     $answerOf = static fn (bool $shown, string $title, string $body): array => [
         'product' => 'Mug', 'visitor' => 'Not logged in', 'language' => 'English', 'opened' => true, 'shown' => $shown,
         'reasons' => $shown ? [] : ['COM_ALFA_PAGESECTION_TRIAL_NO_TEXT:English'], 'title' => $title, 'body' => $body, 'methods' => [], 'notes' => [],
+        'code' => ['id' => 164, 'code' => '{asection 164}', 'call' => 'PageSections::one($this->item, 164)'], 'manual' => false,
     ];
     $notShown = $drawAnswer($answerOf(false, 'κειμενο ενοτητα', ''));
     $shown = $drawAnswer($answerOf(true, 'Delivery', '<p>In 2 days.</p>'));
@@ -532,6 +539,35 @@ namespace {
         trim(substr($notShown, (int) strpos($notShown, '</div>') + \strlen('</div>'))),
         str_contains($shown, 'class="card card-body small mb-2"') && str_contains($shown, 'Delivery') && str_contains($shown, '<p>In 2 days.</p>'),
     ], [false, false, '', true]);
+
+    // [ST12] The names in the language tried.
+    $named = new TableRows([
+        '#__alfa_categories_en_gb' => [['id' => 3, 'name' => 'Clothes'], ['id' => 20, 'name' => 'Gift cards'], ['id' => 21, 'name' => 'Digital']],
+        '#__alfa_categories_el_gr' => [['id' => 3, 'name' => 'Ρούχα'], ['id' => 20, 'name' => 'Δωροκάρτες'], ['id' => 21, 'name' => '']],
+        '#__alfa_manufacturers_en_gb' => [['id' => 9, 'name' => 'Acme']],
+        '#__alfa_manufacturers_el_gr' => [['id' => 9, 'name' => 'Άκμε']],
+    ]);
+    $inGreek = static fn (object $loaded, string $language): array => $reasons->invoke(null, $named, 'shipment', ['id' => (int) $loaded->id, 'name' => 'x', 'published' => true, 'available' => true, 'show_on_product' => true], $loaded, $line, new User(), [1, 9], $language);
+    is_same('[ST12] ★ tried in Greek, the categories a method serves or does not deliver and its manufacturers are named in Greek; in English, in English', [
+        $inGreek($shipping[2], 'el_gr'), $inGreek($shipping[3], 'el_gr'), $inGreek($shipping[4], 'el_gr'), $inGreek($shipping[3], 'en_gb'),
+    ], [
+        ['COM_ALFA_PAGESECTION_TRIAL_METHOD_CATEGORIES:Ρούχα'],
+        ['COM_ALFA_PAGESECTION_TRIAL_METHOD_EXCLUDED:Δωροκάρτες'],
+        ['COM_ALFA_PAGESECTION_TRIAL_METHOD_MANUFACTURERS:Άκμε'],
+        ['COM_ALFA_PAGESECTION_TRIAL_METHOD_EXCLUDED:Gift cards'],
+    ]);
+    $categoryNames = new \ReflectionMethod(SectionTrial::class, 'categoryNames');
+    $listed = new \ReflectionMethod(SectionTrial::class, 'list');
+    is_same('[ST12] ★ a category without a Greek name is named in the default language, one with neither by its number', [
+        $listed->invoke(null, $categoryNames->invoke(null, $named, [21, 20, 99], 'el_gr'), [21, 20, 99]),
+        $listed->invoke(null, $categoryNames->invoke(null, $named, [21, 20], 'en_gb'), [21, 20]),
+    ], ['Digital, Δωροκάρτες, #99', 'Digital, Gift cards']);
+    is_same('[ST12] ★ the section\'s categories and Except in, and the main category of a product only for some, are named in the language tried', [
+        substr_count($trialSource, "self::categoryNames(db: \$db, ids: \$refusal['"),
+        str_contains($trialSource, 'self::categoryNames(db: $db, ids: [$category], language: $language)'),
+        str_contains($trialSource, 'productClosed(db: $db, itemId: $itemId, groups: $groups, visitorName: $visitorName, now: ActiveDateCondition::now(), language: $language)'),
+        str_contains($trialSource, 'CategoryPickerPolicy::names'),
+    ], [2, true, true, false]);
 
     // The suite's site is taken away: only the files it wrote.
     foreach ([$child . 'default.php', $child . 'default_buy.php', $parent . 'default.php', $parent . 'default_extra.php', $parent . 'compact.php', $parent . 'compact_side.php'] as $file) {
@@ -712,17 +748,6 @@ namespace Alfa\Component\Alfa\Administrator\Plugin {
         public function isAvailable(PluginId $id): bool
         {
             return $id->element !== 'gone';
-        }
-    }
-}
-
-namespace Alfa\Component\Alfa\Administrator\Service\Catalog {
-    /** The categories' names in the default language. */
-    final class CategoryPickerPolicy
-    {
-        public static function names(array $ids): array
-        {
-            return array_intersect_key([3 => 'Clothes', 7 => 'Knitwear', 20 => 'Gift cards', 21 => 'Digital', 30 => 'Furniture'], array_flip(array_map('intval', $ids)));
         }
     }
 }

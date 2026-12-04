@@ -13,8 +13,8 @@
  *   [PS2] ★ with an installed type, a payment method, a shipping method and a product field are saved. A checkout
  *         field's row with one passes its table's check: a checkout field's save adds a column to the checkout's
  *         table, which no transaction takes back, so it is not saved here.
- *   [PS3] ★ through the REST API (POST, the controller's own save): the same refusals with the same sentences, and an
- *         installed type saved.
+ *   [PS3] ★ through the REST API (POST: the controller the API dispatcher makes, through its add() up to the answer):
+ *         the same refusals with the same sentences, and an installed type saved.
  *   [PS4] ★ a payment method whose plugin was uninstalled after it was made keeps its type on save; changed to another
  *         type no plugin has, it is refused.
  *   [PS5] the shop's records whose stored type is not an installed plugin of its group, counted (a note).
@@ -48,10 +48,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
-use Alfa\Component\Alfa\Api\Controller\FormfieldsController;
-use Alfa\Component\Alfa\Api\Controller\ItemfieldsController;
-use Alfa\Component\Alfa\Api\Controller\PaymentmethodsController;
-use Alfa\Component\Alfa\Api\Controller\ShipmentmethodsController;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -130,47 +126,6 @@ function skip(string $reason): void
     echo "  SKIP {$reason}\n";
 }
 
-// The REST controllers with their own save reachable: the POST a client sends, from its data to the model's save.
-final class PluginTypeSavePayments extends PaymentmethodsController
-{
-    protected $option = 'com_alfa';
-
-    public function saveHere(): mixed
-    {
-        return $this->save();
-    }
-}
-
-final class PluginTypeSaveShipments extends ShipmentmethodsController
-{
-    protected $option = 'com_alfa';
-
-    public function saveHere(): mixed
-    {
-        return $this->save();
-    }
-}
-
-final class PluginTypeSaveItemfields extends ItemfieldsController
-{
-    protected $option = 'com_alfa';
-
-    public function saveHere(): mixed
-    {
-        return $this->save();
-    }
-}
-
-final class PluginTypeSaveFormfields extends FormfieldsController
-{
-    protected $option = 'com_alfa';
-
-    public function saveHere(): mixed
-    {
-        return $this->save();
-    }
-}
-
 echo "A record is saved only with a type that is an installed plugin of its group\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
@@ -228,10 +183,10 @@ $translations = static function (array $fields, string $base) use ($tags): array
 
 // Each kind: its model, its REST controller, its table, its texts, what its form needs besides, and an installed type.
 $kinds = [
-    'payments' => ['model' => 'Payment', 'rest' => PluginTypeSavePayments::class, 'table' => 'alfa_payments', 'texts' => ['name'], 'extra' => [], 'prefer' => 'standard', 'saved' => true],
-    'shipments' => ['model' => 'Shipment', 'rest' => PluginTypeSaveShipments::class, 'table' => 'alfa_shipments', 'texts' => ['name'], 'extra' => ['price_entry_mode' => 'tax_included'], 'prefer' => 'standard', 'saved' => true],
-    'itemfields' => ['model' => 'Itemfield', 'rest' => PluginTypeSaveItemfields::class, 'table' => 'alfa_item_fields', 'texts' => ['name'], 'extra' => [], 'prefer' => 'choice', 'saved' => true],
-    'formfields' => ['model' => 'Formfield', 'rest' => PluginTypeSaveFormfields::class, 'table' => 'alfa_form_fields', 'texts' => ['name', 'field_label'], 'extra' => [], 'prefer' => 'text', 'saved' => false],
+    'payments' => ['model' => 'Payment', 'rest' => 'Paymentmethods', 'table' => 'alfa_payments', 'texts' => ['name'], 'extra' => [], 'prefer' => 'standard', 'saved' => true],
+    'shipments' => ['model' => 'Shipment', 'rest' => 'Shipmentmethods', 'table' => 'alfa_shipments', 'texts' => ['name'], 'extra' => ['price_entry_mode' => 'tax_included'], 'prefer' => 'standard', 'saved' => true],
+    'itemfields' => ['model' => 'Itemfield', 'rest' => 'Itemfields', 'table' => 'alfa_item_fields', 'texts' => ['name'], 'extra' => [], 'prefer' => 'choice', 'saved' => true],
+    'formfields' => ['model' => 'Formfield', 'rest' => 'Formfields', 'table' => 'alfa_form_fields', 'texts' => ['name', 'field_label'], 'extra' => [], 'prefer' => 'text', 'saved' => false],
 ];
 $plugins = AlfaPluginHelper::get();
 
@@ -278,7 +233,12 @@ $apiApp->loadLanguage($app->getLanguage());
 $apiApp->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $apiFactory = $apiApp->bootComponent('com_alfa')->getMVCFactory();
 
-/** A REST POST: the body as a client sends it, through the controller's own save. */
+/**
+ * A REST POST: the body as a client sends it, to the controller the API dispatcher makes (the component's factory, so
+ * it has its own name, form factory and router), through what its add() runs before the answer: the access check, the
+ * refusal of keys a create does not write, and its own save. The answer add() then draws needs the JSON:API document a
+ * CLI run has not; the id the save gives is what it would answer.
+ */
 $restSave = static function (string $kind, array $body) use ($app, $apiApp, $apiFactory, $kinds, $superUser): array {
     Factory::$application = $apiApp;
     $input = $apiApp->getInput();
@@ -289,8 +249,16 @@ $restSave = static function (string $kind, array $body) use ($app, $apiApp, $api
     $apiApp->getMessageQueue(true);
 
     try {
-        $controller = $kinds[$kind]['rest'];
-        $id = (new $controller([], $apiFactory, $apiApp, $input))->saveHere();
+        $controller = $apiFactory->createController($kinds[$kind]['rest'], 'Api', [], $apiApp, $input);
+        $id = (function (): mixed {
+            if (!$this->allowAdd()) {
+                throw new \RuntimeException('JLIB_APPLICATION_ERROR_CREATE_RECORD_NOT_PERMITTED');
+            }
+
+            $this->refuseUnwrittenKeys(update: false);
+
+            return $this->save();
+        })->call($controller);
 
         return ['saved' => true, 'error' => '', 'id' => (int) $id];
     } catch (\Throwable $e) {

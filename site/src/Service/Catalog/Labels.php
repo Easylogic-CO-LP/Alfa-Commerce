@@ -32,7 +32,8 @@ use Joomla\Database\DatabaseInterface;
  * product chose for it or the label's own; and the product's own labels, each between its dates. The fourth kind, a discount's sale tag,
  * comes from the product's applied discounts, and {@see self::contribute()} puts all four on the product's surface
  * slots: one item.labels descriptor per slot, per corner in the image slot, so the labels of one corner stack one under
- * the other and a template keeps rendering its slots as before.
+ * the other and a template keeps rendering its slots as before. A label set to Not shown automatically in a context is
+ * drawn on no slot there and stays in the product's labels ({@see self::carried()}), for a template override to print.
  *
  * What the catalogue list pays: one query for the page's products' ticks ({@see self::warm()},
  * ItemLabels::forItems()) and one for the shop's published labels, once a request ({@see self::predefined()}); the New
@@ -221,9 +222,9 @@ final class Labels
     }
 
     /**
-     * The labels a product shows in a context, in order: the New label, the shop's labels it ticks, its own labels.
-     * A label with no slot in the context, or without a text, is left out; one of the product's own labels outside its
-     * dates too. The sale tags are not among them: a discount's tag is the discount's ({@see self::contribute()}).
+     * The labels a product shows in a context, in order: {@see self::carried()} without the labels that are not shown
+     * automatically there (no slot in the context). These are the ones drawn on the product's slots
+     * ({@see self::contribute()}).
      *
      * @param object $item The product (id, created, publish_up, new_label, new_until, category_new_days, label_settings).
      * @param bool $isListing True for a catalogue card, false for the product page.
@@ -234,6 +235,33 @@ final class Labels
      * @since  2.3.0
      */
     public static function of(object $item, bool $isListing, ?string $now = null): array
+    {
+        return array_values(array_filter(self::carried(item: $item, now: $now), static fn (Label $label): bool => $label->shownOn($isListing)));
+    }
+
+    /**
+     * The labels a product carries, in order: the New label, the shop's labels it ticks, its own labels; the same on
+     * its page and on its cards. A label that is not shown automatically in a context (Not shown automatically, no
+     * slot there) is among them: it is drawn nowhere by itself there, and a template override prints it where it wants
+     * from the product's labels, which the storefront models fill from here: $this->item->labels on the product page
+     * (tmpl/item/default.php) and on a card of the shop's listings (tmpl/items/default_item.php), and $item->labels on
+     * a card of the Alfa Catalog module (mod_alfa_catalog, tmpl/default_card_product.php). Each label has its name,
+     * colours (bg, color) and class, and {@see Label::shownOn()} says whether it is drawn by itself, on the product
+     * page (false) or on a card (true):
+     *
+     *   foreach ($this->item->labels as $label) { if (!$label->shownOn(false)) { echo $label->name; } }
+     *
+     * A label without a text is left out, and one of the product's own labels outside its dates. The sale tags are
+     * not among them: a discount's tag is the discount's ({@see self::contribute()}).
+     *
+     * @param object $item The product (id, created, publish_up, new_label, new_until, category_new_days, label_settings).
+     * @param string|null $now The moment (UTC); the pricing engine's clock when omitted.
+     *
+     * @return list<Label>
+     *
+     * @since  2.3.0
+     */
+    public static function carried(object $item, ?string $now = null): array
     {
         $itemId = (int) ($item->id ?? 0);
 
@@ -265,7 +293,7 @@ final class Labels
             }
         }
 
-        return array_values(array_filter($labels, static fn (Label $label): bool => $label->shownOn($isListing)));
+        return array_values(array_filter($labels, static fn (Label $label): bool => $label->name !== ''));
     }
 
     /**
@@ -347,19 +375,21 @@ final class Labels
     }
 
     /**
-     * The labels as the REST API states them: key, name and corner each (a shop label's key is its id).
+     * The labels as the REST API states them: the ones the storefront shows in the context, key, name and corner each
+     * (a shop label's key is its id). A label not shown automatically there is not stated.
      *
-     * @param list<Label> $labels The labels.
+     * @param list<Label> $labels The labels the product carries ({@see self::carried()}).
+     * @param bool $isListing True for a catalogue card, false for the product page.
      *
      * @return list<array{key: string, name: string, corner: string}>
      *
      * @since  2.3.0
      */
-    public static function forWire(array $labels): array
+    public static function forWire(array $labels, bool $isListing): array
     {
         return array_values(array_map(
             static fn (Label $label): array => $label->toArray(),
-            array_filter($labels, static fn (mixed $label): bool => $label instanceof Label),
+            array_filter($labels, static fn (mixed $label): bool => $label instanceof Label && $label->shownOn($isListing)),
         ));
     }
 

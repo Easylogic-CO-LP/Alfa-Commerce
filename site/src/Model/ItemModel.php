@@ -328,9 +328,11 @@ class ItemModel extends BaseItemModel
                 );
             }
 
-            // The labels the product page shows (Labels): the New label, the shop's labels ticked for it, its own
-            // label between its dates. Read whether or not the page draws them: the REST resource lists them.
-            $data->labels = Labels::of(item: $data, isListing: false);
+            // The labels the product carries (Labels::carried()): the New label, the shop's labels ticked for it, its
+            // own labels between their dates. One Not shown automatically on the product page is among them, drawn
+            // nowhere by itself, for an override to print from $this->item->labels. Read whether or not the page draws
+            // them: the REST resource states the ones the page shows.
+            $data->labels = Labels::carried(item: $data);
 
             // Field display surfaces (selectors + cart slot). Opt-out via
             // setState('plugin.layouts', false) for data-only consumers (cart,

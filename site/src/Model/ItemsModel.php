@@ -2444,7 +2444,7 @@ class ItemsModel extends UrlListModel
             VariantHelper::warmOverlay($activeCombinationIds);
         }
 
-        // The page's label rows, one query for every card (Labels::of() below then reads them without one).
+        // The page's label rows, one query for every card (Labels::carried() below then reads them without one).
         Labels::warm(itemIds: $productIds);
 
         // Pass 2: assign each price, then overlay the active combination's data
@@ -2462,8 +2462,11 @@ class ItemsModel extends UrlListModel
                 VariantHelper::overlay($item, $item->variant->activeCombination ?? null);
             }
 
-            // The labels the card shows (Labels), read for every consumer: the REST list states them.
-            $item->labels = Labels::of(item: $item, isListing: true);
+            // The labels the product carries (Labels::carried()), read for every consumer: one Not shown
+            // automatically on cards is among them, drawn nowhere by itself, for an override of the card to print from
+            // $this->item->labels (the shop's listings) or $item->labels (the Alfa Catalog module); the REST list
+            // states the ones the card shows.
+            $item->labels = Labels::carried(item: $item);
 
             // The labels and the sale tags onto the card slots: this is the only point where BOTH
             // the price/discounts and the harvested surfaces exist. Guarded like the
@@ -2580,8 +2583,9 @@ class ItemsModel extends UrlListModel
         }
 
         // The card's labels, and with the sale tags onto its slots when it is drawn: the single-card reload path (the
-        // list loop uses a different path, so no double badge).
-        $item->labels = Labels::of(item: $item, isListing: true);
+        // list loop uses a different path, so no double badge). As in the list loop, one Not shown automatically on
+        // cards stays in $item->labels for an override.
+        $item->labels = Labels::carried(item: $item);
 
         if ($this->getState('plugin.layouts', true)) {
             Labels::contribute(item: $item, isListing: true);

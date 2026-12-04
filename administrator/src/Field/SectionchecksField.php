@@ -21,14 +21,15 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * What the product pages would leave out of a page section as its form holds it, under its placement (the layout
- * pagesection.checks): the payment and shipping methods its text names that no product page shows
- * ({@see SectionMethods::warnings()}), and the site template's own product pages that do not print its placement
- * ({@see SectionTemplateCheck}); and, for a section placed Not shown automatically, how to print it, with its own
- * number: write {asection 164} in a product's text, or PageSections::one($this->item, 164) in a template override.
- * Drawn from the body as the form holds it, the stored text or a post kept after a save that failed; the form asks for
- * it again with the editors' texts when the placement or the categories change (the task pagesection.variables). It
- * posts nothing.
+ * The box under a page section's placement (the layout pagesection.checks), for every placement: the section's ID and
+ * how to print it by its code, {asection 164} in a product's text or PageSections::one($this->item, 164) in a template
+ * override, whatever its placement, and, for a section placed Not shown automatically, that it appears only there.
+ * Under it, what the product pages would leave out of the section as its form holds it: the payment and shipping
+ * methods its text names that no product page shows ({@see SectionMethods::warnings()}), and the site template's own
+ * product pages that do not print its placement ({@see SectionTemplateCheck}). Drawn from the body as the form holds
+ * it, the stored text or a post kept after a save that failed; the form asks for it again with the editors' texts when
+ * the placement or the categories change (the task pagesection.variables). A field of its own, not a note shown by
+ * showon: it holds the section's own ID, and it is always there. It posts nothing.
  *
  *   <field name="checks" type="sectionchecks" editor_field="body" filter="unset" ... />
  *
@@ -53,7 +54,7 @@ class SectionchecksField extends FormField
      * @param array<mixed> $texts The section's body in each language, HTML.
      * @param int $id The section's number, 0 for one not saved yet.
      *
-     * @return array{warnings: list<array{text: string, link: string, list: string}>, template: list<string>, manual: array{id: int, code: string, call: string}|null}
+     * @return array{warnings: list<array{text: string, link: string, list: string}>, template: list<string>, code: array{id: int, code: string, call: string}, manual: bool}
      *
      * @since  2.3.0
      */
@@ -65,7 +66,8 @@ class SectionchecksField extends FormField
         return [
             'warnings' => SectionMethods::warnings(db: Factory::getContainer()->get(DatabaseInterface::class), texts: $texts),
             'template' => SectionTemplateCheck::lines(gaps: SectionTemplateCheck::gaps(placements: [$placement])),
-            'manual' => $placement->drawnByItself() ? null : PageSectionRecords::printedBy(id: $id),
+            'code' => PageSectionRecords::printedBy(id: $id),
+            'manual' => !$placement->drawnByItself(),
         ];
     }
 

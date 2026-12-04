@@ -77,7 +77,7 @@ class CatalogitemModel extends SiteItemModel
             throw new ResourceNotFound('Item not found', 404);
         }
 
-        $this->sanitiseCatalogItem($item);
+        $this->sanitiseCatalogItem(item: $item, isListing: false);
 
         return $item;
     }

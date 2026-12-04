@@ -22,7 +22,7 @@
  *         under the product hold only the own ones placed there.
  *   [P5] the form: the place on a row of its own only, defaulting to the sections; a replacing row shows the replaced
  *         section's place, followed by the stylesheet alone (no script), and posts nothing.
- *   [P6] the words: the place, its help with an example, the replaced section's place, the refusal.
+ *   [P6] the words: the place, its help in general words with no example case, the replaced section's place, the refusal.
  *
  * Builds its rows in an SQLite database in memory: nothing is written anywhere else. Reads the component's files where
  * the repository keeps them, or where an installed site does (the administrator part under
@@ -275,12 +275,13 @@ namespace {
     // ── P6 ──────────────────────────────────────────────────────────────────
     echo "P6 the words\n";
     $words = \Joomla\CMS\Language\Text::$words;
-    $check('[P6] the place and its help, with an example', [
+    $check('[P6] the place and its help, in general words with no example case (the owner\'s ruling of 4 Dec)', [
         $words['COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT'] ?? null,
-        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'For example a section Gift wrapping placed Under the price'),
-        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED'] ?? '', 'For example a row that replaces Delivery, placed Under the price, is shown under the price.'),
+        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'Any other place: right there, as a small block.'),
+        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED'] ?? '', 'The place of the section this row replaces: the row is shown there.'),
+        preg_match('/for example|e\.g\./i', ($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '') . ($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED'] ?? '')),
         isset($words['COM_ALFA_SECTION_ROWS_PLACEMENT_REFUSED']),
-    ], ['Place on the page', true, true, true]);
+    ], ['Place on the page', true, true, 0, true]);
     $check('[P6] every place the row offers has its words', array_values(array_filter(
         array_map(static fn (PageSectionPlacement $placement): string => $placement->text(), PageSectionPlacement::cases()),
         static fn (string $key): bool => !isset($words[$key]),

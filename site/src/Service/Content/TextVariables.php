@@ -38,7 +38,7 @@ use Throwable;
  *   {apayment}, {ashipping}   the payment or shipping methods that apply to the product, as its buy box shows them;
  *                             show=label their names; {apayment 2} method 2 only, show=label its name, show=content its
  *                             description
- *   {asection 164}            a section placed Not shown automatically, as a block of its title and its text, when it
+ *   {asection 164}            a section, whatever its placement, as a block of its title and its text, when it
  *                             applies to the product ({@see PageSections::forCode()}); {asection delivery} by its key,
  *                             {asection own-5} the product's own section 5. A section printed by its code prints no
  *                             other section's code: {asection 7} in the text of section 164 is taken out of it before
@@ -225,9 +225,9 @@ final class TextVariables
     }
 
     /**
-     * A section's code drawn by the layout tokens/asection: the section placed Not shown automatically that it names,
-     * as a block of its title and its text ({@see PageSections::forCode()}, which takes the section codes out of that
-     * text first); '' on a page of no product, and for a section that is placed elsewhere or does not apply.
+     * A section's code drawn by the layout tokens/asection: the section it names, whatever its placement, as a block of
+     * its title and its text ({@see PageSections::forCode()}, which takes the section codes out of that text first); ''
+     * on a page of no product, and for a section that does not apply, is hidden by the product or shows nothing.
      *
      * @param TextToken $token The code, {asection 164}.
      * @param object|null $page The page's product.

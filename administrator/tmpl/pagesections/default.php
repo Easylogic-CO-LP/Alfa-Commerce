@@ -157,13 +157,11 @@ $canChange = AlfaHelper::can(section: 'pagesections', action: 'edit.state', user
                             <td class="d-none d-md-table-cell">
                                 <?php $placement = PageSectionPlacement::of((string) $item->placement); ?>
                                 <?php echo Text::_($placement->text()); ?>
-                                <?php // Placed nowhere by itself: its code, selected whole by a click, to copy into a product's text. ?>
-                                <?php if (!$placement->drawnByItself()) : ?>
-                                    <div class="small">
-                                        <?php echo Text::_('COM_ALFA_PAGESECTIONS_CODE'); ?>:
-                                        <code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>
-                                    </div>
-                                <?php endif; ?>
+                                <?php // Its code, whatever its placement, selected whole by a click, to copy into a product's text. ?>
+                                <div class="small">
+                                    <?php echo Text::_('COM_ALFA_PAGESECTIONS_CODE'); ?>:
+                                    <code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>
+                                </div>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php if ((array) $item->categories === []) : ?>

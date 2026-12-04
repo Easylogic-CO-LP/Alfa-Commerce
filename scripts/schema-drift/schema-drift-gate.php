@@ -14,7 +14,8 @@
  *   - each later release's package, in order, then this tree: Joomla runs the package's update files whose version is
  *     above the shop's schema version, in version order, and the schema version becomes the package's highest;
  *   - this tree's script.php then makes its schema steps: the tables of NEW_TABLES, the columns of NEW_COLUMNS, the
- *     keys of NEW_KEYS, the widths of WIDER_COLUMNS, the variants' sizes of VARIANT_SIZES where they hold a default of 0,
+ *     keys of NEW_KEYS, the widths of WIDER_COLUMNS, the defaults of DEFAULTED_COLUMNS where a column holds none, the
+ *     variants' sizes of VARIANT_SIZES where they hold a default of 0,
  *     the discount badge places of DISCOUNT_TAG_SLOTS, the columns of
  *     LEFTOVER_COLUMNS and LEFTOVER_STATUS_TEXT_COLUMNS dropped, all read from script.php as it is; and the steps of
  *     its own code, each named in scriptSteps() below: a step added to script.php is named there too, or the gate
@@ -512,6 +513,15 @@ function scriptSteps(array $tables, array $fresh, string $script, string $before
     foreach ($constant('WIDER_COLUMNS') as $name => $columns) {
         foreach ($columns as $column => $definition) {
             apply($tables, "ALTER TABLE `{$name}` MODIFY `{$column}` {$definition}");
+        }
+    }
+
+    // giveColumnDefaults(): a column of DEFAULTED_COLUMNS a shop holds NOT NULL with no default takes the install SQL's.
+    foreach ($constant('DEFAULTED_COLUMNS') as $name => $columns) {
+        foreach ($columns as $column => $definition) {
+            if (str_ends_with($tables[$name]['cols'][$column] ?? '', ' NOT NULL DEFAULT (none)')) {
+                apply($tables, "ALTER TABLE `{$name}` MODIFY `{$column}` {$definition}");
+            }
         }
     }
 

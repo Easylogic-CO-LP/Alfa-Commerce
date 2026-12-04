@@ -49,7 +49,7 @@ class CatalogitemsModel extends SiteItemsModel
 
         foreach ($items as $item) {
             if (\is_object($item)) {
-                $this->sanitiseCatalogItem($item);
+                $this->sanitiseCatalogItem(item: $item, isListing: true);
             }
         }
 

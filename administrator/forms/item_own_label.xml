@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One of a product's own labels (ItemLabels, label_settings), a row of the product's Labels tab: its text per
-     language, its colours, an extra class, where it shows on a catalogue card and on the product page (Not shown: no
-     slot there), its corner of the image (offered while it sits in the image on a card or on the page) and the period
+     language, its colours, an extra class, where it shows on a catalogue card and on the product page (Not shown
+     automatically: no slot there, drawn nowhere by itself and kept in $this->item->labels for an override), its corner of the image (offered while it sits in the image on a card or on the page) and the period
      it shows in. The New label's look in the Options is label_look.xml. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <!-- content_text: a content text of the shop's, shown in a language left empty as the Options say (When a

@@ -522,13 +522,13 @@
                         label="COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT"
                 />
-                <!-- A section of its own placed Not shown automatically: its code, {asection own-5}, for the product's
-                     text (SectioncodeField). -->
+                <!-- A section of its own, whatever its placement: its code, {asection own-5}, for the product's text
+                     (SectioncodeField). -->
                 <field
                         name="code"
                         type="sectioncode"
                         filter="unset"
-                        showon="page_section_id:0[AND]placement:manual"
+                        showon="page_section_id:0"
                         label="COM_ALFA_FORM_LBL_ITEM_SECTION_CODE"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_CODE"
                 />

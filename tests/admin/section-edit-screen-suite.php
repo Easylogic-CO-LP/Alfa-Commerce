@@ -2,7 +2,7 @@
 
 /**
  * A PAGE SECTION'S EDIT SCREEN, LAID OUT AS THE OWNER RULED: WHERE AND ON WHICH PRODUCTS, THEN ITS CONTENT, THEN THE TRIAL
- * IN A POPUP, EVERY HELP TEXT PLAIN.
+ * IN A POPUP, EVERY HELP TEXT PLAIN AND GENERAL.
  *
  * The screen had the title and the key on top, the placement and the editor in one tab, and beside them a sidebar of
  * state, access, the categories, the subcategories switch, the excluded categories, the count and the whole trial
@@ -24,9 +24,11 @@
  *        ruling, G54: G43 had no list, the trial read the editor tab's): the button chooses in it the editor tab open
  *        when it is pressed, Try it posts the list, the task tries it (the default when none is posted, a shop of one
  *        language, which has no list), the answer names it on a line of its own (Language: English).
- *   [E7] ★ every help text on the screen is plain, with one worked example: the five the owner quoted as written
- *        (Title, Key, Categories, With subcategories, Except in), and Placement, Access, Content, the Variables
- *        panel's intro, Start from, the count's note and the trial's, its Language list's among them.
+ *   [E7] ★ every help text on the screen is plain and general, saying what the field does with no example case (the
+ *        owner's later ruling of 4 Dec, G71: the one worked example of each is gone): Title, Key, Placement,
+ *        Categories, With subcategories, Except in, Access, the dates, Content, the Variables panel's intro, Start
+ *        from, the count's note and the trial's, its Language list's among them; the key's says it is never a number
+ *        alone, so it never matches a section's ID.
  *   [E8] the minified script is made from its source; the words are in the language file.
  *
  * Reads files only: nothing is written.
@@ -180,14 +182,7 @@ $check('[E6] ★ the answer names it on a line of its own', [
 ], [true, 'Language: %s', '%1$s, opened by: %2$s.']);
 
 echo "\nE7 plain help texts\n";
-$quoted = [
-    'COM_ALFA_FORM_DESC_PAGESECTION_TITLE' => "The section's heading on the product page, or its tab's name when the sections show as tabs. For example Warranty. Leave it empty only when the content is one variable alone: the title then comes by itself, Shipping methods for {ashipping}. A language left empty shows the title of the shop's main language.",
-    'COM_ALFA_FORM_DESC_PAGESECTION_KEY' => "A short name for the section in the Page sections list, to find it by search. For example warranty. Left empty, it is made from the title. The product page does not use it.",
-    'COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES' => "Which products show the section. With categories, only the products in one of them, as their main category or another. With none, every product, and every product you add later. For example Clothes: a size guide shows only on clothes.",
-    'COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES' => "Yes: also the products of their subcategories. For example Clothes with Yes also shows it on a jumper in Clothes > Knitwear. No: only the products directly in Clothes.",
-    'COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES' => "Categories whose products never show the section, their subcategories included, whatever other category the product is in. For example Gift cards: a Warranty section shows on every product except gift cards.",
-];
-$check('[E7] ★ the five the owner quoted, as written', array_intersect_key($words, $quoted), $quoted);
+$check('[E7] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID', (string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? ''), "A short name for the section, to find it by search in the Page sections list. Left empty, it is made from the title. It cannot be a number alone, so that it never matches a section's ID.");
 $helps = [
     'COM_ALFA_FORM_DESC_PAGESECTION_TITLE', 'COM_ALFA_FORM_DESC_PAGESECTION_KEY', 'COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT',
     'COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES',
@@ -201,19 +196,19 @@ $long = [];
 
 foreach ($helps as $key) {
     $text = (string) ($words[$key] ?? '');
-    // One worked example: "For example", or the panel's own shown-on-a-jumper case.
-    $examples[$key] = substr_count($text, 'For example') + substr_count($text, 'shows Material: Wool on a jumper');
+    // An example case: "For example", "e.g.", or one of the cases the texts told before (a jumper, a mug, Christmas).
+    $examples[$key] = $text === '' ? -1 : preg_match_all('/for example|e\.g\.|for instance|such as|jumper|\bmug\b|Christmas|Clothes|Gift cards|Warranty/i', $text);
 
     if (\strlen($text) > 330) {
         $long[] = $key;
     }
 }
 
-$check('[E7] ★ every help text on the screen has one worked example', array_filter($examples, static fn (int $count): bool => $count !== 1), []);
+$check('[E7] ★ every help text on the screen says what the field does, with no example case', array_filter($examples, static fn (int $count): bool => $count !== 0), []);
 $check('[E7] ★ and is short: none over 330 characters', $long, []);
 $check('[E7] the trial\'s help no longer names the editor tab; the Language list says it starts there', [
     str_contains((string) ($words['COM_ALFA_PAGESECTION_TRIAL_HELP'] ?? ''), 'editor tab'),
-    str_contains((string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE'] ?? ''), 'It starts on the editor tab you were on.'),
+    str_contains((string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE'] ?? ''), 'It starts on the language of the editor tab you had open.'),
 ], [false, true]);
 
 echo "\nE8 the build\n";

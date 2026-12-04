@@ -22,9 +22,10 @@ use SimpleXMLElement;
 /**
  * Where a label sits: the slots a badge may take on a catalogue card (context="list") or on the product page
  * (context="item"), the same list wherever a label or a discount's sale tag is set up ({@see LabelSlots}). With
- * none="LANGUAGE_KEY" an empty choice leads: the label is not shown in that context. That choice is kept as it was
+ * none="LANGUAGE_KEY" an empty choice leads, Not shown automatically: the label is drawn nowhere by itself in that
+ * context and stays in the product's labels for a template override (Labels::carried()). That choice is kept as it was
  * posted and as it is stored, though the field's default names a slot: Joomla's form reads an empty value as a value
- * not given and hands a field its default in its place, which would turn Not shown into the default slot.
+ * not given and hands a field its default in its place, which would turn Not shown automatically into the default slot.
  *
  *   <field name="list_slot" type="labelslot" context="list" none="COM_ALFA_LABEL_SLOT_NONE" default="image" label="..." />
  *   <field name="item_slot" type="labelslot" context="item" none="COM_ALFA_LABEL_SLOT_NONE" default="image" label="..." />
@@ -66,7 +67,8 @@ class LabelslotField extends ListField
     }
 
     /**
-     * The field as the form draws it: a stored or posted empty choice shows as Not shown, not as the default slot.
+     * The field as the form draws it: a stored or posted empty choice shows as Not shown automatically, not as the
+     * default slot.
      *
      * @param SimpleXMLElement $element The field's XML element.
      * @param mixed $value The value the form hands the field (its default in place of an empty one).
@@ -88,7 +90,7 @@ class LabelslotField extends ListField
     }
 
     /**
-     * The posted choice: Not shown is kept empty, not saved as the default slot.
+     * The posted choice: Not shown automatically is kept empty, not saved as the default slot.
      *
      * @param mixed $value The value the form's filter hands the field (its default in place of an empty one).
      * @param string|null $group The field's group.
