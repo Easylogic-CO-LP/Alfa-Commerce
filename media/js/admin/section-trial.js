@@ -5,15 +5,16 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * A page section's Try on a product. The button above the editor (the layout pagesection.try_open) opens the popup
- * (the layout pagesection.try) and notes the language of the editor tab open then: the trial reads the page in it.
- * The popup's Try it posts the section's form as it stands, with the text each of the section's editors holds then
- * (under its textarea's name: the editors whose id starts with the button's data-editor), the popup's product and
- * visitor, and that language (trial_language), to the button's address (the task pagesection.trial), and puts the
- * markup it answers in [data-section-trial-answer]. A refusal or a failure is said in Joomla's message area; the box
- * keeps what it showed. Nothing it shows is made here: the markup is the server's.
+ * (the layout pagesection.try) and chooses in its Language list the editor tab open then. The popup's Try it posts the
+ * section's form as it stands, with the text each of the section's editors holds then (under its textarea's name: the
+ * editors whose id starts with the button's data-editor), and the popup's product, visitor and language, to the
+ * button's address (the task pagesection.trial), and puts the markup it answers in [data-section-trial-answer]. A
+ * refusal or a failure is said in Joomla's message area; the box keeps what it showed. Nothing it shows is made here:
+ * the markup is the server's.
  *
- *   The editor on its English tab, Try on a product, Try it   -> trial_language en_gb
- *   A shop of one language: the editor's one language          -> that language
+ *   The editor on its Greek tab, Try on a product         -> Language: Ελληνικά, chosen
+ *   English chosen instead, Try it                        -> jform[trial_language] en_gb
+ *   A shop of one language: no list                       -> nothing posted, the trial reads that language
  */
 (() => {
     'use strict';
@@ -39,7 +40,7 @@
         const button = trial.querySelector('[data-section-trial-run]');
         const answer = trial.querySelector('[data-section-trial-answer]');
         const prefix = opener.getAttribute('data-editor') + '_';
-        let language = '';
+        const languages = trial.querySelector('select[name$="[trial_language]"]');
         let editors = null;
 
         import('editor-api').then((module) => {
@@ -65,9 +66,15 @@
             Joomla.renderMessages({ error: [message || Joomla.Text._('COM_ALFA_PAGESECTION_TRIAL_FAILED')] });
         };
 
-        // Each opening tries the language open then: an answer of another language is not left showing.
+        // Each opening chooses the language open then, when the list has it: an answer of another language is not left
+        // showing.
         opener.addEventListener('click', () => {
-            language = openLanguage();
+            const open = openLanguage();
+
+            if (languages && Array.from(languages.options).some((option) => option.value === open)) {
+                languages.value = open;
+            }
+
             answer.innerHTML = '';
         });
 
@@ -80,7 +87,6 @@
             new FormData(trial).forEach((value, name) => {
                 data.set(name, value);
             });
-            data.set('trial_language', language);
 
             if (editors) {
                 Object.keys(editors.instances).filter((id) => id.startsWith(prefix)).forEach((id) => {

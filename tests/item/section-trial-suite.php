@@ -396,7 +396,7 @@ namespace {
     $trialTask = substr($controller, (int) strpos($controller, 'public function trial()'));
     is_same('[ST8] ★ the task filters the posted section as a save does, then the texts per language, under its token and the section rights', [
         str_contains($trialTask, 'MultilingualHelper::mergeValidatedFormData((array) $form->filter($posted), $posted, $form)'),
-        str_contains($trialTask, "Session::checkToken('post')"),
+        str_contains($trialTask, "\$this->requireToken('post', postOnly: true);"),
         str_contains($trialTask, "AlfaHelper::can(section: 'pagesections', action: 'edit')"),
     ], [true, true, true]);
     $trialService = (string) file_get_contents((new \ReflectionClass(SectionTrial::class))->getFileName());
@@ -469,22 +469,22 @@ namespace {
     $answerLayout = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/layouts/pagesection/trial.php') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/layouts/pagesection/trial.php');
     $trialSource = (string) @file_get_contents(\dirname(__DIR__, 2) . '/administrator/src/Service/Catalog/SectionTrial.php') ?: (string) @file_get_contents($docroot . '/administrator/components/com_alfa/src/Service/Catalog/SectionTrial.php');
     $trialScript = (string) @file_get_contents(\dirname(__DIR__, 2) . '/media/js/admin/section-trial.js') ?: (string) @file_get_contents($docroot . '/media/com_alfa/js/admin/section-trial.js');
-    is_same('[ST10] ★ the task reads the language of the editor tab open when the trial was opened, the section and the page in it; the answer names it on a line of its own', [
-        str_contains($trialTask, "\$language = SectionTrial::language(posted: \$this->input->post->getString('trial_language', ''));"),
+    is_same('[ST10] ★ the task reads the popup\'s Language (the editor tab open when it was opened, chosen at first), the section and the page in it; the answer names it on a line of its own', [
+        str_contains($trialTask, "\$language = SectionTrial::language(posted: (string) (\$posted['trial_language'] ?? ''));"),
         str_contains($trialTask, 'SectionTrial::sectionOf(data: $data, language: $language)'),
         str_contains($trialTask, 'visitorName: $visitorName, language: $language)'),
         str_contains($formSource, 'name="trial_language"'),
         str_contains($answerLayout, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_WHO', \$esc(\$displayData['product']), \$esc(\$displayData['visitor']))"),
         str_contains($answerLayout, "Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_LANGUAGE_IS', \$esc(\$displayData['language']))"),
-        str_contains($trialScript, "data.set('trial_language', language);"),
-        (bool) preg_match('/opener\.addEventListener\(\'click\', \(\) => \{\s*language = openLanguage\(\);/', $trialScript),
-    ], [true, true, true, false, true, true, true, true]);
+        str_contains($trialScript, "data.set('trial_language'"),
+        (bool) preg_match('/opener\.addEventListener\(\'click\', \(\) => \{\s*const open = openLanguage\(\);/', $trialScript),
+    ], [true, true, true, true, true, true, false, true]);
     is_same('[ST10] the storefront\'s reading pinned while the page is stood, the Options then deciding; a language the site has not, or none, is the default', [
         (bool) preg_match('/function contentTextFallsBack\(\): bool\s*\{\s*if \(self::\$storefrontReading\) \{\s*return self::optionShowsDefault\(\);/', $helperSource),
         str_contains($trialSource, ': MultilingualHelper::getDefaultLanguageTag();'),
         str_contains($trialSource, 'getLanguage()->getTag()'),
-        is_file(\dirname(__DIR__, 2) . '/administrator/src/Field/SectiontriallanguageField.php'),
-    ], [true, true, false, false]);
+        is_file(\dirname(__DIR__, 2) . '/administrator/src/Field/SectiontriallanguageField.php') || is_file($docroot . '/administrator/components/com_alfa/src/Field/SectiontriallanguageField.php'),
+    ], [true, true, false, true]);
 
     // [ST11] Nothing under the reasons of a section not shown.
     $judgeAt = strpos($trialSource, 'private static function judge(');

@@ -48,8 +48,9 @@ use RuntimeException;
  * ({@see ProductMethods::of()}); one that is not is not published, its plugin is off, it is not set to show on the
  * product page, or the one judge of the method lists refuses it ({@see AlfaHelper::methodRefusals()}), each reason named.
  *
- * The page is tried in one of the site's languages, chosen beside the visitor ({@see self::language()}: the
- * administrator's own when it is one of them), its texts weighed as the storefront weighs them: the section's title in
+ * The page is tried in one of the site's languages ({@see self::languages()}), chosen in the popup beside the product
+ * and the visitor, at first the language of the editor tab open when the popup was opened ({@see self::language()}),
+ * its texts weighed as the storefront weighs them: the section's title in
  * that language, else in the default one; its body in that language, else in the default one only where the Options
  * show the default language for a missing translation ({@see MultilingualHelper::readAsStorefront()}). The answer names
  * the language, and a section left without text in it is said to be so, never blamed on its variables.
@@ -69,9 +70,30 @@ final class SectionTrial
     private const FEW = 3;
 
     /**
-     * The language a trial is asked in, lower-snake: the one posted, the language of the editor tab that was open when
-     * the trial was opened, when it is one of the site's published content languages, else the shop's default language
-     * (a shop of one language has no language tabs, so nothing is posted).
+     * The languages a trial may be asked in, the popup's Language list: the site's published content languages, in
+     * Joomla's order, by their editor tab's code, each named for the administrator. A shop of one language has one, and
+     * the popup draws no list.
+     *
+     *   the site in en-GB and el-GR, a Greek screen     -> ['en_gb' => 'Αγγλικά (English)', 'el_gr' => 'Ελληνικά']
+     *
+     * @return array<string, string> Code (lower-snake) => name.
+     *
+     * @since  2.3.0
+     */
+    public static function languages(): array
+    {
+        $languages = [];
+
+        foreach (MultilingualHelper::publishedLanguages() as $code) {
+            $languages[$code] = MultilingualHelper::languageName(langCode: $code);
+        }
+
+        return $languages;
+    }
+
+    /**
+     * The language a trial is asked in, lower-snake: the one posted, the popup's Language, when it is one of
+     * languages(), else the shop's default language (a shop of one language draws no list, so nothing is posted).
      *
      *   posted el_gr, the site in el-GR and en-GB       -> el_gr
      *   nothing posted                                  -> the default language

@@ -11,6 +11,8 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
@@ -43,6 +45,8 @@ use Joomla\CMS\Session\Session;
  */
 class NotificationsController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Async endpoint for the toolbar badge. Returns the rendered badge COMPONENT (button
      * + panel) as HTML: the same `renderBadge()` the toolbar uses on page load, so the
@@ -118,9 +122,9 @@ class NotificationsController extends BaseController
      */
     public function markRead(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
-        $row = NotificationHelper::changeable(id: (int) RequestScalar::int($this->input, 'id'));
+        $row = $this->changeableRow();
 
         if ($row !== null) {
             NotificationHelper::markRead(id: (int) $row->id, userId: (int) $this->app->getIdentity()->id);
@@ -138,9 +142,9 @@ class NotificationsController extends BaseController
     public function dismiss(): void
     {
         // 'request' so both the badge POST and the history-view GET link work (token still required).
-        $this->checkToken('request');
+        $this->requireToken('request');
 
-        $row = NotificationHelper::changeable(id: (int) RequestScalar::int($this->input, 'id'));
+        $row = $this->changeableRow();
 
         if ($row !== null) {
             NotificationHelper::dismiss(id: (int) $row->id);
@@ -155,6 +159,46 @@ class NotificationsController extends BaseController
 
         $this->app->enqueueMessage(Text::_('COM_ALFA_NOTIFY_DISMISSED_MSG'), 'message');
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=notifications', false));
+    }
+
+    /**
+     * The notification the request names, when the user may change it (NotificationHelper::changeable(), the rule the
+     * REST API asks too), else refused: the permission missing, or a row hidden from the user.
+     *
+     * @return object|null The row, or null when there is none.
+     *
+     * @since  2.3.0
+     */
+    private function changeableRow(): ?object
+    {
+        try {
+            return NotificationHelper::changeable(id: (int) RequestScalar::int($this->input, 'id'));
+        } catch (NotAllowed $e) {
+            $this->refuseRequest(ErrorText::of($e));
+
+            return null;
+        }
+    }
+
+    /**
+     * How the bell's endpoints refuse (JsonRefusalTrait): the bell's request, a script asking for JSON, takes the JSON
+     * refusal; the history list's Dismiss link, a page opened in the browser, goes back to the list with the sentence.
+     *
+     * @param string $sentence The refusal in plain words, translated.
+     * @param int $status The HTTP status, for the JSON refusal.
+     *
+     * @return void Never returns: the application is closed.
+     *
+     * @since  2.3.0
+     */
+    protected function refuseRequest(string $sentence, int $status = 403): void
+    {
+        if ($this->wantsJson()) {
+            $this->refuseInJson($sentence, $status);
+        }
+
+        $this->setRedirect(Route::_('index.php?option=com_alfa&view=notifications', false), $sentence, 'error');
+        $this->redirect();
     }
 
     /**

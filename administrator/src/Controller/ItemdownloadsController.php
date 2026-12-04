@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -19,7 +20,6 @@ use Exception;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Session\Session;
 
 /**
  * AJAX CRUD for an item's downloadable files (`#__alfa_item_downloads`),
@@ -41,6 +41,8 @@ use Joomla\CMS\Session\Session;
  */
 class ItemdownloadsController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Upload a new downloadable file for an item.
      *
@@ -50,9 +52,7 @@ class ItemdownloadsController extends BaseController
      */
     public function upload(): void
     {
-        if (!$this->authorised()) {
-            return;
-        }
+        $this->guard();
 
         $input = $this->app->getInput();
         $itemId = RequestScalar::int($input->post, 'item_id');
@@ -98,9 +98,7 @@ class ItemdownloadsController extends BaseController
      */
     public function replace(): void
     {
-        if (!$this->authorised()) {
-            return;
-        }
+        $this->guard();
 
         $input = $this->app->getInput();
         $id = RequestScalar::int($input->post, 'id');
@@ -140,9 +138,7 @@ class ItemdownloadsController extends BaseController
      */
     public function delete(): void
     {
-        if (!$this->authorised()) {
-            return;
-        }
+        $this->guard();
 
         $input = $this->app->getInput();
         $row = $this->loadRow(id: RequestScalar::int($input->post, 'id'));
@@ -163,28 +159,19 @@ class ItemdownloadsController extends BaseController
     }
 
     /**
-     * CSRF + permission gate shared by every task. Emits the error response itself.
+     * The token and the permission every task asks, else refused (JsonRefusalTrait: 403 in JSON).
      *
      * The files belong to the item being edited, so uploading, replacing and removing one
      * are all edits of that item (alfa.items.edit), never a delete of the item itself.
      *
-     * @return bool True when the request may proceed.
+     * @return void
      *
      * @since  2.0.0
      */
-    protected function authorised(): bool
+    private function guard(): void
     {
-        if (!Session::checkToken()) {
-            echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
-            $this->app->close();
-        }
-
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $this->app->getIdentity())) {
-            echo new JsonResponse(null, Text::_('JERROR_ALERTNOAUTHOR'), true);
-            $this->app->close();
-        }
-
-        return true;
+        $this->requireToken();
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $this->app->getIdentity()));
     }
 
     /**

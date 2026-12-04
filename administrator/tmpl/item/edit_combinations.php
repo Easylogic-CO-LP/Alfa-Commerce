@@ -575,8 +575,8 @@ $studioSrc = fn (int $combinationId): string => $this::studioUrl(itemId: (int) $
                                             <?php // Joomla's published button (a green check, a grey cross) over the state the row posts, so
                                                   // it is never taken for the selection box beside it; combinations.js turns it. ?>
                                             <?php $published = (int) $combination->state === 1; ?>
-                                            <input type="hidden" name="<?php echo $base; ?>[state]" value="<?php echo $published ? '1' : '0'; ?>" data-state-value>
-                                            <button type="button" class="tbody-icon" data-state-toggle aria-pressed="<?php echo $published ? 'true' : 'false'; ?>"
+                                            <input type="hidden" name="<?php echo $base; ?>[state]" value="<?php echo $published ? '1' : '0'; ?>" data-published-value>
+                                            <button type="button" class="tbody-icon" data-published-toggle aria-pressed="<?php echo $published ? 'true' : 'false'; ?>"
                                                     title="<?php echo $this->escape(Text::_($published ? 'JLIB_HTML_UNPUBLISH_ITEM' : 'JLIB_HTML_PUBLISH_ITEM')); ?>"
                                                     data-title-on="<?php echo $this->escape(Text::_('JLIB_HTML_UNPUBLISH_ITEM')); ?>"
                                                     data-title-off="<?php echo $this->escape(Text::_('JLIB_HTML_PUBLISH_ITEM')); ?>">

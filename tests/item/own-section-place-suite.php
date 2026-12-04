@@ -24,9 +24,13 @@
  *         section's place, followed by the stylesheet alone (no script), and posts nothing.
  *   [P6] the words: the place, its help with an example, the replaced section's place, the refusal.
  *
- * Builds its rows in an SQLite database in memory: nothing is written anywhere else.
+ * Builds its rows in an SQLite database in memory: nothing is written anywhere else. Reads the component's files where
+ * the repository keeps them, or where an installed site does (the administrator part under
+ * administrator/components/com_alfa, script.php with it, the site part under components/com_alfa, the words under
+ * administrator/language).
  *
  *   php tests/item/own-section-place-suite.php joomla=/path/to/a/joomla/docroot
+ *   cd <docroot> && php administrator/components/com_alfa/tests/item/own-section-place-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -122,11 +126,31 @@ namespace {
     }
 
     $loader = require $docroot . '/libraries/vendor/autoload.php';
-    $repository = \dirname(__DIR__, 2);
-    $loader->addPsr4('Alfa\\Component\\Alfa\\Administrator\\', $repository . '/administrator/src');
-    $loader->addPsr4('Alfa\\Component\\Alfa\\Site\\', $repository . '/site/src');
+    // The repository's root, or the installed component's administrator folder, which holds the tests and script.php.
+    $root = \dirname(__DIR__, 2);
+    $installed = !is_dir($root . '/administrator/src');
+    // Where a file named by its place in the repository is: there, or where Joomla installs it.
+    $path = static function (string $file) use ($root, $installed, $docroot): string {
+        if (!$installed) {
+            return $root . '/' . $file;
+        }
 
-    $read = static fn (string $file): string => is_file($repository . '/' . $file) ? (string) file_get_contents($repository . '/' . $file) : '';
+        return match (true) {
+            str_starts_with($file, 'administrator/languages/') => $docroot . '/administrator/language/' . substr($file, \strlen('administrator/languages/')),
+            str_starts_with($file, 'administrator/') => $root . '/' . substr($file, \strlen('administrator/')),
+            str_starts_with($file, 'site/') => $docroot . '/components/com_alfa/' . substr($file, \strlen('site/')),
+            default => $root . '/' . $file,
+        };
+    };
+    $loader->addPsr4('Alfa\\Component\\Alfa\\Administrator\\', $path('administrator/src'));
+    $loader->addPsr4('Alfa\\Component\\Alfa\\Site\\', $path('site/src'));
+
+    $read = static fn (string $file): string => is_file($path($file)) ? (string) file_get_contents($path($file)) : '';
+
+    if ($read('administrator/sql/install.mysql.utf8.sql') === '' || $read('script.php') === '') {
+        fwrite(STDERR, "The component's files are neither where the repository nor where an installed site keeps them.\n");
+        exit(2);
+    }
     \Joomla\CMS\Language\Text::$words = (array) parse_ini_string($read('administrator/languages/en-GB/com_alfa.ini'), false, INI_SCANNER_RAW);
 
     use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;

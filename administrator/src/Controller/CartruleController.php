@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -19,7 +20,6 @@ use Alfa\Component\Alfa\Administrator\Model\CategoriesModel;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Model\ManufacturersModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\FormController;
 use Throwable;
 
@@ -31,6 +31,7 @@ use Throwable;
 class CartruleController extends FormController
 {
     use HasFormPermissions;
+    use JsonRefusalTrait;
 
     /**
      * @var string The URL view list variable.
@@ -67,22 +68,17 @@ class CartruleController extends FormController
      */
     public function conditionValues(): void
     {
-        $app = $this->app;
-        $app->allowCache(false);
-        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        // The form token its address carries (CartruleGroupsField), the session's own, so it holds while the form sits
+        // open; then the same gate as opening the form this feeds.
+        $this->requireToken('get');
 
-        // Same gate as opening the form this feeds. No token: it is a read-only
-        // lookup of data the user can already see in the list views, and a
-        // token would expire while the form sits open.
+        $app = $this->app;
         $user = $app->getIdentity();
 
-        if (!AlfaHelper::can(section: 'cartrules', action: 'edit', user: $user)
-            && !AlfaHelper::can(section: 'cartrules', action: 'create', user: $user)) {
-            $app->setHeader('status', '403', true);
-            $app->sendHeaders();
-            echo json_encode(['error' => Text::_('JERROR_ALERTNOAUTHOR')]);
-            $app->close();
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'cartrules', action: 'edit', user: $user) || AlfaHelper::can(section: 'cartrules', action: 'create', user: $user));
+
+        $app->allowCache(false);
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
 
         $input = $app->getInput();
         $type = (string) RequestScalar::cmd($input, 'type', 'categories');
@@ -99,12 +95,7 @@ class CartruleController extends FormController
 
         // The lookup returns names of unpublished records too, so the user must
         // also be allowed to list the section being searched.
-        if (!AlfaHelper::can(section: $type, action: 'view', user: $user)) {
-            $app->setHeader('status', '403', true);
-            $app->sendHeaders();
-            echo json_encode(['error' => Text::_('JERROR_ALERTNOAUTHOR')]);
-            $app->close();
-        }
+        $this->requirePermission(AlfaHelper::can(section: $type, action: 'view', user: $user));
 
         $options = [];
 

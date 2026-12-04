@@ -11,9 +11,14 @@
  *
  *   [S1] ★ every table the install SQL makes is on the shop; the shop holds no Alfa table the install SQL does not make
  *        (left out of both: the per-language tables a language of the shop adds, by its code, such as _en_gb; and
- *        left out of the shop's: the tables an installed Alfa plugin's own SQL makes, and the log table the plugin
- *        base makes for an installed payment or shipment plugin, #__alfa_payments_<plugin>_logs).
- *   [S2] ★ every column has the install SQL's type, nullability, default and extra (auto increment, on update).
+ *        left out of the shop's: the tables an installed Alfa plugin's own SQL makes, those its own code names, as the
+ *        Demo Pack makes #__alfa_demopack_notes when it first runs, and the log table the plugin base makes for an
+ *        installed payment or shipment plugin, #__alfa_payments_<plugin>_logs).
+ *   [S2] ★ every column has the install SQL's type, nullability, default and extra (auto increment, on update). The
+ *        customer details (#__alfa_user_info) are the shop's own checkout fields beside their id and id_user: each
+ *        field (#__alfa_form_fields, whatever its state) has its column, of the type its settings name, and no other
+ *        column is there. A shop that deleted the Phone field and added a Surname field has no phone column and an
+ *        epitheto one, as it should.
  *   [S3] ★ every key has the install SQL's columns, order, uniqueness and prefix lengths.
  *   [S4] the variants' weight, width, height and depth are NULL by default; a new variant written by the generator
  *        holds NULL in every override in the statement itself, whatever the column's default.
@@ -118,6 +123,67 @@ foreach ($db->setQuery(
     $othersTables[] = str_replace('-', '_', $plugin['folder']) . '_' . $plugin['element'] . '_logs';
 }
 
+// The tables an installed Alfa plugin's own code makes when it runs (the Demo Pack's #__alfa_demopack_notes): every
+// #__alfa_ table its code names. A table of Alfa Commerce's own that a plugin names is in the install SQL already, so
+// only the plugin's own are left out by this.
+foreach ($db->setQuery(
+    $db->getQuery(true)
+        ->select($db->quoteName(['folder', 'element']))
+        ->from($db->quoteName('#__extensions'))
+        ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+        ->where('(' . $db->quoteName('folder') . ' = ' . $db->quote('alfa') . ' OR ' . $db->quoteName('folder') . ' LIKE ' . $db->quote('alfa-%') . ')'),
+)->loadAssocList() ?: [] as $plugin) {
+    foreach (['src', 'services'] as $part) {
+        $folder = JPATH_PLUGINS . '/' . $plugin['folder'] . '/' . $plugin['element'] . '/' . $part;
+
+        if (!is_dir($folder)) {
+            continue;
+        }
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'php') {
+                preg_match_all('/[\'"`]#__(alfa_[a-z0-9_]+)[\'"`]/', (string) file_get_contents($file->getPathname()), $named);
+                array_push($othersTables, ...$named[1]);
+            }
+        }
+    }
+}
+
+/**
+ * The customer details' columns that are not the shop's checkout fields: a field without its column or with a column of
+ * another type, and a column no field has. A field's column holds its settings' sql_type and takes NULL
+ * (FormfieldModel); an integer type is compared without its display width, which MySQL 8 does not report.
+ *
+ * @param array<string, string> $columns The table's columns but id and id_user, as $columnsOf gives them.
+ * @param list<array{field_name: string, params: string}> $fields The shop's checkout fields.
+ *
+ * @return list<string> One line per difference.
+ */
+$fieldColumnsDrift = static function (array $columns, array $fields): array {
+    $type = static fn (string $definition): string => (string) preg_replace('/^(tinyint|smallint|mediumint|int|bigint)\(\d+\)/', '$1', strtolower(trim($definition)));
+    $drift = [];
+    $named = [];
+
+    foreach ($fields as $field) {
+        $name = (string) $field['field_name'];
+        $sqlType = (string) (json_decode((string) $field['params'], true)['sql_type'] ?? 'text');
+        $named[$name] = true;
+        $column = $columns[$name] ?? null;
+
+        if ($column === null) {
+            $drift[] = "#__alfa_user_info.{$name}: the checkout field {$name} has no column";
+        } elseif (!str_starts_with($type($column), $type($sqlType) . ' null ')) {
+            $drift[] = "#__alfa_user_info.{$name}: the checkout field {$name} is {$sqlType} NULL, its column {$column}";
+        }
+    }
+
+    foreach (array_diff_key($columns, $named) as $name => $column) {
+        $drift[] = "#__alfa_user_info.{$name}: a column no checkout field has, {$column}";
+    }
+
+    return $drift;
+};
+
 /** The Alfa tables under a prefix, their names without it. */
 $tablesOf = static function (string $prefix) use ($db, $schema, $perLanguage): array {
     $names = $db->setQuery(
@@ -203,6 +269,16 @@ try {
     foreach (array_intersect($fresh, $shop) as $table) {
         $want = $columnsOf($scratch . $table);
         $got = $columnsOf($shopPrefix . $table);
+
+        // The customer details beside their id and id_user are the shop's checkout fields, judged by those fields.
+        if ($table === 'alfa_user_info') {
+            $fields = $db->setQuery(
+                $db->getQuery(true)->select($db->quoteName(['field_name', 'params']))->from($db->quoteName('#__alfa_form_fields')),
+            )->loadAssocList() ?: [];
+            array_push($drift['columns'], ...$fieldColumnsDrift(array_diff_key($got, ['id' => 0, 'id_user' => 0]), $fields));
+            $want = array_intersect_key($want, ['id' => 0, 'id_user' => 0]);
+            $got = array_intersect_key($got, ['id' => 0, 'id_user' => 0]);
+        }
 
         foreach (array_unique(array_merge(array_keys($want), array_keys($got))) as $column) {
             if (($want[$column] ?? null) !== ($got[$column] ?? null)) {

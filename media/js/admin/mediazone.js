@@ -640,10 +640,11 @@
                 body: formData,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             })
-                .then(response => {
-                    if (!response.ok) throw new Error('Network response was not ok');
-                    return response.json();
-                })
+                // A refusal (status 403, an expired form token) is JSON too: its message is shown below as any
+                // other error's. Only an answer that is not JSON at all falls to the generic notice.
+                .then(response => response.json().catch(() => {
+                    throw new Error('Network response was not ok');
+                }))
                 .then(data => {
                     if (data.success) {
                         this.addPreviewToContainer(data.html);

@@ -11,12 +11,12 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Model\PlaceModel;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Router\Route;
 use Throwable;
@@ -28,6 +28,8 @@ use Throwable;
  */
 class PlacesController extends AdminController
 {
+    use JsonRefusalTrait;
+
     /**
      * Proxy for getModel.
      *
@@ -97,19 +99,22 @@ class PlacesController extends AdminController
      * The parent picker's search: the places of every depth and state whose name holds what staff typed or whose code
      * begins with it, labelled with the places above them, as the fancy select reads them ([{value, text}]); never the
      * place whose parent is picked or a place inside it ({@see PlaceTree::search()}). A request without the form's
-     * token, or of a user who may neither add nor edit places, is answered with nothing.
+     * token, or of a user who may neither add nor edit places, is refused (403, the fancy select then lists nothing).
      *
      * @since  2.3.0
      */
     public function search(): void
     {
+        $this->requireToken('get');
+
         $user = $this->app->getIdentity();
+
+        $this->requirePermission(AlfaHelper::can(section: 'places', action: 'create', user: $user) || AlfaHelper::can(section: 'places', action: 'edit', user: $user));
+
         $results = [];
 
-        if (Session::checkToken('get') && (AlfaHelper::can(section: 'places', action: 'create', user: $user) || AlfaHelper::can(section: 'places', action: 'edit', user: $user))) {
-            foreach (PlaceTree::search(term: $this->input->getString('term', ''), exclude: $this->input->getInt('exclude', 0)) as $id => $label) {
-                $results[] = ['value' => (string) $id, 'text' => $label];
-            }
+        foreach (PlaceTree::search(term: $this->input->getString('term', ''), exclude: $this->input->getInt('exclude', 0)) as $id => $label) {
+            $results[] = ['value' => (string) $id, 'text' => $label];
         }
 
         $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);

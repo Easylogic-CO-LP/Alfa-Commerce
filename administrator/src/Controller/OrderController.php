@@ -29,6 +29,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Background\WorkState;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -72,7 +73,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\String\PunycodeHelper;
 use RuntimeException;
 use Throwable;
@@ -80,6 +80,7 @@ use Throwable;
 class OrderController extends FormController
 {
     use HasFormPermissions;
+    use JsonRefusalTrait;
 
     protected $view_list = 'orders';
 
@@ -285,23 +286,14 @@ class OrderController extends FormController
      */
     public function updateOrder(): void
     {
+        // The token (it rides in the query, as orders-list.js posts it), then either order right (a status move needs
+        // only edit.state): with neither, refused before the order is read at all.
+        $this->requireToken('request');
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit') || AlfaHelper::can(section: 'orders', action: 'edit.state'));
+
         $app = Factory::getApplication();
 
         try {
-            // CSRF (token rides in the query per orders-list.js) + ACL.
-            if (!Session::checkToken('request')) {
-                throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
-            }
-
-            // Either order right may reach this endpoint (a status move needs only
-            // edit.state); with neither, refuse before the order is read at all.
-            if (
-                !AlfaHelper::can(section: 'orders', action: 'edit')
-                && !AlfaHelper::can(section: 'orders', action: 'edit.state')
-            ) {
-                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-            }
-
             // Parse JSON body
             $json = json_decode(file_get_contents('php://input'), true) ?: [];
             $orderId = (int) ($json['order_id'] ?? RequestScalar::int($app->getInput(), 'order_id'));
@@ -323,11 +315,11 @@ class OrderController extends FormController
                 throw new Exception(Text::_('COM_ALFA_ERROR_NO_DATA'));
             }
 
-            // Each change asks its own permission, before any write
-            // Notes and every other inline column are ordinary editing. Asked
-            // first, since it needs no read of the order.
+            // Each change asks its own permission, before any write (refused as
+            // the token is, 403 in JSON). Notes and every other inline column are
+            // ordinary editing. Asked first, since it needs no read of the order.
             if (array_diff(array_keys($data), ['id_order_status']) !== []) {
-                $this->assertCanEdit(action: 'edit');
+                $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
             }
 
             // Moving the order is Change State on its own: the list offers the
@@ -337,7 +329,7 @@ class OrderController extends FormController
                 \array_key_exists('id_order_status', $data)
                 && (int) $data['id_order_status'] !== OrderModel::persistedStatus($orderId)
             ) {
-                $this->assertCanEdit(action: 'edit.state');
+                $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit.state'));
             }
 
             // Load model and prefill
@@ -442,14 +434,15 @@ class OrderController extends FormController
      */
     public function getOrderActions(): void
     {
+        // The token orders-list.js sends in the query, then orders edit: every listed action opens view=action, which
+        // asks it. Refused, the answer is no buttons (orders-list.js clears the placeholders on any answer that is not
+        // a success) rather than buttons that always 403.
+        $this->requireToken('get');
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
+
         $app = Factory::getApplication();
 
         try {
-            // Every listed action opens view=action, which asks orders edit; without
-            // it the answer is no buttons (orders-list.js clears the placeholders)
-            // rather than buttons that always 403.
-            $this->assertCanEdit(action: 'edit');
-
             $orderId = RequestScalar::int($app->getInput(), 'order_id');
 
             if ($orderId <= 0) {
@@ -941,15 +934,10 @@ class OrderController extends FormController
      */
     public function previewOrderItem(): void
     {
-        if (!$this->checkToken('post', false)) {
-            $this->emitOrderItemPreview(['success' => false, 'message' => Text::_('JINVALID_TOKEN_NOTICE')]);
-
-            return;
-        }
+        $this->requireToken();
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
 
         try {
-            $this->assertCanEdit();
-
             $write = $this->postedOrderItemWrite(orderId: RequestScalar::int($this->input, 'id_order'));
             $response = ['success' => true] + $this->getOrderModel()->previewOrderItemLine(
                 data: $write['data'],
@@ -1447,8 +1435,8 @@ class OrderController extends FormController
      */
     public function searchProducts()
     {
-        $this->checkToken('get') || $this->checkToken('post') || die(Text::_('JINVALID_TOKEN_NOTICE'));
-        $this->assertCanEdit();
+        $this->requireToken('request');
+        $this->requirePermission(AlfaHelper::can(section: 'orders', action: 'edit'));
 
         $app = Factory::getApplication();
         $input = $app->getInput();

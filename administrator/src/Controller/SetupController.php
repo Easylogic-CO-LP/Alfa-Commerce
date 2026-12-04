@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
@@ -32,6 +33,8 @@ use Joomla\CMS\Session\Session;
  */
 class SetupController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Return the rendered card. Asked plainly it owes a run of the checklist's job due now ("Check again", the card
      * refreshed after a step was dealt with) and shows the kept checklist with the run on; asked with follow=1 (the
@@ -66,9 +69,9 @@ class SetupController extends BaseController
      */
     public function state(): void
     {
-        $app = WebApp::of($this->app);
+        $this->requireToken();
 
-        $this->checkToken();
+        $app = WebApp::of($this->app);
 
         SetupHelper::setCardState(RequestScalar::cmd($this->input, 'state', 'open'));
 

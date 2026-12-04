@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Field\SectionchecksField;
 use Alfa\Component\Alfa\Administrator\Field\SectionreachField;
 use Alfa\Component\Alfa\Administrator\Field\SectionvariablesField;
@@ -30,7 +31,6 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
@@ -44,6 +44,7 @@ class PagesectionController extends FormController
 {
     use HasFormPermissions;
     use HasFailedCopyRedirect;
+    use JsonRefusalTrait;
 
     protected $view_list = 'pagesections';
 
@@ -60,17 +61,10 @@ class PagesectionController extends FormController
      */
     public function variables(): void
     {
+        $this->requireToken('post', postOnly: true);
+        $this->requirePermission(AlfaHelper::can(section: 'pagesections', action: 'edit') || AlfaHelper::can(section: 'pagesections', action: 'create'));
+
         $this->app->setHeader('Content-Type', 'application/json', true);
-
-        if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
-            echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
-            $this->app->close();
-        }
-
-        if (!AlfaHelper::can(section: 'pagesections', action: 'edit') && !AlfaHelper::can(section: 'pagesections', action: 'create')) {
-            echo new JsonResponse(null, Text::_('JERROR_ALERTNOAUTHOR'), true);
-            $this->app->close();
-        }
 
         $form = (array) $this->input->post->get('jform', [], 'array');
         $categories = array_map('intval', (array) ($form['categories'] ?? []));
@@ -114,22 +108,15 @@ class PagesectionController extends FormController
      */
     public function trial(): void
     {
+        $this->requireToken('post', postOnly: true);
+        $this->requirePermission(AlfaHelper::can(section: 'pagesections', action: 'edit') || AlfaHelper::can(section: 'pagesections', action: 'create'));
+
         $this->app->setHeader('Content-Type', 'application/json', true);
-
-        if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
-            echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
-            $this->app->close();
-        }
-
-        if (!AlfaHelper::can(section: 'pagesections', action: 'edit') && !AlfaHelper::can(section: 'pagesections', action: 'create')) {
-            echo new JsonResponse(null, Text::_('JERROR_ALERTNOAUTHOR'), true);
-            $this->app->close();
-        }
 
         $posted = (array) $this->input->post->get('jform', [], 'array');
         $itemId = (int) ($posted['trial_item'] ?? 0);
         $groupId = (int) ($posted['trial_visitor'] ?? 0);
-        $language = SectionTrial::language(posted: $this->input->post->getString('trial_language', ''));
+        $language = SectionTrial::language(posted: (string) ($posted['trial_language'] ?? ''));
 
         if ($itemId <= 0) {
             echo new JsonResponse(null, Text::_('COM_ALFA_PAGESECTION_TRIAL_PICK_PRODUCT'), true);

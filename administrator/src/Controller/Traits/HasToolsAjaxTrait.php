@@ -13,12 +13,10 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Session\Session;
 
 /**
- * The guard and the reply shared by every Tools-screen AJAX endpoint.
+ * The guard and the reply shared by every Tools-screen AJAX endpoint. The guard refuses through JsonRefusalTrait.
  *
  * Extracted because a second endpoint appeared. While these lived as private methods
  * on one controller, any new maintenance endpoint (including one serving
@@ -31,27 +29,24 @@ use Joomla\CMS\Session\Session;
 trait HasToolsAjaxTrait
 {
     /**
-     * Admin permission plus CSRF token, accepted in GET or POST.
+     * The CSRF token, accepted in GET or POST, then the Tools permission; refused through JsonRefusalTrait (which every
+     * controller using this trait uses too: 403 and the sentence in JSON), so a caller may simply invoke it first and
+     * continue. The token comes first, so a refused request reads nothing.
      *
-     * Emits a JSON error and closes the application when either fails, so a caller
-     * may simply invoke it first and continue. What this does NOT decide is whether
-     * the request may change state: a mutating action is additionally held to a POST
-     * with a one-time key by the endpoint, once it knows which action it is.
+     * What this does NOT decide is whether the request may change state: a mutating action is additionally held to a
+     * POST with a one-time key by the endpoint, once it knows which action it is; an endpoint that only a POST may ask
+     * says so (postOnly, a link opened instead is refused with 405).
      *
+     * @param bool $postOnly Whether only a POST may ask.
+     *
+     * @return void
      *
      * @since  2.0.0
      */
-    private function ajaxGuard(): void
+    private function ajaxGuard(bool $postOnly = false): void
     {
-        if (!$this->app->getIdentity()->authorise('alfa.tools', 'com_alfa')) {
-            $this->ajaxRespond([], false, Text::_('JERROR_ALERTNOAUTHOR'));
-
-            return;
-        }
-
-        if (!Session::checkToken('request')) {
-            $this->ajaxRespond([], false, Text::_('JINVALID_TOKEN'));
-        }
+        $this->requireToken('request', $postOnly);
+        $this->requirePermission($this->app->getIdentity()->authorise('alfa.tools', 'com_alfa'));
     }
 
     /**

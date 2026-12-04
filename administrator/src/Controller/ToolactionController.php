@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasToolsAjaxTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -40,6 +41,7 @@ use Throwable;
 class ToolactionController extends BaseController
 {
     use HasToolsAjaxTrait;
+    use JsonRefusalTrait;
 
     /**
      * Run an action that completes within one request ({@see ToolRegistry::run()}).
@@ -51,9 +53,7 @@ class ToolactionController extends BaseController
     {
         $this->ajaxGuard();
 
-        if ($this->refuseUnsafe()) {
-            return;
-        }
+        $this->refuseUnsafe();
 
         try {
             $result = ToolRegistry::run(
@@ -86,9 +86,7 @@ class ToolactionController extends BaseController
 
         $this->ajaxGuard();
 
-        if ($this->refuseUnsafe()) {
-            return;
-        }
+        $this->refuseUnsafe();
 
         $action = RequestScalar::cmd($this->input, 'action');
 
@@ -135,9 +133,7 @@ class ToolactionController extends BaseController
     {
         $this->ajaxGuard();
 
-        if ($this->refuseUnsafe()) {
-            return;
-        }
+        $this->refuseUnsafe();
 
         try {
             $step = ToolRegistry::step(
@@ -157,13 +153,14 @@ class ToolactionController extends BaseController
 
     /**
      * Refuse a state-changing action that arrives as a bare GET or without a
-     * one-time key ({@see ToolRegistry::refusalOf()}).
+     * one-time key ({@see ToolRegistry::refusalOf()}): 403 with the registry's
+     * sentence, in JSON (JsonRefusalTrait).
      *
-     * @return bool True when the request was refused and answered.
+     * @return void
      *
      * @since  2.0.0
      */
-    private function refuseUnsafe(): bool
+    private function refuseUnsafe(): void
     {
         $refusal = ToolRegistry::refusalOf(
             actionId: RequestScalar::cmd($this->input, 'action'),
@@ -171,12 +168,8 @@ class ToolactionController extends BaseController
             input: $this->input,
         );
 
-        if ($refusal === null) {
-            return false;
+        if ($refusal !== null) {
+            $this->refuseRequest($refusal);
         }
-
-        $this->ajaxRespond([], false, $refusal);
-
-        return true;
     }
 }

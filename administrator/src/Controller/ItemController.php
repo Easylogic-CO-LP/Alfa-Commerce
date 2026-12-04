@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
@@ -63,7 +64,6 @@ use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\Versioning\VersionableControllerTrait;
 use Joomla\Database\Exception\ConnectionFailureException;
 use Joomla\Database\Exception\ExecutionFailureException;
@@ -82,6 +82,7 @@ class ItemController extends FormController
     use HasFormPermissions;
     use HasFailedCopyRedirect;
     use HasInlineEditTrait;
+    use JsonRefusalTrait;
 
     /**
      * Base table backing the inline quick-edit endpoints.
@@ -248,9 +249,9 @@ class ItemController extends FormController
      */
     public function inlineLoad(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $id = RequestScalar::int($this->input, 'id');
             $field = RequestScalar::cmd($this->input, 'element');
 
@@ -365,9 +366,9 @@ class ItemController extends FormController
      */
     public function inlineSave(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $payload = $this->readInlineJsonBody();
             $id = (int) ($payload['id'] ?? 0);
             $field = (string) ($payload['field'] ?? '');
@@ -980,13 +981,11 @@ class ItemController extends FormController
      */
     public function generateCombinations(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $valuesByField = [];
 
@@ -1038,13 +1037,11 @@ class ItemController extends FormController
      */
     public function bulkStock(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
         $ids = array_values(array_filter(
@@ -1106,13 +1103,11 @@ class ItemController extends FormController
      */
     public function combinationDeleteCheck(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
         $ids = array_values(array_unique(array_filter(
@@ -1146,17 +1141,13 @@ class ItemController extends FormController
      */
     public function relatedVariant(): void
     {
+        $this->requireToken('get');
+
         $app = WebApp::of(Factory::getApplication());
 
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
+
         try {
-            if (!Session::checkToken('get')) {
-                throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
-            }
-
-            if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-            }
-
             $control = (string) $this->input->getString('control', '');
 
             if (!preg_match('/^jform\[related\]\[related\d+\]$/', $control)) {
@@ -1170,7 +1161,7 @@ class ItemController extends FormController
 
             echo new JsonResponse(['html' => $row->getInput('variant')]);
         } catch (Throwable $e) {
-            $app->setHeader('status', \in_array((int) $e->getCode(), [400, 403], true) ? (string) $e->getCode() : '500', true);
+            $app->setHeader('status', (int) $e->getCode() === 400 ? '400' : '500', true);
             echo new JsonResponse($e);
         }
 
@@ -1188,13 +1179,11 @@ class ItemController extends FormController
      */
     public function fieldsPopup(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
         $type = RequestScalar::cmd($this->input, 'type', 'generator');
@@ -1319,6 +1308,8 @@ class ItemController extends FormController
      */
     public function executeFieldAction(): void
     {
+        $this->requireToken('request');
+
         $app = Factory::getApplication();
 
         // JSON body (the normal save path), or multipart/form-data when the
@@ -1330,17 +1321,11 @@ class ItemController extends FormController
         $data = (array) ($json['data'] ?? $app->getInput()->post->get('data', [], 'array'));
 
         try {
-            if (!\Joomla\CMS\Session\Session::checkToken('request')) {
-                throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
-            }
-
             // Scope first (input only), then the permission it asks, the field, and the run through its plugin, the
             // code the REST API's field action routes run too (ItemFieldActions).
             $scope = ItemFieldActions::scopeOf(data: $data);
 
-            if (!ItemFieldActions::mayAct(scope: $scope, user: $app->getIdentity())) {
-                throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-            }
+            $this->requirePermission(ItemFieldActions::mayAct(scope: $scope, user: $app->getIdentity()));
 
             $field = ItemFieldActions::field(fieldId: $fieldId);
 
@@ -1377,13 +1362,11 @@ class ItemController extends FormController
      */
     public function addOptions(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
 
@@ -1429,13 +1412,11 @@ class ItemController extends FormController
      */
     public function addInfoValues(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
 
@@ -1476,13 +1457,11 @@ class ItemController extends FormController
      */
     public function saveVisibility(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit', user: $app->getIdentity()));
 
         $itemId = RequestScalar::int($this->input, 'id');
         $fieldId = RequestScalar::int($this->input, 'field_id');
@@ -1569,15 +1548,13 @@ class ItemController extends FormController
      */
     public function pricePreview(): void
     {
-        $this->checkToken();
+        $this->requireToken();
 
         $app = WebApp::of(Factory::getApplication());
         $itemId = RequestScalar::int($this->input, 'id');
 
         // The screen's own permission: a product not saved yet is being created, a saved one edited.
-        if (!AlfaHelper::can(section: 'items', action: $itemId > 0 ? 'edit' : 'create', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: $itemId > 0 ? 'edit' : 'create', user: $app->getIdentity()));
 
         // The pricing context of the product as its item form holds it: always for a
         // product not saved yet, for a saved one when the editor sends it.

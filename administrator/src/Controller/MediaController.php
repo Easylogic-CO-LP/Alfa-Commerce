@@ -4,6 +4,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
@@ -16,7 +17,6 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Input\Input;
 use RuntimeException;
@@ -32,6 +32,8 @@ use stdClass;
  */
 class MediaController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Keep prepareExistingMedia() off the task map. It stays public only because
      * MediaZoneField calls it on an instance; it is not a request endpoint.
@@ -58,19 +60,12 @@ class MediaController extends BaseController
 
     public function getSource()
     {
-        $app = Factory::getApplication();
-
         // CSRF: this endpoint renders markup and performs an outbound URL check,
         // so it must not be reachable through a forged cross-site request.
-        if (!Session::checkToken()) {
-            echo new JsonResponse(null, Text::_('JINVALID_TOKEN_NOTICE'), true);
-            $app->close();
-        }
+        $this->requireToken();
+        $this->requirePermission($this->mayUseMediaZone());
 
-        if (!$this->mayUseMediaZone()) {
-            echo new JsonResponse(null, Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), true);
-            $app->close();
-        }
+        $app = Factory::getApplication();
 
         $mediaData = RequestScalar::string($this->input->post, 'mediaData');
         $type = RequestScalar::string($this->input->post, 'type');

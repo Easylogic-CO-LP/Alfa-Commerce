@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Administrator\Controller;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
@@ -81,6 +82,8 @@ defined('_JEXEC') or die;
  */
 class CartController extends BaseController
 {
+    use JsonRefusalTrait;
+
     /**
      * Placement codes whose storefront sentence speaks to the shopper, and the
      * admin key that says the same thing to the operator placing the cart.
@@ -212,7 +215,9 @@ class CartController extends BaseController
         //    is even opened, so a refused request settles nothing.
         //    OperatorCheckout::place() asks the same again, for a caller that
         //    never came through here.
-        $this->guardTakeover(cartId: $cartId, actor: $actor);
+        if (!$this->mayTakeOver(cartId: $cartId, actor: $actor)) {
+            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'), 403);
+        }
 
         // THE METHODS ARE THE CART'S, NOT THE FORM'S.
         //
@@ -994,52 +999,42 @@ class CartController extends BaseController
 
     /**
      * The four refusals every mutation meets, in order, before it may touch a
-     * cart: a POST, a valid token, the permission asked strictly, and (on a
-     * cart a storefront shopper created) Carts: Edit.
+     * cart: a valid token, a POST, the permission asked strictly, and (on a
+     * cart a storefront shopper created) Carts: Edit. Each is said by
+     * refuseRequest(): JSON with status 403 (405 for a link), or the builder's
+     * form sent back to its page with the sentence.
      *
      * @return User The authenticated, authorised operator.
-     *
-     * @throws RuntimeException 405 for a non-POST, 403 for a bad token, a
-     *                          missing permission, or a shopper's cart this
-     *                          operator may not take over.
      *
      * @since  2.0.0
      */
     private function guardMutation(): User
     {
         $this->speakStorefront();
-
-        if (strtoupper((string) $this->input->getMethod()) !== 'POST') {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 405);
-        }
-
-        if (!Session::checkToken('post')) {
-            throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
-        }
+        $this->requireToken('post', postOnly: true);
 
         $actor = $this->authorisedActor();
-        $this->guardTakeover(cartId: (int) RequestScalar::int($this->input, 'cart_id'), actor: $actor);
+        $this->requirePermission(
+            $this->mayTakeOver(cartId: (int) RequestScalar::int($this->input, 'cart_id'), actor: $actor),
+            Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'),
+        );
 
         return $actor;
     }
 
     /**
      * A read still proves who is asking and that they may: the token (in either
-     * verb, since a look is not a write) and the same permission.
+     * verb, since a look is not a write) and the same permission, refused as
+     * guardMutation() refuses.
      *
      * @return User The authenticated, authorised operator.
-     *
-     * @throws RuntimeException 403 for a bad token or a missing permission.
      *
      * @since  2.0.0
      */
     private function guardRead(): User
     {
         $this->speakStorefront();
-
-        if (!Session::checkToken('request')) {
-            throw new RuntimeException(Text::_('JINVALID_TOKEN_NOTICE'), 403);
-        }
+        $this->requireToken('request');
 
         return $this->authorisedActor();
     }
@@ -1047,9 +1042,9 @@ class CartController extends BaseController
     /**
      * The operator, once their permission is confirmed: strictly, the carts
      * checkout permission alone, exactly as the placement endpoint asks it.
+     * Without it the request is refused (403).
      *
-     *
-     * @throws RuntimeException 403 when the permission is absent.
+     * @return User The operator.
      *
      * @since  2.0.0
      */
@@ -1057,36 +1052,59 @@ class CartController extends BaseController
     {
         $actor = $this->app->getIdentity() ?? new User(0);
 
-        if (!AlfaHelper::can(section: 'carts', action: 'checkout', user: $actor)) {
-            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_CHECKOUT_DENIED'), 403);
-        }
+        $this->requirePermission(
+            AlfaHelper::can(section: 'carts', action: 'checkout', user: $actor),
+            Text::_('COM_ALFA_ACCESS_CARTS_CHECKOUT_DENIED'),
+        );
 
         return $actor;
     }
 
     /**
-     * A cart a storefront shopper created is changed or placed only by an
-     * operator who also holds Carts: Edit. Reads the source the ROW persisted (
-     * never the request, the key, the customer id or the screen) and remembers
-     * it for the audit record this request may go on to write. A cart that does
-     * not exist is left to the endpoint's own refusal.
+     * Whether the operator may change or place the cart: a cart a storefront
+     * shopper created only with Carts: Edit as well. Reads the source the ROW
+     * persisted (never the request, the key, the customer id or the screen) and
+     * remembers it for the audit record this request may go on to write. A
+     * cart that does not exist is left to the endpoint's own refusal (true).
      *
      * @param int $cartId The cart the request names, or 0.
      * @param User $actor The operator.
      *
-     *
-     * @throws RuntimeException 403 when the cart is a shopper's and Carts: Edit
-     *                          (with Carts: View under it) is absent.
+     * @return bool False when the cart is a shopper's and Carts: Edit (with
+     *              Carts: View under it) is absent.
      *
      * @since  2.0.0
      */
-    private function guardTakeover(int $cartId, User $actor): void
+    private function mayTakeOver(int $cartId, User $actor): bool
     {
         $this->cartSource = CartTakeover::sourceOf($cartId);
 
-        if ($this->cartSource !== null && !CartTakeover::authorized(actor: $actor, source: $this->cartSource)) {
-            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_EDIT_DENIED'), 403);
+        return $this->cartSource === null || CartTakeover::authorized(actor: $actor, source: $this->cartSource);
+    }
+
+    /**
+     * How the builder refuses (JsonRefusalTrait): a form on the builder's page
+     * or popup (it posts form=page or form=popup) is sent back to where it came
+     * from with the sentence, as emit() answers it; every other request, the
+     * builder's scripts, takes the JSON refusal.
+     *
+     * @param string $sentence The refusal in plain words, translated.
+     * @param int $status The HTTP status, for the JSON refusal.
+     *
+     * @return void Never returns: the application is closed.
+     *
+     * @since  2.3.0
+     */
+    protected function refuseRequest(string $sentence, int $status = 403): void
+    {
+        $form = RequestScalar::read($this->input, 'form', '', 'word');
+
+        if ($form === '') {
+            $this->refuseInJson($sentence, $status);
         }
+
+        $this->emitToBrowser($form, [], $sentence, true);
+        $this->redirect();
     }
 
     /**

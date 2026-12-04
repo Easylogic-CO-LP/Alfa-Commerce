@@ -28,9 +28,12 @@
  *   SD4  a shop already at this tree's schema version, made by a build of it before this tree (FIRST_BUILD, and each
  *        build of SHOP_BUILDS a shop is known to be made from: its update file of that version as that build had it,
  *        which Joomla never runs again), from each release and from a shop made before 2.0.0, has the tables of a
- *        fresh install: what a version's update file changed after a build is made by script.php too. A shop made before 2.0.0 is 2.0.0's tables with the one difference such
- *        shops hold, the variants' weight, width, height and depth at a default of 0 (the demo, 4 Dec): the 2.3.0 file
- *        alone gave them the install SQL's NULL, and a shop at 2.3.0 kept the 0.
+ *        fresh install: what a version's update file changed after a build is made by script.php too. A shop made
+ *        before 2.0.0 is 2.0.0's tables with the one difference of such shops that changes what a shop does, the
+ *        variants' weight, width, height and depth at a default of 0 (the demo, 4 Dec): the 2.3.0 file alone gave them
+ *        the install SQL's NULL, and a shop at 2.3.0 kept the 0. Its other differences (the demo, build 57: key names of
+ *        before 2.0.0 over the same columns, a default of 0 on decimal columns every writer sets, the coupons tables of
+ *        2024 that nothing reads) change nothing it does, and are cleaned on that shop by hand.
  *
  * Not compared: comments, character sets, collations and the order of the columns. A shop installed from a
  * development build before 2.0.0 is not a release and is not rebuilt here: tests/setup/schema-parity-suite.php
@@ -573,7 +576,7 @@ function updatedShop(string $root, string $release, ?string $install = null, ?ar
     $schema = $files === [] ? '0' : (string) array_key_last($files);
     $later = array_slice(array_keys(RELEASES), array_search($release, array_keys(RELEASES), true) + 1);
 
-    foreach ([...array_map(static fn (string $next): ?string => RELEASES[$next], $later), null] as $commit) {
+    foreach ([...array_map(static fn (string $next): string => RELEASES[$next], $later), null] as $commit) {
         $package = $commit === null ? ($tree ?? updatesAt($root, null)) : updatesAt($root, $commit);
 
         foreach ($package as $version => $update) {

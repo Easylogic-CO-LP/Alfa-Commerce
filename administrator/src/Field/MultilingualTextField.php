@@ -66,6 +66,10 @@ use SimpleXMLElement;
  * hint_from names another field of the form whose value is every input's placeholder, as it is written: a module's
  * title per language (JSON mode, hint_from="title") shows the module's own title, which a language left empty keeps.
  *
+ * default_hint is the placeholder of the default language's input alone, where hint stays the other inputs' while
+ * nothing stands in for them: a page section's title, required in the shop's main language, says so in that box
+ * (default_hint="COM_ALFA_FORM_HINT_PAGESECTION_TITLE_REQUIRED", Required (main language)).
+ *
  * @since  1.0.0
  */
 class MultilingualTextField extends TextField implements MultilingualFieldInterface
@@ -370,11 +374,15 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         if ($this->disabled) {
             $attrs['disabled'] = 'disabled';
         }
-        // The placeholder: another field's text (hint_from), else what the storefront shows in this language while the
-        // box is empty, else the field's own hint. The script keeps the second live as the default language's box is
-        // typed in (multilingual-fields.js).
+        // The placeholder: another field's text (hint_from), else the default language's own (default_hint) in its box,
+        // else what the storefront shows in this language while the box is empty, else the field's own hint. The script
+        // keeps the third live as the default language's box is typed in (multilingual-fields.js).
+        $defaultHint = (string) ($this->element['default_hint'] ?? '');
+
         if ($this->hintText !== '') {
             $attrs['placeholder'] = $this->hintText;
+        } elseif ($isDefault && $defaultHint !== '') {
+            $attrs['placeholder'] = Text::_($defaultHint);
         } elseif ($fallback !== '') {
             $attrs['placeholder'] = $fallback;
         } elseif (!empty($this->hint)) {

@@ -9,15 +9,15 @@
 
 /**
  * A page section's Try on a product popup, opened by the button above its editor (the layout pagesection.try_open):
- * the product and the visitor, in a form of their own, the button that posts them with the section as the edit form
- * holds it to the task pagesection.trial, and the box its answer (the layout pagesection.trial) is put in: whether
- * the page shows the section, why not, and the section as the page draws it. The edit screen draws it after its form,
- * so the product's own picker opens over it. Nothing of it is saved.
+ * the product, the visitor and the language, in a form of their own, the button that posts them with the section as
+ * the edit form holds it to the task pagesection.trial, and the box its answer (the layout pagesection.trial) is put
+ * in: whether the page shows the section, why not, and the section as the page draws it. The edit screen draws it
+ * after its form, so the product's own picker opens over it. Nothing of it is saved.
  * Overridable as html/layouts/com_alfa/pagesection/try.php.
  *
  * @var array{popup: string, fields: string} $displayData
  *      popup   The popup's id, the button's data-bs-target.
- *      fields  The product's and the visitor's fields, drawn.
+ *      fields  The product's, the visitor's and the language's fields, drawn (no language on a shop of one).
  */
 
 \defined('_JEXEC') or die;

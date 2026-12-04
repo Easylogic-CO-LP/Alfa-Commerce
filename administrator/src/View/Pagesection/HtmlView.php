@@ -43,6 +43,12 @@ class HtmlView extends FormView
         parent::initializeView();
 
         $this->form->addControlField('task', '');
+
+        // The title is required in the shop's main language: the star on its label and the browser's check on Save, in
+        // that language's box only. The screen's script lifts it while the text there is one variable alone, which
+        // titles the section by its own name; the save asks the same rule (PagesectionModel::save()) and has the last
+        // word, so the form itself declares nothing a save would refuse first.
+        $this->form->setFieldAttribute('title', 'required', 'true');
     }
 
     /**

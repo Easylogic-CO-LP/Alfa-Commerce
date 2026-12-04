@@ -31,6 +31,15 @@ use Joomla\Database\DatabaseInterface;
 final class SectionVariables
 {
     /**
+     * The variables that name themselves, so a section of one of them alone may go without a title (namesItself(),
+     * aloneSource()): a field, a product's detail, the payment or the shipping methods.
+     *
+     * @var list<string>
+     * @since  2.3.0
+     */
+    private const NAMING = [TextTokens::FIELD, TextTokens::PRODUCT, TextTokens::PAYMENT, TextTokens::SHIPPING];
+
+    /**
      * The details of a product a section offers, in the panel's order, by the language key of their names.
      *
      * @var array<string, string>
@@ -171,7 +180,26 @@ final class SectionVariables
     {
         $token = TextTokens::single($body);
 
-        return $token !== null && \in_array($token->name, [TextTokens::FIELD, TextTokens::PRODUCT, TextTokens::PAYMENT, TextTokens::SHIPPING], true);
+        return $token !== null && \in_array($token->name, self::NAMING, true);
+    }
+
+    /**
+     * The browser's form of namesItself(), for the edit screen to drop the title's required mark as the text is written:
+     * a pattern (JavaScript and PCRE alike, read case-insensitive) the editor's HTML matches when it is one variable
+     * alone with nothing but tags, spaces and &nbsp; around it. <p>{ashipping}</p> and <p>{afield 3}</p> match;
+     * <p>Delivery {ashipping}</p>, two variables and an empty text do not. Looser than namesItself(), which also reads
+     * the variable's options and what else would show, so the browser never refuses what the save takes: the save asks
+     * namesItself() and has the last word.
+     *
+     * @return string The pattern, without delimiters.
+     *
+     * @since  2.3.0
+     */
+    public static function aloneSource(): string
+    {
+        $around = '(?:\\s|&nbsp;|<[^>]*>)*';
+
+        return '^' . $around . '\\{(?:' . implode('|', self::NAMING) . ')\\b[^{}]*\\}' . $around . '$';
     }
 
     /**

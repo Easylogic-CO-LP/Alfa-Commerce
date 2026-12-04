@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\SectiontrialField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -22,18 +23,90 @@ $wa->useScript('keepalive')
     ->useScript('com_alfa.validate.engine')
     ->useStyle('com_alfa.validate');
 
-// The title's input in the shop's default language: the key is made from it while the key is empty.
-$defaultTitleInputId = 'jform_title_' . MultilingualHelper::getDefaultLanguageTag();
+// The title's star follows its main-language box: shown while the box is required, gone while the text there is one
+// variable alone (the script below lifts the requirement).
+$wa->addInlineStyle('[data-section-title]:has(input[data-ml-default]:not([required])) .control-label .star { display: none; }');
+
+// The title's input and the editor in the shop's default language: the key is made from that title while the key is
+// empty, and the title is required there unless that text is one variable alone.
+$defaultTag = MultilingualHelper::getDefaultLanguageTag();
+$defaultTitleInputId = 'jform_title_' . $defaultTag;
+$titleRule = [
+    'body' => 'jform_body_' . $defaultTag,
+    'alone' => SectionVariables::aloneSource(),
+    'required' => Text::_('COM_ALFA_FORM_HINT_PAGESECTION_TITLE_REQUIRED'),
+    'fromVariable' => Text::_('COM_ALFA_FORM_HINT_PAGESECTION_TITLE_FROM_VARIABLE'),
+];
 ?>
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-  // The key is made from the default-language title while the key box is empty and nobody typed in it; the save
-  // makes it from the title when it is empty and keeps it unique, so this only shows what the key will be.
   const titleInput = document.getElementById('<?php echo $this->escape($defaultTitleInputId); ?>');
   const keyInput = document.getElementById('jform_section_key');
 
-  if (!titleInput || !keyInput) {
+  if (!titleInput) {
+    return;
+  }
+
+  // The title is required in the main language unless the text there is one variable alone ({ashipping}, {afield 3}),
+  // which titles the section by its own name: the box's required mark (the browser's check on Save, and the star by
+  // the style above) and its placeholder follow that text, read again on the editor's change event. The save asks the
+  // same rule (PagesectionModel::save()) and has the last word.
+  const rule = <?php echo json_encode($titleRule, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>;
+  const alone = new RegExp(rule.alone, 'i');
+  const bodyArea = document.getElementById(rule.body);
+
+  const recheck = (html) => {
+    const optional = alone.test(html);
+
+    titleInput.required = !optional;
+    titleInput.classList.toggle('required', !optional);
+    titleInput.placeholder = optional ? rule.fromVariable : rule.required;
+
+    // A box marked by a Save tried while it was required is cleared: Joomla's validator's mark and the component's
+    // validation, which reads the box again on its field-change event.
+    if (optional && titleInput.classList.contains('invalid')) {
+      if (document.formvalidator) {
+        document.formvalidator.removeMarking(titleInput);
+      }
+
+      titleInput.dispatchEvent(new CustomEvent('alfa:field-change', { bubbles: true }));
+    }
+  };
+
+  // What the main language's editor holds now: through Joomla's editor API, else its textarea.
+  const read = () => {
+    const editor = window.Joomla && Joomla.editors && Joomla.editors.instances[rule.body];
+
+    try {
+      return editor ? editor.getValue() : (bodyArea ? bodyArea.value : '');
+    } catch (error) {
+      return bodyArea ? bodyArea.value : '';
+    }
+  };
+
+  recheck(bodyArea ? bodyArea.value : '');
+
+  // TinyMCE (Joomla's default editor): its change and input events on the main language's editor, made now or later.
+  if (window.tinymce) {
+    const watch = (editor) => {
+      if (editor && editor.id === rule.body) {
+        editor.on('change input', () => recheck(editor.getContent()));
+      }
+    };
+
+    window.tinymce.get().forEach(watch);
+    window.tinymce.on('AddEditor', (event) => watch(event.editor));
+  }
+
+  // Any other editor writes its textarea (the None editor as you type).
+  if (bodyArea) {
+    ['change', 'input'].forEach((type) => bodyArea.addEventListener(type, () => recheck(read())));
+  }
+
+  // The key is made from the default-language title while the key box is empty and nobody typed in it; the save
+  // makes it from the title when it is empty and keeps it unique, so this only shows what the key will be.
+  if (!keyInput) {
     return;
   }
 
@@ -60,10 +133,14 @@ document.addEventListener('DOMContentLoaded', () => {
 <form action="<?php echo Route::_('index.php?option=com_alfa&layout=edit&id=' . (int) $this->item->id); ?>"
       method="post" enctype="multipart/form-data" name="adminForm" id="pagesection-form" class="form-validate form-horizontal">
 
-    <?php // The title alone on top; the key, a name for the list only, is with the publishing options. ?>
-    <div class="row form-vertical mb-3">
-        <div class="col-12 col-md-8">
+    <?php // On top, as an article's Title and Alias: the title, and the key beside it, made from the title while it is
+          // empty. ?>
+    <div class="row title-alias form-vertical mb-3">
+        <div class="col-12 col-md-8" data-section-title>
             <?php echo $this->form->renderField('title'); ?>
+        </div>
+        <div class="col-12 col-md-4">
+            <?php echo $this->form->renderField('section_key'); ?>
         </div>
     </div>
 
@@ -110,7 +187,6 @@ document.addEventListener('DOMContentLoaded', () => {
             <fieldset id="fieldset-publishingdata" class="options-form">
                 <legend><?php echo Text::_('JGLOBAL_FIELDSET_PUBLISHING'); ?></legend>
                 <div>
-                    <?php echo $this->form->renderField('section_key'); ?>
                     <?php echo $this->form->renderField('publish_up'); ?>
                     <?php echo $this->form->renderField('publish_down'); ?>
                     <?php echo $this->form->renderField('created_by'); ?>
@@ -150,8 +226,9 @@ document.addEventListener('DOMContentLoaded', () => {
 </form>
 
 <?php // Try on a product's popup, after the form as the order status e-mail's Preview is: the product's picker opens
-      // over it, and its product and visitor are posted by its script, never by a save. ?>
+      // over it, and its product, visitor and language (no list on a shop of one language) are posted by its script,
+      // never by a save. ?>
 <?php echo LayoutHelper::render('pagesection.try', [
     'popup' => SectiontrialField::POPUP,
-    'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor'),
+    'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor') . $this->form->renderField('trial_language'),
 ], null, ['component' => 'com_alfa', 'client' => 1]); ?>

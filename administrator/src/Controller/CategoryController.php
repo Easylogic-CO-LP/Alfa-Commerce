@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
@@ -38,6 +39,7 @@ class CategoryController extends FormController
     use HasFormPermissions;
     use HasFailedCopyRedirect;
     use HasInlineEditTrait;
+    use JsonRefusalTrait;
 
     /**
      * Base table backing the inline quick-edit endpoints.
@@ -102,9 +104,9 @@ class CategoryController extends FormController
      */
     public function inlineLoad(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $id = RequestScalar::int($this->input, 'id');
             $field = RequestScalar::cmd($this->input, 'element');
 
@@ -138,9 +140,9 @@ class CategoryController extends FormController
      */
     public function inlineSave(): void
     {
-        try {
-            $this->assertInlineAuthorised();
+        $this->assertInlineAuthorised();
 
+        try {
             $payload = $this->readInlineJsonBody();
             $id = (int) ($payload['id'] ?? 0);
             $field = (string) ($payload['field'] ?? '');

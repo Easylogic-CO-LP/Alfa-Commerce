@@ -21,17 +21,18 @@ use Joomla\CMS\Session\Session;
 
 /**
  * A page section's Try on a product, above its editor: the button (the layout pagesection.try_open) that opens the
- * trial's popup (the layout pagesection.try, which the edit screen draws after its form, with the product and the
- * visitor in it), as the order status e-mail's Preview opens its own. The popup asks the task pagesection.trial
- * whether the product's page shows the section as the form holds it, in the language of the editor tab open when the
- * button was pressed; its answer is the layout pagesection.trial. It posts nothing with the section.
+ * trial's popup (the layout pagesection.try, which the edit screen draws after its form, with the product, the
+ * visitor and the language in it), as the order status e-mail's Preview opens its own. The popup asks the task
+ * pagesection.trial whether the product's page shows the section as the form holds it, in the language chosen
+ * (SectiontriallanguageField), which starts on the editor tab open when the button was pressed; its answer is the
+ * layout pagesection.trial. It posts nothing with the section.
  *
  *   <field name="trial" type="sectiontrial" editor_field="body" filter="unset" ... />
  *
  * editor_field names the form's editor of the section's text, whose texts are posted as each editor holds them, and
- * whose open language tab is the language tried.
+ * whose open language tab is the popup's language at first.
  *
- *   The editor on its English tab, Try on a product   -> the trial reads the English page
+ *   The editor on its English tab, Try on a product   -> the popup's Language is English
  *
  * @since  2.3.0
  */

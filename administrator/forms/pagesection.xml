@@ -3,15 +3,16 @@
      placement on the product page, its body per language with the Variables panel beside it, the categories it applies
      to, whether they reach their subcategories, the categories it is not shown in, how many products that reaches, its
      state, its publishing dates and its access level. The list's order is the order the product page shows the sections
-     in, at each place. The edit screen (tmpl/pagesection/edit.php): the title on top; the tab Section with the
-     placement and the products it shows on, state and access beside them; the tab Content with the editor, the
-     Variables panel and the Try on a product button; the key with the publishing options. -->
+     in, at each place. The edit screen (tmpl/pagesection/edit.php): the title and the key beside it on top, as an
+     article's title and alias; the tab Section with the placement and the products it shows on, state and access
+     beside them; the tab Content with the editor, the Variables panel and the Try on a product button. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
         <field name="title" type="MultilingualText"
                multilingual_table="#__alfa_page_sections" multilingual_pk="id_page_section"
                maxlength="255" filter="safehtml" translateLabel="true"
-               label="COM_ALFA_FORM_LBL_PAGESECTION_TITLE" description="COM_ALFA_FORM_DESC_PAGESECTION_TITLE" hint="COM_ALFA_FORM_LBL_PAGESECTION_TITLE"/>
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TITLE" description="COM_ALFA_FORM_DESC_PAGESECTION_TITLE" hint="COM_ALFA_FORM_LBL_PAGESECTION_TITLE"
+               default_hint="COM_ALFA_FORM_HINT_PAGESECTION_TITLE_REQUIRED"/>
 
         <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 
@@ -61,9 +62,10 @@
         <field name="reach" type="sectionreach" filter="unset" label="COM_ALFA_FORM_LBL_PAGESECTION_REACH"/>
 
         <!-- Try on a product: the button above the editor (SectiontrialField) opens a popup (the layout pagesection.try,
-             drawn by edit.php after the form) with a product and a visitor, and asks whether the product's page shows
-             them the section as the form holds it (the task pagesection.trial), in the language of the editor tab
-             that was open. Neither of the two is saved. -->
+             drawn by edit.php after the form) with a product, a visitor and a language, and asks whether the product's
+             page shows them the section as the form holds it (the task pagesection.trial). The language starts on the
+             editor tab open when the popup is opened; a shop of one language has no list. None of the three is
+             saved. -->
         <field name="trial_item" type="Modal_Item" filter="unset"
                select="true" new="false" edit="false" clear="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_ITEM" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_ITEM"/>
@@ -72,6 +74,9 @@
                label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_VISITOR" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_VISITOR">
             <option value="0">COM_ALFA_PAGESECTION_TRIAL_GUEST</option>
         </field>
+
+        <field name="trial_language" type="sectiontriallanguage" filter="unset"
+               label="COM_ALFA_FORM_LBL_PAGESECTION_TRIAL_LANGUAGE" description="COM_ALFA_FORM_DESC_PAGESECTION_TRIAL_LANGUAGE"/>
 
         <field name="trial" type="sectiontrial" editor_field="body" filter="unset" label="COM_ALFA_PAGESECTION_TRIAL"/>
 
