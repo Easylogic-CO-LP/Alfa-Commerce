@@ -235,6 +235,8 @@
     overflow: visible;
     margin-top: auto;
     -webkit-line-clamp: none;
+    /* A name of one word longer than the card is wide wraps rather than run out of the card. */
+    overflow-wrap: anywhere;
 }
 
 /* The read-only specifications, inside the buy form after the selectors: one line per

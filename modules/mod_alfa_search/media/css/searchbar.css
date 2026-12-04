@@ -87,10 +87,15 @@
     transition: all 0.1s linear;
 }
 
-:where(.alfasearch-wrapper) .searchbar-popup .search-product-item .search-product-title{
-    text-overflow: ellipsis;
-    overflow: hidden;
-    white-space: nowrap;
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-item .search-product-title,
+:where(.alfasearch-wrapper) .searchbar-popup .search-category-title,
+:where(.alfasearch-wrapper) .searchbar-popup .search-manufacturer-title,
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-description,
+:where(.alfasearch-wrapper) .searchbar-popup .search-category-description,
+:where(.alfasearch-wrapper) .searchbar-popup .search-manufacturer-description {
+    /* A result's name and its line wrap inside the popup, a name that is one word longer than the column is wide too,
+       never cut at the popup's edge. */
+    overflow-wrap: anywhere;
 }
 
 :where(.alfasearch-wrapper) .searchbar-popup .search-product-item:hover {
@@ -115,6 +120,8 @@
 :where(.alfasearch-wrapper) .searchbar-popup .search-info-container {
     width: 50%;
     max-width: 300px;
+    /* A flex item is at least as wide as its longest word unless told otherwise: the name wraps inside the column. */
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;

@@ -91,6 +91,8 @@
 
 :where(.alfa-app.search-enhance) .search-row-title {
     display: block;
+    /* A name of one word longer than the list is wide wraps rather than run out of it. */
+    overflow-wrap: anywhere;
 }
 
 :where(.alfa-app.search-enhance) .search-row-desc {

@@ -93,10 +93,14 @@
     flex-direction: column;
     gap: 10px;
     flex-grow: 1;
+    /* As narrow as the line leaves it, whatever its longest word: the name wraps (below). */
+    min-width: 0;
 }
 :where(.mod-alfa-cart) .cart-item-name {
     font-size: 1.125rem;
     color: var(--alfa-cart-surface-color);
+    /* A name of one word longer than the cart is wide wraps rather than widen the cart. */
+    overflow-wrap: anywhere;
 }
 
 :where(.mod-alfa-cart) .cart-item-remove {

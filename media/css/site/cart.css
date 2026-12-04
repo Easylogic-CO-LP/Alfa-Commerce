@@ -230,6 +230,11 @@
     font-size: 1.5em;
 }
 
+/* A product name of one word longer than its column is wide wraps rather than widen the table past the page. */
+:where(.alfa-app) .cart-wrapper .cart-item-col-name {
+    overflow-wrap: anywhere;
+}
+
 :where(.alfa-app) .cart-wrapper .summary-rows {
     margin: 0;
     border: 1px solid var(--alfa-hairline);
