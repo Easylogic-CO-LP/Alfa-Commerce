@@ -538,23 +538,61 @@ body:has(.studio) {
   min-inline-size: 5.5rem;
 }
 
-/* The quick price edit sits on one line where its column has the room; where it has not, its parts (the mode, the
-   amount, the figures) go under one another, each kept whole, so the table fits its panel with every control shown.
-   Its value box is as wide as the final price box beside it. */
+/* The quick price edit in three lines, each the cell's width: the mode; the amount as one group (the operation, the
+   value, net or with tax, only what applies to the mode, with no gap left); the final price and what is charged after
+   discounts. The value and the final price boxes take the room left on their line. */
 :where(.alfa-app) .combinations .quick-adjust:not(.is-locked) {
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   row-gap: 0.25rem;
 }
 
+:where(.alfa-app) .combinations .quick-adjust:not(.is-locked) > .op-cycle {
+  align-self: flex-start;
+}
+
 :where(.alfa-app) .combinations .quick-part {
-  display: inline-flex;
+  display: flex;
   align-items: stretch;
   gap: 0.25rem;
 }
 
-:where(.alfa-app) .combinations .quick-adjust .quick-value {
+:where(.alfa-app) .combinations .quick-part.is-group {
+  gap: 0;
+}
+
+:where(.alfa-app) .combinations .quick-part.is-group > :not(:first-child) .op-cycle button,
+:where(.alfa-app) .combinations .quick-part.is-group > .form-control:not(:first-child) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  margin-inline-start: calc(var(--border-width, 1px) * -1);
+}
+
+:where(.alfa-app) .combinations .quick-part.is-group > :not(:last-child) .op-cycle button,
+:where(.alfa-app) .combinations .quick-part.is-group > .form-control:not(:last-child) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* A fixed price shows only the value box of the group (the operation and target are hidden): its own corners. */
+:where(.alfa-app) .combinations .quick-part.is-group > [hidden] + .form-control {
+  border-start-start-radius: 4px;
+  border-end-start-radius: 4px;
+  margin-inline-start: 0;
+}
+
+:where(.alfa-app) .combinations .quick-part.is-group > .form-control:has(+ [hidden]) {
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+}
+
+/* A box's own width would be a text box's (about 163px) and would claim it for the column: 5.5rem asked, never under
+   4rem, the rest of the line taken; beside it the after discounts label wraps first. */
+:where(.alfa-app) .combinations .quick-adjust .quick-value,
+:where(.alfa-app) .combinations .quick-adjust .quick-final {
   inline-size: 5.5rem;
-  flex: 0 0 auto;
+  min-inline-size: 4rem;
+  flex: 1 1 5.5rem;
 }
 
 /* Grouped settings: the FIELD is a header, its values are rows under it. */
@@ -623,8 +661,6 @@ body:has(.studio) {
 
 /* Quick edit final-price input (editable: typing it back-computes the net). */
 :where(.alfa-app) .combinations .quick-final {
-  width: 5rem;
-  flex: 0 0 auto;
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
 }
@@ -695,6 +731,39 @@ body:has(.studio) {
   min-height: 0;
   padding-top: 0;
   padding-bottom: 0;
+}
+
+/* A row's two buttons, Edit and Delete: icons of one size in one group, a gap between them both ways, never stacked.
+   The variant's label opens the same Edit window, as a Joomla list's title opens its edit. */
+:where(.alfa-app) .combinations .combi-row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+:where(.alfa-app) .combinations .variant-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--template-link-color, #2a69b8);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+:where(.alfa-app) .combinations .variant-open:hover,
+:where(.alfa-app) .combinations .variant-open:focus-visible {
+  text-decoration-thickness: 2px;
+}
+
+/* A row's selection box, default radio and published button: one narrow column each, the control centred, as in
+   Joomla's lists. */
+:where(.alfa-app) .combinations .combi-control {
+  inline-size: 2.5rem;
+  padding-inline: 0.25rem;
+  text-align: center;
 }
 
 /* Tighter, quieter column headers so the grid keeps its width for the controls. */
@@ -953,15 +1022,6 @@ body:has(.studio) {
   }
 }
 
-/* Tighter SKU + stock so the price/final controls fit on one line. */
-:where(.alfa-app) .combinations td input[name$="[sku]"] {
-  width: 8rem;
-}
-
-:where(.alfa-app) .combinations td input[name$="[stock]"] {
-  width: 4.5rem;
-}
-
 /* Empty section: what it is for, why it is empty, and the two ways forward. */
 :where(.alfa-app) .combi-tools .tools-empty {
   padding: 0.75rem 0 0.25rem;
@@ -984,30 +1044,88 @@ body:has(.studio) {
   color: var(--body-color, #212529);
 }
 
-/* Each location's figure under the summary of stock kept at several locations: a click opens the variant's Edit
-   window at that location's box. */
+/* A variant's stock card (layout combinations.quickstock): a small grid of its figures, Atum's form control look (a
+   light border, rounded corners, the soft background of a box). With several locations: the location on the left, then
+   Available and Reserved right aligned, a row each, the total under a thin line; with one, only the two figures. A row
+   that opens the variant's stock is a button the width of the card: a background on hover, an outline on focus. A long
+   location name ends in an ellipsis, its whole name in its tip. */
 
-:where(.alfa-app) .combinations .stock-places {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.6rem;
-  margin-top: 0.25rem;
+:where(.alfa-app) .combinations .stock-card {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, 1fr) auto auto;
+  column-gap: 0.75rem;
+  padding-block: 0.2rem;
+  border: var(--border-width, 1px) solid var(--input-border-color, #ced4da);
+  border-radius: var(--border-radius, 0.25rem);
+  background: var(--template-bg-light, #f0f4fb);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
 }
 
-:where(.alfa-app) .combinations .stock-place {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 0.72rem;
+:where(.alfa-app) .combinations .stock-card.is-single {
+  grid-template-columns: auto auto;
+}
+
+:where(.alfa-app) .combinations .stock-card-head,
+:where(.alfa-app) .combinations .stock-card-row,
+:where(.alfa-app) .combinations .stock-card-total {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding: 0.1rem 0.5rem;
+}
+
+:where(.alfa-app) .combinations .stock-card-head > *,
+:where(.alfa-app) .combinations .stock-card-row > *,
+:where(.alfa-app) .combinations .stock-card-total > * {
+  text-align: end;
+  white-space: nowrap;
+}
+
+:where(.alfa-app) .combinations .stock-card:not(.is-single) > * > :first-child {
+  text-align: start;
+}
+
+:where(.alfa-app) .combinations .stock-card-head {
+  font-size: 0.7rem;
   color: var(--alfa-ink-soft, #6c757d);
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
+}
+
+:where(.alfa-app) .combinations .stock-card-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:where(.alfa-app) .combinations .stock-card-reserved {
+  color: var(--alfa-ink-soft, #6c757d);
+}
+
+:where(.alfa-app) .combinations button.stock-card-row {
+  inline-size: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
-:where(.alfa-app) .combinations .stock-place:hover,
-:where(.alfa-app) .combinations .stock-place:focus-visible {
-  color: var(--alfa-ink, #212529);
+:where(.alfa-app) .combinations button.stock-card-row:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+:where(.alfa-app) .combinations button.stock-card-row:focus-visible {
+  outline: 2px solid var(--template-link-color, #2a69b8);
+  outline-offset: -2px;
+}
+
+:where(.alfa-app) .combinations .stock-card-total {
+  margin-block-start: 0.15rem;
+  border-block-start: 1px solid var(--input-border-color, #ced4da);
+  font-weight: 600;
 }
 
 /* A refused delete in the administrator's own popup (layout combinations.deleterefused): each variant held back with

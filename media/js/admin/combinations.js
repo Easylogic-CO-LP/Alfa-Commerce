@@ -1726,6 +1726,28 @@
         }
     });
 
+    // A row's state as its published button draws it (Joomla's green check or grey cross, its tip naming what a click
+    // does) over the field the row posts; the change is announced as a typed one is, so the form knows it.
+    const setRowState = (row, published) => {
+        const field = row?.querySelector('[data-state-value]');
+        const button = row?.querySelector('[data-state-toggle]');
+
+        if (!field || !button) {
+            return;
+        }
+
+        field.value = published ? '1' : '0';
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        button.setAttribute('aria-pressed', published ? 'true' : 'false');
+        button.title = published ? button.dataset.titleOn : button.dataset.titleOff;
+
+        const icon = button.querySelector('[aria-hidden="true"]');
+
+        if (icon) {
+            icon.className = published ? 'icon-publish' : 'icon-unpublish';
+        }
+    };
+
     document.addEventListener('click', (event) => {
         if (event.target.closest('[data-generate]')) {
             generate();
@@ -1831,15 +1853,20 @@
             return;
         }
 
+        // A variant's published button turns its state; the bulk menu sets the selected variants'.
+        const stateToggle = event.target.closest('[data-state-toggle]');
+
+        if (stateToggle) {
+            setRowState(stateToggle.closest('tr'), stateToggle.getAttribute('aria-pressed') !== 'true');
+
+            return;
+        }
+
         const bulkState = event.target.closest('[data-bulk-state]');
 
         if (bulkState) {
             for (const row of selectedRows()) {
-                const state = row.querySelector('input[name$="[state]"]');
-
-                if (state) {
-                    state.checked = bulkState.dataset.bulkState === '1';
-                }
+                setRowState(row, bulkState.dataset.bulkState === '1');
             }
 
             return;

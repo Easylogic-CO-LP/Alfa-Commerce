@@ -14,9 +14,17 @@
  *        figures) go under one another where the column is narrow, each kept whole, and no column takes a fixed
  *        share. Nothing is left out; on a narrow screen the table still scrolls in its own box.
  *
+ *   [V2] the stock cell is one card (G25): its shape follows the shop's count of enabled locations (one: Available and
+ *        Reserved only; several: a row each with the location, the total under a line), each row the button opening
+ *        the variant's stock there, a reserved 0 left empty, the lock said once in the heading.
+ *   [V3] the row's controls come first and compact (G26): drag, select, default (a house heading, a radio named with
+ *        the variant), status (Joomla's published button over the posted field), each a narrow column.
+ *   [V4] the price cell in three lines (G28): the mode, the amount as one joined group, the figures.
+ *   [V5] Edit and Delete are two named icon buttons in one group that never stacks; the label opens the Edit (G29).
+ *
  * Reads files only: nothing is written. Checked in headless Chrome too, with Atum's stylesheets and the real cell
- * layouts (Greek, three variants, two and three locations): the table needed 1673px before and fits a 1148px panel
- * after (1280 wide), with every control shown.
+ * layouts (Greek and English, three variants, one and two locations): the table needed 1673px before and fits a
+ * 1148px panel after (1280 wide), with every control shown.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/variants-table-suite.php
  *
@@ -92,16 +100,54 @@ $check('[V1] a box fills its column, down to a width a code or figure reads in',
 $check('[V1] the name box too', str_contains($ruleOf($css, $scope . ' .variant-name input.form-control'), 'min-width: 5.5rem;'), true);
 $check('[V1] headings wrap, a long word with a hyphen', str_contains($ruleOf($css, $scope . ' thead th'), 'white-space: normal; hyphens: auto;'), true);
 $check('[V1] chips and locked notes wrap', [$ruleOf($css, $scope . ' td .chip'), $ruleOf($css, $scope . ' td .quick-adjust.is-locked')], ['white-space: normal;', 'white-space: normal;']);
-$check('[V1] the quick price edit wraps its parts', $ruleOf($css, $scope . ' .quick-adjust:not(.is-locked)'), 'flex-wrap: wrap; row-gap: 0.25rem;');
-$check('[V1] each part stays whole', $ruleOf($css, $scope . ' .quick-part'), 'display: inline-flex; align-items: stretch; gap: 0.25rem;');
-$check('[V1] the value box is as wide as the final price box', $ruleOf($css, $scope . ' .quick-adjust .quick-value'), 'inline-size: 5.5rem; flex: 0 0 auto;');
 $check('[V1] the after discounts label may wrap, its figure not', [str_contains($ruleOf($css, $scope . ' .quick-after'), 'flex: 0 1 auto;'), str_contains($ruleOf($css, $scope . ' .quick-after'), 'nowrap'), str_contains($ruleOf($css, $scope . ' .quick-after-value'), 'white-space: nowrap;')], [true, false, true]);
-$check('[V1] the price cell holds two parts: the amount, the figures', substr_count($price, '<span class="quick-part">'), 2);
-$check('[V1] its value box is named for its width', str_contains($price, 'class="form-control form-control-sm quick-value" data-quick-value'), true);
 preg_match('/<table class="table table-sm align-middle mb-0 combinations">.*?<\/thead>/s', $grid, $head);
 $check('[V1] no column of the table takes a fixed share of its width', isset($head[0]) ? preg_match_all('/class="[^"]*\bw-(5|10|15|20|25)\b/', $head[0]) : -1, 0);
 $check('[V1] the table still scrolls in its own box on a narrow screen', str_contains($grid, "<div class=\"table-responsive\">\n                            <table class=\"table table-sm align-middle mb-0 combinations\">"), true);
 $check('[V1] the minified stylesheet has the rules', str_contains($cssMin, '.combinations td>input.form-control{display:block;inline-size:100%;min-inline-size:5.5rem}') || str_contains($cssMin, '.combinations td > input.form-control{display:block;inline-size:100%;min-inline-size:5.5rem}'), true);
+
+$stock = $read($admin . 'layouts/combinations/quickstock.php');
+$variant = $read($admin . 'layouts/combinations/variant.php');
+$window = $read($admin . 'tmpl/item/stock_variants.php');
+$js = $read($media . 'js/admin/combinations.js');
+
+// ── V2 ──────────────────────────────────────────────────────────────────────
+echo "\nV2 the stock card\n";
+$check('[V2] the card\'s shape follows the shop\'s count of enabled locations, not the row', str_contains($stock, '$single = \\count($enabledLocationIds) <= 1;'), true);
+$check('[V2] the product form\'s grid shows the card for every tracked variant (a box only in the stock window)', str_contains($stock, '$gridLocationId = $tracksStock && !$openEdit'), true);
+$check('[V2] several locations: Location, Available, Reserved heading, a row each, the total', [str_contains($stock, "Text::_('COM_ALFA_COMBI_STOCK_CARD_LOCATION')"), str_contains($stock, "Text::_('COM_ALFA_COMBI_STOCK_CARD_AVAILABLE')"), str_contains($stock, "Text::_('COM_ALFA_COMBI_STOCK_CARD_RESERVED')"), str_contains($stock, "Text::_('COM_ALFA_COMBI_STOCK_CARD_TOTAL')")], [true, true, true, true]);
+$check('[V2] one location: no location named, one row', str_contains($stock, "\$places = [['id' => \$enabledLocationIds[0] ?? 0, 'title' => '', 'available' => \$totalAvailable, 'reserved' => \$totalReserved]];"), true);
+$check('[V2] a row is a button opening the variant\'s stock at its location, named whole for a screen reader', str_contains($stock, "' type=\"button\" data-open-edit data-open-tab=\"combo-logistics\"' . (\$place['id'] > 0 ? ' data-open-location=\"'") && str_contains($stock, "'COM_ALFA_COMBI_STOCK_CARD_OPEN'"), true);
+$check('[V2] a reserved 0 is left empty', str_contains($stock, '<span class="stock-card-reserved"><?php echo $esc($reservedText($place[\'reserved\'])); ?></span>'), true);
+$check('[V2] no tip repeating the figures; a long name has its whole name in its tip', [str_contains($stock, 'implode(\' - \', $parts)'), str_contains($stock, '<span class="stock-card-name" title="<?php echo $esc($place[\'title\']); ?>">')], [false, true]);
+$check('[V2] a grid of three columns (two for one location) in native CSS, figures aligned', [$ruleOf($css, $scope . ' .stock-card.is-single'), str_contains($ruleOf($css, $scope . ' .stock-card'), 'grid-template-columns: minmax(3.5rem, 1fr) auto auto;'), str_contains($ruleOf($css, $scope . ' .stock-card'), 'font-variant-numeric: tabular-nums;'), str_contains($ruleOf($css, $scope . ' .stock-card-row'), 'grid-template-columns: subgrid;')], ['grid-template-columns: auto auto;', true, true, true]);
+$check('[V2] a long name ends in an ellipsis; hover and focus show on a row', [str_contains($ruleOf($css, $scope . ' .stock-card-name'), 'text-overflow: ellipsis;'), $ruleOf($css, $scope . ' button.stock-card-row:hover') !== '', str_contains($ruleOf($css, $scope . ' button.stock-card-row:focus-visible'), 'outline: 2px solid')], [true, true, true]);
+$check('[V2] the lock and where stock is changed, once in the column heading', substr_count($grid, "Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC')") === 2 && !str_contains($stock, 'COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC'), true);
+$check('[V2] the stock window says it in its heading when a row has a card', str_contains($window, "Text::_('COM_ALFA_STOCK_WINDOW_CELL_LOCKED_DESC')") && str_contains($window, '$heldElsewhere'), true);
+$check('[V2] the old summary and its links are gone', [str_contains($stock, 'stock-places'), str_contains($css, '.stock-place')], [false, false]);
+
+// ── V3 ──────────────────────────────────────────────────────────────────────
+echo "\nV3 the row's controls first, compact\n";
+preg_match_all('/<th class="([^"]*)"(?: title="<\?php echo \$this->escape\(Text::_\(\'(\w+)\'\)\); \?>")?/', $head[0] ?? '', $ths, PREG_SET_ORDER);
+$check('[V3] drag, select, default, status first, each a narrow control column', array_map(static fn (array $th): string => trim($th[1] . ' ' . ($th[2] ?? '')), array_slice($ths, 0, 4)), ['w-1', 'combi-control', 'combi-control COM_ALFA_COMBI_DEFAULT_HEADING', 'combi-control JSTATUS']);
+$check('[V3] the default heading is the house, the status heading Joomla\'s published icon, each with its words hidden for a screen reader', str_contains($head[0] ?? '', '<span class="icon-home" aria-hidden="true"></span>') && str_contains($head[0] ?? '', '<span class="icon-publish" aria-hidden="true"></span>') && substr_count($head[0] ?? '', 'class="visually-hidden"') >= 2 && !str_contains($head[0] ?? '', 'icon-star'), true);
+$check('[V3] the default stays a radio, named with the variant', str_contains($grid, "aria-label=\"<?php echo \$this->escape(Text::sprintf('COM_ALFA_COMBI_DEFAULT_RADIO', \$combination->label)); ?>\""), true);
+$check('[V3] the state is Joomla\'s published button over a field the row posts, not a checkbox', [str_contains($grid, 'name="<?php echo $base; ?>[state]" value="<?php echo $published ? \'1\' : \'0\'; ?>" data-state-value'), str_contains($grid, 'class="tbody-icon" data-state-toggle aria-pressed='), str_contains($grid, 'type="checkbox" class="form-check-input" name="<?php echo $base; ?>[state]"')], [true, true, false]);
+$check('[V3] the script turns it, and the bulk menu sets it, through one function that tells the form', str_contains($js, "setRowState(stateToggle.closest('tr'), stateToggle.getAttribute('aria-pressed') !== 'true');") && str_contains($js, "setRowState(row, bulkState.dataset.bulkState === '1');") && str_contains($js, "field.dispatchEvent(new Event('change', { bubbles: true }));"), true);
+$check('[V3] the control columns are narrow', $ruleOf($css, $scope . ' .combi-control'), 'inline-size: 2.5rem; padding-inline: 0.25rem; text-align: center;');
+
+// ── V4 ──────────────────────────────────────────────────────────────────────
+echo "\nV4 the price cell in three lines\n";
+$check('[V4] the mode, then the amount as one group, then the figures', [substr_count($price, '<span class="quick-part is-group">'), substr_count($price, '<span class="quick-part">')], [1, 1]);
+$check('[V4] the lines stack, each the cell\'s width', $ruleOf($css, $scope . ' .quick-adjust:not(.is-locked)'), 'flex-direction: column; align-items: stretch; row-gap: 0.25rem;');
+$check('[V4] the group is joined, with no gap where a part does not apply', [$ruleOf($css, $scope . ' .quick-part.is-group'), $ruleOf($css, $scope . ' .quick-part.is-group > [hidden] + .form-control') !== ''], ['gap: 0;', true]);
+$check('[V4] the boxes take the rest of their line', $ruleOf($css, $scope . ' .quick-adjust .quick-value'), 'inline-size: 5.5rem; min-inline-size: 4rem; flex: 1 1 5.5rem;');
+
+// ── V5 ──────────────────────────────────────────────────────────────────────
+echo "\nV5 the row's buttons\n";
+$check('[V5] Edit and Delete are icons, named and tipped with the variant', str_contains($grid, "aria-label=\"<?php echo \$this->escape(\$editName); ?>\" title=\"<?php echo \$this->escape(\$editName); ?>\"") && str_contains($grid, "aria-label=\"<?php echo \$this->escape(\$deleteName); ?>\" title=\"<?php echo \$this->escape(\$deleteName); ?>\"") && !str_contains($grid, "<span class=\"icon-edit\" aria-hidden=\"true\"></span> <?php echo Text::_('JACTION_EDIT'); ?>"), true);
+$check('[V5] one group with a gap that never stacks', $ruleOf($css, $scope . ' .combi-row-actions'), 'display: inline-flex; flex-wrap: nowrap; gap: 0.25rem;');
+$check('[V5] the label opens the row\'s Edit window, one window trigger a row kept', str_contains($variant, '<button type="button" class="variant-label variant-open" data-open-edit>') && !str_contains($variant, 'data-studio-open') && str_contains($grid, "'badge' => false, 'open' => true]"), true);
 
 echo "\nvariants table: {$pass} passed, {$fail} failed\n";
 

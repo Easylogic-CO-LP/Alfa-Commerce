@@ -386,6 +386,8 @@ $quickStockLayout = new \Joomla\CMS\Layout\FileLayout('combinations.quickstock',
 // (the SKU box also in the variant's Edit window).
 $variantLayout = new \Joomla\CMS\Layout\FileLayout('combinations.variant', null, ['component' => 'com_alfa', 'client' => 1]);
 $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['component' => 'com_alfa', 'client' => 1]);
+// A variant's Edit window (the Studio), opened by its row's Edit button and by its label.
+$studioSrc = fn (int $combinationId): string => Route::_('index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component&id=' . (int) $this->item->id . '&combination_id=' . $combinationId, false);
 ?>
 
 <div class="row">
@@ -493,7 +495,18 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                                 <thead>
                                 <tr>
                                     <th class="w-1"></th>
-                                    <th class="w-1"><input type="checkbox" class="form-check-input" id="combi-select-all" aria-label="<?php echo $this->escape(Text::_('JGLOBAL_CHECK_ALL')); ?>" data-select-all></th>
+                                    <th class="combi-control"><input type="checkbox" class="form-check-input" id="combi-select-all" aria-label="<?php echo $this->escape(Text::_('JGLOBAL_CHECK_ALL')); ?>" data-select-all></th>
+                                    <?php // The two controls of a row, beside its selection as in Joomla's lists: an icon over each, its
+                                          // word for a screen reader and in its tip. The house marks the variant the product page
+                                          // opens with, as Joomla's Menus mark the page the site opens with. ?>
+                                    <th class="combi-control" title="<?php echo $this->escape(Text::_('COM_ALFA_COMBI_DEFAULT_HEADING')); ?>">
+                                        <span class="icon-home" aria-hidden="true"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_COMBI_DEFAULT_HEADING'); ?></span>
+                                    </th>
+                                    <th class="combi-control" title="<?php echo $this->escape(Text::_('JSTATUS')); ?>">
+                                        <span class="icon-publish" aria-hidden="true"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('JSTATUS'); ?></span>
+                                    </th>
                                     <th class="variant-image-cell"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_IMAGE'); ?></th>
                                     <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_VARIANT'); ?></th>
                                     <th>
@@ -502,15 +515,19 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                                               title="<?php echo $this->escape(Text::_('COM_ALFA_COMBINATION_NAME_TIP')); ?>"></span>
                                     </th>
                                     <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_SKU'); ?></th>
-                                    <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?></th>
+                                    <th>
+                                        <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK'); ?>
+                                        <?php // Said once for the column: each variant's card opens its stock, where it is changed. ?>
+                                        <span class="icon-lock quick-info" aria-hidden="true"
+                                              title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC')); ?>"></span>
+                                        <span class="visually-hidden"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_STOCK_LOCKED_DESC'); ?></span>
+                                    </th>
                                     <th>
                                         <?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_ADJUST'); ?>
                                         <span class="icon-info-circle quick-info" aria-hidden="true"
                                               title="<?php echo $this->escape(Text::_('COM_ALFA_ITEM_COMBINATIONS_QUICK_ANYCONTEXT_DESC')); ?>"></span>
                                     </th>
                                     <th><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_CUSTOMIZED'); ?></th>
-                                    <th class="text-center"><?php echo Text::_('COM_ALFA_ITEM_COMBINATIONS_DEFAULT'); ?></th>
-                                    <th class="text-center"><?php echo Text::_('JSTATUS'); ?></th>
                                     <th class="text-end"></th>
                                 </tr>
                                 </thead>
@@ -529,7 +546,25 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                                     ?>
                                     <tr data-combination-id="<?php echo $combinationId; ?>" data-values="<?php echo $this->escape($combination->signature); ?>" data-tuple="<?php echo implode('-', array_map('intval', (array) ($combination->value_ids ?? []))); ?>">
                                         <td class="text-center"><span class="sortable-handler" aria-hidden="true" title="<?php echo $this->escape(Text::_('COM_ALFA_DRAG_TO_REORDER')); ?>"><span class="icon-ellipsis-v"></span></span></td>
-                                        <td><input type="checkbox" class="form-check-input" id="combi-select-<?php echo $combinationId; ?>" aria-label="<?php echo $this->escape($combination->label); ?>" data-select-row></td>
+                                        <td class="combi-control"><input type="checkbox" class="form-check-input" id="combi-select-<?php echo $combinationId; ?>" aria-label="<?php echo $this->escape($combination->label); ?>" data-select-row></td>
+                                        <td class="combi-control">
+                                            <input type="radio" class="form-check-input" name="jform[combinations_default]"
+                                                   value="<?php echo $combinationId; ?>" <?php echo (int) $combination->default_on === 1 ? 'checked' : ''; ?>
+                                                   aria-label="<?php echo $this->escape(Text::sprintf('COM_ALFA_COMBI_DEFAULT_RADIO', $combination->label)); ?>">
+                                        </td>
+                                        <td class="combi-control">
+                                            <?php // Joomla's published button (a green check, a grey cross) over the state the row posts, so
+                                                  // it is never taken for the selection box beside it; combinations.js turns it. ?>
+                                            <?php $published = (int) $combination->state === 1; ?>
+                                            <input type="hidden" name="<?php echo $base; ?>[state]" value="<?php echo $published ? '1' : '0'; ?>" data-state-value>
+                                            <button type="button" class="tbody-icon" data-state-toggle aria-pressed="<?php echo $published ? 'true' : 'false'; ?>"
+                                                    title="<?php echo $this->escape(Text::_($published ? 'JLIB_HTML_UNPUBLISH_ITEM' : 'JLIB_HTML_PUBLISH_ITEM')); ?>"
+                                                    data-title-on="<?php echo $this->escape(Text::_('JLIB_HTML_UNPUBLISH_ITEM')); ?>"
+                                                    data-title-off="<?php echo $this->escape(Text::_('JLIB_HTML_PUBLISH_ITEM')); ?>">
+                                                <span class="<?php echo $published ? 'icon-publish' : 'icon-unpublish'; ?>" aria-hidden="true"></span>
+                                                <span class="visually-hidden"><?php echo $this->escape(Text::sprintf('COM_ALFA_COMBI_STATE_LABEL', $combination->label)); ?></span>
+                                            </button>
+                                        </td>
                                         <td class="variant-image-cell">
                                             <?php // The variant's first image, which opens its window on the Images tab, or a drop zone whose
                                                   // file the product's form posts with its Save, stored then as the variant's image. ?>
@@ -541,7 +576,8 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                                             ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                         </td>
                                         <td>
-                                            <?php echo $variantLayout->render(['combination' => $combination, 'badge' => false]); ?>
+                                            <?php // The label opens the variant's Edit window, as a Joomla list's title opens its edit. ?>
+                                            <?php echo $variantLayout->render(['combination' => $combination, 'badge' => false, 'open' => true]); ?>
                                         </td>
                                         <td><?php echo $nameControl($combination); ?></td>
                                         <td>
@@ -588,23 +624,22 @@ $skuLayout = new \Joomla\CMS\Layout\FileLayout('combinations.sku', null, ['compo
                                                 <span class="chip"><?php echo Text::_('COM_ALFA_COMBINATION_CHIP_INHERITS'); ?></span>
                                             <?php endif; ?>
                                         </td>
-                                        <td class="text-center">
-                                            <input type="radio" class="form-check-input" name="jform[combinations_default]"
-                                                   value="<?php echo $combinationId; ?>" <?php echo (int) $combination->default_on === 1 ? 'checked' : ''; ?>>
-                                        </td>
-                                        <td class="text-center">
-                                            <input type="checkbox" class="form-check-input" name="<?php echo $base; ?>[state]" value="1"
-                                                   <?php echo (int) $combination->state === 1 ? 'checked' : ''; ?>>
-                                        </td>
                                         <td class="text-end">
-                                            <button type="button" class="btn btn-sm btn-primary" data-studio-open
-                                                    data-src="<?php echo Route::_('index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component&id=' . (int) $this->item->id . '&combination_id=' . $combinationId, false); ?>"
-                                                    data-label="<?php echo $this->escape($combination->label); ?>">
-                                                <span class="icon-edit" aria-hidden="true"></span> <?php echo Text::_('JACTION_EDIT'); ?>
-                                            </button>
-                                            <button type="button" class="btn btn-sm btn-outline-danger" data-combination-remove aria-label="<?php echo Text::_('JACTION_DELETE'); ?>">
-                                                <span class="icon-trash" aria-hidden="true"></span>
-                                            </button>
+                                            <?php // Two icon buttons of one size, named with the variant, in one group that never stacks. ?>
+                                            <?php $editName = Text::sprintf('COM_ALFA_COMBI_EDIT_VARIANT', $combination->label); ?>
+                                            <?php $deleteName = Text::sprintf('COM_ALFA_COMBI_DELETE_VARIANT', $combination->label); ?>
+                                            <span class="combi-row-actions">
+                                                <button type="button" class="btn btn-sm btn-primary" data-studio-open
+                                                        data-src="<?php echo $studioSrc($combinationId); ?>"
+                                                        data-label="<?php echo $this->escape($combination->label); ?>"
+                                                        aria-label="<?php echo $this->escape($editName); ?>" title="<?php echo $this->escape($editName); ?>">
+                                                    <span class="icon-edit" aria-hidden="true"></span>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-danger" data-combination-remove
+                                                        aria-label="<?php echo $this->escape($deleteName); ?>" title="<?php echo $this->escape($deleteName); ?>">
+                                                    <span class="icon-trash" aria-hidden="true"></span>
+                                                </button>
+                                            </span>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

@@ -106,19 +106,18 @@ $quickDiscounts = !empty(($priceCoef['sets'][$quickRules] ?? $priceCoef)['discou
     <!-- Quick edit of the single any-context row: a full price
          OR a +/-/% adjust on the item price. The op-cycle and
          the net/final target show only in adjust mode. All three
-         are the same cycle-button chrome. Three parts that each
-         stay whole: the mode, the amount (operation, value, target)
-         and the figures (final, after discounts). They sit on one
-         line where the column has the room, and the parts go under
-         one another where it has not (combinations.css), so the
-         table fits its panel without a control left out. -->
+         are the same cycle-button chrome. Three lines, each the
+         cell's width (combinations.css): the mode; the amount as
+         one group (operation, value, target, only what applies to
+         the mode); the figures (final, after discounts). The tab
+         order follows them. -->
     <span class="quick-adjust" data-quick-sale-type="<?php echo $esc($quickSaleType); ?>" data-quick-sale-value="<?php echo $esc($quickSaleValue); ?>"
           data-quick-rules="<?php echo $esc($quickRules); ?>">
         <?php echo CycleButton::values($base . '[quick][mode]', $quickMode, [
             'adjust' => Text::_('COM_ALFA_PRICES_MODE_ADJUST'),
             'price' => Text::_('COM_ALFA_PRICES_MODE_PRICE'),
         ], 'data-quick-mode'); ?>
-        <span class="quick-part">
+        <span class="quick-part is-group">
             <span class="adjust-only"<?php echo $quickMode === 'price' ? ' hidden' : ''; ?>>
                 <?php echo CycleButton::operation($base . '[quick][operation]', $quickOperation); ?>
             </span>
