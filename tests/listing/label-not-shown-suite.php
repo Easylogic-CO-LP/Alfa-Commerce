@@ -18,9 +18,9 @@
  *   [LN4] ★ the REST API states, as before, the labels the storefront shows in the context, and none Not shown
  *         automatically there.
  *   [LN5] ★ the words: Not shown automatically, the item fields' own name for it; the card and the page positions' help
- *         says where the label sits, that it is drawn nowhere by itself, the property an override reads and a one line
- *         example, with no text code and no other extension named; a discount's badge positions say the same of its
- *         badge, through the product's price.
+ *         says where the label sits, that it is drawn nowhere by itself and the property an override reads, in general
+ *         words, with no example, no text code and no other extension named; a discount's badge positions say the same
+ *         of its badge, through the product's price.
  *
  * Joomla is not booted and no database is read: the shop's labels, the product's ticks and the New label's look are
  * given to Labels' own memo of the request, a label's name in the shop's one language comes from a stand-in of
@@ -284,28 +284,28 @@ namespace {
     $words = (array) parse_ini_string($read('administrator/languages/en-GB/com_alfa.ini'), false, INI_SCANNER_RAW);
     $check('[LN5] ★ the choice is Not shown automatically, the item fields\' own name for it', [$words['COM_ALFA_LABEL_SLOT_NONE'] ?? null, $words['COM_ALFA_ITEMFIELD_PLACEMENT_MANUAL'] ?? null], ['Not shown automatically', 'Not shown automatically']);
     // What a position's help must hold: where the label sits, the choice, that it is drawn nowhere by itself, the
-    // property an override reads with the label's name, colours and class, and the example's call.
+    // property an override reads with the label's name, colours and class, and how a label says it is drawn.
     $holds = static function (string $key, array $parts) use ($words): array {
         $text = (string) ($words[$key] ?? '');
 
         return array_values(array_filter($parts, static fn (string $part): bool => !str_contains($text, $part)));
     };
-    $check('[LN5] ★ the card position\'s help: where it sits, drawn nowhere by itself, $this->item->labels and the module\'s $item->labels, an example', $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
+    $check('[LN5] ★ the card position\'s help: where it sits, drawn nowhere by itself, $this->item->labels and the module\'s $item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
         'Where the label sits on the product\'s card', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels', '$item->labels',
-        'Alfa Catalog module', 'its name, colours (bg, color) and class', 'For example', '->shownOn(true)',
+        'Alfa Catalog module', 'its name, colours (bg, color) and class', 'shownOn(true)',
     ]), []);
-    $check('[LN5] ★ the page position\'s help: where it sits, drawn nowhere by itself, $this->item->labels, an example', $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
+    $check('[LN5] ★ the page position\'s help: where it sits, drawn nowhere by itself, $this->item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
         'Where the label sits on the product\'s own page', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels',
-        'its name, colours (bg, color) and class', 'For example', '->shownOn(false)',
+        'its name, colours (bg, color) and class', 'shownOn(false)',
     ]), []);
     $check('[LN5] ★ a discount\'s badge positions say Not shown automatically and where an override finds its badge', [
-        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()', 'For example']),
-        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()', 'For example']),
+        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
+        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
     ], [[], []]);
     $helps = array_map(static fn (string $key): string => (string) ($words[$key] ?? ''), [
         'COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', 'COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT',
     ]);
-    $check('[LN5] ★ no text code, no other extension named, no long dash', array_values(array_filter($helps, static fn (string $text): bool => preg_match('/\{a[a-z]+|\bpro\b|premium|enterprise|\x{2014}|--/iu', $text) === 1)), []);
+    $check('[LN5] ★ no example, no text code, no other extension named, no long dash', array_values(array_filter($helps, static fn (string $text): bool => preg_match('/for example|e\.g\.|foreach|\{a[a-z]+|\bpro\b|premium|enterprise|\x{2014}|--/iu', $text) === 1)), []);
 
     echo "\nlabel not shown: {$pass} passed, {$fail} failed\n";
     exit($fail > 0 ? 1 : 0);
