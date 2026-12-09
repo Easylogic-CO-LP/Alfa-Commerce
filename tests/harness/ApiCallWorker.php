@@ -15,7 +15,8 @@
  * the base is then /api, as a web server derives it from the script's folder. configuration.php is never touched.
  *
  * The request arrives in the environment: ALFA_API_CALL_METHOD, ALFA_API_CALL_PATH, ALFA_API_CALL_BODY,
- * ALFA_API_CALL_TOKEN (never printed), and ALFA_API_CALL_MAIL_OFF (1 when the suite switched mail off).
+ * ALFA_API_CALL_TOKEN (never printed), and ALFA_API_CALL_MAIL_OFF (1 when the suite switched mail off). The copies of
+ * shop tables the suite holds (ProcessSeam) arrive there too, and the request holds them as well.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -87,5 +88,11 @@ require_once JPATH_BASE . '/includes/framework.php';
 if (getenv('ALFA_API_CALL_MAIL_OFF') === '1') {
     \Joomla\CMS\Factory::getContainer()->get('config')->set('mailonline', false);
 }
+
+// The suite's copies of shop tables (tests/harness/ProcessSeam.php: the run's own methods and order statuses, a stub
+// plugin row), held on this request's connection too, before the application is built: the request reads what the
+// suite reads, as the suite's other processes do. Nothing when the suite holds none.
+require_once __DIR__ . '/ProcessSeam.php';
+ProcessSeam::adopt(\Joomla\CMS\Factory::getContainer()->get('DatabaseDriver'));
 
 require $root . '/api/includes/app.php';
