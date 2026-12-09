@@ -40,8 +40,9 @@
  * its own that order names (harness/OwnProduct.php, no stock), and is removed
  * on every exit path, including the order's inventory operations. Its payment
  * method is of its own (harness/OwnMethods.php): a Standard method that maps no
- * order status to a completed or a refunded payment, in this process's copies
- * of the method tables, which no shop row of is changed. [X1] counts every
+ * order status to a completed or a refunded payment; so is the quiet status its
+ * order is placed in (harness/OwnStatuses.php); both in this process's copies,
+ * which no shop row of is changed. [X1] counts every
  * table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * Run against a real install, as the site user:
@@ -204,13 +205,10 @@ $shopItemId   = (int) $db->setQuery(
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
 $itemId       = 0;
-$quietStatus  = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-)->loadResult();
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies of
+// the status tables, never the shop's.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+$quietStatus = OwnStatuses::make($db, 'ledger-verdict-dedup quiet');
 
 // The run's own 'standard' method that maps NO order status to a completed or a refunded payment, in this process's
 // copies of the method tables (OwnMethods), before the first fixture: the unchanged ledger flips an original on the
@@ -1455,7 +1453,7 @@ $teardown();
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no shop row changed: the run\'s method was this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[X1] no shop row changed: the run\'s method and status were this process\'s copies alone', ProcessSeam::untouched(), []);
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X1] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
