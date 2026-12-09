@@ -86,7 +86,7 @@ final class OwnMethods
         // The name tables are listed before any copy exists: a listing never shows a copy.
         foreach (['payment', 'shipment'] as $kind) {
             $tables[] = 'alfa_' . $kind . 's';
-            $names[$kind] = self::nameTables($db, 'alfa_' . $kind . 's');
+            $names[$kind] = ProcessSeam::languageTables($db, 'alfa_' . $kind . 's');
             array_push($tables, ...array_keys($names[$kind]));
 
             foreach (array_keys(self::PIVOTS[$kind]) as $pivot) {
@@ -181,33 +181,5 @@ final class OwnMethods
         }
 
         return $id;
-    }
-
-    /**
-     * The per-language name tables of a method table, with their columns.
-     *
-     * @return array<string, string[]> Table (without the prefix) => its columns.
-     *
-     * @since  1.14.0
-     */
-    private static function nameTables(DatabaseInterface $db, string $base): array
-    {
-        $prefix = $db->getPrefix();
-        $tables = [];
-        $like = str_replace('_', '\\_', $prefix . $base . '_') . '%';
-
-        foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote($like))->loadColumn() ?: [] as $table) {
-            $name = substr((string) $table, \strlen($prefix));
-
-            if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
-                $tables[$name] = array_column($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName((string) $table))->loadAssocList() ?: [], 'Field');
-            }
-        }
-
-        if ($tables === []) {
-            throw new \RuntimeException('no name table of ' . $base . ' was found');
-        }
-
-        return $tables;
     }
 }
