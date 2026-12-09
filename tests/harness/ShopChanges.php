@@ -9,24 +9,28 @@
  * depend on who else was working; taking any change as somebody else's would let the run's own leak hide.
  *
  * WHAT IT DOES. start() reads each named table on a connection of its own (the real tables, never a copy of
- * ProcessSeam's): per row its id and a checksum of the columns named, or of every column. changes() reads them again
- * and judges every row that was added, removed or changed. A change is ANOTHER PERSON'S, printed as an ENV line that
- * names the product, the user and the time and never counted as a failure, only when all of these hold:
+ * ProcessSeam's): per row its id and a checksum of the columns named, or of every column. failures() reads them again
+ * and judges every row that was added, removed or changed, by the kind of change:
  *
- *   - no row of it names a record of the run (a product, variant, location, order or user the run made, as
- *     FixtureIds and OwnProduct recorded them; a task names the record it is about by its subject_type and
- *     subject_id);
- *   - it carries the name of the user who made it (created_by or modified_by, or checked_out for one who opened it
- *     to edit), dated inside the run's window (created, modified, checked_out_time);
- *   - every such user is a real user, one that existed before the run, and none is a user the run acted as
- *     (actedAs(), the identity the application holds, or a user the run made);
- *   - no row of it was removed (a removed row carries no name).
+ *   - A CHANGED ROW is the run's when it names the run, by the one rule ProcessSeam::untouched() counts a change by
+ *     (ProcessSeam::attribution()): an id of the run's range, a record of the run (a product, variant, location, order
+ *     or user the run made, as FixtureIds and OwnProduct recorded them; a task by the record it is about, its
+ *     subject_type and subject_id), or a user the run acted as (actedAs(), or the identity the application holds)
+ *     named as its author. Any other changed row is another writer's: the shop's own work, which names no one, or a
+ *     person, named when the row carries one dated inside the run's window.
+ *   - AN ADDED ROW is the run's unless a person explains it: it is another writer's only when it, or a row beside it,
+ *     carries the name of a real user who existed before the run and is not one the run acted as (created_by or
+ *     modified_by, or checked_out for one who opened it to edit), dated inside the run's window (created, modified,
+ *     checked_out_time). A row added by user 0 (the command line), by a user the run acted as or made, or on a record
+ *     of the run is the run's.
+ *   - A REMOVED ROW is always the run's. The run's own processes write the tables read here directly, with no copy
+ *     between, so a row gone may be the run's, and a row gone carries no name.
  *
- * Rows of one product (by item_id, or the product's own row) are judged together: a stock row carries no name, the
- * movement beside it does. Anything else stays a failure the suite counts: a change with no user's name, a change by
- * user 0 (the command line), a change by a user the run acted as, a change on the run's own records. A run that acts
- * only as users of its own (OwnShop) therefore never has a real user's change taken for its own, and its own leak
- * never passes for a person's.
+ * Rows of one product (by item_id, or the product's own row) are judged together, and the product counts when any of
+ * its rows does: a stock row carries no name, the movement beside it does, and a person's edit cannot hide the run's
+ * own movement on the same product. What counts is a failure the suite counts, with why; another writer's change is
+ * printed as an ENV line that names the product, and the user and the time when a person is named, and is not counted.
+ * A run that acts only as users of its own (OwnShop) therefore never has a real user's change taken for its own.
  *
  * WHO CALLS IT. A suite, once its fixtures' tables are known and before its first fixture:
  *
@@ -49,6 +53,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/FixtureIds.php';
+require_once __DIR__ . '/ProcessSeam.php';
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
@@ -139,7 +144,7 @@ final class ShopChanges
     }
 
     /**
-     * Say that the run acts as this user: a change that names the user is never taken for another person's.
+     * Say that the run acts as this user: a change that names the user is never taken for another writer's.
      */
     public static function actedAs(int $userId): void
     {
@@ -149,8 +154,8 @@ final class ShopChanges
     }
 
     /**
-     * The changes that count against the run, one line each; every change another person made is printed here as an ENV
-     * line, once, and left out.
+     * The changes that count against the run, one line each, with why; every change another writer made is printed here
+     * as an ENV line, once, and left out.
      *
      * @return list<string>
      */
@@ -168,7 +173,7 @@ final class ShopChanges
     }
 
     /**
-     * The changes another person made, one line each (after failures() has judged them).
+     * The changes another writer made, one line each (after failures() has judged them).
      *
      * @return list<string>
      */
@@ -213,17 +218,17 @@ final class ShopChanges
             $verdict = ['failures' => [], 'environment' => []];
 
             foreach ($groups as $name => $rows) {
-                $person = $this->person($rows);
+                [$counted, $why, $person] = $this->verdict($rows);
                 $what = implode(', ', array_map(static fn (array $r): string => $r[0] . ' ' . $r[1] . ' ' . $r[2], $rows));
 
-                if ($person === null) {
-                    $verdict['failures'][] = $name . ': ' . $what;
+                if ($counted) {
+                    $verdict['failures'][] = $name . ': ' . $what . ' (' . $why . ')';
 
                     continue;
                 }
 
-                $verdict['environment'][] = $name . $this->productName($db, $name) . ' was changed by ' . self::userName($db, $person[0])
-                    . ' at ' . $person[1] . ' UTC while the run ran, not by the run: ' . $what;
+                $verdict['environment'][] = $name . $this->productName($db, $name) . ' was changed while the run ran by '
+                    . ($person === null ? 'another writer' : self::userName($db, $person[0]) . ' at ' . $person[1] . ' UTC') . ', not by the run: ' . $what;
             }
 
             return $verdict;
@@ -233,31 +238,52 @@ final class ShopChanges
     }
 
     /**
-     * The user and the time of a group's change when another person made it, null when the run may have.
+     * Whether a group's change counts against the run, why, and the person named on it (the latest, when one is). A
+     * group counts when any of its rows does:
+     *
+     *   - a removed row: the run's own processes write the real tables directly, so a row gone may be the run's;
+     *   - a changed row that names the run (ProcessSeam::attribution(), the one rule of it);
+     *   - an added row whose author the run may be (authorOf() false), or an added row in a group where no row names a
+     *     person.
+     *
+     * Every other group is another writer's: the person named on it when one is, null when none is.
      *
      * @param list<array{0: string, 1: int|string, 2: string, 3: array<string, mixed>|null}> $rows
      *
-     * @return array{0: int, 1: string}|null
+     * @return array{0: bool, 1: string, 2: array{0: int, 1: string}|null}
      */
-    private function person(array $rows): ?array
+    private function verdict(array $rows): array
     {
-        $found = null;
+        $person = null;
+        $added = false;
 
-        foreach ($rows as [, , $kind, $row]) {
+        foreach ($rows as [$table, $id, $kind, $row]) {
             if ($kind === 'removed' || $row === null) {
-                return null;
+                return [true, $table . ' ' . $id . ' is gone, and a process of the run writes this table itself', null];
             }
 
             $author = self::authorOf(row: $row, since: $this->since, known: $this->known);
 
-            if ($author === false) {
-                return null;
+            if ($kind === 'changed') {
+                $named = ProcessSeam::attribution($row);
+
+                if ($named !== null) {
+                    return [true, $table . ' ' . $id . ': ' . $named, null];
+                }
+            } elseif ($author === false) {
+                return [true, $table . ' ' . $id . ' was added by the command line, a user the run acted as or made, or on a record of the run', null];
+            } else {
+                $added = true;
             }
 
-            $found = $author === null || ($found !== null && $found[1] >= $author[1]) ? $found : $author;
+            $person = !\is_array($author) || ($person !== null && $person[1] >= $author[1]) ? $person : $author;
         }
 
-        return $found;
+        if ($added && $person === null) {
+            return [true, 'a row was added that names no one', null];
+        }
+
+        return [false, '', $person];
     }
 
     /**
