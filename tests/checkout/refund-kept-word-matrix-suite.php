@@ -82,7 +82,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\RefundMark;
-use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
@@ -298,18 +297,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
              UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
         )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-        // The payments of these orders, read before their rows go (their notifications are keyed by payment id).
-        $payKeys = $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [];
-        // The disputes that booked the run's chargebacks, should one outlive its isolated arm: their notices and their
-        // outgoing rows, then the records, before the payment rows they name (the work they queued goes with the
-        // orders' own, below).
-        $disputeIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
-
-        foreach ($disputeIds as $disputeId) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(DisputeLedger::NOTICE_PREFIX . $disputeId))->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
+        // The disputes that booked the run's chargebacks, should one outlive its isolated arm, before the payment rows
+        // they name (the work they queued, what they owe the shop's receivers and the notices they raised are this
+        // process's copies, ProcessSeam).
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
         foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {
@@ -318,16 +308,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-        $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE 'payments.refund.unreconciled.%' AND dedup_key IN ('" . implode("','", array_map(static fn ($id): string => 'payments.refund.unreconciled.' . (int) $id, $payKeys ?: [0])) . "')")->execute());
-
-        foreach ($payKeys ?: [] as $payKey) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
-        }
-        // The work the run's committed changes owed after their commit (singles, notices, the disputes' e-mail and
-        // event work), with the orders.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
 
         if ($addresses !== []) {

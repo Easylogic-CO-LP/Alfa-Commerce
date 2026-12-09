@@ -57,8 +57,9 @@
  *     of this run's range. The run never writes a real table it holds a copy
  *     of, but the shop, the people working on it and a process of the run
  *     that did not adopt the copies do. A table the shop writes on its own
- *     (BackgroundTables: its queue, its bells, its index) is judged by this
- *     run's id range alone. In any other, a change is printed as an ENV line
+ *     (BackgroundTables: its queue, its bells, its index) and a table the seam
+ *     holds empty (the runner's, above) are judged by this run's id range
+ *     alone. In any other, a change is printed as an ENV line
  *     and not counted (as the runner reads ENV) when its row names another
  *     person who made it while the run ran (ShopChanges::authorOf(), the same
  *     rule as every census of changes), or when the row only moved in its
@@ -68,22 +69,37 @@
  *     no author dated inside the run (the command line, a user the run acted
  *     as), and every row of this run's range.
  *
- * The queue (alfa_tasks) is always held with the first copy, whatever the
- * suite names, and it starts empty. A job the run writes (an order's e-mail
- * or stock single, a delayed run of the shop's checks) names rows that exist
- * only in this process's copies, and the shop's runner, a cron or a visitor
- * would take it from the real queue and read the real tables, where they are
- * not. The other way round, a tick in the run's processes (the one the API
- * runs after each answer, a tool's step) would take a job of the shop's from
- * a copy that held it, run it against the run's copies and mark it done only
- * there, so the shop would run it again. In the empty copy only this process
- * sees the run's jobs, and runs them itself, and never sees one of the shop's;
- * they go with the connection, so a suite neither removes them nor withdraws
- * them, and its "nothing of the run is left in the queue" reads the real table
- * on a connection of its own, where none may be. A process the suite starts
- * holds an empty queue of its own the same way (adopt()): what it queues its
- * parent never reads, so a child that must say what it queued says it in its
- * answer.
+ * The runner's tables are always held with the first copy, whatever the
+ * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
+ * stock obligations, alfa_inventory_effect_outbox, and the deliveries to the
+ * shop's receivers, alfa_outbound_deliveries) and the bells its jobs and
+ * checks raise (alfa_notifications) start empty. A job, an obligation or a
+ * delivery the run writes (an order's e-mail or stock single, the stock an
+ * order's change owes, the word a receiver is owed of it, a delayed run of the
+ * shop's checks) names rows that exist only in this process's copies, and the
+ * shop's runner, a cron or a visitor would take it from the real tables (its
+ * owe() reads the obligations and the deliveries owed there) and apply it to,
+ * or send it about, rows that are not the shop's: a delivery would reach the
+ * shop's real receivers.
+ * The other way round, a tick in the run's processes would take a job of the
+ * shop's from a copy that held it, run it against the run's copies and mark it
+ * done only there, so the shop would run it again; and a bell the run's work
+ * raises, updates or withdraws (the staff notice of failed work, which counts
+ * the run's queue) would be the shop's bell rewritten with the run's figures.
+ * Its slots and gates (alfa_task_slots) and the rows it keeps of its own
+ * (alfa_meta: its last tick, a pause, its web-cron key, the stamps and stored
+ * results of its checks) are held whole, and the gates in the copy are shut: no
+ * request of the run opens one, so none ticks the runner beside its answer, a
+ * tick that would heal the shop's own work from the real tables. A suite runs
+ * its own work itself, by its batch or by its job. In the copies only this
+ * process sees what the run queues, owes, raises and keeps, and never the
+ * shop's queue, obligations, deliveries or bells; they go with the
+ * connection, so a suite neither removes nor withdraws them, and its "nothing
+ * of the run is left" reads the real tables on a connection of its own, where
+ * none may be. A process the suite starts
+ * holds the runner's tables of its own the same way (adopt()): what it writes
+ * there its parent never reads, so it says it in its answer (runnerWrites()),
+ * and a suite whose next process must begin from it holds it with carry().
  *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
@@ -98,7 +114,7 @@
  *   ProcessSeam::engage($db, 'assets', 'usergroups');
  *
  * then writes through it, never with its own statement: update(), insert(),
- * link(), delete(), column() and group(). It asserts ProcessSeam::untouched() is
+ * link(), delete(), column(), group() and carry(). It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table. A child
  * bootstrap calls ProcessSeam::adopt($db) right after its container exists.
  *
@@ -115,6 +131,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/BackgroundTables.php';
 require_once __DIR__ . '/ShopChanges.php';
 
+use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -132,8 +149,14 @@ final class ProcessSeam
     /** The environment variable a child reads the seam from. */
     public const ENV = 'ALFA_TEST_SEAM';
 
-    /** The queue, held empty with the first copy (see the header). */
-    public const QUEUE = 'alfa_tasks';
+    /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, its bells (see the header). */
+    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_notifications'];
+
+    /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
+    public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /** The runner's slots, among them its gates. */
+    private const SLOTS = 'alfa_task_slots';
 
     /** How many ids of a run's range are kept for groups; rows a copy numbers itself start above them. */
     private const GROUP_IDS = 5000;
@@ -164,6 +187,12 @@ final class ProcessSeam
 
     /** @var array{0: string, 1: array<int, true>}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
     private static ?array $window = null;
+
+    /** @var array<string, array<string, string>> Per copy of the runner's tables, each row's digest once the copies were complete. */
+    private static array $runnerStart = [];
+
+    /** @var array<string, list<string>> Per copy, the columns its table computes itself (GENERATED), never written. */
+    private static array $generated = [];
 
     /** @var array<string, string> Per table copied that numbers its rows itself: its AUTO_INCREMENT column (id, extension_id). */
     private static array $serials = [];
@@ -228,8 +257,9 @@ final class ProcessSeam
         }
 
         self::assertConnection();
+        $first = !isset(self::$tables[self::RUNNER_EMPTY[0]]);
 
-        foreach ([self::QUEUE, ...$tables] as $table) {
+        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables] as $table) {
             $table = self::name($table);
 
             if (isset(self::$tables[$table])) {
@@ -240,6 +270,10 @@ final class ProcessSeam
             self::copy($table);
             self::$tables[$table] = true;
             self::$writes[] = ['engage', $table];
+        }
+
+        if ($first) {
+            self::markRunnerStart();
         }
 
         self::release();
@@ -307,6 +341,7 @@ final class ProcessSeam
             self::refresh($table);
         }
 
+        self::markRunnerStart();
         self::$writes = $spec['writes'];
         self::export();
     }
@@ -362,6 +397,8 @@ final class ProcessSeam
             if ($rebuild) {
                 self::rebuildGroups();
             }
+
+            self::markRunnerStart();
 
             if ($held !== null && (string) $held !== '') {
                 $db->setQuery($held);
@@ -566,8 +603,8 @@ final class ProcessSeam
         $prefix = self::real()->getPrefix();
 
         foreach (self::$snapshots as $table => [$keys, $rows]) {
-            if (!BackgroundTables::owns(table: $table, prefix: $prefix)) {
-                $read = self::realRows($table, $keys);
+            if (!self::rangeOnly($table, $prefix)) {
+                $read = self::rowsOn(self::real(), $table, $keys);
                 $changed = [];
                 $gone = [];
 
@@ -619,6 +656,108 @@ final class ProcessSeam
         self::release();
 
         return $differences;
+    }
+
+    /**
+     * What this process wrote to the runner's tables (the header): every row of its queue, the work it owes, its bells,
+     * its slots and its own rows that is new, changed or gone since its copies were complete (with its parent's writes, in a process the
+     * suite started). A process the suite started answers it, as its parent never reads its copies.
+     *
+     * @return array<string, array<string, array<string, mixed>|null>> Table => the row's key => the row, or null for a
+     *                                                                  row gone; none when this process holds no copy.
+     *
+     * @since  2.3.0
+     */
+    public static function runnerWrites(): array
+    {
+        $writes = [];
+
+        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE] as $table) {
+            if (!isset(self::$tables[$table])) {
+                continue;
+            }
+
+            self::assertConnection();
+            $began = self::$runnerStart[$table] ?? [];
+            $now = self::rowsOn(self::$db, $table, self::keys($table));
+            $writes[$table] = array_filter(
+                $now,
+                static fn (array $row, int|string $key): bool => ($began[(string) $key] ?? null) !== md5(serialize($row)),
+                ARRAY_FILTER_USE_BOTH,
+            ) + array_fill_keys(array_map('strval', array_keys(array_diff_key($began, $now))), null);
+        }
+
+        return $writes;
+    }
+
+    /**
+     * Hold in this process's copy of one of the runner's tables the rows a process the suite started reported writing
+     * there (runnerWrites(), in its answer), so the processes started after it begin from them, as they would from the
+     * shop's tables: a row the copy holds is changed to the reported one, a row it does not hold is added, a row
+     * reported gone is removed. Handed down like the suite's own writes.
+     *
+     * @param array  $written What the process reported: table => the row's key => the row.
+     * @param string $table   One of the runner's tables (RUNNER_EMPTY, RUNNER_WHOLE), engaged with the first copy.
+     * @param array  $keys    The rows to hold, by their keys as reported ('12', or a name); every reported row when empty.
+     *
+     * @return int The rows held.
+     *
+     * @since  2.3.0
+     */
+    public static function carry(array $written, string $table, array $keys = []): int
+    {
+        $table = self::name($table);
+
+        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE], true)) {
+            throw new \LogicException('only what a process wrote to the runner\'s tables is carried: ' . $table);
+        }
+
+        self::requireCopy($table);
+        $db = self::$db;
+        $columns = self::keys($table);
+        $wanted = array_map('strval', $keys);
+        $held = 0;
+
+        foreach ((array) ($written[$table] ?? []) as $key => $row) {
+            if ($wanted !== [] && !\in_array((string) $key, $wanted, true)) {
+                continue;
+            }
+
+            $parts = explode('/', (string) $key);
+
+            if (\count($parts) !== \count($columns)) {
+                throw new \InvalidArgumentException('the reported key ' . $key . ' of ' . $table . ' is not one of its rows');
+            }
+
+            $where = array_combine($columns, $parts);
+
+            if ($row === null) {
+                self::removeRows($table, $where);
+                self::$writes[] = ['delete', $table, $where];
+                self::export();
+                $held++;
+
+                continue;
+            }
+
+            $row = array_diff_key((array) $row, array_flip(self::$generated[$table] ?? []));
+            $present = (int) $db->setQuery(
+                'SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $table) . ' AS t, ' . self::marker() . ' AS m' . self::conditions($db, $where, 't.'),
+            )->loadResult() > 0;
+            $set = array_diff_key($row, $where);
+
+            if (!$present) {
+                self::insertRow($table, $row);
+                self::$writes[] = ['insert', $table, $row];
+                self::export();
+            } elseif ($set !== []) {
+                self::write($table, $set, $where, true);
+            }
+
+            $held++;
+        }
+
+        return $held;
     }
 
     /**
@@ -899,8 +1038,8 @@ final class ProcessSeam
     }
 
     /**
-     * Copy one table under its own name, for this connection. The queue's copy holds none of the shop's rows (the
-     * header).
+     * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes and its
+     * bells holds none of the shop's rows, and the runner's gates are shut in the copy of its slots (the header).
      *
      * @since  1.14.0
      */
@@ -912,9 +1051,13 @@ final class ProcessSeam
         $columns = [];
         $serial = '';
 
+        self::$generated[$table] = [];
+
         foreach ($db->setQuery('SHOW COLUMNS FROM ' . $base)->loadAssocList() as $column) {
             if (stripos((string) $column['Extra'], 'GENERATED') === false) {
                 $columns[] = $db->quoteName($column['Field']);
+            } else {
+                self::$generated[$table][] = (string) $column['Field'];
             }
 
             if (stripos((string) $column['Extra'], 'auto_increment') !== false) {
@@ -925,7 +1068,7 @@ final class ProcessSeam
         $list = implode(', ', $columns);
         $db->setQuery('CREATE TEMPORARY TABLE ' . $stage . ' LIKE ' . $base)->execute();
 
-        if ($table !== self::QUEUE) {
+        if (!\in_array($table, self::RUNNER_EMPTY, true)) {
             $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $base)->execute();
         }
 
@@ -950,12 +1093,21 @@ final class ProcessSeam
             self::$serials[$table] = $serial;
         }
 
+        // The runner's gates, shut in the copy: no request of the run opens one, so none ticks the runner after its
+        // answer (the header).
+        if ($table === self::SLOTS) {
+            $db->setQuery(
+                'UPDATE ' . $base . " SET lease_until = '9999-12-31 23:59:59.999' WHERE name IN ("
+                . implode(', ', array_map([$db, 'quote'], [Runner::GATE_PAGE, Runner::GATE_ENDPOINT, Runner::GATE_API])) . ')',
+            )->execute();
+        }
+
         if ($snapshot) {
             self::$window ??= ShopChanges::window(self::real());
             $keys = self::keys($table);
-            // A table the shop writes on its own is judged by this run's id range only (untouched()): its rows are not read.
-            self::$snapshots[$table] = [$keys, BackgroundTables::owns(table: $table, prefix: self::real()->getPrefix())
-                ? [] : array_map(self::fingerprint(...), self::realRows($table, $keys))];
+            // A table judged by this run's id range only (untouched()): its rows are not read.
+            self::$snapshots[$table] = [$keys, self::rangeOnly($table, self::real()->getPrefix())
+                ? [] : array_map(self::fingerprint(...), self::rowsOn(self::real(), $table, $keys))];
         }
     }
 
@@ -975,18 +1127,44 @@ final class ProcessSeam
     }
 
     /**
-     * Every real row of a table, read on the seam's own connection, by its key ('12', or '3/7' for a key of two columns).
+     * Whether untouched() judges a table by this run's id range alone: one the shop writes on its own
+     * (BackgroundTables), or one the seam holds empty, whose real rows the run never reads.
+     *
+     * @since  2.3.0
+     */
+    private static function rangeOnly(string $table, string $prefix): bool
+    {
+        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, self::RUNNER_EMPTY, true);
+    }
+
+    /**
+     * Each row of the runner's tables as this process's copies hold them now, so runnerWrites() says only what it
+     * writes after: called once its copies are complete (the first engage(), the end of adopt(), a reconnection).
+     *
+     * @since  2.3.0
+     */
+    private static function markRunnerStart(): void
+    {
+        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE] as $table) {
+            if (isset(self::$tables[$table])) {
+                self::$runnerStart[$table] = array_map(static fn (array $row): string => md5(serialize($row)), self::rowsOn(self::$db, $table, self::keys($table)));
+            }
+        }
+    }
+
+    /**
+     * Every row of a table on a connection, by its key ('12', or '3/7' for a key of two columns): the real rows on the
+     * seam's own connection, the copy's on this process's.
      *
      * @return array<string, array<string, mixed>>
      *
      * @since  1.14.0
      */
-    private static function realRows(string $table, array $keys): array
+    private static function rowsOn(DatabaseInterface $db, string $table, array $keys): array
     {
-        $real = self::real();
         $rows = [];
 
-        foreach ($real->setQuery('SELECT * FROM ' . $real->quoteName('#__' . $table))->loadAssocList() ?: [] as $row) {
+        foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__' . $table))->loadAssocList() ?: [] as $row) {
             $rows[implode('/', array_map(static fn (string $column): string => (string) $row[$column], $keys))] = $row;
         }
 

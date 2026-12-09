@@ -318,12 +318,6 @@ $teardown = static function () use (
             "DELETE FROM `{$p}alfa_inventory_operations`
               WHERE source_type = 'order' AND source_id IN (" . implode(',', $ownedOrders) . ')',
         )->execute());
-
-        // Notifications are NOT swept by a high-water mark: the component raises
-        // deduplicated alert rows about itself, and a sweep by id deletes an
-        // alert this run never made. Only the keys this run caused.
-        $keys = array_map(static fn ($id) => $db->quote('order:' . (int) $id), $ownedOrders);
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')')->execute());
     }
 
     // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.

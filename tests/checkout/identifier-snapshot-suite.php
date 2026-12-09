@@ -335,7 +335,7 @@ $censusTables = array_values(array_unique(array_merge(
         'alfa_order_shipment_items', 'alfa_order_downloads', 'alfa_order_cart_rule',
         'alfa_order_contributions', 'alfa_order_activity_log', 'alfa_cart', 'alfa_cart_items',
         'alfa_cart_item_fields', 'alfa_cart_coupons', 'alfa_user_info', 'alfa_inventory_operations',
-        'alfa_notifications', 'alfa_documents'],
+        'alfa_documents'],
     array_map(
         static fn (string $table): string => substr($table, \strlen($p)),
         array_filter(
@@ -436,9 +436,6 @@ $teardown = static function () use (
             "DELETE FROM `{$p}alfa_inventory_operations`
               WHERE source_type = 'order' AND source_id IN (" . implode(',', $ownedOrders) . ")",
         )->execute());
-
-        $ours = array_map(static fn ($id) => $db->quote('order:' . (int) $id), $ownedOrders);
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_notifications` WHERE dedup_key IN (' . implode(',', $ours) . ')')->execute());
     }
 
     $ownedAddresses = array_values(array_unique(array_filter(

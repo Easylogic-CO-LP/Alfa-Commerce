@@ -197,7 +197,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 // 2026-10-06 (SUITE-HAZARD-3): its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
@@ -452,7 +451,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
         }
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = {$documentId}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = {$documentId}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE source_type = 'credit_note' AND source_id = {$documentId}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = {$documentId}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = {$documentId}")->execute());
@@ -468,14 +466,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
         }
 
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . (int) $orderId)->execute());
-
-        // 2026-10-15 (P2-59): and every notice that links to this run's orders, by the exact link to each:
-        // a notice kind not named above, or one about a payment row already removed, is never left behind
-        // pointing at an order that is gone (tests/harness/OrderNotifications.php).
-        $guarded(static fn () => OrderNotifications::forget(db: $db, orderIds: [(int) $orderId]));
-
-        // The work the order's changes owed after their commit goes with the order.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -539,15 +529,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
 
     foreach (array_unique($state['once']) as $once) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE key_hash = " . $db->quote(hash('sha256', (string) $once)))->execute());
-    }
-
-    foreach ($state['refunds'] as $refundId) {
-        // Only an id this run recorded: an empty list runs no statement.
-        if ((int) $refundId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.refund.unreconciled.' . (int) $refundId))->execute());
     }
 
     Access::clearStatics();
@@ -8204,7 +8185,8 @@ CHILD;
                 "SELECT COUNT(*) FROM `{$p}alfa_action_once` WHERE key_hash IN (" . implode(',', array_map(static fn ($once): string => $oracle->quote(hash('sha256', (string) $once)), array_unique($state['once']))) . ')'
             )->loadResult(),
             // 2026-10-05 (unit REFUND-DOC-UPDATE): the notices keyed by the
-            // payment rows section RD recorded; -1 when it recorded none.
+            // payment rows section RD recorded, in the shop's bells (the run's
+            // own were this process's copy); -1 when it recorded none.
             'notices'   => $state['refunds'] === [] ? -1 : (int) $oracle->setQuery(
                 "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
                 . implode(',', array_map(static fn ($id): string => $oracle->quote('payments.refund.unreconciled.' . (int) $id), array_unique($state['refunds']))) . ')'
@@ -8226,7 +8208,6 @@ CHILD;
 
     foreach ([
         ['alfa_inventory_operations', "source_type = 'document' AND source_id", $documentIds],
-        ['alfa_inventory_effect_outbox', "source_type = 'document' AND source_id", $documentIds],
         ['alfa_customer_credit_transactions', "source_type = 'credit_note' AND source_id", $documentIds],
         ['alfa_document_taxes', 'id_document', $documentIds],
         ['alfa_document_items', 'id_document', $documentIds],
@@ -8238,7 +8219,6 @@ CHILD;
         ['alfa_order_payments', 'id_order', $orderIds],
         ['alfa_order_shipments', 'id_order', $orderIds],
         ['alfa_order_cart_rule', 'id_order', $orderIds],
-        ['alfa_inventory_effect_outbox', 'order_id', $orderIds],
         ['alfa_orders', 'id', $orderIds],
         ['alfa_customer_credit_transactions', 'id_user', $state['users']],
         ['alfa_customer_credit_accounts', 'id_user', $state['users']],
@@ -8259,8 +8239,9 @@ CHILD;
         }
     }
 
-    // 2026-10-05 (unit REFUND-DOC-UPDATE): the sweep removes a notice by the
-    // key of a payment row section RD recorded.
+    // 2026-10-05 (unit REFUND-DOC-UPDATE): a notice keyed by a payment row
+    // section RD recorded is this process's copy of the bells (ProcessSeam):
+    // none may be in the shop's.
     $noticeKeys = array_map(
         static fn (int $id): string => $oracle->quote('payments.refund.unreconciled.' . $id),
         array_filter(array_map('intval', $state['refunds']), static fn (int $id): bool => $id > 0),

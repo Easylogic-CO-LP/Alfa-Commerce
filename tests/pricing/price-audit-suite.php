@@ -344,9 +344,10 @@ $ofRule = static fn (array $section, string $kind, int $id): array => array_valu
 
 $result = ['error' => 'not run'];
 
-// The check's queue, the run's own: this connection's copy of the task table, which starts empty (the shop's runner and
-// visitors read the real one, and none of the shop's price check jobs is in the copy). Every ask, run and state below is
-// of this run's jobs.
+// The check's queue, its stored result and its bell, the run's own: this connection's copies of the task table, which
+// starts empty (the shop's runner and visitors read the real one, and none of the shop's price check jobs is in the
+// copy), of the runner's own rows, where the check keeps its result, and of the notifications, which start empty
+// (ProcessSeam). Every ask, run, state and stored row below is of this run's jobs.
 ProcessSeam::engage($db);
 $db->transactionStart();
 

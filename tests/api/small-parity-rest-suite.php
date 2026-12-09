@@ -62,20 +62,22 @@
  *          downloaded and added to the shop, so that is not asked
  *   [SP14] ★ gap 37, the reservations: listed newest first with what each holds and for what, as the Reservations
  *          screen lists them; filter[state] keeps that state only
- *   [SP15] ★ gap 42, a new web-cron address: answered once, the web-cron task with the key the shop now keeps (by its
- *          hash), and whether one was replaced. The shop's own key is put back after (its hash), so its address works
- *          again
+ *   [SP15] ★ gap 42, a new web-cron address: answered once, the web-cron task with the key the request now keeps (by
+ *          its hash), and whether one was replaced. The request keeps it in its own copy of the runner's rows
+ *          (ProcessSeam), so the shop's own key, and its address, are never replaced
  *   [SP16] ★ gap 44, the Tools page's Security buttons: Recheck answers the verdict checked now (status, sentence, the
  *          files by kind, when); the download store's Check again its result (the warning and the server rule only for
- *          a store exposed or unverified; the shop's own result put back after, as this run's process may not reach
- *          the site as a browser does); Export package the archive, and the changed-only export the archive or the
+ *          a store exposed or unverified), each kept in the request's own copy of the runner's rows, so the shop's own
+ *          results are never replaced; Export package the archive, and the changed-only export the archive or the
  *          page's refusal (409)
- *   [SP17] ★ gap 47, the bell: two notifications of the run's own listed as the bell shows them; Mark read records the
- *          reader, Dismiss sends one to the history, one that cannot be dismissed refused (409) and kept; the bell no
- *          longer lists the dismissed one, its history does; a scope that is not one 400, no notification 404
+ *   [SP17] ★ gap 47, the bell: two notifications of the run's own (in the copies of the bells, ProcessSeam) listed as
+ *          the bell shows them; Mark read records the reader, Dismiss sends one to the history, one that cannot be
+ *          dismissed refused (409) and kept; the bell no longer lists the dismissed one, its history does; a scope that
+ *          is not one 400, no notification 404
  *   [SP18] ★ gap 48, the setup checklist: read as the card shows it; Check again 202 with its job; a step that is not
  *          done ignored and shown again; refused: a step not on the checklist, none named, a fix no step has (422), a
- *          required step ignored (409). The stored list of ignored steps is put back after; no fix is run
+ *          required step ignored (409). The stored list of ignored steps is the requests' own copy, so the shop's is
+ *          never written; no fix is run
  *   [SP19] ★ gap 50, a payment method's Check connection on the run's Standard method (offline, writes nothing): its steps
  *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
  *   [SP20] ★ gap 51, the API routes page: its report (counts, sources, endpoints with their permissions), its
@@ -266,18 +268,11 @@ $runColumns = static fn (): array => array_values(array_filter(
 ));
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'notifications' => []];
+$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => []];
 // The run's orders, kept after the teardown has emptied its list, for the census.
 $runOrders = [];
-// The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
-$attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $api, $runColumns, $attentionBefore): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $api, $runColumns): void {
     $logged = [];
-
-    if ($owned['notifications'] !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE id IN (" . implode(', ', array_map('intval', $owned['notifications'])) . ')')->execute();
-        $owned['notifications'] = [];
-    }
 
     foreach (array_map('intval', $owned['places']) as $place) {
         foreach ($placeTexts as $table) {
@@ -291,23 +286,13 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
     $owned['places'] = [];
     $orders = array_values(array_filter(array_map('intval', $owned['orders'])));
 
-    // The run's orders and what their requests wrote: lines, history, the e-mail's task, the notices about them.
+    // The run's orders and what their requests wrote: lines, history. The tasks and notices about them were each
+    // request's own copies of the queue and the bells (ProcessSeam).
     if ($orders !== []) {
         $list = implode(',', $orders);
-        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders)) . ')'
-            . ' OR url IN (' . implode(',', array_map(static fn (int $id): string => $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders)) . ')')->execute();
 
         foreach (['alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
-        }
-
-
-        if (!$attentionBefore) {
-            $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->execute();
-        }
-
-        if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
-            $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})")->execute();
         }
 
         $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
@@ -715,35 +700,25 @@ try {
         array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
     ], [200, 200, true, $rows === [] ? [] : ['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], $activeRows === [] ? [] : ['active']]);
 
-    // [SP15] gap 42, a new web-cron address. The shop keeps only its key's hash, so the hash written back after makes
-    // the shop's own address work again; with none before, none is left.
+    // [SP15] gap 42, a new web-cron address. The shop keeps only its key's hash, among the runner's own rows, which each
+    // request holds a copy of (ProcessSeam): the request answers what it kept there, and the shop's row, read on the
+    // census's connection, is never replaced.
     $metaValue = static fn (string $name): ?string => ($value = $oracle->setQuery('SELECT value FROM ' . $oracle->quoteName($p . 'alfa_meta') . ' WHERE name = ' . $oracle->quote($name))->loadResult()) === null ? null : (string) $value;
-    $putBack = static function (string $name, ?string $value) use ($db): void {
-        $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_meta') . ' WHERE name = ' . $db->quote($name))->execute();
-
-        if ($value !== null) {
-            $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_meta') . ' (name, value) VALUES (' . $db->quote($name) . ', ' . $db->quote($value) . ')')->execute();
-        }
-    };
+    $keptBy = static fn (array $answer, string $name): ?string => isset($answer['runner']['alfa_meta'][$name]['value']) ? (string) $answer['runner']['alfa_meta'][$name]['value'] : null;
     $keptHash = $metaValue(RunnerCronKey::META);
-
-    try {
-        $made = $ask('POST', 'v1/alfa/runner/cron-key');
-        $madeHash = $metaValue(RunnerCronKey::META);
-    } finally {
-        $putBack(RunnerCronKey::META, $keptHash);
-    }
+    $made = $ask('POST', 'v1/alfa/runner/cron-key');
+    $madeHash = $keptBy($made, RunnerCronKey::META);
 
     parse_str((string) parse_url((string) ($attributes($made)['address'] ?? ''), PHP_URL_QUERY), $cronQuery);
     check('[SP15] ★ gap 42: a new web-cron address, answered once: the web-cron task with the key now kept (by its hash), and whether one was replaced', [
         $made['status'], $cronQuery['option'] ?? '', $cronQuery['task'] ?? '', $madeHash !== null && hash('sha256', (string) ($cronQuery['key'] ?? '')) === $madeHash,
         $attributes($made)['replaced'] ?? null, (string) ($made['json']['meta']['message'] ?? '') !== '',
     ], [200, 'com_alfa', 'runner.cron', true, $keptHash !== null, true]);
-    check('[SP15] the shop\'s own key is kept again', $metaValue(RunnerCronKey::META), $keptHash);
+    check('[SP15] the shop\'s own key is untouched', $metaValue(RunnerCronKey::META), $keptHash);
 
-    // [SP16] gap 44, the Tools page's Security buttons. The integrity verdict is the signed list's and the files', so it
-    // is kept, as the Tools page keeps it. The download store's check asks the web server from this run's own process,
-    // which may not reach the site as a browser does, so the result the shop had is put back after.
+    // [SP16] gap 44, the Tools page's Security buttons. Each keeps its result among the runner's own rows, in the
+    // request's own copy (ProcessSeam): the shop's results are never replaced, which matters for the download store's
+    // check, as it asks the web server from this run's own process, which may not reach the site as a browser does.
     $integrity = $ask('POST', 'v1/alfa/integrity/recheck');
     $verdict = $attributes($integrity);
     check('[SP16] ★ gap 44: Recheck answers the verdict checked now: its status, the Security tab\'s sentence, the files by kind, when', [
@@ -753,12 +728,7 @@ try {
     ], [200, true, true, true, true]);
 
     $keptGuard = $metaValue(StoreProtection::META_RESULT);
-
-    try {
-        $guarded = $ask('POST', 'v1/alfa/downloads/protection/check');
-    } finally {
-        $putBack(StoreProtection::META_RESULT, $keptGuard);
-    }
+    $guarded = $ask('POST', 'v1/alfa/downloads/protection/check');
 
     $guard = $attributes($guarded);
     $safe = \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_OUTSIDE], true);
@@ -766,7 +736,7 @@ try {
         $guarded['status'], \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_EXPOSED, StoreProtection::STATE_UNVERIFIED, StoreProtection::STATE_OUTSIDE], true),
         ($guard['warning'] ?? null) === null, ($guard['rule'] ?? null) === null,
     ], [200, true, $safe, $safe]);
-    check('[SP16] the shop\'s own result is kept again', $metaValue(StoreProtection::META_RESULT), $keptGuard);
+    check('[SP16] the shop\'s own result is untouched', $metaValue(StoreProtection::META_RESULT), $keptGuard);
 
     $package = $ask('GET', 'v1/alfa/package');
     $changedOnly = $ask('GET', 'v1/alfa/package?changed=1');
@@ -778,19 +748,19 @@ try {
     check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
 
     // [SP17] gap 47, the bell: two notifications of the run's own, shown to every manager, one that can be dismissed
-    // and one that cannot.
-    $notice = static function (int $dismissible) use ($db, $run, &$owned): int {
-        $row = (object) [
-            'dedup_key' => 'sp-' . strtolower($run) . '-' . $dismissible, 'notify_group' => '', 'severity' => 'info', 'title' => $run . ' notice ' . $dismissible,
-            'message' => $run . ' message', 'url' => 'index.php?option=com_alfa&view=dashboard', 'dismissible' => $dismissible, 'created' => gmdate('Y-m-d H:i:s'),
-        ];
-        $db->insertObject('#__alfa_notifications', $row, 'id');
-        $owned['notifications'][] = (int) $row->id;
-
-        return (int) $row->id;
-    };
+    // and one that cannot. They are rows of this process's copy of the bells, handed down to every request (ProcessSeam);
+    // what a request writes to them is in its own copy, so it is held here (carry()) for the requests after it.
+    $notice = static fn (int $dismissible): int => ProcessSeam::insert('alfa_notifications', [
+        'dedup_key' => 'sp-' . strtolower($run) . '-' . $dismissible, 'notify_group' => '', 'severity' => 'info', 'title' => $run . ' notice ' . $dismissible,
+        'message' => $run . ' message', 'url' => 'index.php?option=com_alfa&view=dashboard', 'dismissible' => $dismissible, 'created' => gmdate('Y-m-d H:i:s'),
+    ]);
     $dismissibleNotice = $notice(1);
     $lastingNotice = $notice(0);
+    $carried = static function (array $answer) use ($dismissibleNotice, $lastingNotice): array {
+        ProcessSeam::carry($answer['runner'], 'alfa_notifications', [$dismissibleNotice, $lastingNotice]);
+
+        return $answer;
+    };
     // The run's two, by id: both are made in the same second, so the bell's order (severity, then the newest) is not
     // what is judged here.
     $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice, $keyed): array {
@@ -807,10 +777,10 @@ try {
         [$dismissibleNotice, $run . ' notice 1', true, null], [$lastingNotice, $run . ' notice 0', false, null],
     ]]);
 
-    $readAnswer = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/read');
-    $refusedDismiss = $ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss');
-    $dismissed = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss');
-    $stateOf = static fn (int $id): array => (array) $oracle->setQuery("SELECT readed IS NOT NULL AS was_read, readed_by > 0 AS reader, dismissed IS NOT NULL AS gone FROM `{$p}alfa_notifications` WHERE id = {$id}")->loadAssoc();
+    $readAnswer = $carried($ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/read'));
+    $refusedDismiss = $carried($ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss'));
+    $dismissed = $carried($ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss'));
+    $stateOf = static fn (int $id): array => (array) $db->setQuery("SELECT readed IS NOT NULL AS was_read, readed_by > 0 AS reader, dismissed IS NOT NULL AS gone FROM `{$p}alfa_notifications` WHERE id = {$id}")->loadAssoc();
     check('[SP17] ★ Mark read records the reader; Dismiss sends one to the history; one that cannot be dismissed refused (409, its sentence), kept', [
         $readAnswer['status'], ($attributes($readAnswer)['read'] ?? null) !== null, $dismissed['status'], ($attributes($dismissed)['dismissed'] ?? null) !== null,
         $errors($refusedDismiss), $refusedWith($refusedDismiss, 'COM_ALFA_API_NOTIFICATION_NOT_DISMISSIBLE'),
@@ -825,9 +795,11 @@ try {
         array_column($mine($active), 0), array_column($mine($history), 0), $badScope['status'], $noNotice['status'],
     ], [[$lastingNotice], [$dismissibleNotice, $lastingNotice], 400, 404]);
 
-    // [SP18] gap 48, the setup checklist. Its Check again keeps the checklist among the shop's derived facts, which its
-    // schedule writes anyway. A step ignored is shown again, and the stored list of ignored steps put back after. No
-    // fix is run: a fix makes site menu items and the like.
+    // [SP18] gap 48, the setup checklist. Its Check again queues its job in the request's own copy of the queue. A step
+    // ignored is shown again: each request keeps the list of ignored steps among the runner's own rows, in its own copy
+    // (ProcessSeam), so what the ignore kept is held here (carry()) for the request that shows the step again, and what
+    // that one kept after it; the shop's own list is never written. No fix is run: a fix makes site menu items and the
+    // like.
     $checklist = $ask('GET', 'v1/alfa/setup');
     $setup = $attributes($checklist);
     $steps = (array) ($setup['steps'] ?? []);
@@ -847,29 +819,27 @@ try {
         static fn (array $row): bool => $row['owner'] === $step['owner'] && $row['id'] === $step['id'],
     ))[0] ?? null;
 
-    try {
-        if ($ignorable !== null) {
-            $ignoredAnswer = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
-            $shownAnswer = $ask('POST', 'v1/alfa/setup/show-again', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
-            check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
-                $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, $shownAnswer['status'], $stepOf($shownAnswer, $ignorable)['ignored'] ?? null,
-            ], [200, true, 200, false]);
-        } else {
-            echo "  note [SP18] no step of the checklist can be ignored now (every one is done, required or ignored); Ignore is judged by its refusals\n";
-        }
-
-        $unknownStep = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => 'core.com_alfa', 'check' => 'sp.' . strtolower($run)]);
-        $emptyIgnore = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => '']);
-        $unknownFix = $ask('POST', 'v1/alfa/setup/provision', ['check' => 'sp.' . strtolower($run)]);
-        $requiredIgnore = $required === null ? null : $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $required['owner'], 'check' => $required['id']]);
-        check('[SP18] refused: a step not on the checklist (422 /check), no step named (an empty owner and no check: 422 /owner, /check), a fix no step has (422 /check), a required step ignored (409, the card\'s sentence)', [
-            $errors($unknownStep), $errors($emptyIgnore), $errors($unknownFix), $requiredIgnore === null ? true : $refusedWith($requiredIgnore, 'COM_ALFA_SETUP_IGNORE_REQUIRED'),
-        ], [['422 /check'], ['422 /owner', '422 /check'], ['422 /check'], true]);
-    } finally {
-        $putBack(SetupHelper::IGNORED_META, $keptIgnored);
+    if ($ignorable !== null) {
+        $ignoredAnswer = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
+        ProcessSeam::carry($ignoredAnswer['runner'], 'alfa_meta', [SetupHelper::IGNORED_META]);
+        $shownAnswer = $ask('POST', 'v1/alfa/setup/show-again', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
+        ProcessSeam::carry($shownAnswer['runner'], 'alfa_meta', [SetupHelper::IGNORED_META]);
+        check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
+            $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, $keptBy($ignoredAnswer, SetupHelper::IGNORED_META) !== null,
+            $shownAnswer['status'], $stepOf($shownAnswer, $ignorable)['ignored'] ?? null,
+        ], [200, true, true, 200, false]);
+    } else {
+        echo "  note [SP18] no step of the checklist can be ignored now (every one is done, required or ignored); Ignore is judged by its refusals\n";
     }
 
-    check('[SP18] the stored list of ignored steps is the shop\'s again', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
+    $unknownStep = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => 'core.com_alfa', 'check' => 'sp.' . strtolower($run)]);
+    $emptyIgnore = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => '']);
+    $unknownFix = $ask('POST', 'v1/alfa/setup/provision', ['check' => 'sp.' . strtolower($run)]);
+    $requiredIgnore = $required === null ? null : $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $required['owner'], 'check' => $required['id']]);
+    check('[SP18] refused: a step not on the checklist (422 /check), no step named (an empty owner and no check: 422 /owner, /check), a fix no step has (422 /check), a required step ignored (409, the card\'s sentence)', [
+        $errors($unknownStep), $errors($emptyIgnore), $errors($unknownFix), $requiredIgnore === null ? true : $refusedWith($requiredIgnore, 'COM_ALFA_SETUP_IGNORE_REQUIRED'),
+    ], [['422 /check'], ['422 /owner', '422 /check'], ['422 /check'], true]);
+    check('[SP18] the shop\'s stored list of ignored steps is untouched', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
 
     // [SP19] gap 50, a payment method's Check connection, on the run's own method of the Standard plugin: offline, it
     // asks no provider and writes nothing.

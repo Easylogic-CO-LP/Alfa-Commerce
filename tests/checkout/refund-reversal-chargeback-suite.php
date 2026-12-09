@@ -75,7 +75,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethod
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -365,34 +364,6 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
 
     if ($orders !== []) {
         $list = implode(',', $orders);
-
-        // The notices the ledger raised for this run's rows, and the order-keyed ones.
-        try {
-            $keys = [];
-
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [] as $rowId) {
-                foreach (['payments.refund.reversed.', 'payments.chargeback.', 'payments.chargeback.reversed.', 'payments.refund.unreconciled.'] as $prefix) {
-                    $keys[] = $db->quote($prefix . (int) $rowId);
-                }
-            }
-
-            foreach ($orders as $orderId) {
-                $keys[] = $db->quote('order:' . $orderId);
-            }
-
-            $run("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')');
-        } catch (\Throwable $e) {
-            echo '  teardown: notifications: ', $e->getMessage(), "\n";
-        }
-
-        // 2026-10-15 (P2-59): and every notice that links to this run's orders, by the exact link to each:
-        // a notice kind not named above, or one about a payment row already removed, is never left behind
-        // pointing at an order that is gone (tests/harness/OrderNotifications.php).
-        try {
-            OrderNotifications::forget(db: $db, orderIds: $orders);
-        } catch (\Throwable $e) {
-            echo '  teardown: notifications by order link: ', $e->getMessage(), "\n";
-        }
 
         $addresses = [];
 

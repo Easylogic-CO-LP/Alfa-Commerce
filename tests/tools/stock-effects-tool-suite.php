@@ -16,8 +16,8 @@
  * Driven for real: fixture obligations are inserted, the notice check and the tool run
  * through the paths the bell and a tool caller use (its plan, then its steps), and the outcome is read back.
  * The outbox and the notifications are this process's own copies
- * (tests/harness/ProcessSeam.php), and every obligation the shop owes is taken out of
- * the copy before the first fixture: the tool can drain only what this run made, and
+ * (tests/harness/ProcessSeam.php), which hold none of the shop's obligations or
+ * notices: the tool can drain only what this run made, and
  * the movement it applies is owed by an order of the run's own on a product of its
  * own, with stock of its own at a location of its own (tests/harness/OwnProduct.php).
  * No obligation or notice of the shop's is ever read as owed, applied or rewritten.
@@ -48,7 +48,6 @@ use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\ToolRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
-use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -94,9 +93,10 @@ $p  = $db->getPrefix();
 
 // 2026-10-06 (SUITE-HAZARD-3): the tool drains every obligation it finds, and the
 // suite used to run it on the shop's own outbox, guarded only by a count taken
-// before. Now the outbox and the notifications are this process's copies, emptied of
-// every obligation the shop owes; the run's own order, product, stock and location
-// are recorded and removed by id, and its mail stays in this process.
+// before. Now the outbox, the queue, the notifications and the runner's own rows are
+// this process's copies as the seam always holds them (the outbox, the queue and the
+// notifications empty); the run's own order, product, stock and location are recorded
+// and removed by id, and its mail stays in this process.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
@@ -104,34 +104,13 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 MailOff::engage();
-ProcessSeam::engage($db, 'alfa_inventory_effect_outbox', 'alfa_notifications');
-$shopOwes = array_map('intval', $db->setQuery(
-    "SELECT id FROM `{$p}alfa_inventory_effect_outbox` WHERE status <> " . $db->quote(InventoryEffectOutbox::STATUS_APPLIED),
-)->loadColumn() ?: []);
-
-if ($shopOwes !== []) {
-    ProcessSeam::delete('alfa_inventory_effect_outbox', ['id' => $shopOwes]);
-}
-
-$outboxIds = [];
+ProcessSeam::engage($db);
 $run = bin2hex(random_bytes(3));
 $ownOrder = 0;
 $ownAddress = 0;
 $ownLocation = 0;
-// The runner's record of its last tick as it was before the tool's steps ticked and as those steps left it: the run's
-// own, put back by the teardown. The stock drain job the tool's plan makes is in this process's copy of the queue
-// (ProcessSeam), so it goes with the connection.
-$lastTick = static fn (): ?string => ($value = $db->setQuery(
-    "SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote(Runner::META_LAST_TICK),
-)->loadResult()) === null ? null : (string) $value;
-$lastTickFound = $lastTick();
-$lastTickRun = $lastTickFound;
-
-// Every notice this suite can create, retire or sweep — restored exactly afterwards.
-$noticeScope = '(' . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote(InventoryEffectOutbox::ORDER_NOTICE_PREFIX . '%')
-    . ' OR ' . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote(InventoryEffectOutbox::DOCUMENT_NOTICE_PREFIX . '%')
-    . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote(InventoryEffectOutbox::NOTICE_STRANDED) . ')';
-$noticeSnapshot = null;
+// The stock drain job the tool's plan makes, the notices it raises or retires and the runner's record of its last tick
+// the tool's steps write are this process's copies (ProcessSeam), so they go with the connection.
 
 $row = static function (int $id) use ($db, $p): ?object {
     return $db->setQuery("SELECT * FROM `{$p}alfa_inventory_effect_outbox` WHERE id = {$id}")->loadObject() ?: null;
@@ -145,16 +124,15 @@ try {
     // Re-authored 2026-10-06 (SUITE-HAZARD-3): the suite refused to run while the
     // shop owed a movement, and a movement the shop recorded after that check
     // would still have been drained with the run's own. The shop's obligations
-    // are out of this process's copy (above), so the run goes ahead whatever the
-    // shop owes and the tool cannot reach one of them; [SH] proves them untouched.
+    // are not in this process's copy (above), so the run goes ahead whatever the
+    // shop owes and the tool cannot reach one of them; [SH] proves that no row of
+    // the run's reached the shop's outbox.
     $baseline = InventoryEffectOutbox::outstandingCount();
     check('A0. nothing the shop owes is owed in this process: the tool can reach only what this run makes', $baseline, 0);
 
     if ($baseline !== 0) {
         throw new RuntimeException('real outstanding stock movements exist; refusing to run a global drain over them');
     }
-
-    $noticeSnapshot = $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE {$noticeScope}")->loadAssocList();
 
     // The movement the tool can apply: owed by an order of this run's own, whose one
     // line is a product of its own with stock at a location of its own. The order is
@@ -235,13 +213,12 @@ try {
     $old   = gmdate('Y-m-d H:i:s', time() - 3600);
     $ghost = 900000 + (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_orders`")->loadResult();
 
-    $insert = static function (array $fields) use ($db, &$outboxIds, $old): int {
+    $insert = static function (array $fields) use ($db, $old): int {
         $object = (object) ($fields + [
             'order_id' => 0, 'payload' => '', 'status' => 'pending', 'attempts' => 0,
             'last_error' => '', 'created' => $old, 'modified' => $old,
         ]);
         $db->insertObject('#__alfa_inventory_effect_outbox', $object, 'id');
-        $outboxIds[] = (int) $object->id;
 
         return (int) $object->id;
     };
@@ -301,7 +278,6 @@ try {
 
     do {
         $chunk = ToolRegistry::execute(actionId: 'inventory.effects', offset: $offset);
-        $lastTickRun = $lastTick();
         $rounds++;
         $next = $chunk->getNextOffset();
 
@@ -425,25 +401,8 @@ try {
     $fail++;
     echo '  FAIL the suite itself raised ', $e::class, ': ', $e->getMessage(), ' @ ', $e->getFile(), ':', $e->getLine(), "\n";
 } finally {
-    foreach (array_unique($outboxIds) as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE id = " . (int) $id)->execute();
-    }
-
-    if ($noticeSnapshot !== null) {
-        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE {$noticeScope}")->execute();
-
-        foreach ($noticeSnapshot as $saved) {
-            $object = (object) $saved;
-            $db->insertObject('#__alfa_notifications', $object);
-        }
-
-        $after = $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE {$noticeScope} ORDER BY id")->loadAssocList();
-        usort($noticeSnapshot, static fn (array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
-        check('restored: the stock notices are exactly as they were', $after, $noticeSnapshot);
-    }
-
-    check('restored: no fixture movement is left in the outbox',
-        (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
+    check('restored: no fixture movement is in the shop\'s outbox (they were this process\'s copy)',
+        (int) BackgroundTables::second()->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
             . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
 
     // The run's own order and address by their recorded ids, then its own product,
@@ -466,18 +425,6 @@ try {
         $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = {$ownAddress}")->execute();
     }
 
-    // The runner's last tick as found, while the record is still the one the tool's steps wrote: a tick of the
-    // shop's own since then is left as it is.
-    if ($lastTickRun !== $lastTickFound && $lastTick() === $lastTickRun) {
-        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(Runner::META_LAST_TICK))->execute();
-
-        if ($lastTickFound !== null) {
-            $db->setQuery(
-                "INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote(Runner::META_LAST_TICK) . ', ' . $db->quote($lastTickFound) . ')',
-            )->execute();
-        }
-    }
-
     check('restored: the run\'s own order, product, stock and location are gone, none of its tasks is in the shop\'s queue (they were this process\'s copy), and the inventory is exactly as found',
         [
             $ownOrder > 0 ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->loadResult() : 0,
@@ -486,7 +433,7 @@ try {
             OwnProduct::asFound(),
         ],
         [0, [], [], []]);
-    check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten, and the run\'s status lived in this process only',
+    check('[SH] no shop row changed and none of the run\'s reached the shop: its obligations, notices and status lived in this process only',
         ProcessSeam::untouched(), []);
 
 }

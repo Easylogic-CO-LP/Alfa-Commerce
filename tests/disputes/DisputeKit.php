@@ -6,11 +6,12 @@
  * document, a Super User as the identity) and gives the suite its fixtures, its checks and its teardown.
  *
  * Every row a suite makes hangs off disposable orders it creates; all are removed by their ids on every exit path
- * (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, stock obligations and
- * commands, one-time keys), and once they are, with the kit's product, every table of the site must hold the rows it
- * held before the run's first row (harness/BackgroundTables.php, on a connection of the census's own); of the queue,
- * the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left in the shop's
- * (the run's jobs are this process's copy of the queue, harness/ProcessSeam.php). No shop customer is used: the
+ * (dispute records, money rows, timeline, action log rows, stock commands, one-time keys), and once they are, with the
+ * kit's product, every table of the site must hold the rows it held before the run's first row
+ * (harness/BackgroundTables.php, on a connection of the census's own); of the queue, the bells and the action log,
+ * which the shop writes meanwhile, none of the run's own rows may be left in the shop's (the run's jobs, its stock
+ * obligations, what it owes the shop's receivers and its notices are this process's copies, harness/ProcessSeam.php,
+ * and go with them). No shop customer is used: the
  * orders are placed for an account the kit makes and removes. No shop product is used: the orders are placed, with
  * deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that tracks no stock unless the suite asks
  * the kit for stock of its own; finish() removes it last, with its whole stock ledger and location, and every inventory
@@ -139,9 +140,6 @@ final class DisputeKit
     /** @var array<string, int> */
     private array $lastIds = [];
 
-    /** Whether the task engine's attention notice was up before the run. */
-    private bool $attentionBefore = false;
-
     /** @var array{disputes: list<int>, payments: list<int>} The run's disputes and payments, as the teardown found them. */
     private array $gone = ['disputes' => [], 'payments' => []];
 
@@ -190,7 +188,6 @@ final class DisputeKit
             shipment: ['type' => 'standard', 'name' => $name . ' carrier', 'params' => []],
         );
         $this->lastIds = $this->lastIds();
-        $this->attentionBefore = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
         register_shutdown_function(fn () => $this->teardown());
 
         // The customer of the run's orders: a registered account of the run alone, with no password, so it cannot sign
@@ -309,9 +306,10 @@ final class DisputeKit
         }
 
         return array_filter([
-            // The queue on the census's connection: the run's jobs are this process's copy, so none may be in the shop's.
+            // The queue and the bells on the census's connection: the run's jobs and notices are this process's copies,
+            // so none may be in the shop's.
             'alfa_tasks' => (int) $this->oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE {$tasks}")->loadResult(),
-            'alfa_notifications' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ") OR {$notices}")->loadResult(),
+            'alfa_notifications' => (int) $this->oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ") OR {$notices}")->loadResult(),
             'action_logs' => (int) $db->setQuery(
                 "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'",
             )->loadResult(),
@@ -524,27 +522,6 @@ final class DisputeKit
             $disputes = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
             $payments = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: []);
             $this->gone = ['disputes' => $disputes, 'payments' => $payments];
-            $keys = [];
-
-            foreach ($disputes as $id) {
-                $keys[] = $db->quote(DisputeLedger::NOTICE_PREFIX . $id);
-            }
-
-            foreach ($payments as $id) {
-                $keys[] = $db->quote('payments.refund.reversed.' . $id);
-            }
-
-            foreach ($orders as $id) {
-                $keys[] = $db->quote('order:' . $id);
-            }
-
-            $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')');
-
-            foreach ($payments as $id) {
-                $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote(DisputeLedger::NOTICE_PREFIX . 'refused.' . $id . '.%'));
-            }
-
-            $exec("DELETE FROM `{$p}alfa_notifications` WHERE url IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders)) . ')');
             $exec("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'");
             $exec("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})");
 
@@ -552,18 +529,8 @@ final class DisputeKit
                 $exec("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
             }
 
-            // The task engine's attention notice the run's failed e-mail raised: it was not up before the run.
-            if (!$this->attentionBefore) {
-                $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'");
-            }
-
-            if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
-                $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
-            }
-
-            // The stock obligations and stock commands of the run's orders: their stock ledger goes by product, with the
-            // kit's product, so a movement of theirs on a product that is not the run's is left for the census to name.
-            $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
+            // The stock commands of the run's orders: their stock ledger goes by product, with the kit's product, so a
+            // movement of theirs on a product that is not the run's is left for the census to name.
             $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
 
             $addresses = array_map('intval', $db->setQuery("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})")->loadColumn() ?: []);

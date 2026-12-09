@@ -5,7 +5,8 @@
  * the site root; never run by the gate runner. It sets the request a web server would hand PHP (the method, the
  * address below api/index.php, the JSON body, the X-Joomla-Token header) and runs api/includes/app.php, what
  * api/index.php runs once its PHP version check has passed: Joomla's own entry, nothing stubbed. After the answer it
- * writes ApiCall::MARK and the headers the application set (the status among them), as JSON.
+ * writes ApiCall::MARK and the headers the application set (the status among them), as JSON, with what the request
+ * wrote to the runner's tables in this process's copies (ProcessSeam::runnerWrites()), which the suite never reads.
  *
  * The site's address is the one thing a web server gives that the command line cannot: with no live_site in
  * configuration.php, Joomla run from the command line takes the request's own path as the API's base address
@@ -68,7 +69,13 @@ register_shutdown_function(static function (): void {
     $app = \Joomla\CMS\Factory::$application;
     $headers = $app instanceof \Joomla\Application\AbstractWebApplication ? $app->getHeaders() : [];
 
-    echo ApiCall::MARK, json_encode(['headers' => $headers], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    try {
+        $runner = class_exists('ProcessSeam', false) ? ProcessSeam::runnerWrites() : [];
+    } catch (\Throwable $e) {
+        $runner = ['unread' => $e::class . ': ' . $e->getMessage()];
+    }
+
+    echo ApiCall::MARK, json_encode(['headers' => $headers, 'runner' => $runner], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
 });
 
 // What app.php loads before it builds the application, in its order; app.php then finds each one loaded.

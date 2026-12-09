@@ -21,6 +21,8 @@
  *   update    row, order, status: a staff status change through PaymentLedger::update()
  *   holdorder order, seconds: holds the order's row lock (SELECT ... FOR UPDATE) that long, then commits; answers
  *             {phase: held} once it holds it
+ *   notices   keys: each key's notification as it stands in this process's copies of the bells and the queue
+ *             (JournalNotices::row(), null for none), which the suite never reads: answers {rows: {key: row|null}}
  *   exit
  * The answer: {op, outcome, reason, id, t0, t1, error}. Nothing is printed but the answers.
  *
@@ -48,6 +50,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
 \DebugMonitorOff::apply();
 
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
@@ -242,6 +245,17 @@ while (($line = fgets(STDIN)) !== false) {
             case 'revive':
                 $ok = PaymentLedger::update((int) $in['row'], ['id_order' => (int) $in['order'], 'transaction_status' => 'refunded']);
                 $out['outcome'] = $ok ? 'saved' : 'refused';
+
+                break;
+
+            case 'notices':
+                $out['rows'] = [];
+
+                foreach ((array) ($in['keys'] ?? []) as $key) {
+                    $out['rows'][(string) $key] = JournalNotices::row($db, (string) $key);
+                }
+
+                $out['outcome'] = 'read';
 
                 break;
 
