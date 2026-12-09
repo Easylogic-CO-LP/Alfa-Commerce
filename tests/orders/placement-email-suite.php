@@ -35,9 +35,10 @@
  * initial status of the run's own and their e-mails are owed for another status of the run's own, which tells the
  * customer with the shipped texts and names no staff, so a recipient other than test@easylogic.gr is never written to;
  * the shop's statuses are unpublished and hold no role beside them (harness OwnStatuses, in this process's copies). Every row written
- * about the orders is removed before the census: their history, their singles, the staff notice their failed singles
- * raised when none stood before. A pending placement e-mail single of an order that no longer exists (what a run that
- * ended before its teardown leaves) is removed before the opening census and named. No shop stock is touched.
+ * about the orders is removed before the census: their history. Their singles and the notices they raise (the staff
+ * notice a failed single raises among them) are this process's copies of the queue and the bells (harness ProcessSeam):
+ * the shop's runner, a cron or a visitor never takes them, the shop's notices are never touched, and they go with the
+ * connection. No shop stock is touched.
  * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
  * e-mail really sent, to test@easylogic.gr alone.
  *
@@ -74,7 +75,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderPlacementEmail;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -88,7 +88,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -161,28 +160,8 @@ echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  ma
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// A placement e-mail single still pending for an order that no longer exists is what an earlier run of this suite left
-// when it ended before its teardown: removed before the census, and named. A single of an order the shop has is never
-// touched.
-$stale = array_map('intval', $db->setQuery(
-    "SELECT t.id FROM `{$p}alfa_tasks` t LEFT JOIN `{$p}alfa_orders` o ON o.id = t.subject_id"
-    . " WHERE t.subject_type = 'order' AND t.handler = " . $db->quote(OrderPlacementEmail::NAME) . " AND t.state = 'pending' AND o.id IS NULL",
-)->loadColumn() ?: []);
-
-if ($stale !== []) {
-    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', $stale) . ')')->execute();
-    echo '  removed ', \count($stale), ' stale placement e-mail single(s) of orders that no longer exist: #', implode(', #', $stale), "\n\n";
-}
-
-$attentionBefore = (int) $db->setQuery(
-    "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY),
-)->loadResult();
-
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's checks a delayed run that no id of the run
-// names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 $operatorId = OwnShop::superUser($db, 'placement-email');
 
@@ -422,36 +401,25 @@ try {
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE `{$column}` = {$orderId}")->execute();
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
     }
-
-    OrderNotifications::forget($db, $orders);
-
-    if ($orders !== [] && $attentionBefore === 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
-    }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
 $counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
 $residue = [];
 
-// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
+// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted. The
+// run's tasks and notices (the staff notice its failed singles raise among them) are this process's copies of the queue
+// and the bells (ProcessSeam), so none may be in the shop's.
 $runOrders = array_values(array_filter(array_map('intval', $orders)));
 
 if ($runOrders !== []) {
     $list = implode(',', $runOrders);
     $left = [
-        'tasks about the run\'s orders' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
-        'notifications about the run\'s orders' => OrderNotifications::left($db, $runOrders),
-        'the attention notice the run raised' => $attentionBefore === 0
-            ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->loadResult()
-            : 0,
+        'tasks about the run\'s orders in the shop\'s queue' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
+        'notifications about the run\'s orders in the shop\'s bells' => OrderNotifications::left($oracle, $runOrders),
         'action log rows of the run\'s orders' => (int) $db->setQuery(
             "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND log_date >= " . $db->quote($began),
         )->loadResult(),
@@ -466,7 +434,6 @@ BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held, no table of this run is left, and none of the run\'s own rows is left in the tables the shop writes meanwhile' . $counted['which'],
     [$counted['moved'], $counted['left'], $residue], [[], [], []]);
 $check('[T1] no shop row changed: the run\'s statuses, and the shop\'s unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);

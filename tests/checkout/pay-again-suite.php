@@ -314,6 +314,12 @@ if (($argv[1] ?? '') === 'child') {
             'messages' => array_values(array_map(static fn ($message): string => (string) ($message['message'] ?? ''), $app->getMessageQueue())),
             'asked' => ['open' => \PayAgainOpenStub::$asked, 'plain' => \PayAgainPlainStub::$asked],
             'made' => $made,
+            // What this request queued about the order, in this process's copy of the queue, which its parent never reads
+            // (ProcessSeam::runnerWrites()).
+            'queued' => \count(array_filter(
+                ProcessSeam::runnerWrites()['alfa_tasks'] ?? [],
+                static fn (?array $task): bool => $task !== null && $task['subject_type'] === 'order' && (int) $task['subject_id'] === (int) $orderId,
+            )),
             'fatal' => \in_array($error['type'] ?? 0, [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true) ? (string) strtok((string) $error['message'], "\n") : '',
             'log' => $logged,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
@@ -375,7 +381,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 // This process's own PHP warnings and errors, kept for [X2]; PHP still handles each as it would.
@@ -553,8 +558,6 @@ $moved = static function (array $from, array $to) use ($p): array {
 };
 
 $before = $census();
-$since = DelayedRuns::since(db: $db);
-$attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
 
 /** The language tables of a record kind: <table>_<language> holding its key. */
 $languageTables = static function (string $table, string $key) use ($db): array {
@@ -570,9 +573,9 @@ $statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
 $owned = ['orders' => [], 'statuses' => []];
 $torn = false;
 
-// The run's rows, whatever ends it: the order and what hangs off it (notifications first, the order last), its
-// product, its status, the delayed runs its writes owed. The copies of the seam go with the connection.
-$teardown = static function () use (&$torn, &$owned, $db, $p, $since, $attentionBefore, $statusTexts): void {
+// The run's rows, whatever ends it: the order and what hangs off it (the order last), its product, its status. The
+// copies of the seam go with the connection, the work the run's writes owed and the notices they raised among them.
+$teardown = static function () use (&$torn, &$owned, $db, $p, $statusTexts): void {
     if ($torn) {
         return;
     }
@@ -584,17 +587,9 @@ $teardown = static function () use (&$torn, &$owned, $db, $p, $since, $attention
 
         if ($orders !== []) {
             $list = implode(',', $orders);
-            OrderNotifications::forget(db: $db, orderIds: $orders);
-            $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders)) . ')')->execute();
 
             foreach (['alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
                 $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute();
-
-            if (!$attentionBefore) {
-                $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->execute();
             }
 
             if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
@@ -627,7 +622,6 @@ $teardown = static function () use (&$torn, &$owned, $db, $p, $since, $attention
     }
 
     unset(ExtensionHelper::$extensions[PluginInterface::class][PA_OPEN . ':alfa-payments'], ExtensionHelper::$extensions[PluginInterface::class][PA_PLAIN . ':alfa-payments']);
-    DelayedRuns::withdraw(db: $db, since: $since);
 };
 
 register_shutdown_function($teardown);
@@ -852,7 +846,8 @@ try {
             'order lines' => $one("SELECT COUNT(*) FROM `{$p}alfa_order_items`"),
             'stock movements' => $has('alfa_inventory_movements') ? $one("SELECT COUNT(*) FROM `{$p}alfa_inventory_movements`") : 0,
             'the order\'s payments' => $one("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId}"),
-            'the order\'s tasks' => $one("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}"),
+            // None may reach the shop's queue: each process's queue is its own copy (ProcessSeam).
+            'the order\'s tasks in the shop\'s queue' => $one("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}"),
         ];
     };
     $countsBefore = $counts();
@@ -870,6 +865,7 @@ try {
         $step['status'] ?? null, $step['location'] ?? null, $step['language'] ?? null, $step['asked'] ?? null,
     ], [303, 'https://pay.invalid/' . $run . '/order-' . $orderId . '/' . $orderTag, $orderTag, ['open' => [$orderId], 'plain' => []]]);
     check('[PA6] ★ (changelog: Pay again) from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
+    check('[PA6] and neither page queued any work about the order (an e-mail, a stock single), as each request answers of its own queue', [$paid['queued'] ?? null, $step['queued'] ?? null], [0, 0]);
     check('[PA6] and every table holds the rows it held (second connection; the shop\'s own background tables aside)', $moved($censusBefore, $census()), []);
 
     // [PA7]
@@ -996,9 +992,8 @@ if ($busy !== '') {
 }
 
 check('[X2] ★ every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved($before, $after), []);
-check('[X2] ★ no notification about the run\'s order is left', OrderNotifications::left(db: $db, orderIds: array_values(array_filter(array_map('intval', [$orderId ?? 0])))), 0);
+check('[X2] ★ no notification about the run\'s order is in the shop\'s bells (its own were this process\'s copy)', OrderNotifications::left(db: $oracle, orderIds: array_values(array_filter(array_map('intval', [$orderId ?? 0])))), 0);
 check('[X2] ★ every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-check('[X2] ★ no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 check('[X2] ★ no shop row changed: the stand-ins\' #__extensions rows and the run\'s methods were this process\'s copies alone', ProcessSeam::untouched(), []);
 check('[X2] ★ no PHP warning or error in this process or in any page process', array_values(array_merge($warnings, $problems)), []);
 

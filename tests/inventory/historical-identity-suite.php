@@ -237,7 +237,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
@@ -347,9 +346,6 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // ── run identity and the harness (its teardown is registered before any write) ──
-// When the run began: a committed write (a product delete of H9 and H15) can owe one of the shop's checks a delayed run
-// that no id of the run names, and the suite's own cleanup below withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $token = 'HI' . strtoupper(bin2hex(random_bytes(4)));
 $fx    = new InventoryFixtures(db: $db, token: $token);
 
@@ -359,7 +355,7 @@ $ownDone  = false;
 
 // It runs after the harness teardown, at the end of the run and at shutdown alike (the harness registers its teardown
 // first), so the delayed runs are withdrawn last.
-$ownCleanup = static function () use ($db, $p, $since, &$ownCarts, &$ownDone): void {
+$ownCleanup = static function () use ($db, $p, &$ownCarts, &$ownDone): void {
     if ($ownDone) {
         return;
     }
@@ -382,9 +378,6 @@ $ownCleanup = static function () use ($db, $p, $since, &$ownCarts, &$ownDone): v
         }
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
-    // the harness teardown and the carts.
-    DelayedRuns::withdraw(db: $db, since: $since);
 };
 
 register_shutdown_function($ownCleanup);
@@ -3583,7 +3576,6 @@ check('census. the harness left nothing behind', $fx->residue(), []);
 check('census. no cart of this run remains', $ownCarts === [] ? 0 : (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_cart` WHERE id IN (" . implode(',', array_map('intval', array_keys($ownCarts))) . ')',
 )->loadResult(), 0);
-check('census. no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 check('census. no shop row changed: H22\'s status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";

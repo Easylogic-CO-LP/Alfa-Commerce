@@ -22,8 +22,8 @@
  *         quantity over the line's, rounded once) is named; the next invoice claims the rest of the line's share and the
  *         other line's share, and the part named stays named.
  *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue
- *        and the bells, which the shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left,
- *        nor a delayed run of the shop's checks that its writes owed (DelayedRuns), which the teardown withdraws.
+ *        and the bells, which the shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left
+ *        in the shop's (its jobs are this process's copy of the queue, harness ProcessSeam).
  *
  * SEEDED, and why. Two products of the run's own (unpublished, no stock), orders placed by OrderCreator with their
  * prices given (a book 10.00 at 6%, a lamp 50.00 at 24%), invoice series of the run's own, and a coupon of the run's
@@ -60,7 +60,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
@@ -168,9 +167,6 @@ $ruleNameTables = $nameTables('alfa_cart_rules', 'id_cart_rule');
 // (harness BackgroundTables).
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
 $openingCensus = $census();
-// When the run began: the delayed runs of the shop's checks its writes owe (a document issued, a coupon added) are
-// withdrawn from then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 $seriesCode = 'LCCI' . strtoupper($run);
 $code = 'LATE' . strtoupper($run);
@@ -178,7 +174,7 @@ $code = 'LATE' . strtoupper($run);
 // Teardown, registered before the first fixture.
 $state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => [], 'series' => [], 'documents' => [], 'rules' => []];
 
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTables, $userInfoMark, $seriesCode, $code, $since): void {
+$sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTables, $userInfoMark, $seriesCode, $code): void {
     try {
         while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
             $db->transactionRollback();
@@ -231,11 +227,6 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTab
             $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$list})")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'document' AND subject_id IN ({$list})")->execute();
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
-                . implode(',', array_map(static fn (int $id): string => $db->quote('documents.stockfailed.' . $id), $documents)) . ')',
-            )->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$list})")->execute();
         });
     }
@@ -250,13 +241,6 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTab
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}")->execute();
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('order:' . $orderId)
-                . ' OR dedup_key = ' . $db->quote('orders.activitylog.' . $orderId)
-                . ' OR dedup_key LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%')
-                . ' OR url = ' . $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $orderId),
-            )->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
         });
     }
@@ -321,16 +305,12 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTab
         $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE code = " . $db->quote($seriesCode))->execute();
     });
 
-    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
-    // started.
-    DelayedRuns::withdraw(db: $db, since: $since);
-
     $state['torn'] = !$failed;
 };
 
 $verified = false;
 
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus, $db, $since): void {
+$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
     if ($verified) {
         return;
     }
@@ -375,7 +355,6 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
 
     BackgroundTables::say(judged: $counted, arm: 'T3');
     lcc_check('[T3] every table of the site holds exactly the rows it held, and no shop row of the status tables changed (' . \count($openingCensus) . ' tables)' . $counted['which'], [$moved, ProcessSeam::untouched()], [[], []]);
-    lcc_check('[T3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
     echo "\nlate coupon claims: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
 };
 

@@ -69,7 +69,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -321,11 +320,8 @@ $torn = false;
 $orders = [];
 $memberMade = 0;
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInfoMark, &$standardLogTable, &$torn, $hasTable, $table, $since): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInfoMark, &$standardLogTable, &$torn, $hasTable, $table): void {
     if ($torn) {
         return;
     }
@@ -360,18 +356,12 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInf
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-        $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})")->execute());
-        // p262 delta: the notices core raises for settled provider refunds the books do not hold, of these orders.
-        $urls = implode(',', array_map(static fn (int $id): string => $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE 'payments.unbooked.%' AND url IN ({$urls})")->execute());
 
         if ($standardLogTable !== '') {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
         }
 
         // The work the orders' changes owed after their commit, in any state, goes with the orders.
-        $guarded(static fn () => OrderTasks::remove(db: $db, orderIds: $owned));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
@@ -391,9 +381,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInf
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$memberMade}")->execute());
     }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     $torn = !$failed;
 };
@@ -1735,9 +1722,8 @@ $teardown();
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[X4] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";

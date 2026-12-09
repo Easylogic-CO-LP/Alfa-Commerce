@@ -25,6 +25,8 @@ use SimpleXMLElement;
  *     underscored basenames are private sub-templates and never offered)
  *   - templates/<template>/html/com_alfa/<view>/<name>.php  (template overrides,
  *     deduplicated against component layouts)
+ * A name holds lowercase letters, digits and hyphens only (no underscore or dot); any other file is not
+ * offered. The field's help says this in general words (COM_ALFA_VIEWLAYOUT_FIELD_DESC).
  *
  * Stored values mirror Joomla's ComponentlayoutField convention, which
  * HtmlView::setLayout() parses natively: "" (inherit), "_:name" (component),

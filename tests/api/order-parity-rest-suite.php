@@ -59,9 +59,9 @@
  *          answered, and every other attribute as before the change but the address rows the details are kept in (a
  *          row an order's history names is never written over: the change lands on a new one)
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: every table of the site holds the rows
- *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop still keeps gone), no
- *          delayed run of the shop's checks that its writes owed is left (DelayedRuns), and the shop's default series
- *          are its own again
+ *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop
+ *          still keeps gone), and the shop's default series are its own again. The jobs its writes owed, a delayed run
+ *          of the shop's checks among them, were in the queue its processes held of their own (harness ProcessSeam)
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -71,9 +71,8 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-require __DIR__ . '/../disputes/DisputeKit.php';
+require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -123,10 +122,6 @@ $claims = static fn (): array => array_column($db->setQuery(
     'SELECT CONCAT(id_user, ' . $db->quote(':') . ', key_hash) AS claim, claimed FROM ' . $db->quoteName('#__alfa_action_once'),
 )->loadAssocList() ?: [], 'claimed', 'claim');
 $claimsBefore = $claims();
-// When the run began: the run's teardown goes on writing after the kit's teardown has withdrawn the delayed runs it saw
-// (it removes the run's product over REST, and a product's save owes the setup checklist one), so it withdraws, last,
-// those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $receiptType = DocumentHelper::TYPE_RETAIL_RECEIPT;
 $creditType = DocumentHelper::TYPE_CREDIT_RECEIPT;
 $defaults = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []);
@@ -139,7 +134,7 @@ $fieldNames = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
 // The run's rows, removed by id on every exit path; the orders and their rows go with the kit's teardown.
 $owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fields' => [], 'values' => [], 'series' => [], 'addresses' => []];
 $torn = false;
-$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $defaults, $receiptType, $logSince, $since, $api): void {
+$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $defaults, $receiptType, $logSince, $api): void {
     if ($torn) {
         return;
     }
@@ -169,9 +164,7 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
                 $exec("DELETE FROM `{$p}{$table}` WHERE source_type = 'document' AND source_id IN ({$ids})");
             }
 
-            $exec("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'document' AND subject_id IN ({$ids})");
             $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'document.%' AND subject_id IN ({$ids})");
-            $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('documents.stockfailed.' . $id), $documents)) . ')');
             $exec("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$ids})");
         }
 
@@ -298,10 +291,6 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
         $exec("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
             . ' AND log_date >= ' . $db->quote($logSince));
     }
-
-    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
-    // started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 };
 register_shutdown_function($teardown);
 
@@ -813,7 +802,6 @@ try {
 // [OP11]
 $k->check('[OP11] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_map(static fn ($log): array => (array) $log, $logs ?: [[]])))), []);
 $teardown();
-$k->check('[OP11] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 // The one-time keys: a claim the run left, or one gone that the shop still keeps, is the run's; a claim older than the
 // shop keeps them went with the clean-up the run's own claims ran.
 $claimsAfter = $claims();

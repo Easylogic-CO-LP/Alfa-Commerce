@@ -75,9 +75,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethod
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
@@ -293,9 +291,6 @@ $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
@@ -343,7 +338,7 @@ $owned        = ['orders' => [], 'users' => [], 'userinfo' => [], 'documents' =>
 $torn         = false;
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
-$teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth): void {
+$teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth): void {
     if ($torn) {
         return;
     }
@@ -370,34 +365,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
     if ($orders !== []) {
         $list = implode(',', $orders);
 
-        // The notices the ledger raised for this run's rows, and the order-keyed ones.
-        try {
-            $keys = [];
-
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [] as $rowId) {
-                foreach (['payments.refund.reversed.', 'payments.chargeback.', 'payments.chargeback.reversed.', 'payments.refund.unreconciled.'] as $prefix) {
-                    $keys[] = $db->quote($prefix . (int) $rowId);
-                }
-            }
-
-            foreach ($orders as $orderId) {
-                $keys[] = $db->quote('order:' . $orderId);
-            }
-
-            $run("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')');
-        } catch (\Throwable $e) {
-            echo '  teardown: notifications: ', $e->getMessage(), "\n";
-        }
-
-        // 2026-10-15 (P2-59): and every notice that links to this run's orders, by the exact link to each:
-        // a notice kind not named above, or one about a payment row already removed, is never left behind
-        // pointing at an order that is gone (tests/harness/OrderNotifications.php).
-        try {
-            OrderNotifications::forget(db: $db, orderIds: $orders);
-        } catch (\Throwable $e) {
-            echo '  teardown: notifications by order link: ', $e->getMessage(), "\n";
-        }
-
         $addresses = [];
 
         try {
@@ -418,7 +385,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
         }
 
         // The work the orders' changes owed after their commit, with the orders.
-        $run("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
         $run("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
         $run("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
 
@@ -477,9 +443,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
             echo '  teardown: one-time keys: ', $e->getMessage(), "\n";
         }
     }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 
     $torn = true;
 };
@@ -1955,14 +1918,13 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $owned['orders']), []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $owned['orders']), []);
 
 $check('[X1] non-vacuous: before the teardown this run had committed claims, every one under the user recorded for it, which the teardown deletes by',
     [$claimsBefore[0] > 0, $claimsBefore[0] === $claimsBefore[1]], [true, true]);
 $check('[X1] no one-time key claim of this run is left, under any user (non-vacuous: its action pages presented keys)',
     [$owned['once'] !== [], $runClaims(false)], [true, 0]);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nrefund-reversal-chargeback: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 

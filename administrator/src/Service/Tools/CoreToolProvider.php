@@ -174,6 +174,7 @@ final class CoreToolProvider
     public function onGetToolActions(GetToolActionsEvent $event): void
     {
         // The guided-tour pipeline: reseed makes the DB match the shipped JSON files
+        // (administrator/components/com_alfa/tours, one file per tour, TourSeeder)
         // (what postflight does, on demand and forced); export writes the DB back to
         // the files: author visually in Guided Tours, export, commit. Reseeding asks
         // first: it overwrites every change made to an Alfa tour in Joomla and not exported.

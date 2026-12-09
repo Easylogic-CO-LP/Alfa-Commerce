@@ -57,7 +57,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -289,11 +288,8 @@ $outcomeTable = $p . 'alfa_refund_report_outcomes';
 $torn = false;
 $orders = [];
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn, $outcomeTable, $since): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn, $outcomeTable): void {
     if ($torn) {
         return;
     }
@@ -317,16 +313,8 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
              UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
         )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-        // The payments of these orders, read before their rows go (their notifications are keyed by payment id).
-        $payKeys = $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [];
-        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one):
-        // their notices and their outgoing rows, then the records, before the payment rows they name.
-        $disputeIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
-
-        foreach ($disputeIds as $disputeId) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(DisputeLedger::NOTICE_PREFIX . $disputeId))->execute());
-        }
-
+        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one): their
+        // outgoing rows, then the records, before the payment rows they name.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
@@ -336,18 +324,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-        $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE 'payments.refund.unreconciled.%' AND dedup_key IN ('" . implode("','", array_map(static fn ($id): string => 'payments.refund.unreconciled.' . (int) $id, $payKeys ?: [0])) . "')")->execute());
-
-        foreach ($payKeys ?: [] as $payKey) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
-        }
-
-        // The work the orders' changes owed after their commit, in any state and of every kind (a refund's flip, the
-        // stock, the documents, a dispute's e-mail and event), goes with the orders.
-        $guarded(static fn () => OrderTasks::remove(db: $db, orderIds: $owned));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
 
         if ($addresses !== []) {
@@ -357,9 +333,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
 
     // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
     $guarded(static fn () => OwnProduct::cleanup(db: $db));
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     $torn = !$failed;
 };
@@ -1647,7 +1620,6 @@ $check(
     [[true, true, true], [false, false, false], false, [false, true], true, false],
 );
 
-
 // [RQ23] (lane A, 16 October) an order is never deleted while a refund of it is not settled.
 echo "\n[RQ23] an order with a reservation or an unreconciled refund is not deleted\n";
 
@@ -1715,7 +1687,6 @@ $R = $isolated(static function () use ($stub, $pay2, $money, $run): array {
     return [$part['refund_id'] !== $r['reservation'], [\array_key_exists('key', $child) ? $child['key'] : 'x', $child['providerRefundId'] ?? null], [$parent['key'] === $r['key'], $parent['providerRefundId']]];
 });
 $check('[RQ24] a part settled under its own provider id is split off: its row carries the provider\'s refund id (refundReservation(): no key), the reservation keeps the request\'s key; the gateway knows the split row by the answer\'s refund_id or by the provider id', $R, [true, [null, 'rq24-' . $run], [true, null]]);
-
 
 // [RQ25] (lane B, 16 October; payments rulings 43/44) money a provider moved under a request beyond what was decided.
 echo "\n[RQ25] a provider refund beyond the decision: booked or kept and blocking, surfaced to staff once\n";
@@ -2559,7 +2530,6 @@ $R = $isolated(static function () use ($pay2, $order2, $money, $run, $reported, 
     return [$first, $dropped, $again];
 });
 $check('[RQ45] (rev-r3 r3b T) listed: blocked, notice open, one timeline entry; dropped out (not booked, not resolved): no block, no open notice; listed again: blocked, the notice open again and a second timeline entry', $R, [[true, true, 1], [null, false], [true, true, 2]]);
-
 
 // [RQ43] (R3-4) a payment that live refunds name keeps its method: S and H cannot be lifted by re-methoding it.
 echo "\n[RQ43] a payment named by a refund not failed or cancelled keeps its payment method (R3-4)\n";
@@ -3825,7 +3795,15 @@ if ($worker !== null) {
                 $w = $variant === 'stranded' ? $read($writerC) : null;
                 $again = [$read($holder2), $read($holder2)];
                 $settledB = (string) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$payB} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult();
-                $notices = \JournalNotices::row($db, 'payments.refund.unreconciled.' . $payB) !== null ? 1 : 0;
+                // The notice wherever a process raised it: each holds its own copy of the bells and the queue (ProcessSeam).
+                $noticeKey = 'payments.refund.unreconciled.' . $payB;
+                $notices = \JournalNotices::row($db, $noticeKey) !== null ? 1 : 0;
+
+                foreach ($variant === 'stranded' ? [$writerA, $writerB, $writerC] : [$writerA, $writerB] as $writer) {
+                    $send($writer, ['op' => 'notices', 'keys' => [$noticeKey]]);
+                    $notices = max($notices, ($read($writer)['rows'][$noticeKey] ?? null) !== null ? 1 : 0);
+                }
+
                 $rounds[$variant] = [
                     $held[0]['phase'] ?? $held[0]['error'] ?? null, $again[0]['phase'] ?? $again[0]['error'] ?? null,
                     $y['outcome'] ?? $y['error'] ?? null, $y['thenOutcome'] ?? null,
@@ -4043,9 +4021,8 @@ $teardown();
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[X2] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X2');
-$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
+$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[X5] no shop row changed: the stub gateway\'s #__extensions row, the run\'s methods and its statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-start-reservation: {$pass} passed, {$fail} failed\n";

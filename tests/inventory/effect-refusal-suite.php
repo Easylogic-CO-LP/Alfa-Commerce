@@ -309,7 +309,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -416,9 +415,6 @@ $superId = OwnShop::superUser($db, 'effect-refusal');
 $app->loadIdentity(new User($superId));
 
 // ── fixtures, teardown registered by the helper before any write ────────────
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
@@ -488,7 +484,7 @@ $dropStagedDocuments = static function () use (&$stagedDocuments, $db, $p, $toke
 // A run that ends before [T] removes them at shutdown, after the helper's own
 // teardown, which is then repeated for the order a document row held back.
 // Last, it withdraws the delayed runs the run's committed writes owed.
-register_shutdown_function(static function () use ($dropStagedDocuments, $fx, $db, $since): void {
+register_shutdown_function(static function () use ($dropStagedDocuments, $fx): void {
     try {
         if ($dropStagedDocuments() > 0) {
             $fx->teardown();
@@ -497,9 +493,6 @@ register_shutdown_function(static function () use ($dropStagedDocuments, $fx, $d
         fwrite(stream: \STDERR, data: 'effect refusal: a staged document row could not be removed at shutdown: ' . $e->getMessage() . "\n");
     }
 
-    // After every write of the teardown: the delayed runs of the shop's checks that the run's committed writes owed
-    // and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 });
 
 // ── what the outbox and the kernel logged, read back from their category ────
@@ -1497,38 +1490,34 @@ try {
     $ghost = 900000 + (int) $scalar("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`");
     $documentKey = InventoryEffectOutbox::documentNoticeKey(documentId: $ghost);
 
-    if ((int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($documentKey)) > 0) {
-        $skipped('[E6b] a notice for document #' . $ghost . ' already exists');
-    } else {
-        $raisedKeys[] = $documentKey;
-        $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 7, 11);
+    $raisedKeys[] = $documentKey;
+    $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 7, 11);
 
-        (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
-            null,
-            [
-                'row'             => (object) ['source_type' => 'document', 'source_id' => $ghost, 'order_id' => 0],
-                'reason'          => $operatorReason,
-                'orderMessage'    => 'COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG',
-                'documentMessage' => 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
-                'terminal'        => true,
-            ],
-        );
+    (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
+        null,
+        [
+            'row'             => (object) ['source_type' => 'document', 'source_id' => $ghost, 'order_id' => 0],
+            'reason'          => $operatorReason,
+            'orderMessage'    => 'COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG',
+            'documentMessage' => 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
+            'terminal'        => true,
+        ],
+    );
 
-        // Raised inside the arm's transaction, the notice is read with the writes it journaled.
-        $documentNotice = $noticeOf(key: $documentKey);
+    // Raised inside the arm's transaction, the notice is read with the writes it journaled.
+    $documentNotice = $noticeOf(key: $documentKey);
 
-        $check('[E6b] the document\'s notice stands with the refused text, a resolved string', [
-            $documentNotice['open'] ?? false,
-            (string) ($documentNotice['title'] ?? ''),
-            (string) ($documentNotice['message'] ?? ''),
-            Text::_('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG') !== 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
-        ], [
-            true,
-            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $ghost),
-            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
-            true,
-        ]);
-    }
+    $check('[E6b] the document\'s notice stands with the refused text, a resolved string', [
+        $documentNotice['open'] ?? false,
+        (string) ($documentNotice['title'] ?? ''),
+        (string) ($documentNotice['message'] ?? ''),
+        Text::_('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG') !== 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
+    ], [
+        true,
+        $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', '#' . $ghost),
+        $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
+        true,
+    ]);
 } catch (\Throwable $e) {
     $armFailed('E6b', $e);
 } finally {
@@ -1548,83 +1537,79 @@ try {
     $ghost = 900001 + (int) $scalar("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`");
     $documentKey = InventoryEffectOutbox::documentNoticeKey(documentId: $ghost);
 
-    if ((int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($documentKey)) > 0) {
-        $skipped('[E6c] a notice for document #' . $ghost . ' already exists');
-    } else {
-        $raisedKeys[] = $documentKey;
-        $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 7, 11);
-        $serviceMessage = 'Order line #7 refers to combination #11, which no longer exists.';
-        // Raised inside the arm's transaction, the notice is read with the writes it journaled.
-        $noticeText = static fn (): string => (string) ($noticeOf(key: $documentKey)['message'] ?? '');
+    $raisedKeys[] = $documentKey;
+    $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', 7, 11);
+    $serviceMessage = 'Order line #7 refers to combination #11, which no longer exists.';
+    // Raised inside the arm's transaction, the notice is read with the writes it journaled.
+    $noticeText = static fn (): string => (string) ($noticeOf(key: $documentKey)['message'] ?? '');
 
-        (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
-            null,
-            [
-                'row'             => (object) ['source_type' => 'document', 'source_id' => $ghost, 'order_id' => 0],
-                'reason'          => $operatorReason,
-                'orderMessage'    => 'COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG',
-                'documentMessage' => 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
-                'terminal'        => true,
-            ],
-        );
-        $refusedText = $noticeText();
+    (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
+        null,
+        [
+            'row'             => (object) ['source_type' => 'document', 'source_id' => $ghost, 'order_id' => 0],
+            'reason'          => $operatorReason,
+            'orderMessage'    => 'COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG',
+            'documentMessage' => 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG',
+            'terminal'        => true,
+        ],
+    );
+    $refusedText = $noticeText();
 
-        (new \ReflectionMethod(DocumentIssuer::class, 'reportStockDeferred'))->invokeArgs(
-            null,
-            ['documentId' => $ghost, 'number' => '', 'reason' => $serviceMessage],
-        );
+    (new \ReflectionMethod(DocumentIssuer::class, 'reportStockDeferred'))->invokeArgs(
+        null,
+        ['documentId' => $ghost, 'number' => '', 'reason' => $serviceMessage],
+    );
 
-        $check('[E6c] precondition: a deferral raised after the refusal replaces the refused notice\'s text', [
-            $refusedText,
-            $noticeText(),
-        ], [
-            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
-            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $serviceMessage),
-        ]);
+    $check('[E6c] precondition: a deferral raised after the refusal replaces the refused notice\'s text', [
+        $refusedText,
+        $noticeText(),
+    ], [
+        $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_REFUSED_MSG', $operatorReason),
+        $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $serviceMessage),
+    ]);
 
-        // The notice a drain raises for stock other claims reserve stands under
-        // the same key: a deferral raised after it replaces the sentence that
-        // names the reserved stock with the retry text around the service's own.
-        // The reason stands for the sentence the drain passes.
-        $reservedReason = Text::sprintf('COM_ALFA_INVENTORY_RESERVED_FLOOR_REFUSED', 'unit', 'location', '3', '3', '5', '2');
-        $floorMessage = (new InventoryReservedFloorException(
-            itemId: 3,
-            combinationId: 11,
-            locationId: 1,
-            onHand: 5.0,
-            reserved: 3.0,
-            requested: 2.0,
-            minimum: 3.0,
-            command: 'commit',
-        ))->getMessage();
+    // The notice a drain raises for stock other claims reserve stands under
+    // the same key: a deferral raised after it replaces the sentence that
+    // names the reserved stock with the retry text around the service's own.
+    // The reason stands for the sentence the drain passes.
+    $reservedReason = Text::sprintf('COM_ALFA_INVENTORY_RESERVED_FLOOR_REFUSED', 'unit', 'location', '3', '3', '5', '2');
+    $floorMessage = (new InventoryReservedFloorException(
+        itemId: 3,
+        combinationId: 11,
+        locationId: 1,
+        onHand: 5.0,
+        reserved: 3.0,
+        requested: 2.0,
+        minimum: 3.0,
+        command: 'commit',
+    ))->getMessage();
 
-        (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
-            null,
-            [
-                'row'             => (object) ['source_type' => 'document', 'source_id' => $ghost, 'order_id' => 0],
-                'reason'          => $reservedReason,
-                'orderMessage'    => 'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',
-                'documentMessage' => 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG',
-                'terminal'        => false,
-            ],
-        );
-        $reservedText = $noticeText();
+    (new \ReflectionMethod(InventoryEffectOutbox::class, 'announceRefusal'))->invokeArgs(
+        null,
+        [
+            'row'             => (object) ['source_type' => 'document', 'source_id' => $ghost, 'order_id' => 0],
+            'reason'          => $reservedReason,
+            'orderMessage'    => 'COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG',
+            'documentMessage' => 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG',
+            'terminal'        => false,
+        ],
+    );
+    $reservedText = $noticeText();
 
-        (new \ReflectionMethod(DocumentIssuer::class, 'reportStockDeferred'))->invokeArgs(
-            null,
-            ['documentId' => $ghost, 'number' => '', 'reason' => $floorMessage],
-        );
+    (new \ReflectionMethod(DocumentIssuer::class, 'reportStockDeferred'))->invokeArgs(
+        null,
+        ['documentId' => $ghost, 'number' => '', 'reason' => $floorMessage],
+    );
 
-        $check('[E6c] precondition: a deferral raised after the notice for stock other claims reserve replaces that notice\'s text too', [
-            $reservedText,
-            $noticeText(),
-            str_contains($reservedReason, 'COM_ALFA_'),
-        ], [
-            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG', $reservedReason),
-            $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $floorMessage),
-            false,
-        ]);
-    }
+    $check('[E6c] precondition: a deferral raised after the notice for stock other claims reserve replaces that notice\'s text too', [
+        $reservedText,
+        $noticeText(),
+        str_contains($reservedReason, 'COM_ALFA_'),
+    ], [
+        $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG', $reservedReason),
+        $keptText('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $floorMessage),
+        false,
+    ]);
 
     // So issuing raises its deferral only when its own drain raised no notice
     // for the document: neither a refusal nor stock other claims reserve. Any
@@ -6263,14 +6248,6 @@ try {
     $dropStagedDocuments();
     $fx->teardown();
 
-    foreach ($raisedKeys as $key) {
-        NotificationHelper::clear(dedupKey: $key, hard: true);
-    }
-
-    // Last, after every write of the teardown and outside any transaction: the delayed runs of the shop's checks that
-    // the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
-
     $check('[T-residue] nothing of this run is left (read after every transaction closed)', $fx->residue(), []);
 
     $runMarker = $db->quote(text: InventoryFixtures::MARKER . ' ' . $token . ' %');
@@ -6278,12 +6255,13 @@ try {
         (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE note LIKE {$runMarker}"),
         (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_document_items` WHERE name LIKE {$runMarker}"),
     ], want: [0, 0]);
-    $check('[T-notices] the notices this run raised are gone',
-        $raisedKeys === [] ? 0 : (int) $scalar(
+    // The notices the run raised are this process's copy of the bells (ProcessSeam), read on the census's connection.
+    $bells = BackgroundTables::second();
+    $check('[T-notices] none of the notices this run raised is in the shop\'s bells',
+        $raisedKeys === [] ? 0 : (int) $bells->setQuery(
             "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
-            . implode(',', array_map([$db, 'quote'], $raisedKeys)) . ')',
-        ), 0);
-    $check('[T-delayed] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+            . implode(',', array_map([$bells, 'quote'], $raisedKeys)) . ')',
+        )->loadResult(), 0);
     $check('[T-shop] no shop row was changed: the run\'s statuses, and the shop\'s unpublished, lived in this process only', ProcessSeam::untouched(), []);
 } catch (\Throwable $e) {
     $armFailed('T-residue', $e);

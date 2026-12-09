@@ -39,8 +39,8 @@ if (!is_file($docroot . '/administrator/includes/defines.php')) {
     exit(2);
 }
 
-require $tests . '/harness/SuiteRun.php';
-require $tests . '/harness/HeadlessChrome.php';
+require_once $tests . '/harness/SuiteRun.php';
+require_once $tests . '/harness/HeadlessChrome.php';
 
 $pass = 0;
 $fail = 0;

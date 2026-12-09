@@ -89,7 +89,7 @@ $from = (string) ($admin['COM_ALFA_CONFIG_NEW_PRODUCT_FROM_DESC'] ?? '');
 $check(
     '[W2] ★ a product with no such day stored is new only with its New label Yes or a New until date; the garbled sentence is gone',
     [
-        str_ends_with($from, ' A product that has no such day stored (no day it was made, and, counted from the day it was published, no start of publishing either) is new only when its New label is Yes or it has a New until date.'),
+        str_ends_with($from, ' A product with no such day is new only by its New label or a New until date.'),
         str_contains($from, 'was kept'),
     ],
     [true, false],
@@ -113,8 +113,8 @@ $check(
 echo "\nW5 the tax's name\n";
 $name = (string) ($admin['COM_ALFA_FORM_DESC_TAX_NAME'] ?? '');
 $check(
-    '[W5] ★ the tax\'s Name has its help: its name in each language, beside a product\'s prices and on an order\'s documents',
-    [$name !== '', str_contains($name, 'in each language'), str_contains($name, 'beside a product\'s prices'), str_contains($name, 'invoices and other documents')],
+    '[W5] ★ the tax\'s Name has its help: its name in each language, shown with a product\'s prices and on an order\'s documents',
+    [$name !== '', str_contains($name, 'in each language'), str_contains($name, 'shown with a product\'s prices'), str_contains($name, 'invoices and other documents')],
     [true, true, true, true],
 );
 

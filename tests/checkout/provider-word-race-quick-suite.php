@@ -21,11 +21,11 @@
  * its mark would be seen without it).
  *
  * Its committed fixtures are its orders, each marked by its customer e-mail ('invfx-rq-<run>-<tag>@invalid'), and
- * everything keyed to them: their rows, and the notifications the shop raises about them, each of which carries the
- * exact link to its order (harness/OrderNotifications.php), and the product of its own the orders name, which moves no
- * stock (harness/OwnProduct.php). The teardown removes them on exit and, where pcntl is
- * available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), notifications first and
- * the orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
+ * everything keyed to them: their rows, and the product of its own the orders name, which moves no stock
+ * (harness/OwnProduct.php). The notifications the shop raises about them and the work it queues are each process's
+ * copies of the bells and the queue (harness/ProcessSeam.php) and go with it. The teardown removes them on exit and,
+ * where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), the
+ * orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
  * order of its marker, with what hangs off it, before it counts anything. Never run two copies of this suite at once on
  * one site. The suite censuses itself, row by row (harness/ShopChanges.php): a row another person adds or removes while
  * it runs is printed as an ENV line naming the user and the time, a row of its own left behind is a failure. Its orders
@@ -64,7 +64,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ShopChanges.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -286,10 +285,7 @@ $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_
 // The marker of every order this suite creates (its customer e-mail; LeakCensus marks the family invfx-%@invalid).
 const RACE_MARKER = 'invfx-rq-';
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
-
-// Remove these orders and everything keyed to them: the notifications first (by the exact link to each order, and by
-// the keys that name the order or its payments), then the order's rows, the orders last, so a teardown stopped midway
+// Remove these orders and everything keyed to them: the order's rows, the orders last, so a teardown stopped midway
 // never leaves a row that cannot be found again from a marked order. $ownAddress says which of their delivery and
 // invoice addresses go with them. True when every statement ran.
 $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p, $outcomeTable): bool {
@@ -315,19 +311,6 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
         "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
          UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
     )->loadColumn() ?: []), static fn (int $id): bool => $id > 0 && $ownAddress($id)));
-    // The payments of these orders, read before their rows go (their notifications are keyed by payment id).
-    $payKeys = $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [];
-
-    $guarded(static fn () => \OrderNotifications::forget(db: $db, orderIds: $owned));
-    $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $owned));
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})")->execute());
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE 'payments.refund.unreconciled.%' AND dedup_key IN ('" . implode("','", array_map(static fn ($id): string => 'payments.refund.unreconciled.' . (int) $id, $payKeys ?: [0])) . "')")->execute());
-
-    foreach ($payKeys ?: [] as $payKey) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.chargeback.' . (int) $payKey))->execute());
-    }
 
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
 
@@ -345,8 +328,6 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
 
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-    // The work the orders' writes owed after their commit, kept as tasks about each order.
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
 
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
@@ -357,13 +338,9 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
     return !$failed;
 };
 
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-
 // This run's own: the orders it made, the addresses made since it started, then its product (after the orders that
 // named it) and the delayed runs its writes owed.
-$teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $purge, $since): void {
+$teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $purge): void {
     if ($torn) {
         return;
     }
@@ -377,7 +354,6 @@ $teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $pur
         echo '  note the run\'s product could not be removed: ', $e->getMessage(), "\n";
     }
 
-    DelayedRuns::withdraw(db: $db, since: $since);
 };
 
 register_shutdown_function($teardown);
@@ -1278,9 +1254,8 @@ unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-paymen
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $teardown();
 $check('[X2] the suite left every table it touched as it found it (no row of the run added or removed)', $changes->failures(), []);
-$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
+$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X2] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";

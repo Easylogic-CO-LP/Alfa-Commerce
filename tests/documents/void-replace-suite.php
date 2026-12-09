@@ -197,11 +197,9 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 // 2026-10-06 (SUITE-HAZARD-3): its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -408,11 +406,8 @@ $state = [
     'refunds' => [],
 ];
 $torn = false;
-// When the run began: a document issued or voided and a payment row owe the shop's reconciliation check a delayed run
-// that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-$sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
+$sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
     if ($torn) {
         return;
     }
@@ -474,13 +469,7 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . (int) $orderId)->execute());
 
-        // 2026-10-15 (P2-59): and every notice that links to this run's orders, by the exact link to each:
-        // a notice kind not named above, or one about a payment row already removed, is never left behind
-        // pointing at an order that is gone (tests/harness/OrderNotifications.php).
-        $guarded(static fn () => OrderNotifications::forget(db: $db, orderIds: [(int) $orderId]));
-
         // The work the order's changes owed after their commit goes with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -546,20 +535,7 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE key_hash = " . $db->quote(hash('sha256', (string) $once)))->execute());
     }
 
-    foreach ($state['refunds'] as $refundId) {
-        // Only an id this run recorded: an empty list runs no statement.
-        if ((int) $refundId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.refund.unreconciled.' . (int) $refundId))->execute());
-    }
-
     Access::clearStatics();
-
-    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
-    // started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -4476,7 +4452,6 @@ try {
                 'grant'    => DocumentHelper::STATUS_ISSUED,
             ]);
 
-
         // (9f) The shape is the same wherever it is asked, the note's own
         // status apart. A grant note G2 that is itself unaccounted for as the
         // order stands (a second grant of it made to name no rule, on this
@@ -8214,7 +8189,8 @@ CHILD;
                 "SELECT COUNT(*) FROM `{$p}alfa_action_once` WHERE key_hash IN (" . implode(',', array_map(static fn ($once): string => $oracle->quote(hash('sha256', (string) $once)), array_unique($state['once']))) . ')'
             )->loadResult(),
             // 2026-10-05 (unit REFUND-DOC-UPDATE): the notices keyed by the
-            // payment rows section RD recorded; -1 when it recorded none.
+            // payment rows section RD recorded, in the shop's bells (the run's
+            // own were this process's copy); -1 when it recorded none.
             'notices'   => $state['refunds'] === [] ? -1 : (int) $oracle->setQuery(
                 "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
                 . implode(',', array_map(static fn ($id): string => $oracle->quote('payments.refund.unreconciled.' . (int) $id), array_unique($state['refunds']))) . ')'
@@ -8269,8 +8245,9 @@ CHILD;
         }
     }
 
-    // 2026-10-05 (unit REFUND-DOC-UPDATE): the sweep removes a notice by the
-    // key of a payment row section RD recorded.
+    // 2026-10-05 (unit REFUND-DOC-UPDATE): a notice keyed by a payment row
+    // section RD recorded is this process's copy of the bells (ProcessSeam):
+    // none may be in the shop's.
     $noticeKeys = array_map(
         static fn (int $id): string => $oracle->quote('payments.refund.unreconciled.' . $id),
         array_filter(array_map('intval', $state['refunds']), static fn (int $id): bool => $id > 0),
@@ -8285,7 +8262,6 @@ CHILD;
 
     $check('[TS] no table the sweep names holds a row keyed by an id this run recorded', [$unswept, $orderIds !== [] && $documentIds !== [] && $state['users'] !== [] && $state['profiles'] !== [] && $state['series'] !== [] && $state['groups'] !== []], [[], true]);
     $check('[TS] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
-    $check('[TS] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),

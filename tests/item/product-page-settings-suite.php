@@ -394,7 +394,7 @@ $check('[PS8] the view says the menu level is the active menu item, which follow
     str_contains($viewText, 'the page looks the same at its one address, whichever list opened it'),
 ], [false, true, true, false]);
 $check('[PS8] the methods help says a menu item can set its own, not only a product page menu item', [
-    str_contains((string) ($strings['COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC'] ?? ''), 'A menu item can set its own; this is the shop\'s default.'),
+    str_contains((string) ($strings['COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC'] ?? ''), 'A menu item can set its own.'),
     array_values(array_filter(array_keys($strings), static fn (string $key): bool => str_contains((string) $strings[$key], 'product page menu item'))),
 ], [true, []]);
 

@@ -61,7 +61,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
@@ -336,7 +335,7 @@ $censusTables = array_values(array_unique(array_merge(
         'alfa_order_shipment_items', 'alfa_order_downloads', 'alfa_order_cart_rule',
         'alfa_order_contributions', 'alfa_order_activity_log', 'alfa_cart', 'alfa_cart_items',
         'alfa_cart_item_fields', 'alfa_cart_coupons', 'alfa_user_info', 'alfa_inventory_operations',
-        'alfa_notifications', 'alfa_documents'],
+        'alfa_documents'],
     array_map(
         static fn (string $table): string => substr($table, \strlen($p)),
         array_filter(
@@ -357,9 +356,6 @@ $censusOf = static function () use ($db, $p, $censusTables): array {
 };
 
 $census = $censusOf();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 check('3. the fixture category is the one a served product sells from', $category > 0, true);
 
@@ -371,8 +367,8 @@ check('3. the fixture category is the one a served product sells from', $categor
 $torn = false;
 
 $teardown = static function () use (
-    $since,
     $db,
+    $observer,
     $p,
     $censusOf,
     $census,
@@ -432,7 +428,6 @@ $teardown = static function () use (
         }
 
         // The work the order's changes owed after their commit, with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -441,9 +436,6 @@ $teardown = static function () use (
             "DELETE FROM `{$p}alfa_inventory_operations`
               WHERE source_type = 'order' AND source_id IN (" . implode(',', $ownedOrders) . ")",
         )->execute());
-
-        $ours = array_map(static fn ($id) => $db->quote('order:' . (int) $id), $ownedOrders);
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_notifications` WHERE dedup_key IN (' . implode(',', $ours) . ')')->execute());
     }
 
     $ownedAddresses = array_values(array_unique(array_filter(
@@ -512,10 +504,6 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_categories` WHERE id IN ({$categoryList})")->execute());
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: the last
-    // write of the sweep, before what it left is read.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
-
     if ($carts !== []) {
         check('the suite left no cart behind',
             (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_cart` WHERE id IN (' . implode(',', array_map('intval', array_unique($carts))) . ')')->loadResult(), 0);
@@ -554,8 +542,7 @@ $teardown = static function () use (
     // same way before and after.
     check('and every table it wrote is back where it found it', $censusOf(), $census);
     check('no shop row changed: the tax rules and the shop\'s taxes set aside lived in this process only', ProcessSeam::untouched(), []);
-    check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
-    check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+    check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $ownedOrders), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;

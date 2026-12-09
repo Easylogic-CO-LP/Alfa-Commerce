@@ -59,7 +59,7 @@ if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($inst
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($repository . '/administrator/src') ? $repository . '/administrator/src' : $repository . '/src');
-require \dirname(__DIR__) . '/harness/IsolatedRun.php';
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\Mysqli\MysqliDriver;

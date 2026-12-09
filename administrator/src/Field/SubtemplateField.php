@@ -28,6 +28,9 @@ use SimpleXMLElement;
  * Pure filesystem discovery on every render; dropping a file makes it appear:
  *   - components/com_alfa/tmpl/<view>/default_<slot>(-<variant>)?.php
  *   - templates/<template>/html/com_alfa/<view>/default_<slot>-<variant>.php
+ * To add one, copy the component's default_<slot>.php into the template's folder and rename it
+ * default_<slot>-<variant>.php; a variant's name holds lowercase letters, digits and hyphens only, any
+ * other file is not offered. The field's help says this in general words (COM_ALFA_SUBTEMPLATE_FIELD_DESC).
  *
  * An optional sidecar "<basename>.xml" next to a variant supplies a
  * translatable title via <layout title="">, same format as the menu metadata
