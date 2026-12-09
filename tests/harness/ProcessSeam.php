@@ -101,6 +101,21 @@
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
  *
+ * What the product derives from the tables a process holds is held with them
+ * (DERIVATIONS, the one map of it). A derivation reads some tables and writes
+ * others from what it read; over a copy that differs from the shop's table it
+ * would write the shop's real rows from the run's figures, and remove real
+ * rows the copy no longer accounts for. The alignment of the price contexts is
+ * one: every save of a product, a price, a discount or a tax runs it, it reads
+ * the group sets the customers hold, and it drops every set and context it no
+ * longer reads as held, with their index rows, so a copy that took a
+ * membership away would drop the shop's own. A process that holds a copy of a
+ * table a derivation reads holds every table that derivation writes too,
+ * whole, so it sees the shop's rows there as the shop does and only the run's
+ * own changes move, in the copies (copies()). A process the suite starts
+ * holds them the same way, copied from the shop's tables when it starts: what
+ * its parent derived there before is not handed down.
+ *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
  * child replays it with adopt(). The seam is never read from the database.
@@ -115,7 +130,8 @@
  *
  * then writes through it, never with its own statement: update(), insert(),
  * link(), delete(), column(), group() and carry(). It asserts ProcessSeam::untouched() is
- * empty; shopSchema() reads the shop's own definition of a table. A child
+ * empty; shopSchema() reads the shop's own definition of a table; copies()
+ * says which tables engage() holds for the tables named. A child
  * bootstrap calls ProcessSeam::adopt($db) right after its container exists.
  *
  * @package    Alfa Commerce
@@ -154,6 +170,35 @@ final class ProcessSeam
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /**
+     * What the product derives from tables a process may hold (the header): per derivation, the tables it reads and
+     * the tables it writes from what it read. A process holding a copy of a table a derivation reads holds every table
+     * it writes too, whole (copies()). tests/setup/process-seam-suite.php reads the derivation's code and fails when
+     * it names a table this map does not, or the map one it does not name.
+     *
+     * The price contexts: PriceIndexSyncService::alignContexts(), which every save of a product, a price, a discount or
+     * a tax runs before it writes the index rows of what it saved. It reads the group sets the customers hold (their
+     * users, memberships and groups, and the users component's options, which name the guests' group and the new
+     * users' group) and the groups, places, currencies and customers the prices, discounts and taxes name (with
+     * PriceContext's lineage of a group and PlaceTree); it records each set and context new to what it read, and drops
+     * each one it no longer reads as held, with its index rows; the save then writes its products' index rows and the
+     * rules beside them for every context. Its own facts are the runner's rows (alfa_meta), held by every process. On
+     * a shop with no prepared context it marks every published product (alfa_items) for the catalogue job, which
+     * rebuilds them from the shop's own tables.
+     *
+     * @var array<string, array{reads: list<string>, writes: list<string>}>
+     */
+    public const DERIVATIONS = [
+        'price contexts' => [
+            'reads' => [
+                'users', 'user_usergroup_map', 'usergroups', 'alfa_items_prices', 'alfa_discounts', 'alfa_discount_users',
+                'alfa_discount_usergroups', 'alfa_discount_places', 'alfa_taxes', 'alfa_tax_users', 'alfa_tax_usergroups',
+                'alfa_tax_places', 'alfa_places', 'extensions',
+            ],
+            'writes' => ['alfa_price_group_sets', 'alfa_price_contexts', 'alfa_items_price_index', 'alfa_items_price_index_discounts'],
+        ],
+    ];
 
     /** The runner's slots, among them its gates. */
     private const SLOTS = 'alfa_task_slots';
@@ -259,9 +304,7 @@ final class ProcessSeam
         self::assertConnection();
         $first = !isset(self::$tables[self::RUNNER_EMPTY[0]]);
 
-        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables] as $table) {
-            $table = self::name($table);
-
+        foreach (self::copies($tables) as $table) {
             if (isset(self::$tables[$table])) {
                 continue;
             }
@@ -278,6 +321,33 @@ final class ProcessSeam
 
         self::release();
         self::export();
+    }
+
+    /**
+     * The tables engage() holds for the tables a suite names: the runner's, the ones named, and every table a
+     * derivation writes from one of them (DERIVATIONS), until nothing more is added.
+     *
+     * @param list<string> $tables Table names without the prefix, or with #__.
+     *
+     * @return list<string> Without the prefix, each once.
+     *
+     * @since  2.3.0
+     */
+    public static function copies(array $tables): array
+    {
+        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables])));
+
+        do {
+            $held = \count($all);
+
+            foreach (self::DERIVATIONS as $derivation) {
+                if (array_intersect($derivation['reads'], $all) !== []) {
+                    $all = array_values(array_unique([...$all, ...$derivation['writes']]));
+                }
+            }
+        } while (\count($all) > $held);
+
+        return $all;
     }
 
     /**

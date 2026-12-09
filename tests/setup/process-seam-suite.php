@@ -16,7 +16,25 @@
  *         the suite, holding it, counts it in its copy; the shop's bells hold nothing of the run's, and no shop row
  *         changed (ProcessSeam::untouched())
  *
- * Both run only on a site (the installed copy), where the seam has MySQL; SKIP in the repository.
+ * What the product derives from a table a process holds is held with it (ProcessSeam::DERIVATIONS). The alignment of
+ * the price contexts, which every save of a product, a price, a discount or a tax runs, drops every group set and
+ * context it no longer reads as held, with their index rows: over a copy that took a membership away it would drop the
+ * shop's own.
+ *
+ *   [PS3] ★ the map is the code's: every table the alignment's code names (PriceIndexSyncService from alignedContexts()
+ *         through every method it calls, the lineage of a group PriceContext reads, PlaceTree, the users component's
+ *         options) is one the map reads or writes, the runner's own rows, or the products (marked only on a shop with
+ *         no prepared context); the map reads none the code does not name; every table a statement there writes is one
+ *         the map writes, each statement read; every table whose rows hang on one it writes (a foreign key of the
+ *         install SQL) is written with it, and the map writes nothing else
+ *   [PS4] copies(): a copy of any table the derivation reads brings every table it writes; one it does not read brings
+ *         none
+ *   [PS5] ★ every membership taken away in the copy of the user group map, then the alignment every save runs: the
+ *         shop's group sets and price contexts as they were (census connection), and no shop row changed; the alignment
+ *         never runs over the copy unless every table it writes is held
+ *
+ * PS3 and PS4 read the code and the map. PS1, PS2 and PS5 run only on a site (the installed copy), where the seam has
+ * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/process-seam-suite.php
@@ -72,6 +90,9 @@ require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
@@ -117,9 +138,194 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 
 echo "Every process of a run reads and writes the run's copies\n" . str_repeat('=', 70) . "\n";
 
+// ── PS3 ─────────────────────────────────────────────────────────────────────
+echo "PS3 the price contexts' map is the code's\n";
+$derivation = ProcessSeam::DERIVATIONS['price contexts'];
+$service = new \ReflectionClass(PriceIndexSyncService::class);
+$constants = array_filter($service->getConstants(), static fn ($value): bool => \is_string($value) && str_starts_with($value, '#__'));
+
+/** Each method's body in a file, by its name, without its comments: what the tokenizer reads as code and strings. */
+$bodies = static function (string $file): array {
+    $tokens = token_get_all((string) file_get_contents($file));
+    $count = \count($tokens);
+    $out = [];
+
+    for ($i = 0; $i < $count; $i++) {
+        if (!\is_array($tokens[$i]) || $tokens[$i][0] !== T_FUNCTION) {
+            continue;
+        }
+
+        $j = $i + 1;
+
+        while ($j < $count && \is_array($tokens[$j]) && $tokens[$j][0] === T_WHITESPACE) {
+            $j++;
+        }
+
+        if ($j >= $count || !\is_array($tokens[$j]) || $tokens[$j][0] !== T_STRING) {
+            continue;
+        }
+
+        $name = $tokens[$j][1];
+        $k = $j;
+
+        while ($k < $count && $tokens[$k] !== '{' && $tokens[$k] !== ';') {
+            $k++;
+        }
+
+        if ($k >= $count || $tokens[$k] === ';') {
+            continue;
+        }
+
+        $depth = 0;
+        $text = '';
+
+        for ($m = $k; $m < $count; $m++) {
+            $token = $tokens[$m];
+
+            if ($token === '{' || (\is_array($token) && \in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+                $depth++;
+            } elseif ($token === '}') {
+                $depth--;
+            }
+
+            if (!\is_array($token) || !\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                $text .= \is_array($token) ? $token[1] : $token;
+            }
+
+            if ($depth === 0) {
+                break;
+            }
+        }
+
+        $out[$name] = $text;
+        $i = $m;
+    }
+
+    return $out;
+};
+
+/** The tables a text names: '#__x' and the class's constants that hold one; a language table's stem left out. */
+$tablesIn = static function (string $text) use ($constants): array {
+    preg_match_all('/#__([a-z0-9_]+)/', $text, $named);
+    preg_match_all('/self::([A-Z][A-Z_]*)\b/', $text, $named2);
+    $tables = $named[1];
+
+    foreach ($named2[1] as $constant) {
+        if (isset($constants[$constant])) {
+            $tables[] = substr($constants[$constant], 3);
+        }
+    }
+
+    return array_values(array_unique(array_filter($tables, static fn (string $table): bool => !str_ends_with($table, '_'))));
+};
+
+$methods = $bodies((string) $service->getFileName());
+$tree = [];
+$todo = ['alignedContexts'];
+
+while ($todo !== []) {
+    $name = array_pop($todo);
+
+    if (isset($tree[$name]) || !isset($methods[$name])) {
+        continue;
+    }
+
+    $tree[$name] = $methods[$name];
+    preg_match_all('/(?:\$this->|self::|static::)(\w+)\(/', $methods[$name], $called);
+    array_push($todo, ...$called[1]);
+}
+
+$code = implode("\n", $tree);
+$named = $tablesIn($code);
+
+// The classes the alignment asks: what each reads is read by the alignment.
+if (str_contains($code, 'PriceContext::groupLineages(')) {
+    $named = [...$named, ...$tablesIn($bodies((string) (new \ReflectionClass(PriceContext::class))->getFileName())['groupLineages'] ?? '')];
+}
+
+if (str_contains($code, 'PlaceTree::')) {
+    $named = [...$named, ...$tablesIn(implode("\n", $bodies((string) (new \ReflectionClass(PlaceTree::class))->getFileName())))];
+}
+
+if (str_contains($code, "ComponentHelper::getParams('com_users')")) {
+    $named[] = 'extensions';
+}
+
+$named = array_values(array_unique($named));
+$beside = ['alfa_meta', 'alfa_items'];
+
+// What its statements write, each statement read: the table quoted after its verb, or the variable named so.
+$written = [];
+$unread = [];
+
+foreach ($tree as $name => $body) {
+    preg_match_all("/'(INSERT(?:\\s+IGNORE)?\\s+INTO|DELETE\\s+FROM|UPDATE|REPLACE\\s+INTO)\\s+'\\s*\\.\\s*([^\\n]{0,160})/", $body, $statements, PREG_SET_ORDER);
+
+    foreach ($statements as [$all, $verb, $rest]) {
+        if (preg_match("/^\\$[\\w>-]+->quoteName\\(\\s*(?:'#__(\\w+)'|self::(\\w+))\\s*\\)/", $rest, $quoted)) {
+            $written[] = $quoted[1] !== '' ? $quoted[1] : substr((string) ($constants[$quoted[2]] ?? ''), 3);
+        } elseif (preg_match('/^\\$(\\w+)\\b/', $rest, $variable)
+            && preg_match('/\\$' . $variable[1] . "\\s*=\\s*\\$[\\w>-]+->quoteName\\(\\s*(?:'#__(\\w+)'|self::(\\w+))\\s*\\)/", $body, $assigned)) {
+            $written[] = $assigned[1] !== '' ? $assigned[1] : substr((string) ($constants[$assigned[2]] ?? ''), 3);
+        } else {
+            $unread[] = $name . ': ' . $verb . ' ' . substr($rest, 0, 60);
+        }
+    }
+
+    if (preg_match('/->(?:insert|update|delete)\\(|insertObject\\(|updateObject\\(/', $body)) {
+        $unread[] = $name . ': a statement the query builder makes';
+    }
+}
+
+$written = array_values(array_unique($written));
+
+// The tables whose rows hang on one the map writes: a foreign key of the install SQL referencing it.
+$installSql = (string) file_get_contents(is_file($repository . '/administrator/sql/install.mysql.utf8.sql')
+    ? $repository . '/administrator/sql/install.mysql.utf8.sql' : $repository . '/sql/install.mysql.utf8.sql');
+$hanging = [];
+
+foreach (preg_split('/;\\s*\\n/', $installSql) as $statement) {
+    if (preg_match('/CREATE TABLE IF NOT EXISTS `#__(\\w+)`/', $statement, $made) && preg_match_all('/REFERENCES\\s+`#__(\\w+)`/', $statement, $parents)) {
+        if (array_intersect($parents[1], $derivation['writes']) !== []) {
+            $hanging[] = $made[1];
+        }
+    }
+}
+
+$hanging = array_values(array_unique($hanging));
+$map = [...$derivation['reads'], ...$derivation['writes']];
+$check('[PS3] ★ every table the alignment\'s code names is one the map reads or writes, the runner\'s own rows or the products; the map reads none the code does not name', [
+    \count($tree) > 10, array_values(array_diff($named, $map, $beside)), array_values(array_diff($derivation['reads'], $named)),
+], [true, [], []]);
+$check('[PS3] ★ every table a statement there writes is one the map writes, each statement read; every table hanging on one it writes is written with it, and the map writes nothing else', [
+    \count($written) >= 3, array_values(array_diff($written, $derivation['writes'], ProcessSeam::RUNNER_WHOLE)), $unread,
+    array_values(array_diff($hanging, $derivation['writes'])), array_values(array_diff($derivation['writes'], $written, $hanging)),
+], [true, [], [], [], []]);
+
+// ── PS4 ─────────────────────────────────────────────────────────────────────
+echo "PS4 copies()\n";
+$lacking = [];
+
+foreach ($derivation['reads'] as $read) {
+    $missing = array_values(array_diff($derivation['writes'], ProcessSeam::copies([$read])));
+
+    if ($missing !== []) {
+        $lacking[$read] = $missing;
+    }
+}
+
+$runnerTables = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE];
+$plain = ProcessSeam::copies(['alfa_orders', '#__alfa_orders']);
+sort($plain);
+$want = [...$runnerTables, 'alfa_orders'];
+sort($want);
+$check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
+$check('[PS4] a table it does not read brings none: the runner\'s tables and the one named, once', $plain, $want);
+
 if (!$installed) {
     echo "  SKIP [PS1] a REST request's process and the suite's copies need a site: run the installed copy\n";
     echo "  SKIP [PS2] a notice a process of the suite raises needs a site: run the installed copy\n";
+    echo "  SKIP [PS5] the alignment over a copy needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -196,6 +402,36 @@ if (!$installed) {
         $check('[PS0] the run reached its arms', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     } finally {
         $api->close();
+    }
+
+    // [PS5] After the run's own Super User is gone: its group link is a row of the shop's map, removed by close().
+    echo "PS5 a membership taken away in a copy leaves the shop's group sets and price contexts\n";
+    $shopSets = static fn (): array => [
+        array_map('intval', $census->setQuery("SELECT id FROM `{$p}alfa_price_group_sets` ORDER BY id")->loadColumn() ?: []),
+        array_map('intval', $census->setQuery("SELECT id FROM `{$p}alfa_price_contexts` ORDER BY id")->loadColumn() ?: []),
+    ];
+
+    try {
+        $before = $shopSets();
+        ProcessSeam::engage($db, 'user_usergroup_map');
+        $unheld = array_values(array_filter($derivation['writes'], static fn (string $table): bool => !ProcessSeam::holds($table)));
+
+        // Never run over a copy that does not hold what the alignment writes: it would drop the shop's own rows.
+        if ($unheld !== []) {
+            $check('[PS5] ★ the alignment runs over the copy only with every table it writes held', $unheld, []);
+        } else {
+            $copySets = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_price_group_sets`")->loadResult();
+            $groups = array_map('intval', $db->setQuery("SELECT DISTINCT group_id FROM `{$p}user_usergroup_map`")->loadColumn() ?: []);
+            $setsBefore = $copySets();
+            $taken = $groups === [] ? 0 : ProcessSeam::delete('user_usergroup_map', ['group_id' => $groups]);
+            (new PriceIndexSyncService())->alignContexts();
+            echo "  note [PS5] memberships taken away in the copy: {$taken}; group sets in the copy {$setsBefore} before the alignment and "
+                . $copySets() . ' after; in the shop ' . \count($before[0]) . "\n";
+            $check('[PS5] ★ every membership taken away in the copy, then the alignment every save runs: the shop\'s group sets and price contexts as they were, read on the census connection', [$taken > 0, $shopSets()], [true, $before]);
+            $check('[PS5] no shop row changed (ProcessSeam::untouched())', ProcessSeam::untouched(), []);
+        }
+    } catch (\Throwable $e) {
+        $check('[PS5] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     }
 }
 

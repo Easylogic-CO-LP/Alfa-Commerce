@@ -198,8 +198,9 @@ $fxSecond = $fxProduct($fx, 10.355);
 $items = [$fxFirst, $fxSecond];
 
 // Their public price index rows exist before the census below, as a shop
-// product's do: the group-price arms re-sync the first one, and the teardown
-// syncs it back.
+// product's do, and the group-price arms re-sync the first one: the sets,
+// contexts and index rows are this process's copies, held with the copy of the
+// group tree (ProcessSeam::DERIVATIONS), and go with it.
 foreach ($items as $fxIndexed) {
     (new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem($fxIndexed);
 }
@@ -240,7 +241,7 @@ $created = [];
 // clean table. The flag makes the second call a no-op.
 $teardownDone = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$items, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
+$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
     if ($teardownDone) {
         return;
     }
@@ -264,24 +265,7 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
     if ($fixturePrices !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE id IN (" . implode(',', $fixturePrices) . ')')->execute());
     }
-    (new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem((int) $items[0]);
-    // NEVER usergroup 0 HERE. If group creation had failed these would both be 0,
-    // and this would delete the PUBLIC price index for the whole catalogue.
-    $fixtureGroups = array_values(array_filter([(int) $groupId, (int) $operatorGroupId]));
 
-    // 2026-10-05: the price index keys a slot by the SET of pricing groups its customers hold (owner ruling w27-listing-price-two-pricing-groups A):
-    // the rows of every set that names one of the fixture groups.
-    // The index keeps its rows by context, and a context names its set, found by the SHA-1 of its list: the contexts
-    // of every such set go with their rows and their rows' discounts, then the sets.
-    if ($fixtureGroups !== []) {
-        $namesOne = implode(' OR ', array_map(static fn (int $g): string => 'FIND_IN_SET(' . $g . ', group_list)', $fixtureGroups));
-        $fixtureSets = "SELECT id FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne;
-        $fixtureContexts = "SELECT id FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')';
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index_discounts` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')')->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne)->execute());
-    }
     $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'user_usergroup_map` WHERE user_id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
     $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'users` WHERE id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
     // The two groups exist only in this process's copy of the group tree.
