@@ -8,19 +8,20 @@
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. The tables the buttons
  * write that the shop's runner and its staff read are this process's copies (harness/ProcessSeam.php): the runner's
- * queue, its bells, its own rows and the changes owed to the consumers, which the seam holds, and the consumers and
- * the one-time keys, held whole. Each request's process holds the same copies and says what it wrote there, and the
- * suite holds that for the next request (ProcessSeam::readBack(), carry()). The tasks of the run's own (a failed
- * single of a work no handler has, a failed job of an extension that does not exist, and a job of the same work
- * waiting until 2999), its consumer and its changes are written in the copies: no runner of the shop sees them, and no
- * request of the run ticks one (the copies' gates are shut). A document type of the run's own (informational, not a
- * core type, no provider), the series the run makes over REST, and its media rows and upload file are the run's rows
- * in the shop's tables, removed by id on every exit path; the run's user goes with the lines it wrote to the action
- * log.
+ * queue, its bells, its own rows and the changes owed to the consumers, which the seam holds, and the consumers, the
+ * one-time keys and the document types with their names, held whole. Each request's process holds the same copies
+ * and says what it wrote there, and the suite holds that for the next request (ProcessSeam::readBack(), carry()). The
+ * tasks of the run's own (a failed single of a work no handler has, a failed job of an extension that does not exist,
+ * and a job of the same work waiting until 2999), its consumer and its changes, and a document type of its own
+ * (informational, not a core type, no provider) are written in the copies: no runner of the shop sees them, and no
+ * request of the run ticks one (the copies' gates are shut). The series the run makes over REST, and its media rows
+ * and upload file are the run's rows in the shop's tables, removed by id on every exit path; the run's user goes with
+ * the lines it wrote to the action log.
  *
  *   [TP1]  ★ document types: listed; one of the run's edited (its colour) and unpublished by PATCH, as its form and the
  *          list's Unpublish; a core type's delete refused (409, kept); the run's deleted (204, gone); Sync providers by
- *          POST documenttypes/sync answers meta.sync (registered, errors by provider). ★ Whether a type's documents name
+ *          POST documenttypes/sync answers meta.sync (registered, errors by provider), the types it registers written
+ *          in the run's copy. ★ Whether a type's documents name
  *          the document they correct is its family's: requires_original reads required for a credit type and no for
  *          any other, and a definition that declares otherwise is refused
  *   [TP2]  ★ document series: made by POST (201, Location), read with positions an object, its places' texts written
@@ -86,8 +87,8 @@
  *          held, counted on a second connection, and no table of the run is left; nor is a line of the run's user in
  *          the action log, which the count leaves out; a line of the run's user left behind for a moment turns it red;
  *          no shop row changed and none of the run's reached the shop (ProcessSeam::untouched()): its tasks, its
- *          consumer and its changes, the one-time keys its tools claimed and the rows the runner keeps lived in the
- *          run's copies
+ *          consumer and its changes, its document types, the one-time keys its tools claimed and the rows the runner
+ *          keeps lived in the run's copies
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/tools-parity-rest-suite.php
  *
@@ -203,28 +204,17 @@ $run = 'TP' . strtoupper(bin2hex(random_bytes(3)));
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
 
-// The consumers and the one-time keys are this process's copies, read back from every request with the runner's tables
-// (the header).
-ProcessSeam::engage($db, 'alfa_outbound_consumers', 'alfa_action_once');
-ProcessSeam::readBack('alfa_outbound_consumers', 'alfa_action_once');
-/** What every request writes in its copies and the next one begins from: the runner's tables and the two above. */
-$readBack = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, 'alfa_outbound_consumers', 'alfa_action_once'];
+// The consumers, the one-time keys and the document types with their names are this process's copies, read back from
+// every request with the runner's tables (the header). The types' name tables are listed before any copy exists: a
+// listing never shows a copy.
+$typeNames = array_keys(ProcessSeam::languageTables($db, 'alfa_document_types'));
+$held = ['alfa_outbound_consumers', 'alfa_action_once', 'alfa_document_types', ...$typeNames];
+ProcessSeam::engage($db, ...$held);
+ProcessSeam::readBack(...$held);
+/** What every request writes in its copies and the next one begins from: the runner's tables and the ones above. */
+$readBack = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...$held];
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 $defaultTag = MultilingualHelper::getDefaultLanguageTag();
-
-/** The language tables of a record kind that hold its names: <table>_<language> with its key and a name column. */
-$nameTables = static function (string $table, string $key) use ($db): array {
-    return array_values(array_filter($db->setQuery("SHOW TABLES LIKE '" . $db->getPrefix() . str_replace('_', '\\_', $table) . "\\_%'")->loadColumn() ?: [], static function (string $one) use ($db, $key): bool {
-        if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $one)) {
-            return false;
-        }
-
-        $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($one))->loadColumn() ?: [];
-
-        return \in_array($key, $columns, true) && \in_array('name', $columns, true);
-    }));
-};
-$typeNames = $nameTables('alfa_document_types', 'id_document_type');
 
 $logs = [];
 
@@ -246,9 +236,9 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 
 // The run's rows in the shop's tables, removed by id on every exit path. An empty list skips its statement. Its tasks,
 // its consumer, its changes, its claims and the runner's rows its requests wrote go with the copies.
-/** @var array{types: list<int>, series: list<int>, media: list<int>, files: list<string>} $owned */
-$owned = ['types' => [], 'series' => [], 'media' => [], 'files' => []];
-$teardown = static function () use (&$owned, $db, $p, $typeNames): void {
+/** @var array{series: list<int>, media: list<int>, files: list<string>} $owned */
+$owned = ['series' => [], 'media' => [], 'files' => []];
+$teardown = static function () use (&$owned, $db, $p): void {
     // The run's media rows, and its files and folder in the upload folder.
     if ($owned['media'] !== []) {
         $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE id IN (" . implode(',', array_map('intval', $owned['media'])) . ')')->execute();
@@ -270,16 +260,6 @@ $teardown = static function () use (&$owned, $db, $p, $typeNames): void {
     }
 
     $owned['series'] = [];
-
-    foreach (array_map('intval', $owned['types']) as $type) {
-        foreach ($typeNames as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_document_type = {$type}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id = {$type}")->execute();
-    }
-
-    $owned['types'] = [];
 };
 register_shutdown_function($teardown);
 
@@ -296,16 +276,15 @@ $count = static fn (string $sql): int => (int) $db->setQuery($sql)->loadResult()
 $at = static fn (string $offset = ''): string => (string) $db->setQuery('SELECT UTC_TIMESTAMP(6)' . $offset)->loadResult();
 
 try {
-    // [TP1] Document types: a type of the run's own, informational, no provider, named in every language.
-    $type = (object) ['alias' => 'suite.' . strtolower($run), 'family' => 'informational', 'quantity_pool' => 'none', 'shows_prices' => 0,
-        'movement_mode' => 'none', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
+    // [TP1] Document types: a type of the run's own in the run's copy, informational, no provider, named in every
+    // language. Sync providers registers every provider's types in the copy, never in the shop's table.
+    $typeId = ProcessSeam::insert('alfa_document_types', ['alias' => 'suite.' . strtolower($run), 'family' => 'informational', 'quantity_pool' => 'none',
+        'shows_prices' => 0, 'movement_mode' => 'none', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
         'default_layout' => '', 'icon' => '', 'color' => '', 'ordering' => 0, 'state' => 1, 'is_core' => 0, 'provider' => '', 'provider_version' => '',
-        'params' => '{}', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0];
-    $db->insertObject('#__alfa_document_types', $type, 'id');
-    $owned['types'][] = $typeId = (int) $type->id;
+        'params' => '{}', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0]);
 
     foreach ($typeNames as $table) {
-        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_document_type, name) VALUES (' . $typeId . ', ' . $db->quote($run . ' type') . ')')->execute();
+        ProcessSeam::link($table, ['id_document_type' => $typeId, 'name' => $run . ' type']);
     }
 
     $typeRoute = 'v1/alfa/documenttypes/' . $typeId;
@@ -333,7 +312,7 @@ try {
     $core = $count("SELECT id FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote(DocumentHelper::TYPE_RETAIL_RECEIPT));
     $coreDelete = $ask('DELETE', 'v1/alfa/documenttypes/' . $core);
     $deleted = $ask('DELETE', $typeRoute);
-    $namesLeft = array_sum(array_map(static fn (string $table): int => $count('SELECT COUNT(*) FROM ' . $db->quoteName($table) . " WHERE id_document_type = {$typeId}"), $typeNames));
+    $namesLeft = array_sum(array_map(static fn (string $table): int => $count('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $table) . " WHERE id_document_type = {$typeId}"), $typeNames));
     check('[TP1] ★ a type listed, edited and unpublished by PATCH; a core type\'s delete refused, the run\'s deleted with its names', [
         (int) $listed['status'], \in_array($core, $ids($listed), true),
         (int) $edited['status'], (string) ($attributes($edited)['color'] ?? ''), (int) ($attributes($edited)['state'] ?? -9),
@@ -1051,7 +1030,7 @@ check('[TP9] a row of each kind the run\'s rows give rise to, left behind, turns
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
 ], [[]]);
-check('[TP9] no shop row changed and none of the run\'s reached the shop: its tasks, its consumer and its changes, the one-time keys its tools claimed and the rows the runner keeps lived in the run\'s copies', ProcessSeam::untouched(), []);
+check('[TP9] no shop row changed and none of the run\'s reached the shop: its tasks, its consumer and its changes, its document types, the one-time keys its tools claimed and the rows the runner keeps lived in the run\'s copies', ProcessSeam::untouched(), []);
 
 echo "\ntools parity rest: {$pass} passed, {$fail} failed\n";
 
