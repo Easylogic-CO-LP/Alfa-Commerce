@@ -137,6 +137,19 @@ final class ItemFieldValueService
     }
 
     /**
+     * Every step judged as save() judges it, with nothing written: a caller that writes more than the values in its
+     * save (an item field's own row) asks first, so a refused list leaves nothing of that save half written.
+     *
+     * @return list<Refusal>
+     *
+     * @since  2.3.0
+     */
+    public function check(): array
+    {
+        return $this->refusals(db: self::db());
+    }
+
+    /**
      * Judge every step, then write them all in one transaction, in the order given.
      *
      * @since  2.3.0
@@ -188,9 +201,10 @@ final class ItemFieldValueService
                         $created[] = $id;
                     } else {
                         $changed[] = $id;
-                        $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: [$id]));
                     }
                 }
+
+                $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: $changed));
 
                 // The values of a searchable field are in their products' search words: owed with the change, so a
                 // search reads those products live until their words are written again.
@@ -630,7 +644,9 @@ final class ItemFieldValueService
     }
 
     /**
-     * The products whose filter and search rows carry values.
+     * The products that use values, published or not, read from the tables the products are written in, as
+     * {@see self::usage()} reads them: a change of a value is owed to each of them. Never from the filter and search
+     * rows, which hold a value only while it is published, so a value published again would not come back to them.
      *
      * @param list<int> $valueIds The values.
      *
@@ -640,11 +656,20 @@ final class ItemFieldValueService
      */
     private static function itemsCarrying(DatabaseDriver $db, array $valueIds): array
     {
-        return $valueIds === [] ? [] : array_map('intval', $db->setQuery(
-            $db->getQuery(true)
-                ->select('DISTINCT ' . $db->quoteName('item_id'))
-                ->from($db->quoteName('#__alfa_item_field_value_index'))
-                ->whereIn($db->quoteName('value_id'), $valueIds),
+        $valueIds = array_values(array_unique(array_filter(array_map('intval', $valueIds), static fn (int $id): bool => $id > 0)));
+
+        if ($valueIds === []) {
+            return [];
+        }
+
+        $in = implode(',', $valueIds);
+
+        return array_map('intval', $db->setQuery(
+            'SELECT c.' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_item_combination_values', 'cv')
+            . ' INNER JOIN ' . $db->quoteName('#__alfa_item_combinations', 'c') . ' ON c.id = cv.combination_id'
+            . ' WHERE cv.value_id IN (' . $in . ')'
+            . ' UNION SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_item_option_values') . ' WHERE ' . $db->quoteName('value_id') . ' IN (' . $in . ')'
+            . ' UNION SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_item_info_values') . ' WHERE ' . $db->quoteName('value_id') . ' IN (' . $in . ')',
         )->loadColumn() ?: []);
     }
 
