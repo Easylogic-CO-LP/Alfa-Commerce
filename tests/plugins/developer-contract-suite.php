@@ -78,7 +78,8 @@
  *          Transition::leavesCancelledFamily(), PaymentLedger::staffSettle(), LinePricing::fromPayload() and the
  *          administrator's ItemModel::withoutUnsentStock() are public.
  *   [DC19] ★ (changelog: onAlfaRelatedResolve; an applied cart rule carries lineShares) RelatedResolveEvent gives
- *          itemId(), links() and limit(); Currency::published() is public and static; AppliedCartRule carries
+ *          itemId(), links(), add(), remove() and replaceWith(), and no limit() since the page shows every related
+ *          product; Currency::published() is public and static; AppliedCartRule carries
  *          lineShares, and RuleLineShare is a class; BundledLibraries names PDF and PHONE and answers unavailable() and
  *          available().
  *   [DC20] ★ (changelog: a field's display layout read as the picker stores it) a field's display layout is read as the
@@ -598,7 +599,7 @@ namespace {
 
     // == [DC19] the developer entries of the screens' rows ==================================================
     $related = $admin . 'Event\\Catalog\\RelatedResolveEvent';
-    $check('[DC19] RelatedResolveEvent gives itemId(), links() and limit() (changelog: onAlfaRelatedResolve)', [$has($related, 'itemId'), $has($related, 'links'), $has($related, 'limit')], [true, true, true]);
+    $check('[DC19] RelatedResolveEvent gives itemId(), links(), add(), remove() and replaceWith(), no limit() (changelog: onAlfaRelatedResolve)', [$has($related, 'itemId'), $has($related, 'links'), $has($related, 'add'), $has($related, 'remove'), $has($related, 'replaceWith'), $has($related, 'limit')], [true, true, true, true, true, false]);
     $check('[DC19] Currency::published() is public and static, answering a list', $method($currency, 'published'), ['public', true, 'array']);
     $applied = $site . 'Service\\CartRules\\AppliedCartRule';
     $check('[DC19] AppliedCartRule carries lineShares, and RuleLineShare is a class (changelog: an applied cart rule carries lineShares)', [

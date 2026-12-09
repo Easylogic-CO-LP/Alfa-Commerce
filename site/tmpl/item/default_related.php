@@ -10,9 +10,8 @@
 /**
  * The product's related products (the "related" slot): a part of the page of its own, after the product's
  * container, so a variant change of the product (which replaces that container) leaves it as it is. The cards are the
- * listing's own (html/com_alfa/items/default_item.php when the template overrides it), in the order staff set, only the
- * products the visitor may see, at most the count of the product, its category, the menu item or the Options. Nothing
- * is drawn when none shows.
+ * listing's own (html/com_alfa/items/default_item.php when the template overrides it), in the order staff set, every
+ * one the listing shows the visitor. Nothing is drawn, the heading included, when the product has none or none shows.
  *
  * Overridable as html/com_alfa/item/default_related.php; a variant of it (default_related-<name>.php) is chosen per
  * product, category, menu item or in the Options.
