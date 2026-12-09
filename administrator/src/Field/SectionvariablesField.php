@@ -31,7 +31,7 @@ use Joomla\Database\DatabaseInterface;
  *
  * editor_field names the form's editor the variables go into, a MultilingualEditor (one editor per language).
  *
- * The same panel under the editor of each row of a product's Sections tab (scope="product"), closed until opened: the
+ * The same panel beside the editor of each row of a product's Sections tab (scope="product"), closed until opened: the
  * fields among them those of the product's categories (its main one, its others, and the categories above them), which
  * the rows' subform hands it (ItemsectionsField, the attribute categories); a click puts the variable in that row's
  * editor, in its open language tab, in a row added with + or moved too. The product's form asks for its fields again

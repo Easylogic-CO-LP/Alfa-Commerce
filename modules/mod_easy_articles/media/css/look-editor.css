@@ -55,11 +55,10 @@
     transform: rotate(45deg);
 }
 
-.easy-look-group[open] > summary {
-    border-bottom: 1px solid var(--template-bg-dark-7, #dee2e6);
-}
-
+/* The part of a group that folds: its line under the summary is its own top border, inside the height the fold
+   shrinks, so the summary does not change when the group closes. */
 .easy-look-rows {
+    border-top: 1px solid var(--template-bg-dark-7, #dee2e6);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -103,8 +102,11 @@
     display: none;
 }
 
-.easy-look-fold[open] > summary {
-    margin-bottom: 0.5rem;
+/* The part of the fold under its summary: one box that holds its content's margins (a flow root) and keeps its
+   distance from the summary with padding, so the fold opens and closes without a jump. */
+.easy-look-fold-body {
+    display: flow-root;
+    padding-block-start: 0.5rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -570,6 +570,11 @@
                         label="COM_ALFA_SECTION_TITLE_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_TITLE"
                 />
+                <!-- The editor with its Variables panel, as on the page section screen: their control groups carry the
+                     classes alfa-section-editor and alfa-section-panel, which section-variables.css lays side by side
+                     from the xl width, the panel under the editor below it. The panel, closed: the page section
+                     screen's, the fields of the product's categories, a click putting a variable in this row's editor
+                     (SectionvariablesField). -->
                 <field
                         name="body"
                         type="MultilingualEditor"
@@ -577,11 +582,10 @@
                         buttons="true"
                         filter="Joomla\CMS\Component\ComponentHelper::filterText"
                         showon="page_section_id:0[OR]hidden:0"
+                        parentclass="alfa-section-editor"
                         label="COM_ALFA_SECTION_BODY_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_BODY"
                 />
-                <!-- Under the editor, closed: the page section screen's Variables panel, the fields of the product's
-                     categories, a click putting a variable in this row's editor (SectionvariablesField). -->
                 <field
                         name="variables"
                         type="sectionvariables"
@@ -589,6 +593,8 @@
                         editor_field="body"
                         filter="unset"
                         showon="page_section_id:0[OR]hidden:0"
+                        parentclass="alfa-section-panel"
+                        hiddenLabel="true"
                 />
             </form>
         </field>
