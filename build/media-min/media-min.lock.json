@@ -53,6 +53,7 @@
     "media/js/admin/discount-variants.js": ["40d06b46666e73e1f68886f7e7892303f8f1e7c6b4dd7795dae291038ebf199f", "1a43dd5edb36301ff6c77601ffb2f848a2fe25acd9bef005874fa5222f686cfd"],
     "media/js/admin/document-issue.js": ["65c13ff9e2715605e0cb52230230f2554630a25074d50d6b521c0a048498b63e", "6e368369e84fd91de160737528c0ca1db82f2de9a7f4212d6ddc8b3889e4c539"],
     "media/js/admin/email-positions.js": ["cae6f8317bbebfff91fe2215881f1eb01be186eb33719ff553d0f9dd162a9917", "457e818b57e8424e83d78ef61c43d6ae5a6ca7318546281e7c47de09dcbee2af"],
+    "media/js/admin/field-new-value.js": ["4eb8be302e253352ad717a5010b84e243bb7d50111143d648addbc51edf01df7", "96de7724bf319263fd48b2b46d046bb0b732b93419b4ba9a4b9053b8650738d5"],
     "media/js/admin/inline-edit.js": ["90e72e2fd4f7a0dac2862f6fe16a548ee3ebd3d1ca5df2ed1d59d2946caf036d", "f4f3ae8d4178ff1be381f8055fd733856fbee9ccdf9a2784c56d447c97ba85ae"],
     "media/js/admin/integrity-check.js": ["6b41b8799cca4de45031c1b027fd55a8bc3c6143b8f82411f9a347fa1d6dcbd5", "df46afbf6c883bffb69de30f908c739f3c5f20b90fae31095e0c3e917f9a446c"],
     "media/js/admin/item-window.js": ["252ff52b71c07df6e5131eb739ada828221edf90db57032896737799bc6c0b2b", "503c4945b45181223693ad91d1800b572a7285d912d4e1f5583bb11add4a5bc1"],

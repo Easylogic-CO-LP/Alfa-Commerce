@@ -169,6 +169,19 @@
       ]
     },
     {
+      "name": "com_alfa.field-new-value",
+      "type": "script",
+      "uri": "com_alfa/admin/field-new-value.min.js",
+      "dependencies": [
+        "core",
+        "joomla.dialog-autocreate",
+        "com_alfa.admin.refusal"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.sync-tools",
       "type": "script",
       "uri": "com_alfa/admin/sync-tools.min.js",
