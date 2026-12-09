@@ -467,7 +467,7 @@ $memberId = (int) ($memberRow->id ?? 0);
 
 if ($memberId > 0) {
     $owned['users'][] = FixtureIds::id('users', $memberId);
-    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberId}, 2)")->execute();
+    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberId}, " . OwnShop::registeredGroup() . ")")->execute();
 }
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).

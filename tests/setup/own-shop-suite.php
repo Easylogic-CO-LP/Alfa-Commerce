@@ -28,6 +28,9 @@
  *   [OS8] ★ the fixtures (InventoryFixtures) act as the run's own Super User: a person of the shop, a Super User, and
  *         an id the run never made are refused as their operator; the run's own is the operator of their kernel
  *         commands, and their Super Users group is the one OwnShop puts it in
+ *   [OS9] ★ registeredGroup(): the group com_users puts a user who registers in (new_usertype), as the site sets it;
+ *         a site whose com_users names none is refused, never answered with the guest group or a number of a stock
+ *         Joomla
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -298,6 +301,23 @@ $check('[OS8] ★ the fixtures act as the run\'s own Super User: the owner, a Su
     $fixturesFor(7), $fixturesFor($made + 1000), $fixturesFor($made),
 ], [$refused, $refused, [true, $made, 8]]);
 $check('[OS8] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
+
+// ── OS9 ─────────────────────────────────────────────────────────────────────
+echo "OS9 the group of a user who registers\n";
+$registered = static function (array $params): int|string {
+    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+        'com_users' => new \Joomla\CMS\Component\ComponentRecord(['id' => 4, 'option' => 'com_users', 'enabled' => 1, 'params' => json_encode($params)]),
+    ]);
+
+    try {
+        return OwnShop::registeredGroup();
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+$check('[OS9] ★ the site\'s own group for a user who registers; none named is refused, never the guest group or a number', [
+    $registered(['new_usertype' => 12, 'guest_usergroup' => 9]), $registered(['new_usertype' => '2']), $registered(['guest_usergroup' => 9]), $registered([]),
+], [12, 2, 'OwnShop: com_users names no group for a user who registers (new_usertype)', 'OwnShop: com_users names no group for a user who registers (new_usertype)']);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

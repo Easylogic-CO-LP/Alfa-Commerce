@@ -489,7 +489,9 @@ if ($memberId <= 0) {
 
 $usersCreated[] = $memberId;
 
-foreach ([2, 8] as $memberGroup) {
+// Its groups, the site's own, never numbers: the one Joomla puts a user who registers in, and Super Users, the group the
+// run's own Super User is in (OwnShop).
+foreach (array_unique([OwnShop::registeredGroup(), OwnShop::superUsersGroup(db: $db)]) as $memberGroup) {
     $db->setQuery('INSERT INTO `' . $p . 'user_usergroup_map` (user_id, group_id) VALUES (' . $memberId . ', ' . $memberGroup . ')')->execute();
 }
 

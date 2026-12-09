@@ -70,6 +70,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
@@ -384,7 +385,7 @@ $member = (object) [
 ];
 $db->insertObject('#__users', $member, 'id');
 $memberMade = (int) ($member->id ?? 0);
-$db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, 2)")->execute();
+$db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
 
 $makeOrder = static function (string $tag, int $methodId, int $userId = 0) use ($run, $itemId, $startStatus, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [

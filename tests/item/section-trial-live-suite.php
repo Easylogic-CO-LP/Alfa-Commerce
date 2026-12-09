@@ -202,7 +202,7 @@ try {
     $db->insertObject('#__alfa_items_categories', $alsoInE);
 
     // Three shipping methods of the run, named in every language; each scope admits everyone (row 0) but the group's.
-    $group = (int) ComponentHelper::getParams('com_users')->get('new_usertype', 2);
+    $group = OwnShop::registeredGroup();
     $groupTitle = (string) $db->setQuery('SELECT title FROM ' . $db->quoteName('#__usergroups') . ' WHERE id = ' . $group)->loadResult();
     $carrier = static function (string $label, int $state, int $usergroup) use ($db, $p, $run): array {
         $row = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => $state];
