@@ -6,7 +6,9 @@
  * address below api/index.php, the JSON body, the X-Joomla-Token header) and runs api/includes/app.php, what
  * api/index.php runs once its PHP version check has passed: Joomla's own entry, nothing stubbed. After the answer it
  * writes ApiCall::MARK and the headers the application set (the status among them), as JSON, with what the request
- * wrote to the runner's tables in this process's copies (ProcessSeam::runnerWrites()), which the suite never reads.
+ * wrote to the runner's tables in this process's copies (ProcessSeam::runnerWrites()), which the suite never reads,
+ * and whether the request completed: whether its application ran, what was thrown before it answered, the fatal error
+ * that ended it, and every Throwable Joomla's exception handler caught (its CRITICAL line, ExceptionHandler).
  *
  * The site's address is the one thing a web server gives that the command line cannot: with no live_site in
  * configuration.php, Joomla run from the command line takes the request's own path as the API's base address
@@ -65,9 +67,24 @@ if ($body !== '') {
     $GLOBALS['HTTP_RAW_POST_DATA'] = $body;
 }
 
+/** What was thrown before the application answered, and what Joomla's exception handler caught. */
+$GLOBALS['alfaApiCall'] = ['thrown' => '', 'caught' => []];
+
+/**
+ * Joomla's exception handler logs every Throwable it catches as one CRITICAL line (ExceptionHandler::logException()):
+ * its first sentence is kept. A function, not a closure: Log::addLogger() serialises its options.
+ */
+function alfaApiCallCaught(\Joomla\CMS\Log\LogEntry $entry): void
+{
+    $GLOBALS['alfaApiCall']['caught'][] = (string) preg_replace('/\. Stack trace:.*$/s', '', (string) $entry->message);
+}
+
 register_shutdown_function(static function (): void {
     $app = \Joomla\CMS\Factory::$application;
     $headers = $app instanceof \Joomla\Application\AbstractWebApplication ? $app->getHeaders() : [];
+    $last = error_get_last();
+    $fatal = $last !== null && \in_array($last['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE, E_USER_ERROR], true)
+        ? $last['message'] . ' (' . basename($last['file']) . ':' . $last['line'] . ')' : '';
 
     try {
         $runner = class_exists('ProcessSeam', false) ? ProcessSeam::runnerWrites() : [];
@@ -75,7 +92,14 @@ register_shutdown_function(static function (): void {
         $runner = ['unread' => $e::class . ': ' . $e->getMessage()];
     }
 
-    echo ApiCall::MARK, json_encode(['headers' => $headers, 'runner' => $runner], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    echo ApiCall::MARK, json_encode([
+        'headers' => $headers,
+        'runner' => $runner,
+        'ran' => $app instanceof \Joomla\CMS\Application\ApiApplication,
+        'thrown' => $GLOBALS['alfaApiCall']['thrown'],
+        'fatal' => $fatal,
+        'caught' => $GLOBALS['alfaApiCall']['caught'],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
 });
 
 // What app.php loads before it builds the application, in its order; app.php then finds each one loaded.
@@ -96,10 +120,17 @@ if (getenv('ALFA_API_CALL_MAIL_OFF') === '1') {
     \Joomla\CMS\Factory::getContainer()->get('config')->set('mailonline', false);
 }
 
+\Joomla\CMS\Log\Log::addLogger(['logger' => 'callback', 'callback' => 'alfaApiCallCaught'], \Joomla\CMS\Log\Log::CRITICAL, ['error']);
+
 // The suite's copies of shop tables (tests/harness/ProcessSeam.php: the run's own methods and order statuses, a stub
 // plugin row), held on this request's connection too, before the application is built: the request reads what the
-// suite reads, as the suite's other processes do. Nothing when the suite holds none.
-require_once __DIR__ . '/ProcessSeam.php';
-ProcessSeam::adopt(\Joomla\CMS\Factory::getContainer()->get('DatabaseDriver'));
+// suite reads, as the suite's other processes do. Nothing when the suite holds none. What is thrown before the
+// application answers is said in the answer, never rendered as one.
+try {
+    require_once __DIR__ . '/ProcessSeam.php';
+    ProcessSeam::adopt(\Joomla\CMS\Factory::getContainer()->get('DatabaseDriver'));
 
-require $root . '/api/includes/app.php';
+    require $root . '/api/includes/app.php';
+} catch (\Throwable $e) {
+    $GLOBALS['alfaApiCall']['thrown'] = $e::class . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')';
+}

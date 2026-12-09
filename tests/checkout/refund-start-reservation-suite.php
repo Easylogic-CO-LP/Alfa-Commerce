@@ -63,6 +63,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethod
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SuiteWorker.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 // A notice raised inside an arm's sandbox stands in its notice journal until the commit; the arms read their notices
@@ -3493,64 +3494,17 @@ $check('[RQ8] the order screen\'s reservations notice names a pending refund row
 echo "\n[RC] two actors, two connections: the provider's window\n";
 
 $workerFile = JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RefundStartWorker.php';
-// One JSON answer from a worker, waited for with a deadline (a pipe has no read timeout of its own); a line that is
-// not an answer (a PHP notice) is skipped.
-$read = static function (array $w, float $deadline = 45.0): array {
-    $until = microtime(true) + $deadline;
+// A worker of the run's own Super User (harness/SuiteWorker.php): why one did not start is kept for the check that
+// starts it.
+$notStarted = [];
+$spawn = static function () use ($workerFile, $superId, &$notStarted): ?SuiteWorker {
+    try {
+        return SuiteWorker::start(file: $workerFile, arguments: [(string) $superId]);
+    } catch (\RuntimeException $e) {
+        $notStarted[] = $e->getMessage();
 
-    while (($left = $until - microtime(true)) > 0) {
-        $readable = [$w['pipes'][1]];
-        $none = null;
-
-        if (@stream_select($readable, $none, $none, (int) $left, (int) (($left - (int) $left) * 1e6)) < 1) {
-            break;
-        }
-
-        $line = fgets($w['pipes'][1]);
-
-        if ($line === false) {
-            return ['error' => 'the worker ended'];
-        }
-
-        $answer = json_decode(trim($line), true);
-
-        if (\is_array($answer)) {
-            return $answer;
-        }
-    }
-
-    return ['error' => 'no answer within ' . $deadline . ' s'];
-};
-$spawn = static function () use ($workerFile, $superId, $read): ?array {
-    $log = (string) ini_get('error_log');
-    $proc = proc_open(
-        [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=' . ($log !== '' ? $log : '/dev/null'), $workerFile, (string) $superId],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']],
-        $pipes,
-        JPATH_BASE,
-    );
-
-    if (!\is_resource($proc)) {
         return null;
     }
-
-    $w = ['proc' => $proc, 'pipes' => $pipes];
-
-    return ($read($w)['ready'] ?? false) === true ? $w : null;
-};
-$send = static function (array $w, array $command): void {
-    fwrite($w['pipes'][0], json_encode($command) . "\n");
-    fflush($w['pipes'][0]);
-};
-$stop = static function (?array $w): void {
-    if ($w === null) {
-        return;
-    }
-
-    @fwrite($w['pipes'][0], json_encode(['op' => 'exit']) . "\n");
-    @fclose($w['pipes'][0]);
-    @fclose($w['pipes'][1]);
-    proc_close($w['proc']);
 };
 $sum = static fn (int $orderId): array => [
     (string) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult(),
@@ -3558,16 +3512,16 @@ $sum = static fn (int $orderId): array => [
 ];
 
 $worker = $spawn();
-$check('[RC0] the second actor starts (its own process and connection)', $worker !== null, true);
+$check('[RC0] the second actor starts (its own process and connection): why it did not', [$worker !== null, $notStarted], [true, []]);
 
 if ($worker !== null) {
     // [RC0] for the record: a gateway that does not reserve (the 2.0 flow) leaves the R2 window open.
     $orderOld = $makeOrder('OLD', 100.0);
     $payOld = $payStandard($orderOld, 'OLD', 100.0);
-    $send($worker, ['op' => 'oldflow', 'payment' => $payOld, 'amount' => '60.00', 'provider' => 'old-' . $run, 'sleep' => 2]);
-    $checked = $read($worker);
+    $worker->send(['op' => 'oldflow', 'payment' => $payOld, 'amount' => '60.00', 'provider' => 'old-' . $run, 'sleep' => 2]);
+    $checked = $worker->read();
     $staff = PaymentLedger::refundPayment($payOld, $money('50.00'), ['reason' => 'RC0: staff in the window']);
-    $gateway = $read($worker);
+    $gateway = $worker->read();
     $check(
         // p262 round 6 (main): the books still cannot take the 60.00, but the money moved is kept for staff (a row of its
         // own, listed, blocking), never refused.
@@ -3596,12 +3550,12 @@ if ($worker !== null) {
     foreach ($paths as $label => $other) {
         $ord = $makeOrder('RC1', 100.0);
         $pay = $payStandard($ord, 'RC1', 100.0);
-        $send($worker, ['op' => 'reserve', 'payment' => $pay, 'amount' => '60.00', 'then' => 'settle', 'provider' => 'rc1-' . $run . '-' . $ord, 'sleep' => 2]);
-        $first = $read($worker);
+        $worker->send(['op' => 'reserve', 'payment' => $pay, 'amount' => '60.00', 'then' => 'settle', 'provider' => 'rc1-' . $run . '-' . $ord, 'sleep' => 2]);
+        $first = $worker->read();
         $t = microtime(true);
         $answer = $attempt(static fn () => $other($pay, $ord));
         $took = microtime(true) - $t;
-        $done = ($first['phase'] ?? '') === 'reserved' ? $read($worker) : $first;
+        $done = ($first['phase'] ?? '') === 'reserved' ? $worker->read() : $first;
         $after = $attempt(static fn () => PaymentLedger::refundPayment($pay, $money('40.00'), ['reason' => 'RC1: what is left'])['outcome']);
         $check(
             "[RC1] {$label}: while the gateway's provider holds its reserved 60.00 (no lock held), a start of 50.00 is refused at once (not waiting); the gateway's settle is booked; then 40.00 is booked; 100.00 paid out, never more",
@@ -3641,15 +3595,15 @@ if ($worker !== null) {
                 $at = microtime(true) + 0.05;
                 $c1 = $ops(random_int(0, 1) ? $payA : $payB, $ord, $run . '-' . $o . '-' . $k . 'a') + ['at' => $at];
                 $c2 = $ops(random_int(0, 1) ? $payA : $payB, $ord, $run . '-' . $o . '-' . $k . 'b') + ['at' => $at];
-                $send($worker, $c1);
-                $send($second, $c2);
+                $worker->send($c1);
+                $second->send($c2);
                 $answers = [];
 
                 foreach ([[$worker, $c1], [$second, $c2]] as [$w, $c]) {
-                    $a = $read($w);
+                    $a = $w->read();
 
                     if ($c['op'] === 'reserve' && ($a['phase'] ?? '') === 'reserved') {
-                        $a = $read($w);
+                        $a = $w->read();
                     }
 
                     $answers[] = $a;
@@ -3691,7 +3645,7 @@ if ($worker !== null) {
         }
     }
 
-    $stop($second);
+    $second?->stop();
     $check(
         '[RC2] 200 interleavings of two actors (reserve then settle, hold or release after a random provider latency; the ledger\'s refund verb; a typed refund) on 20 orders of 100.00 (60.00 + 40.00): booked plus reserved never passes the order or a payment, no answer is ever unreconciled (any operation), each payment is refunded exactly when its settled refunds cover it, no actor errs or deadlocks, and both actors succeed together in some rounds (the test is not vacuous)',
         [$rounds, $violations, array_slice($unreconciled, 0, 3), array_slice($uncovered, 0, 3), array_slice($errors, 0, 3), $both > 0],
@@ -3703,15 +3657,15 @@ if ($worker !== null) {
     $holder = $spawn();
     $writerA = $spawn();
     $writerB = $spawn();
-    $race = static function (int $ord, array $first, array $second) use ($holder, $writerA, $writerB, $send, $read): array {
+    $race = static function (int $ord, array $first, array $second) use ($holder, $writerA, $writerB): array {
         $t = microtime(true) + 0.5;
-        $send($holder, ['op' => 'holdorder', 'order' => $ord, 'seconds' => 2.5, 'at' => $t]);
-        $send($writerA, $first + ['at' => $t + 0.5]);
-        $send($writerB, $second + ['at' => $t + 0.9]);
-        $held = $read($holder);
-        $released = $read($holder);
+        $holder->send(['op' => 'holdorder', 'order' => $ord, 'seconds' => 2.5, 'at' => $t]);
+        $writerA->send($first + ['at' => $t + 0.5]);
+        $writerB->send($second + ['at' => $t + 0.9]);
+        $held = $holder->read();
+        $released = $holder->read();
 
-        return [$held['phase'] ?? $held['error'] ?? null, $released['error'] ?? '', $read($writerA), $read($writerB)];
+        return [$held['phase'] ?? $held['error'] ?? null, $released['error'] ?? '', $writerA->read(), $writerB->read()];
     };
 
     if ($holder !== null && $writerA !== null && $writerB !== null) {
@@ -3779,29 +3733,29 @@ if ($worker !== null) {
                 $payA = $payStandard($ord, 'RC6A' . $variant, 60.0);
                 $payB = $payStandard($ord, 'RC6B' . $variant, 40.0);
                 $t = microtime(true) + 0.3;
-                $send($holder, ['op' => 'holdorder', 'order' => $ord, 'seconds' => 2.0, 'at' => $t]);
-                $send($writerA, ['op' => 'reserve', 'payment' => $payB, 'amount' => '20.00', 'then' => 'release', 'provider' => 'rc6-' . $run, 'sleep' => 0, 'at' => $t + 0.3]);
-                $send($writerB, ['op' => 'refund', 'payment' => $payB, 'amount' => '40.00', 'at' => $t + 0.8]);
+                $holder->send(['op' => 'holdorder', 'order' => $ord, 'seconds' => 2.0, 'at' => $t]);
+                $writerA->send(['op' => 'reserve', 'payment' => $payB, 'amount' => '20.00', 'then' => 'release', 'provider' => 'rc6-' . $run, 'sleep' => 0, 'at' => $t + 0.3]);
+                $writerB->send(['op' => 'refund', 'payment' => $payB, 'amount' => '40.00', 'at' => $t + 0.8]);
 
                 if ($variant === 'stranded') {
-                    $send($writerC, ['op' => 'refund', 'payment' => $payB, 'amount' => '20.00', 'at' => $t + 1.2]);
+                    $writerC->send(['op' => 'refund', 'payment' => $payB, 'amount' => '20.00', 'at' => $t + 1.2]);
                 }
 
-                $send($holder2, ['op' => 'holdorder', 'order' => $ord, 'seconds' => 1.0, 'at' => $t + 1.6]);
-                $held = [$read($holder), $read($holder)];
-                $y = $read($writerA);
-                $y = ($y['phase'] ?? '') === 'reserved' ? $read($writerA) : $y;
-                $x = $read($writerB);
-                $w = $variant === 'stranded' ? $read($writerC) : null;
-                $again = [$read($holder2), $read($holder2)];
+                $holder2->send(['op' => 'holdorder', 'order' => $ord, 'seconds' => 1.0, 'at' => $t + 1.6]);
+                $held = [$holder->read(), $holder->read()];
+                $y = $writerA->read();
+                $y = ($y['phase'] ?? '') === 'reserved' ? $writerA->read() : $y;
+                $x = $writerB->read();
+                $w = $variant === 'stranded' ? $writerC->read() : null;
+                $again = [$holder2->read(), $holder2->read()];
                 $settledB = (string) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$payB} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult();
                 // The notice wherever a process raised it: each holds its own copy of the bells and the queue (ProcessSeam).
                 $noticeKey = 'payments.refund.unreconciled.' . $payB;
                 $notices = \JournalNotices::row($db, $noticeKey) !== null ? 1 : 0;
 
                 foreach ($variant === 'stranded' ? [$writerA, $writerB, $writerC] : [$writerA, $writerB] as $writer) {
-                    $send($writer, ['op' => 'notices', 'keys' => [$noticeKey]]);
-                    $notices = max($notices, ($read($writer)['rows'][$noticeKey] ?? null) !== null ? 1 : 0);
+                    $writer->send(['op' => 'notices', 'keys' => [$noticeKey]]);
+                    $notices = max($notices, ($writer->read()['rows'][$noticeKey] ?? null) !== null ? 1 : 0);
                 }
 
                 $rounds[$variant] = [
@@ -3816,12 +3770,12 @@ if ($worker !== null) {
             $payStandard($ord, 'RC6Acover', 60.0);
             $payB = $payStandard($ord, 'RC6Bcover', 40.0);
             $t = microtime(true) + 0.3;
-            $send($holder, ['op' => 'holdorder', 'order' => $ord, 'seconds' => 1.5, 'at' => $t]);
-            $send($writerB, ['op' => 'refund', 'payment' => $payB, 'amount' => '20.00', 'at' => $t + 0.3]);
-            $send($writerC, ['op' => 'refund', 'payment' => $payB, 'amount' => '20.00', 'at' => $t + 0.7]);
-            $held = [$read($holder), $read($holder)];
-            $x = $read($writerB);
-            $w = $read($writerC);
+            $holder->send(['op' => 'holdorder', 'order' => $ord, 'seconds' => 1.5, 'at' => $t]);
+            $writerB->send(['op' => 'refund', 'payment' => $payB, 'amount' => '20.00', 'at' => $t + 0.3]);
+            $writerC->send(['op' => 'refund', 'payment' => $payB, 'amount' => '20.00', 'at' => $t + 0.7]);
+            $held = [$holder->read(), $holder->read()];
+            $x = $writerB->read();
+            $w = $writerC->read();
             $rounds['cover'] = [
                 $held[0]['phase'] ?? $held[0]['error'] ?? null, $x['outcome'] ?? $x['error'] ?? null, $w['outcome'] ?? $w['error'] ?? null,
                 $status($payB), (string) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$payB} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult(),
@@ -3837,16 +3791,16 @@ if ($worker !== null) {
                 ],
             );
         } else {
-            $check('[RC6] the second holder and the third writer start', [$holder2 !== null, $writerC !== null], [true, true]);
+            $check('[RC6] the second holder and the third writer start: why any did not', [$holder2 !== null, $writerC !== null, $notStarted], [true, true, []]);
         }
 
-        $stop($holder2);
-        $stop($writerC);
+        $holder2?->stop();
+        $writerC?->stop();
 
         // The events of money moved beyond the decision, and its notices wherever a process raised them: the suite's
         // copy of the bells and each writer's (ProcessSeam), a key once. The writers number their rows alike, so
         // each is read where it stands, never carried into one copy.
-        $toldEverywhere = static function (int $orderId) use ($beyondTold, $beyondPrefixes, $writerA, $writerB, $send, $read, $db): array {
+        $toldEverywhere = static function (int $orderId) use ($beyondTold, $beyondPrefixes, $writerA, $writerB, $db): array {
             [$events] = $beyondTold($orderId);
             $danger = [];
 
@@ -3855,9 +3809,9 @@ if ($worker !== null) {
             }
 
             foreach ([$writerA, $writerB] as $writer) {
-                $send($writer, ['op' => 'notices', 'prefixes' => $beyondPrefixes($orderId)]);
+                $writer->send(['op' => 'notices', 'prefixes' => $beyondPrefixes($orderId)]);
 
-                foreach ((array) ($read($writer)['rows'] ?? []) as $key => $row) {
+                foreach ((array) ($writer->read()['rows'] ?? []) as $key => $row) {
                     $danger[(string) $key] = ($danger[(string) $key] ?? false) || (((array) $row)['severity'] ?? '') === 'danger';
                 }
             }
@@ -4007,22 +3961,19 @@ if ($worker !== null) {
         $coreReports = \count(array_filter(PaymentLedger::unbookedProviderRefundsOfPayment($pay)['refunds'], static fn (array $r): bool => str_starts_with($r['reportId'], PaymentLedger::REPORT_RESERVATION_PREFIX)));
         $check('[RC10] (pin) two gateway_moved words of 60.00 on 100.00 together: one booked (refund_id > 0); the other, refused by the books under the lock, is kept: UNRECONCILED with refund_id > 0, listed as the core\'s report', [$held, $heldError, $answers, $coreReports], ['held', '', [[PaymentLedger::OUTCOME_OK, true], [PaymentLedger::OUTCOME_UNRECONCILED, true]], 1]);
     } else {
-        $check('[RC4] the holder and the two writers start', [$holder !== null, $writerA !== null, $writerB !== null], [true, true, true]);
+        $check('[RC4] the holder and the two writers start: why any did not', [$holder !== null, $writerA !== null, $writerB !== null, $notStarted], [true, true, true, []]);
     }
 
-    $stop($holder);
-    $stop($writerA);
-    $stop($writerB);
+    $holder?->stop();
+    $writerA?->stop();
+    $writerB?->stop();
 
     // [RC3] an orphan: the process dies after reserving, before the provider is asked.
     $orphanOrder = $makeOrder('ORPHAN', 100.0);
     $orphanPay = $payStandard($orphanOrder, 'ORPHAN', 100.0);
-    $send($worker, ['op' => 'reserve', 'payment' => $orphanPay, 'amount' => '70.00', 'then' => 'none', 'sleep' => 30]);
-    $orphan = $read($worker);
-    proc_terminate($worker['proc'], 9);
-    @fclose($worker['pipes'][0]);
-    @fclose($worker['pipes'][1]);
-    proc_close($worker['proc']);
+    $worker->send(['op' => 'reserve', 'payment' => $orphanPay, 'amount' => '70.00', 'then' => 'none', 'sleep' => 30]);
+    $orphan = $worker->read();
+    $worker->kill();
     $worker = null;
     $state = [$status((int) ($orphan['id'] ?? 0)), $poolOf($orphanOrder), str_contains((string) PaymentLedger::refundReservations(orderId: $orphanOrder)['list'], '#' . (int) ($orphan['id'] ?? 0))];
     $resolved = $form(['id' => (int) ($orphan['id'] ?? 0), 'id_order' => $orphanOrder, 'transaction_status' => 'failed']);
@@ -4032,8 +3983,6 @@ if ($worker !== null) {
         ['reserved', ['pending', 3000, true], true, 10000],
     );
 }
-
-$stop($worker);
 
 // [X] the run left nothing.
 P262StubGateway::$reported = [];
