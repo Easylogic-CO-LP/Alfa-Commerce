@@ -121,6 +121,10 @@ $carrierZone = static fn (string $cost): array => ['cost-per-place' => ['cost-pe
     shipment: ['type' => 'standard', 'name' => 'payment-amount carrier', 'params' => $carrierZone('5.00')],
 );
 $freeCarrier = OwnMethods::shipment(['type' => 'standard', 'name' => 'payment-amount free carrier', 'params' => $carrierZone('0'), 'ordering' => 1]);
+// The status the run's orders are placed in: a quiet one of the run's own (tests/harness/OwnStatuses.php), in this
+// process's copies of the status tables, never one of the shop's.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+$runStatus = OwnStatuses::make($db, 'payment-amount quiet');
 
 $pass = 0;
 $fail = 0;
@@ -211,28 +215,11 @@ FixtureIds::id('alfa_cart_rules', $fx->coupon(code: $couponCode, name: 'Payment 
 // disposable user of this run, made once the teardown is registered (below).
 $memberId = 0;
 
-$counts = static function () use ($db, $p): array {
-    $out = [];
-
-    foreach (['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments',
-        'alfa_order_cart_rule', 'alfa_user_info', 'alfa_cart', 'alfa_cart_items', 'alfa_cart_coupons',
-        'alfa_order_shipment_items', 'alfa_order_activity_log',
-        'alfa_inventory_operations', 'alfa_notifications',
-        'alfa_customer_credit_accounts', 'alfa_customer_credit_transactions',
-        // The gate's own census lists neither of these, so a leaked fixture
-        // currency or credit note would be invisible to it. This suite creates
-        // both, so this suite counts them.
-        'alfa_currencies', 'alfa_documents',
-        // Added 2026-10-01 (unit P-W4): [6c.16] issues real documents in two
-        // numbering series of its own, so their lines, their VAT rows and the
-        // series are counted too, and the stock obligations none of them may leave.
-        'alfa_document_items', 'alfa_document_taxes', 'alfa_document_series', 'alfa_inventory_effect_outbox',
-        'alfa_items_prices', 'alfa_items_price_index', 'users', 'user_usergroup_map', 'usergroups'] as $t) {
-        $out[$t] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$t}`")->loadResult();
-    }
-
-    return $out;
-};
+// The census: every table of the site, on a connection of the census's own, which never counts this process's copies
+// of the groups, the methods and the statuses (tests/harness/BackgroundTables.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+$oracle = BackgroundTables::second();
+$counts = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
@@ -778,15 +765,6 @@ if ($memberId > 0) {
         0,
         1,
     )->loadObject();
-    $quietStatus = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
     $profileId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_users` WHERE id_user = {$memberId}")->loadResult();
     $operator = new User($memberId);
 
@@ -795,10 +773,10 @@ if ($memberId > 0) {
     try {
         $wallet = Currency::getDefault();
         check('    non-vacuous: a three-decimal default, a quiet status, a profile, an operator', [
-            $wallet->getDecimalPlaces(), $quietStatus > 0, $profileId > 0, $operator->authorise('core.admin'),
+            $wallet->getDecimalPlaces(), $runStatus > 0, $profileId > 0, $operator->authorise('core.admin'),
         ], [3, true, true, true]);
 
-        $threeDecimalOrder = static function () use ($db, $p, $memberId, $three, $quietStatus, $items, &$created): object {
+        $threeDecimalOrder = static function () use ($db, $p, $memberId, $three, $runStatus, $items, &$created): object {
             $made = OrderCreator::create(draft: [
                 'id_user' => $memberId,
                 'customer_is_guest' => 0,
@@ -806,7 +784,7 @@ if ($memberId > 0) {
                 'customer_email' => 'wallet.scale@example.test',
                 'id_currency' => (int) $three->id,
                 'conversion_rate' => 1.0,
-                'id_order_status' => $quietStatus,
+                'id_order_status' => $runStatus,
                 'source' => 'backend',
                 'created_by' => 0,
                 'actor_name' => 'payment-amount-suite',
@@ -1101,15 +1079,6 @@ if ($memberId > 0) {
         $scale8Why = 'the fixture currency raised: ' . $e->getMessage();
     }
 
-    $quietStatusId = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
 
     // ── the oracles ────────────────────────────────────────────────────────
     $rawWalletSum = static fn (): float => (float) $db->setQuery(
@@ -1202,7 +1171,7 @@ if ($memberId > 0) {
         }
     };
 
-    $orderIn = static function (object $currency, float $unitPrice) use ($db, $p, $memberId, $quietStatusId, $items, &$created): object {
+    $orderIn = static function (object $currency, float $unitPrice) use ($db, $p, $memberId, $runStatus, $items, &$created): object {
         $made = OrderCreator::create(draft: [
             'id_user'           => $memberId,
             'customer_is_guest' => 0,
@@ -1210,7 +1179,7 @@ if ($memberId > 0) {
             'customer_email'    => 'wallet.minor@example.test',
             'id_currency'       => (int) $currency->id,
             'conversion_rate'   => 1.0,
-            'id_order_status'   => $quietStatusId,
+            'id_order_status'   => $runStatus,
             'source'            => 'backend',
             'created_by'        => 0,
             'actor_name'        => 'payment-amount-suite',
@@ -1265,10 +1234,10 @@ if ($memberId > 0) {
 
     try {
         check('6c. non-vacuous: EUR, JPY and KWD are published, and a quiet status exists', [
-            $eur !== null, $jpy !== null, $kwd !== null, $quietStatusId > 0,
+            $eur !== null, $jpy !== null, $kwd !== null, $runStatus > 0,
         ], [true, true, true, true]);
 
-        if ($eur === null || $jpy === null || $kwd === null || $quietStatusId <= 0) {
+        if ($eur === null || $jpy === null || $kwd === null || $runStatus <= 0) {
             throw new RuntimeException('the shop does not publish EUR, JPY and KWD, or has no quiet order status');
         }
 
@@ -2670,7 +2639,7 @@ if ($memberId > 0) {
             // give back 50.00. So a second note is stopped by the money the
             // order holds and by nothing else.
             $waitingOrderIn = static function (string $tag) use (
-                $db, $eur, $waitingUserId, $quietStatusId, $items, $anyPaymentMethod, $invoiceSeries, $invoiceLines,
+                $db, $eur, $waitingUserId, $runStatus, $items, $anyPaymentMethod, $invoiceSeries, $invoiceLines,
                 $paymentsLog, $logSize, $logSince, $memberId, &$created, &$waitingOrders, &$documentsCreated
             ): object {
                 $made = OrderCreator::create(draft: [
@@ -2680,7 +2649,7 @@ if ($memberId > 0) {
                     'customer_email'    => 'wallet.waiting@example.test',
                     'id_currency'       => (int) $eur->id,
                     'conversion_rate'   => 1.0,
-                    'id_order_status'   => $quietStatusId,
+                    'id_order_status'   => $runStatus,
                     'source'            => 'backend',
                     'created_by'        => 0,
                     'actor_name'        => 'payment-amount-suite',
@@ -4282,33 +4251,12 @@ check('    which is NOT the customer whose cart it is',
 $teardown();
 
 $end = $counts();
-// TWO DIFFERENT QUESTIONS, ASKED SEPARATELY.
-//
-// A NEGATIVE delta means this run deleted a row that was there before it — over
-// deletion, the failure class this teardown was rewritten to make impossible.
-// It is never ambiguous and never somebody else's doing, so it is asserted on
-// its own and named for what it is.
-//
-// A POSITIVE delta is either a row this run leaked or a row a concurrently
-// running suite created, and from a whole-table count the two are
-// indistinguishable. It stays asserted — leak detection is worth more than the
-// occasional investigation — but it is named so that a red gate is read
-// correctly rather than chased as corruption.
-$destroyed = [];
-$leftBehind = [];
-
-foreach ($end as $table => $count) {
-    $delta = $count - $before[$table];
-
-    if ($delta < 0) {
-        $destroyed[$table] = $delta;
-    } elseif ($delta > 0) {
-        $leftBehind[$table] = $delta;
-    }
-}
-
-check('the suite destroyed nothing that was there before it', $destroyed, []);
-check('the suite left nothing behind', $leftBehind, []);
+// Every table whose rows moved is named with its count before and after, so a fall (a row this run deleted that was
+// there before it) reads apart from a rise (a row it left). Joomla's first-use registrations and the tables the shop
+// writes on its own are said under the arm, never counted as the run's (BackgroundTables::judge(), say()).
+$counted = BackgroundTables::judge(before: $before, after: $end, prefix: $p);
+check('every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X');
 check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders'] ?? []), []);
 check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
@@ -4324,7 +4272,7 @@ check('the CLI session row this run started is gone', $sessionCreated === '' ? -
 $fx->teardown();
 echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', (array) ($created['carts'] ?? [])))), '; users=', implode(',', array_unique(array_map('intval', (array) (array_merge($usersCreated, [$customerId, $operatorId]))))), '; documents=', implode(',', array_unique(array_map('intval', (array) ($documentsCreated)))), '; currencies=', implode(',', array_unique(array_map('intval', (array) ($currenciesCreated)))), '; series=', implode(',', array_unique(array_map('intval', (array) ($seriesCreated)))), '; credit_rows=', implode(',', array_unique(array_map('intval', (array) ($creditRowsCreated)))), '; session=', $sessionCreated, "\n";
 
-check('[SH] no shop row was changed: the groups and the methods lived in this process only', ProcessSeam::untouched(), []);
+check('[SH] no shop row was changed: the groups, the methods and the status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\npayment amount: {$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";
 
