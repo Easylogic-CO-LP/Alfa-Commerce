@@ -13,6 +13,9 @@
       "name": "mod_alfa_filters",
       "type": "script",
       "uri": "mod_alfa_filters/filters.min.js",
+      "dependencies": [
+        "com_alfa.site.money"
+      ],
       "attributes": {
         "defer": true
       }

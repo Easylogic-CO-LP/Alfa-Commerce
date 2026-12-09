@@ -4,8 +4,12 @@
  * HEADLESS CHROME FOR THE SUITES THAT MEASURE A PAGE: one way to open a page the suite wrote and read what Chrome made
  * of it, shared by every suite that does, so none keeps a copy of its own.
  *
- *   HeadlessChrome::binary()                    the Chrome there is: CHROME_BIN names one, else the usual places; ''
- *                                               when there is none, and the suite says so on a line of its own
+ *   HeadlessChrome::binary()                    the Chrome there is: CHROME_BIN names one (none: there is none),
+ *                                               else the usual places, else the first on the PATH; '' when there is none
+ *   HeadlessChrome::exitCode($fail, $unmeasured)
+ *                                               how such a suite ends: 1 when a check failed; 2 when there is no
+ *                                               Chrome, said on its last line, "skipped: environment" and the checks
+ *                                               not measured (the runner's SKIPPED, never a pass); else 0
  *   HeadlessChrome::dom($html, $width)          the page's DOM once its scripts ran
  *   HeadlessChrome::picture($html, $width)      the page's picture, as a GD image
  *   HeadlessChrome::session($html, $steps, $scheme)
@@ -40,19 +44,61 @@ final class HeadlessChrome
     ];
 
     /**
-     * The Chrome there is.
+     * The places Chrome installs, looked at in this order after CHROME_BIN.
+     *
+     * @var string[]
+     */
+    private const PLACES = [
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+        '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    ];
+
+    /**
+     * The Chrome there is: the one CHROME_BIN names, else the first of the usual places, else the first on the PATH.
+     * CHROME_BIN=none says there is none, to see how a suite ends on a machine without it.
      *
      * @return string Its path, '' when there is none.
      */
     public static function binary(): string
     {
-        foreach ([(string) getenv('CHROME_BIN'), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'] as $candidate) {
+        $named = (string) getenv('CHROME_BIN');
+
+        if ($named === 'none') {
+            return '';
+        }
+
+        foreach ([$named, ...self::PLACES] as $candidate) {
             if ($candidate !== '' && is_file($candidate) && is_executable($candidate)) {
                 return $candidate;
             }
         }
 
-        return '';
+        return trim((string) shell_exec('command -v google-chrome google-chrome-stable chromium chromium-browser 2>/dev/null | head -1'));
+    }
+
+    /**
+     * How a suite that measures in Chrome ends, after its count line. A check that failed fails it. Without Chrome its
+     * last line says so, "skipped: environment" and the checks it could not measure, and it exits 2, which the runner
+     * (tests/harness/SuiteRun.php) reads as SKIPPED: the checks that need Chrome are never counted as passed.
+     *
+     * @param int $fail The checks that failed.
+     * @param string[] $unmeasured The checks that need Chrome, by label, when there is none.
+     *
+     * @return int The exit code: 1 failed, 2 skipped for its environment, 0 passed.
+     */
+    public static function exitCode(int $fail, array $unmeasured): int
+    {
+        if ($fail > 0) {
+            return 1;
+        }
+
+        if ($unmeasured === []) {
+            return 0;
+        }
+
+        echo 'skipped: environment, no headless Chrome here (CHROME_BIN names one): not measured ' . implode(', ', $unmeasured) . "\n";
+
+        return 2;
     }
 
     /**

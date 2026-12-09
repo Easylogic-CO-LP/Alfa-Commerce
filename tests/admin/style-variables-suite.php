@@ -61,8 +61,8 @@
  *         light only, for dark only, for both and for neither, on a light page, a page declared dark and an auto page
  *         on a dark device: the palette's (Background, Text, Secondary text, Lines, Accent) light colour stays on the
  *         light page and the dark page takes the theme's; a part's light colour serves both modes; a dark colour wins
- *         in dark and never reaches light; left empty, each is the theme's in both modes (the cart counter's own red
- *         aside, as the style table keeps it). Each module's Style note gives the reason of each kind.
+ *         in dark and never reaches light; left empty, each is the theme's in both modes, the cart's counter too (the
+ *         owner, 9 Dec: the counter is a part). Each module's Style note gives the reason of each kind.
  *   [SV13] ★ a page that declares no theme keeps every module light, as the storefront palette and the template: no
  *         stylesheet or dispatcher of the five modules keys a dark rule on anything but the palette's two selectors.
  *   [SV14] ★ no colour setting of the five modules stores a colour by default and no dispatcher asks for one with a
@@ -1746,8 +1746,6 @@ echo "SV12 one dark rule in two kinds: the palette for light only, a part's colo
 
 /** The light colour settings of the module's palette; every other colour setting of a Style tab is a part's. */
 $paletteSettings = ['style_surface', 'style_text', 'style_muted', 'style_hairline', 'style_accent', 'filter_text_color'];
-/** A part's empty colour that is the module's own, not the theme's, as the approved style table keeps it. */
-$ownEmpty = ['mod_alfa_cart togglerCounterColor' => '#FF0000'];
 /** The two selectors a dark value is keyed on, as the storefront palette's dark cut writes them. */
 $darkKeys = [
     ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme]))',
@@ -1913,9 +1911,8 @@ foreach ($styleForms as $id => $form) {
                 continue;
             }
 
-            $own = $ownEmpty[$id . ' ' . $name] ?? null;
             $fallbacks = $got['empty']['light'] === null ? $fallbacksOf($rules, $variable) : [$got['empty']['light']];
-            $bad = array_values(array_filter($fallbacks, static fn (string $fallback): bool => $fallback !== $own && !$themes($fallback)));
+            $bad = array_values(array_filter($fallbacks, static fn (string $fallback): bool => !$themes($fallback)));
 
             if ($fallbacks === [] || $bad !== [] || $got['empty']['dark'] !== $got['empty']['light'] || $got['empty']['auto'] !== $got['empty']['light']) {
                 $emptyNotTheme[] = $id . ' ' . $name . ' ' . $variable . ': ' . json_encode([$fallbacks, $got['empty']]);
@@ -1934,7 +1931,12 @@ $check('[SV12] the judge reads the cascade: a heavier rule wins, the later of tw
 ], ['dark', 'L', 'L', null, true, false, false]);
 $check('[SV12] the two kinds are read: the palette\'s and the parts\' colour settings with a dark twin, in the five modules', [\count($kinds['palette'] ?? []), \count($kinds['part'] ?? [])], [22, 15]);
 $check('[SV12] ★ each colour, chosen for light only, for dark only and for both: the palette\'s light colour stays on the light page, a part\'s serves both; a dark colour wins on the dark page and never reaches the light one', $wrongKind, []);
-$check('[SV12] ★ each colour left empty is the theme\'s in both modes: the palette\'s from the stylesheet\'s light and dark values, a part\'s from the fallback of every rule that reads it (the counter\'s own red aside)', $emptyNotTheme, []);
+$counterRules = array_values(array_filter($sheets['mod_alfa_cart'], static fn (array $rule): bool => str_ends_with($rule['selector'], '.cart-toggler::after')));
+$check('[SV12] ★ the cart\'s counter: its badge the setting, else the storefront\'s main buttons, its number their text colour', array_values(array_filter(
+    array_merge(...array_map(static fn (array $rule): array => $rule['declarations'], $counterRules)),
+    static fn (array $declaration): bool => \in_array($declaration[0], ['background-color', 'color'], true),
+)), [['background-color', 'var(--mod-alfa-cart-counter-color, var(--alfa-action-primary-bg, #333))'], ['color', 'var(--alfa-action-primary-color, #fff)']]);
+$check('[SV12] ★ each colour left empty is the theme\'s in both modes: the palette\'s from the stylesheet\'s light and dark values, a part\'s from the fallback of every rule that reads it, the cart\'s counter too', $emptyNotTheme, []);
 
 // The reason of each kind, once, in each module's Style note; the parts' only where the module has parts.
 $notes = [];

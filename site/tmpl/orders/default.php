@@ -13,8 +13,8 @@
  * My orders: the customer's orders, newest first, each row's number opening the order's own page.
  *
  * It prints what the view prepared ($this->items, OrdersModel::getItems(): number, created, status as a customer reads
- * it, total) and the list's pages; it queries and decides nothing. On a narrow screen each order is a block of
- * labelled facts (the cells' data-label).
+ * it, total) and the list's pages, which Joomla's pagination prints in a named navigation region of its own; it
+ * queries and decides nothing. On a narrow screen each order is a block of labelled facts (the cells' data-label).
  *
  * Classes the stylesheet reads (media/com_alfa/css/site/orders.css):
  *   .orders  .orders-heading  .orders-empty  .orders-list  .orders-number  .orders-date  .orders-status  .orders-total
@@ -64,8 +64,8 @@ $columns = [
     </table>
 
     <?php if ($this->pagination !== null && $this->pagination->pagesTotal > 1) : ?>
-    <nav class="orders-pages" aria-label="<?php echo $this->escape(Text::_('JLIB_HTML_PAGINATION')); ?>">
+    <div class="orders-pages">
         <?php echo $this->pagination->getPagesLinks(); ?>
-    </nav>
+    </div>
     <?php endif; ?>
     <?php endif; ?>

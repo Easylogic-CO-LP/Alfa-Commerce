@@ -11,13 +11,17 @@
  * outside their labels, every group's Reset and every subcategory opener had the same name, the dropdown's remove
  * buttons spoke English, a refresh applied on submit was silent; the search box had no name, its Escape threw the
  * focus away and its count was never said; the sliders did not say which dot is current; the cart rules' goals drew
- * in fixed colours.
+ * in fixed colours. Found later (G99e): the customer's orders put Joomla's page navigation, a named region of its own,
+ * inside a second one of the same name; the component's search never said how many results it found, and its
+ * no-results notice sat inside its list of results, where only options belong; the filters' price thumbs were read as
+ * bare numbers, and nothing said the filters were loading.
  *   [SA1] ★ every control drawn as the shop's layouts draw it has a name and hides its icon: the cart module's
  *         button (its name with its count) and drawer, the card's name, the method lists and their images, the
  *         option templates (out of stock said), the filters (counts in labels, named resets and openers, icons
  *         hidden, the status line in both modes, the dropdown's remove buttons named), the search (box, results,
  *         status line, spinner, a maker's link, the suggestions a plain group), the sliders' current dot, the cart
- *         rules' goals from the palette; and each new word is in the language files.
+ *         rules' goals from the palette, the customer's orders' pages in Joomla's one navigation region; and each new
+ *         word is in the language files.
  *   [SA2] ★ measured in headless Chrome: Alfa.cartRedraw keeps the keyboard's focus on the control that had it
  *         (its line found again by its id, a removed line's place taken by the next, a control now off handing it
  *         to its line's first, a radio found by its value), leaves focus outside alone, and Alfa.cartRefill gives
@@ -30,8 +34,19 @@
  *         focus back to the Add button; the lightbox is a modal dialog named in the page's language, takes the focus
  *         on its close button and gives it back to the image on Escape; the gallery's dots are buttons named with
  *         their image, the current one marked; the search box keeps the focus when Escape closes its results.
- * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, each says so on a line of
- * its own and the rest runs. Nothing is written but the measured pages, in the system temp folder, removed.
+ *   [SA5] ★ measured in headless Chrome, the component's search as its layout draws it: a region beside the input,
+ *         outside the panel, says how many results the list shows, or that nothing matched (a completion offered
+ *         alone is no result); with no match the notice shows beside the list, never in it, the list is hidden and
+ *         the input not expanded; Escape empties the words. An override made before keeps working as it did.
+ *   [SA6] ★ the filters' price slider says each thumb's price as the shop writes it: a context's currency is the one
+ *         it names (PriceContext::currency(), the price engine's too); the component's Alfa.formatMoney writes an
+ *         amount as Currency::format() does, for every rounding, separator and pattern; the module passes the
+ *         visitor's currency and its script needs the component's. Measured in headless Chrome, the module's own
+ *         script: each thumb says its price, moved too, the single price's extra unit read as the price; while the
+ *         filters load, the facets and the results say they are busy, until the last answer is in.
+ * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, the rest runs, and the
+ * suite's last line says "skipped: environment" with the checks not measured, exit 2 (skipped, never passed), unless a
+ * check failed (exit 1). Nothing is written but the measured pages, in the system temp folder, removed.
  *   php tests/listing/storefront-access-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/storefront-access-suite.php
  *
@@ -75,6 +90,9 @@ if (!is_file($docroot . '/libraries/bootstrap.php') || !is_dir($shopMedia . '/js
 \define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+// The component's classes, from this copy: the shop's prices and currencies (SA6).
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $site . '/src');
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $installed ? $docroot . '/administrator/components/com_alfa/src' : $component . '/administrator/src');
 
 require_once __DIR__ . '/../harness/HeadlessChrome.php';
 $browser = HeadlessChrome::binary();
@@ -92,8 +110,10 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
     $fail++;
     echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
 };
-$noBrowser = static function (string $arm): void {
-    echo "  SKIP  {$arm} measured in headless Chrome: there is no Chrome here (CHROME_BIN names one)\n";
+/** The checks that need Chrome, where there is none: said once, on the suite's last line. */
+$unmeasured = [];
+$noBrowser = static function (string $arm) use (&$unmeasured): void {
+    $unmeasured[] = $arm;
 };
 $read = static fn (string $file): string => is_file($file) ? (string) file_get_contents($file) : '';
 $has = static fn (string $text, string $pattern): bool => preg_match($pattern, $text) === 1;
@@ -195,6 +215,13 @@ $check('[SA1] ★ the search: the box named, its results a named region, a statu
     $has($searchScript, '~closeSearch\(\) \{[^}]*searchInput\.blur\(\)~'),
     isset($words['search']['MOD_ALFA_SEARCH_RESULTS_LABEL']),
 ], [true, true, true, true, true, 0, true, true, [false, true], false, true]);
+
+$orders = $read($site . '/tmpl/orders/default.php');
+$check('[SA1] ★ the customer\'s orders: its pages in the one navigation region Joomla\'s pagination prints, named, and none of ours around it', [
+    substr_count($orders, '<nav'),
+    substr_count($orders, '$this->pagination->getPagesLinks()'),
+    $has($read($docroot . '/layouts/joomla/pagination/links.php'), "~<nav class=\"pagination__wrapper\" aria-label=\"<\\?php echo Text::_\\('JLIB_HTML_PAGINATION'\\)~"),
+], [0, 1, true]);
 
 $sliders = [
     'catalog' => $read($module('mod_alfa_catalog', 'media/js/catalog.js')),
@@ -419,5 +446,185 @@ if ($browser === '') {
     $check('[SA4] ★ measured: Escape on the search\'s results closes them and puts the focus back in the search box', $searchMeasured, ['searchbar false']);
 }
 
+// SA5
+echo "SA5 the component's search says what it found\n";
+
+if ($browser === '') {
+    $noBrowser('[SA5]');
+} else {
+    // The layout as the shop draws it, its words from the component's en-GB file.
+    $searchTemplates = strtr((static function (string $file): string {
+        ob_start();
+        include $file;
+
+        return (string) ob_get_clean();
+    })($site . '/layouts/search/enhance_templates.php'), array_map(static fn (mixed $word): string => htmlspecialchars((string) $word, ENT_QUOTES, 'UTF-8'), $words['component']));
+    $answers = [
+        'tee' => ['query' => 'tee', 'sections' => ['products' => [['name' => 'Tee', 'url' => '#1', 'description' => 'Cotton'], ['name' => 'Tee two', 'url' => '#2']]], 'suggestions' => [['text' => 'tee shirt']], 'redirect' => null],
+        'zzz' => ['query' => 'zzz', 'sections' => [], 'suggestions' => [], 'redirect' => null],
+        'teee' => ['query' => 'teee', 'sections' => [], 'suggestions' => [['text' => 'tee']], 'redirect' => null],
+    ];
+    $html = $page(
+        '<script>window.Joomla = { getOptions: (key) => key === "com_alfa.search" ? { url: "file:///search", minChars: 2 } : null };'
+        . ' window.ANSWERS = ' . json_encode($answers) . '; window.fetch = async (url) => ({ json: async () => ({ data: ANSWERS[decodeURIComponent(url.split("q=")[1])] }) });</script>'
+        . '<link rel="stylesheet" href="file://' . $shopMedia . '/css/site/tokens.min.css"><link rel="stylesheet" href="file://' . $shopMedia . '/css/site/search.min.css">'
+        . $script($shopMedia . '/js/site/search/enhance.min.js'),
+        '<form><div class="search-host"><input type="text" name="filter[search]" aria-label="Search" data-search-enhance="1"></div></form>' . $searchTemplates,
+    );
+    $searchSays = static fn (string $html): mixed => HeadlessChrome::session($html, static function (HeadlessChromeTab $tab): array {
+        $state = "(() => { const input = document.querySelector('[data-search-enhance]'); const status = document.querySelector('[role=\"status\"]');"
+            . " const panel = document.querySelector('.search-enhance'); const list = document.getElementById(input.getAttribute('aria-controls') || '-'); const notice = document.querySelector('.search-empty');"
+            . " return { said: status ? status.textContent : null, beside: status ? !(panel && panel.contains(status)) : null, expanded: input.getAttribute('aria-expanded'),"
+            . " list: list ? list.getAttribute('role') + (list.hidden || (panel && panel.hidden) ? ' hidden' : ' shown') : null, options: list ? list.querySelectorAll('[role=\"option\"]').length : 0,"
+            . " notice: notice ? (notice.closest('[role=\"listbox\"]') ? 'in the list' : 'beside it') + (notice.offsetParent ? ' shown' : ' hidden') : null }; })()";
+        $type = static fn (string $words): string => "(() => { const input = document.querySelector('[data-search-enhance]'); input.focus(); input.value = '{$words}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()";
+        $tab->evaluate($type('tee'));
+        $tab->wait(700);
+        $out = ['found' => $tab->evaluate($state)];
+        $tab->evaluate($type('teee'));
+        $tab->wait(700);
+        $out['offered'] = $tab->evaluate($state);
+        $tab->evaluate($type('zzz'));
+        $tab->wait(700);
+        $out['nothing'] = $tab->evaluate($state);
+        $tab->key('Escape');
+        $tab->wait(200);
+        $out['closed'] = $tab->evaluate($state);
+
+        return $out;
+    });
+    $searchSaid = $searchSays($html);
+    // An override of the layout made before the list had a slot of its own: its panel is the list, it has no region
+    // for the words, and it keeps working as it did.
+    $before = (string) preg_replace(
+        ['~<template data-search-enhance-template="panel">.*?</template>~s', '~<template data-search-enhance-template="status">.*?</template>~s'],
+        ['<template data-search-enhance-template="panel"><div class="alfa-app search-enhance" role="listbox" aria-label="Search results" hidden></div></template>', ''],
+        $html,
+    );
+    $check('[SA5] the page of an override made before: the panel the list, no slot for it, no status fragment', [
+        substr_count($before, 'role="listbox" aria-label="Search results" hidden></div>'), substr_count($before, 'data-search-enhance-slot="options"'), substr_count($before, 'data-search-enhance-template="status"'),
+    ], [1, 0, 0]);
+    $searchBefore = $searchSays($before);
+    $check('[SA5] ★ measured: the count said beside the input, out of the panel (a completion alone is no result); with no match the notice beside the list, not in it, the list hidden and the input not expanded; Escape empties the words', $searchSaid, [
+        'found' => ['said' => 'Results: 2', 'beside' => true, 'expanded' => 'true', 'list' => 'listbox shown', 'options' => 3, 'notice' => null],
+        'offered' => ['said' => 'Nothing matched your search.', 'beside' => true, 'expanded' => 'true', 'list' => 'listbox shown', 'options' => 1, 'notice' => null],
+        'nothing' => ['said' => 'Nothing matched your search.', 'beside' => true, 'expanded' => 'false', 'list' => 'listbox hidden', 'options' => 0, 'notice' => 'beside it shown'],
+        'closed' => ['said' => '', 'beside' => true, 'expanded' => 'false', 'list' => 'listbox hidden', 'options' => 0, 'notice' => 'beside it hidden'],
+    ]);
+    $check('[SA5] measured: an override made before keeps its panel as the list, the notice in it, and says nothing', array_map(
+        static fn (?array $state): ?array => $state === null ? null : array_intersect_key($state, ['said' => 0, 'expanded' => 0, 'list' => 0, 'notice' => 0]),
+        (array) $searchBefore,
+    ), [
+        'found' => ['said' => null, 'expanded' => 'true', 'list' => 'listbox shown', 'notice' => null],
+        'offered' => ['said' => null, 'expanded' => 'true', 'list' => 'listbox shown', 'notice' => null],
+        'nothing' => ['said' => null, 'expanded' => 'true', 'list' => 'listbox shown', 'notice' => 'in the list shown'],
+        'closed' => ['said' => null, 'expanded' => 'false', 'list' => 'listbox hidden', 'notice' => 'in the list hidden'],
+    ]);
+}
+
+// SA6
+echo "SA6 the filters' price slider says its prices, and the filters say they load\n";
+
+// Currencies as #__alfa_currencies holds them: a comma for decimals, a symbol first, none, three, no thousands mark.
+$currencyRows = [
+    7 => ['id' => 7, 'name' => 'Euro', 'code' => 'EUR', 'number' => 978, 'symbol' => '€', 'decimal_place' => '2', 'decimal_separator' => ',', 'thousand_separator' => '.', 'format_pattern' => '{number} {symbol}'],
+    8 => ['id' => 8, 'name' => 'Dollar', 'code' => 'USD', 'number' => 840, 'symbol' => '$', 'decimal_place' => '2', 'decimal_separator' => '.', 'thousand_separator' => ',', 'format_pattern' => '{symbol}{number}'],
+    9 => ['id' => 9, 'name' => 'Yen', 'code' => 'JPY', 'number' => 392, 'symbol' => '¥', 'decimal_place' => '0', 'decimal_separator' => '.', 'thousand_separator' => ',', 'format_pattern' => '{symbol}{number}'],
+    10 => ['id' => 10, 'name' => 'Dinar', 'code' => 'KWD', 'number' => 414, 'symbol' => 'KD', 'decimal_place' => '3', 'decimal_separator' => '.', 'thousand_separator' => ' ', 'format_pattern' => '{number} {symbol}'],
+    11 => ['id' => 11, 'name' => 'Franc', 'code' => 'CHF', 'number' => 756, 'symbol' => 'CHF', 'decimal_place' => '2', 'decimal_separator' => '.', 'thousand_separator' => '', 'format_pattern' => '{symbol} {number}'],
+];
+$currencies = array_map(static fn (array $row): \Alfa\Component\Alfa\Site\Service\Pricing\Currency => \Alfa\Component\Alfa\Site\Service\Pricing\Currency::fromDatabase((object) $row), $currencyRows);
+// Known to the currencies' own store by their ids, as a page that read them has them: no database is asked.
+$currencyStore = new ReflectionProperty(\Alfa\Component\Alfa\Site\Service\Pricing\Currency::class, 'cache');
+$currencyStore->setValue(null, array_combine(array_map(static fn (int $id): string => 'id_' . $id, array_keys($currencies)), $currencies) + $currencyStore->getValue());
+$context = \Alfa\Component\Alfa\Site\Service\Pricing\PriceContext::forIndex(currencyId: 8, placeId: 0, usergroupId: 0);
+$engineCurrency = new ReflectionMethod(\Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine::class, 'getCurrency');
+$check('[SA6] ★ a context\'s currency is the one it names, for the price engine too', [
+    $context->currency()->getCode(),
+    $context->withCurrency(9)->currency()->getCode(),
+    $engineCurrency->invoke((new ReflectionClass(\Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine::class))->newInstanceWithoutConstructor(), $context)->getCode(),
+], ['USD', 'JPY', 'USD']);
+
+$filtersDispatcher = $read($root . '/modules/mod_alfa_filters/src/Dispatcher/Dispatcher.php');
+$filtersAssets = json_decode($read($module('mod_alfa_filters', 'media/joomla.asset.json')), true) ?: [];
+$shopAssets = json_decode($read($shopMedia . '/joomla.asset.json'), true) ?: [];
+$assetOf = static fn (array $registry, string $name, string $type): ?array => array_values(array_filter($registry['assets'] ?? [], static fn (array $asset): bool => $asset['name'] === $name && $asset['type'] === $type))[0] ?? null;
+$check('[SA6] ★ the module passes the visitor\'s currency to its script, which needs the component\'s money script', [
+    $has($filtersDispatcher, '~\$currency = PriceContext::fromSession\(\)->currency\(\)->toArray\(\);~'),
+    $has($filtersDispatcher, "~'    currency:         ' \. json_encode\(\\\$currency, JSON_HEX_TAG~"),
+    $assetOf($filtersAssets, 'mod_alfa_filters', 'script')['dependencies'] ?? null,
+    $assetOf($shopAssets, 'com_alfa.site.money', 'script')['uri'] ?? null,
+], [true, true, ['com_alfa.site.money'], 'com_alfa/site/money.min.js']);
+
+if ($browser === '') {
+    $noBrowser('[SA6]');
+} else {
+    $amounts = [0, 12, 0.5, 1.005, 2.675, 999.995, -0.004, -0.005, -1234.5, 1234567.891];
+    $cases = [];
+    $written = [];
+
+    foreach ($currencies as $currency) {
+        foreach ($amounts as $amount) {
+            $cases[] = [$amount, $currency->toArray()];
+            $written[] = $currency->format((float) $amount);
+        }
+    }
+
+    $euro = $currencies[7]->toArray();
+    $priceBlock = static fn (int $id, int $min, int $max): string => '<div class="mod-alfa-filters-wrapper" data-module-id="' . $id . '"><div class="filters-loading-overlay"></div>'
+        . '<form name="alfaFilterForm" data-filters-action="file:///filters" data-action="file:///items"><div class="af-form-content"><div class="af-price"><fieldset class="af-price-fieldset">'
+        . '<button type="button" class="af-price-reset">Reset</button><div class="af-range"><div class="af-range-track"></div><div class="af-range-highlight"></div>'
+        . '<input type="range" class="af-range-min" name="filter[price_min]" aria-label="Minimum price" min="' . $min . '" max="' . $max . '" value="' . $min . '">'
+        . '<input type="range" class="af-range-max" name="filter[price_max]" aria-label="Maximum price" min="' . $min . '" max="' . $max . '" value="' . $max . '"></div>'
+        . '<input type="number" class="af-price-min" min="' . $min . '" max="' . $max . '" value="' . $min . '" step="0.01"><input type="number" class="af-price-max" min="' . $min . '" max="' . $max . '" value="' . $max . '" step="0.01">'
+        . '</fieldset></div></div></form></div>';
+    $html = $page(
+        '<script>window.alfaFiltersModules = { 5: { dynamicFiltering: true, responsiveChange: 800, fixedPos: 0, currency: ' . json_encode($euro) . ' },'
+        . ' 6: { dynamicFiltering: true, responsiveChange: 800, fixedPos: 0, currency: ' . json_encode($euro) . ' } };'
+        . ' window.CASES = ' . json_encode($cases) . '; window.PENDING = [];'
+        . ' window.fetch = (url, options) => new Promise((resolve, reject) => { options?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))); PENDING.push({ url, resolve }); });'
+        . ' window.answer = () => { while (PENDING.length) { const asked = PENDING.shift(); asked.resolve(asked.url.startsWith("file:///filters")'
+        . ' ? { ok: true, json: async () => ({ success: true, data: { html: document.querySelector("[data-module-id=\'5\'] .af-form-content").innerHTML, priceRange: { min: 10, max: 1500 } } }) }'
+        . ' : { ok: true, text: async () => "<div id=\'alfa-app\' data-view=\'items\'>new</div>" }); } };</script>'
+        . $script($shopMedia . '/js/site/money.min.js') . $script($module('mod_alfa_filters', 'media/js/filters.min.js')),
+        $priceBlock(5, 10, 1500) . $priceBlock(6, 40, 40) . '<div class="alfa-app" id="alfa-app" data-view="items">old</div>',
+    );
+    $sliderSaid = HeadlessChrome::session($html, static function (HeadlessChromeTab $tab): array {
+        $thumbs = "(id) => [...document.querySelectorAll('[data-module-id=\"' + id + '\"] input[type=range]')].map((thumb) => thumb.getAttribute('aria-valuetext'))";
+        $busy = "(() => [document.querySelector('[data-module-id=\"5\"] .af-form-content').getAttribute('aria-busy'), document.getElementById('alfa-app').getAttribute('aria-busy'),"
+            . " document.querySelector('[data-module-id=\"5\"] .filters-loading-overlay').classList.contains('is-active')])()";
+        $out = [
+            'written' => $tab->evaluate('CASES.map(([amount, currency]) => Alfa.formatMoney(amount, currency))'),
+            'first' => $tab->evaluate("({$thumbs})(5)"),
+            'single' => $tab->evaluate("({$thumbs})(6)"),
+        ];
+        $tab->evaluate("(() => { const thumb = document.querySelector('[data-module-id=\"5\"] .af-range-min'); thumb.value = 25; thumb.dispatchEvent(new Event('input', { bubbles: true })); })()");
+        $out['moved'] = $tab->evaluate("({$thumbs})(5)");
+        $change = "document.querySelector('[data-module-id=\"5\"] .af-range-min').dispatchEvent(new Event('change', { bubbles: true }))";
+        $tab->evaluate($change);
+        $tab->wait(100);
+        $out['loading'] = $tab->evaluate($busy);
+        $tab->evaluate($change);
+        $tab->wait(200);
+        $out['the first ended, the second loads'] = $tab->evaluate($busy);
+        $tab->evaluate('answer()');
+        $tab->wait(300);
+        $out['answered'] = $tab->evaluate($busy);
+        $out['answered, the results'] = $tab->evaluate("document.getElementById('alfa-app').textContent");
+
+        return $out;
+    });
+    $check('[SA6] ★ measured: Alfa.formatMoney writes each amount as Currency::format() does, in every currency', ($sliderSaid['written'] ?? null) === $written ? 'as the server' : ($sliderSaid['written'] ?? null), 'as the server');
+    $check('[SA6] ★ measured: each thumb says its price in the shop\'s writing, moved too, the single price\'s extra unit read as the price; loading, the facets and the results are busy until the last answer is in', array_diff_key((array) $sliderSaid, ['written' => 0]), [
+        'first' => ['10,00 €', '1.500,00 €'],
+        'single' => ['40,00 €', '40,00 €'],
+        'moved' => ['25,00 €', '1.500,00 €'],
+        'loading' => ['true', 'true', true],
+        'the first ended, the second loads' => ['true', 'true', true],
+        'answered' => [null, null, false],
+        'answered, the results' => 'new',
+    ]);
+}
+
 echo "\nstorefront access: {$pass} passed, {$fail} failed\n";
-exit($fail === 0 ? 0 : 1);
+exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

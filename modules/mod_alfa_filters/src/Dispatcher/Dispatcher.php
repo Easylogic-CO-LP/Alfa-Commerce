@@ -11,12 +11,14 @@
 namespace Alfa\Module\AlfaFilters\Site\Dispatcher;
 
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Module\AlfaFilters\Site\Helper\AlfaFiltersHelper;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\WebAsset\WebAssetManager;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
+use RuntimeException;
 use stdClass;
 
 defined('_JEXEC') or die;
@@ -431,12 +433,21 @@ class Dispatcher extends AbstractModuleDispatcher
         $responsiveChange = (int) $params->get('responsiveChange', 800);
         $fixedBtn = (int) $params->get('fixed_btn', 0);
 
+        // The visitor's currency, as the shop writes amounts in it, for what a screen reader says of the price
+        // slider's thumbs (the component's Alfa.formatMoney); none while the shop has no currency to price in.
+        try {
+            $currency = PriceContext::fromSession()->currency()->toArray();
+        } catch (RuntimeException) {
+            $currency = null;
+        }
+
         $this->wa->addInlineScript(
             "window.alfaFiltersModules = window.alfaFiltersModules || {};\n" .
             "window.alfaFiltersModules[{$moduleId}] = {\n" .
             '    dynamicFiltering: ' . ($dynamic ? 'true' : 'false') . ",\n" .
             "    responsiveChange: {$responsiveChange},\n" .
-            "    fixedPos:         {$fixedBtn}\n" .
+            "    fixedPos:         {$fixedBtn},\n" .
+            '    currency:         ' . json_encode($currency, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) . "\n" .
             '};',
         );
     }
