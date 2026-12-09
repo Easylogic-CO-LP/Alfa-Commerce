@@ -97,7 +97,7 @@
     "media/js/site/validate/validate-engine.js": ["276d6deb589eb9832d22273f5a7d6515155b26d9c758f45b3cb0b96d7fc3248d", "5fee371f0bd0e084fe983e23ab2bf540fb1939bb93c142862efd635dd3b83f22"],
     "modules/mod_alfa_cart/media/css/cart.css": ["1d408e1049c9e596e25acb3eee192b00458f0ccd63a43c58adeb393e695731a0", "763c3dd1de17bd2a4e7c7fdf4d194abdf1819e7239e4cf210dd6858162e02921"],
     "modules/mod_alfa_cart/media/js/cart.js": ["9f478da8fd50740a7cbfb33e3b2d5ff3413cb07d1045455d6cc57823bfac7c96", "0527b31b53047646eeb701e80a3982436519d80fde2688a70263e081f5c7c387"],
-    "modules/mod_alfa_catalog/media/css/catalog.css": ["e2a0a20d268e2701be5f59a745f4e288bf87749bdcca2f6faf405aafdf501a22", "ba2672459f79ed4aff07c37d2022891df7bed698b291df802624cb36f2697d53"],
+    "modules/mod_alfa_catalog/media/css/catalog.css": ["c4ef2e92f60154baf5276ce03638a9edc76e307294d9fdb3ccd050d1b030f710", "e886d0008a164e83f216afcf3992318b6f46e7788c093e91ad211b42f1c9b7d2"],
     "modules/mod_alfa_catalog/media/css/look-editor.css": ["d148cc8cecf9202f4446f133f2cedebfc477319339bf1c78dd345ddfe96efedf", "b8ae13881ad493ba79a0a01466dad901ddb87f11c602cfb8097a9ed11095c1e1"],
     "modules/mod_alfa_catalog/media/js/catalog.js": ["c67e9dffd2a32d65dd764e79b4c92923855f8ab8046252a544a2a8b0e38443d9", "5fdf0bfb0c38fca8a35284384871fdebd7335817c2965429b70d75ecf09f7cdd"],
     "modules/mod_alfa_catalog/media/js/look-editor.js": ["27b7b5d6561afb93e3bd0bb60a3097441feaf446e8d5921526f107f0ce8e5ed4", "132c2589a2126cd4570e0da33cb208e019a43ffe390a08e964191d088801fa0d"],
