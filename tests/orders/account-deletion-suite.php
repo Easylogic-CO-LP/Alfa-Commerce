@@ -155,6 +155,8 @@ $teardown = static function () use (&$owned, $db, $p, $since): void {
 
         $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$user}")->execute();
         $db->setQuery("DELETE FROM `{$p}user_profiles` WHERE user_id = {$user}")->execute();
+        // The singles and jobs it queued, in any state, by its id, as the run's own users' go (OwnShop::remove()).
+        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE created_by = {$user}")->execute();
         $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$user}")->execute();
         // What Joomla's action log wrote of the deletion, if it was listening.
         $db->setQuery("DELETE FROM `{$p}action_logs` WHERE item_id = {$user} AND extension = 'com_users' AND log_date >= " . $db->quote($since))->execute();
