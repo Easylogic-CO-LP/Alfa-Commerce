@@ -123,6 +123,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -205,14 +206,11 @@ $census = static function () use ($oracle, $like): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'price-audit');
 $before = $census();
 
 // The operator: a super user in Europe/Athens.
-$super = (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id WHERE m.group_id = 8 AND u.block = 0 ORDER BY m.user_id",
-    0,
-    1,
-)->loadResult();
+$super = $runSuperUser;
 $operator = new User($super);
 $operator->setParam('timezone', 'Europe/Athens');
 $app->loadIdentity($operator);

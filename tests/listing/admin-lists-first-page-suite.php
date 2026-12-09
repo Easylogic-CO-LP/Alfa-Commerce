@@ -25,12 +25,12 @@
  *   [FP5] ★ Tools > Extensions' settings: a manifest whose config declares a field has settings (a field with no type
  *         too); one with only a note, a spacer or a hidden value, an empty config, a field outside the config or no
  *         config has none; an installed plugin's manifest is read (the sync plugin has settings, the standard payments
- *         plugin none), a group or element that is not a folder name has none; the first Super User may edit plugins,
+ *         plugin none), a group or element that is not a folder name has none; the run's own Super User may edit plugins,
  *         a guest may not; the layout renders the plugin manager's edit task for the plugin's id, named with the
  *         plugin's name, and nothing without an id.
  *
  * Nothing is written to the database: the lists' user state lives in this process's session, FP4 reads the categories
- * and FP5 the first Super User.
+ * and FP5 the run's own Super User.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/admin-lists-first-page-suite.php
  *
@@ -55,6 +55,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
 use Alfa\Component\Alfa\Administrator\Field\CategoriesField;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
@@ -292,16 +293,8 @@ try {
     $check('[FP5] a group or element that is not a folder name has none', [PluginSettings::declared(group: '..', element: 'alfasync'), PluginSettings::declared(group: 'system', element: '../system/alfasync')], [false, false]);
     $check('[FP5] a plugin that is not installed has none', PluginSettings::declared(group: 'system', element: 'missing' . $run), false);
 
-    $superUser = (int) $db->setQuery(
-        $db->getQuery(true)
-            ->select($db->quoteName('user_id'))
-            ->from($db->quoteName('#__user_usergroup_map'))
-            ->where($db->quoteName('group_id') . ' = 8')
-            ->order($db->quoteName('user_id')),
-        0,
-        1,
-    )->loadResult();
-    $check('[FP5] ★ the first Super User may edit plugins, a guest may not', [$superUser > 0 && PluginSettings::mayEdit(user: new User($superUser)), PluginSettings::mayEdit(user: new User(0))], [true, false]);
+    $superUser = OwnShop::superUser($db, 'admin-lists-first-page');
+    $check('[FP5] ★ a Super User may edit plugins, a guest may not', [$superUser > 0 && PluginSettings::mayEdit(user: new User($superUser)), PluginSettings::mayEdit(user: new User(0))], [true, false]);
 
     $layouts = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
     $html = LayoutHelper::render('extensions.settings', ['id' => 7, 'name' => 'Example ' . $run], $layouts);

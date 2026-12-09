@@ -7,7 +7,7 @@
  * the tools and system pages.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: a checkout field of the run's own (unpublished, hidden
  * in every section, its column in the customers' table made by its first save and dropped after), two order statuses
  * of the run's own (unpublished, no role, no e-mail on) and an order of the run's own in the second (a guest's, its

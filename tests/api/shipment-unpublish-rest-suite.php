@@ -12,7 +12,7 @@
  * waits for its confirmation, force=1, as the list's button sends it again.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: two published shipping methods of the run's own, offered
  * to no customer (their customers scope names an account that does not exist), and an unpublished product of the run's
  * own limited to one of them. Everything is removed by id on every exit path.

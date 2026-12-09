@@ -12,7 +12,7 @@
  *   [UC1]  ★ the product's own page (the site's product model, as the page reads it), to the guest: with Hidden the
  *          product only in an unpublished category and the one only under an unpublished category answer 404; the one
  *          also in a published category, the one in no category and the control open. With Shown every one opens.
- *   [UC2]  ★ whoever may edit products (the site's first Super User not blocked) opens both hidden ones with Hidden, as
+ *   [UC2]  ★ whoever may edit products (a Super User of the run's own) opens both hidden ones with Hidden, as
  *          he opens a draft; who may see the categories is still asked: a product whose only category is kept for the
  *          guest group stays refused to him with Hidden (it is not refused to the guest), and opens with Shown.
  *   [UC3]  ★ the products list (the listing's model, no category, the run's manufacturer): with Hidden the control, the
@@ -104,6 +104,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
@@ -195,6 +196,7 @@ $choose = static function (string $choice) use ($params, $option): void {
     CategoryHelper::clearCache();
 };
 
+$runSuperUser = OwnShop::superUser($db, 'unpublished-category-products');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'UC' . $run);
@@ -379,13 +381,7 @@ try {
     };
 
     $guest = $app->getIdentity();
-    $editorId = (int) $db->setQuery(
-        'SELECT m.user_id FROM ' . $db->quoteName('#__user_usergroup_map', 'm')
-        . ' INNER JOIN ' . $db->quoteName('#__users', 'u') . ' ON u.id = m.user_id AND u.block = 0'
-        . ' WHERE m.group_id = ' . $fx->superUserGroupId() . ' ORDER BY m.user_id',
-        0,
-        1,
-    )->loadResult();
+    $editorId = $runSuperUser;
     $editor = new User($editorId);
     $sellsOnline = ShopMode::sellsOnline();
     $unavailable = Text::_('COM_ALFA_CART_LINE_UNAVAILABLE');

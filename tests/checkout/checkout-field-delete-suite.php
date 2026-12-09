@@ -67,6 +67,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -135,11 +136,7 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 
 $before = $census();
 
-$super = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
-    0,
-    1,
-)->loadResult();
+$super = OwnShop::superUser($db, 'checkout-field-delete');
 check('fixture: a Super User acts', $super > 0, true);
 $app->loadIdentity(new User($super));
 

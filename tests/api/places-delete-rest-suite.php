@@ -8,7 +8,7 @@
  * REST the refusal is 409 with that sentence as text, and nothing is deleted.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: two trashed places of the run's own (a place is deleted
  * from the trash only) and a customer's address of the run's own holding one of them in the first place column of the
  * addresses. Everything is removed by id on every exit path.

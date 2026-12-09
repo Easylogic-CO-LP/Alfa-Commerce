@@ -81,6 +81,7 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
@@ -187,10 +188,8 @@ $attentionBefore = (int) $db->setQuery(
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 
-// The operator: the first Super User, who may edit and move orders.
-$operatorId = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1",
-)->loadResult();
+// The operator: a Super User of the run's own, who may edit and move orders.
+$operatorId = OwnShop::superUser($db, 'order-notes');
 
 if ($operatorId <= 0) {
     echo "  no Super User to act as; nothing run\n";

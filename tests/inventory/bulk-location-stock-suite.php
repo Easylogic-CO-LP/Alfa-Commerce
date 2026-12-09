@@ -65,6 +65,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -128,6 +129,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'bulk-location-stock');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 
@@ -178,9 +180,7 @@ $variantRows = static fn (int $item): array => $db->setQuery(
 $label = static fn (int $item, int $combination): string => (string) ((new ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $item)[$combination] ?? '#' . $combination);
 
 try {
-    $super = (int) $db->setQuery(
-        "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id LIMIT 1",
-    )->loadResult();
+    $super = $runSuperUser;
     check('fixture: a Super User acts', $super > 0, true);
     $app->loadIdentity(new User($super));
     check('fixture: two enabled stock locations or more', \count(LocationPolicy::enabledIds(db: $db)) >= 2, true);

@@ -122,6 +122,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -211,14 +212,11 @@ $census = static function () use ($oracle, $p): array {
 // so no DDL commits the transaction that is rolled back.
 \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::ensureCombinationLangSchema();
 
+$runSuperUser = OwnShop::superUser($db, 'list-price');
 $before = $census();
 
 // The operator: a super user.
-$super = (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id WHERE m.group_id = 8 AND u.block = 0 ORDER BY m.user_id",
-    0,
-    1,
-)->loadResult();
+$super = $runSuperUser;
 $operator = new User($super);
 $app->loadIdentity($operator);
 
