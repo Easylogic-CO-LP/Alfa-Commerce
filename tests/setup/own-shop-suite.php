@@ -41,6 +41,10 @@
  *          no word verifies, on the fixture line); listed with the run's users and never with its Super Users, so the
  *          fixtures refuse it as their operator; refused while the process holds a copy of the users and where com_users
  *          names no group, nothing written; taken away by cleanup(), the owner's rows kept
+ *   [OS12] ★ remove() also takes the tasks about a record the run made, whoever queued them (the shop's work with no
+ *          user, a person): a task names it by subject_type and subject_id, read as ShopChanges::namesRun() reads it
+ *          (BackgroundTables::aboutRun()); a task about another order, or about a record of another kind with the run's
+ *          order's id, stays, and so does every one when the user is not the run's; cleanup() takes such a task too
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -114,7 +118,8 @@ $site = static function (string $rules = '{"core.login.site":{"6":1,"2":1},"core
         'CREATE TABLE `#__user_usergroup_map` (`user_id` INTEGER NOT NULL, `group_id` INTEGER NOT NULL, PRIMARY KEY (`user_id`, `group_id`))',
         'CREATE TABLE `#__user_profiles` (`user_id` INTEGER NOT NULL, `profile_key` TEXT NOT NULL, `profile_value` TEXT NOT NULL, `ordering` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__action_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `user_id` INTEGER NOT NULL, `message` TEXT NOT NULL)',
-        'CREATE TABLE `#__alfa_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `handler` TEXT NOT NULL, `state` TEXT NOT NULL, `created_by` INTEGER NOT NULL DEFAULT 0)',
+        'CREATE TABLE `#__alfa_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `handler` TEXT NOT NULL, `state` TEXT NOT NULL, `created_by` INTEGER NOT NULL DEFAULT 0,'
+        . ' `subject_type` TEXT NOT NULL DEFAULT \'\', `subject_id` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER NOT NULL, `rules` TEXT NOT NULL)',
         "INSERT INTO `#__users` (`id`, `name`, `username`, `email`, `password`, `registerDate`, `params`) VALUES (7, 'The owner', 'owner', 'owner@shop.example', 'x', '2024-01-01 00:00:00', '{}')",
         'INSERT INTO `#__user_usergroup_map` VALUES (7, 8)',
@@ -431,6 +436,28 @@ $check('[OS11] ★ refused while the process holds a copy of the users, and wher
 $check('[OS11] cleanup() takes the customer away with the Super User, nothing of them is left, the owner\'s rows stay', [
     OwnShop::cleanup($db), $rows($db, '#__users', "id IN ({$buyer}, {$super})"), $rows($db, '#__user_usergroup_map', "user_id IN ({$buyer}, {$super})"), $theOwner($db), OwnShop::users(),
 ], [[], [], [], $owner, []]);
+
+// ── OS12 ────────────────────────────────────────────────────────────────────
+echo "OS12 the tasks about a record of the run\n";
+$db = $site();
+$owner = $theOwner($db);
+$made = OwnShop::superUser($db, 'Run 12');
+// The run made order 9001. The shop's work queued a single about it with no user, a person (7) one about it too; one
+// about order 9002 and one about a document whose id is 9001 are not the run's.
+FixtureIds::record('alfa_orders', 9001);
+$aboutRows = "subject_type IN ('order', 'document')";
+$db->setQuery("INSERT INTO `#__alfa_tasks` (`handler`, `state`, `created_by`, `subject_type`, `subject_id`) VALUES ('order.status_email', 'done', 0, 'order', 9001),"
+    . " ('order.status_email', 'pending', 7, 'order', 9001), ('order.status_email', 'pending', 0, 'order', 9002), ('notice', 'pending', 0, 'document', 9001)")->execute();
+$all = $rows($db, '#__alfa_tasks', $aboutRows);
+OwnShop::remove($db, 7);
+$notRun = $rows($db, '#__alfa_tasks', $aboutRows);
+OwnShop::remove($db, $made);
+$kept = array_map(static fn (array $row): string => $row['subject_type'] . ' ' . $row['subject_id'], $rows($db, '#__alfa_tasks', $aboutRows));
+$second = OwnShop::superUser($db, 'Run 12b');
+$db->setQuery("INSERT INTO `#__alfa_tasks` (`handler`, `state`, `created_by`, `subject_type`, `subject_id`) VALUES ('notice', 'done', 0, 'order', 9001)")->execute();
+$check('[OS12] ★ remove() takes the tasks about the run\'s order 9001, the one of no user and the person\'s, and keeps those about order 9002 and about document 9001; asked for a user the run did not make it takes none; cleanup() leaves none and the owner\'s rows stay', [
+    \count($all), $notRun === $all, $kept, OwnShop::cleanup($db), $rows($db, '#__alfa_tasks', "subject_type = 'order' AND subject_id = 9001"), $theOwner($db),
+], [4, true, ['order 9002', 'document 9001'], [], [], $owner]);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
