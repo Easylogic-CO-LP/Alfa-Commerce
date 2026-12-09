@@ -906,10 +906,10 @@ class ItemModel extends AlfaAdminModel
      * So the sentinel keeps its value and borrows only the wording: the option
      * is relabelled with Joomla's own "Use Global (x)" string, naming whatever
      * the shop is currently set to. One option, one meaning, no schema change.
-     *
-     * Deliberately applied to the model's form instance, not the XML file: the
-     * combination Studio loads that file separately, and there `-1` means
-     * "follow the ITEM", not the shop; the same label would be a lie.
+     * A variant's window names it the same ({@see ItemFieldsAdminHelper::stockActionGlobalText()}):
+     * a variant that stores `-1` skips its product and follows the shop too
+     * (VariantHelper::overlay()), and its own "As the product" choice is the
+     * one that follows the product.
      *
      * @param Form $form The item form to adjust in place.
      *
@@ -925,19 +925,14 @@ class ItemModel extends AlfaAdminModel
         }
 
         $inherit = $xml->xpath('//field[@name="stock_action"]/option[@value="' . StockVisibilityPolicy::ACTION_INHERIT . '"]');
+        $global = ItemFieldsAdminHelper::stockActionGlobalText(options: array_map(
+            static fn (\SimpleXMLElement $option): object => (object) ['value' => (string) $option['value'], 'text' => (string) $option],
+            $xml->xpath('//field[@name="stock_action"]/option') ?: [],
+        ));
 
-        if (!$inherit) {
-            return;
+        if ($inherit && $global !== null) {
+            $inherit[0][0] = $global;
         }
-
-        $global = (new StockVisibilityPolicy())->globalAction();
-        $named = $xml->xpath('//field[@name="stock_action"]/option[@value="' . $global . '"]');
-
-        if (!$named) {
-            return;
-        }
-
-        $inherit[0][0] = Text::sprintf('JGLOBAL_USE_GLOBAL_VALUE', Text::_((string) $named[0]));
     }
 
     /**
