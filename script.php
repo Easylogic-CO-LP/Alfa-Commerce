@@ -594,7 +594,7 @@ class com_alfaInstallerScript extends InstallerScript
      * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
      * setting, then that old default. Joomla wrote the default into every module saved since, so an emptied box came
      * back as the default and a stored one cannot be told from a choice. From 2.3.0 these store nothing by default and
-     * an empty one takes the storefront's colour for its role (the owner's ruling of 9 Dec): the filters' checkbox,
+     * an empty one takes the storefront's colour for its role: the filters' checkbox,
      * its border, the results button, its colour under the pointer and its text, the button that opens the panel, the
      * subcategory toggle and its colour under the pointer, and the price slider's range. The Checkbox Disabled Color's
      * old default was never read by the stylesheet, so no one ever saw it. An update empties each old default where
