@@ -51,6 +51,7 @@ use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -250,14 +251,8 @@ try {
     PriceDataLoader::forgetLoaded();
 
     $watch = new LockWatch(connection: $db->getConnection(), prefix: $p, itemIds: $runIds, firstChunk: $firstChunk);
-    $db->setMonitor($watch);
     $service = new PriceIndexSyncService();
-
-    try {
-        $service->syncItems($runIds);
-    } finally {
-        $db->setMonitor(null);
-    }
+    ProcessSeam::monitored($db, $watch, static fn (): mixed => $service->syncItems($runIds));
 
     $interrupted = $service->outcome();
     $markedAfter = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_items` WHERE projection_dirty_at IS NOT NULL AND id IN (" . implode(',', $runIds) . ') ORDER BY id')->loadColumn() ?: []);
@@ -283,7 +278,6 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->setMonitor(null);
     // Closed through TransactionState: the work the saves deferred to their commit goes with the transaction.
     TransactionState::rollBackLevel(db: $db);
 }

@@ -88,6 +88,7 @@ use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -470,13 +471,7 @@ try {
     try {
         $counted = static function (array $state) use ($db, $listed, $ids): array {
             $monitor = new DebugMonitor();
-            $db->setMonitor($monitor);
-
-            try {
-                $read = $ids($listed($state)->getItems() ?: []);
-            } finally {
-                $db->setMonitor(null);
-            }
+            $read = ProcessSeam::monitored($db, $monitor, static fn (): array => $ids($listed($state)->getItems() ?: []));
 
             return [$read, \count($monitor->getLogs()), \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'new_until'))), $monitor->getLogs()];
         };
@@ -613,7 +608,6 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->setMonitor(null);
     $db->transactionRollback();
     $restore();
 }

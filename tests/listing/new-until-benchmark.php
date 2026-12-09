@@ -58,6 +58,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -284,14 +285,12 @@ try {
 
         for ($i = 0; $i < $runs; $i++) {
             $monitor = new DebugMonitor();
-            $db->setMonitor($monitor);
             $started = hrtime(true);
 
             try {
-                $shown = $page($new);
+                $shown = ProcessSeam::monitored($db, $monitor, static fn (): mixed => $page($new));
             } finally {
                 $times[] = (hrtime(true) - $started) / 1e6;
-                $db->setMonitor(null);
             }
 
             $statements = \count($monitor->getLogs());
@@ -314,7 +313,6 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->setMonitor(null);
     TransactionState::rollBackLevel(db: $db);
     $params->set('new_product_days', $kept['days']);
     $params->set('new_product_from', $kept['from']);

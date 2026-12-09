@@ -112,6 +112,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
@@ -230,9 +231,8 @@ $fresh = static function (): void {
         }
     }
 };
-$refuse = static function (?string $pattern) use ($db): void {
-    $db->setMonitor($pattern === null ? null : new RefusedStatements($pattern));
-};
+/** A read, with the database refusing the statements that match a pattern while it runs. */
+$refused = static fn (string $pattern, callable $read): mixed => ProcessSeam::monitored($db, new RefusedStatements($pattern), $read);
 $table = static fn (string $name): string => $db->replacePrefix('#__' . $name);
 // A read's outcome: the error, and whether it names each of the words, or the answer it gave.
 $outcome = static function (callable $read, array $words): array {
@@ -259,13 +259,11 @@ $value = static fn (string $base, string $key, string $field, string $language, 
 
 echo "\n[TR1] a read the database refuses\n";
 $fresh();
-$refuse('/^SELECT COALESCE\(/');
 $check(
     '[TR1] ★ the product\'s Greek alias, its statement refused: an error that names the field, the product and both tables it reads, not an empty alias (the link then built with the number)',
-    $outcome(static fn (): string => $value('alfa_items', 'id_item', 'alias', 'el-GR'), ['"alias"', '#1', $table('alfa_items_el_gr'), $table('alfa_items_en_gb')]),
+    $refused('/^SELECT COALESCE\(/', static fn (): array => $outcome(static fn (): string => $value('alfa_items', 'id_item', 'alias', 'el-GR'), ['"alias"', '#1', $table('alfa_items_el_gr'), $table('alfa_items_en_gb')])),
     ['thrown', true],
 );
-$refuse(null);
 $check(
     '[TR1] ★ nothing is remembered of the refused read: once the database answers, the same read gives the alias',
     $outcome(static fn (): string => $value('alfa_items', 'id_item', 'alias', 'el-GR'), []),
@@ -280,13 +278,11 @@ $check(
     ['en-GB' => 'Wool scarf', 'el-GR' => 'Μάλλινο κασκόλ', 'fr-FR' => ''],
 );
 $fresh();
-$refuse('/^SELECT\s+`name`\s+FROM\s+`' . $table('alfa_items_el_gr') . '`/');
 $check(
     '[TR2] ★ the Greek read refused: an error that names the field, the product and the Greek table, not an empty Greek box that Save would write over the Greek name',
-    $outcome(static fn (): array => $boxes('alfa_items', 'id_item', 'name'), ['"name"', '#1', $table('alfa_items_el_gr')]),
+    $refused('/^SELECT\s+`name`\s+FROM\s+`' . $table('alfa_items_el_gr') . '`/', static fn (): array => $outcome(static fn (): array => $boxes('alfa_items', 'id_item', 'name'), ['"name"', '#1', $table('alfa_items_el_gr')])),
     ['thrown', true],
 );
-$refuse(null);
 
 echo "\n[TR3] a language's table without the column yet\n";
 $fresh();
@@ -339,9 +335,7 @@ $check('[TR5] ★ and nothing is written to the log', $logged, []);
 echo "\n[TR6] a message that names a record\n";
 $fresh();
 $logged = [];
-$refuse('/^SELECT COALESCE\(/');
-$label = MultilingualHelper::recordLabel(id: 1, tableName: '#__alfa_items', primaryColumnName: 'id_item');
-$refuse(null);
+$label = $refused('/^SELECT COALESCE\(/', static fn (): string => MultilingualHelper::recordLabel(id: 1, tableName: '#__alfa_items', primaryColumnName: 'id_item'));
 $check(
     '[TR6] its name read refused: the message names the product by its number, and one log line says why, naming the table',
     [$label, \count(array_filter($logged, static fn (string $line): bool => str_contains($line, '#1') && str_contains($line, $table('alfa_items_en_gb'))))],
@@ -367,18 +361,16 @@ $check(
 echo "\n[TR8] the readers that kept an empty name\n";
 $fresh();
 $methodName = new ReflectionMethod(PaymentLedger::class, 'resolveMethodName');
-$refuse('/^SELECT COALESCE\(/');
 $check(
     '[TR8] ★ a payment\'s method name in the ledger, its read refused: an error that names the table, not an empty name stored with the payment',
-    $outcome(static fn (): string => $methodName->invoke(null, 'Payment', 1), ['"name"', $table('alfa_payments_en_gb')]),
+    $refused('/^SELECT COALESCE\(/', static fn (): array => $outcome(static fn (): string => $methodName->invoke(null, 'Payment', 1), ['"name"', $table('alfa_payments_en_gb')])),
     ['thrown', true],
 );
 $check(
     '[TR8] ★ a document type\'s label, its read refused: an error that names the table, not a label made up from the type\'s alias',
-    $outcome(static fn (): string => DocumentHelper::typeLabel('sales.invoice'), ['"name"', $table('alfa_document_types_en_gb')]),
+    $refused('/^SELECT COALESCE\(/', static fn (): array => $outcome(static fn (): string => DocumentHelper::typeLabel('sales.invoice'), ['"name"', $table('alfa_document_types_en_gb')])),
     ['thrown', true],
 );
-$refuse(null);
 $check(
     '[TR8] read again: the method\'s name and the type\'s',
     [$methodName->invoke(null, 'Payment', 1), DocumentHelper::typeLabel('sales.invoice', 'en-GB')],
@@ -387,13 +379,11 @@ $check(
 
 echo "\n[TR9] a document type's names in a notification\n";
 $fresh();
-$refuse('/^SELECT\s+\*\s+FROM\s+`' . $table('alfa_document_types_en_gb') . '`/');
 $check(
     '[TR9] ★ the names read refused: an error that names the table, not a name made up from the type\'s alias',
-    $outcome(static fn (): array|string => DocumentHelper::typeText('sales.invoice'), [$table('alfa_document_types_en_gb')]),
+    $refused('/^SELECT\s+\*\s+FROM\s+`' . $table('alfa_document_types_en_gb') . '`/', static fn (): array => $outcome(static fn (): array|string => DocumentHelper::typeText('sales.invoice'), [$table('alfa_document_types_en_gb')])),
     ['thrown', true],
 );
-$refuse(null);
 $check(
     '[TR9] read again: its name in English, the language it has one in',
     DocumentHelper::typeText('sales.invoice'),
