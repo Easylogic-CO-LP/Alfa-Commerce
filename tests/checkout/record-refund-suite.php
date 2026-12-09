@@ -53,7 +53,8 @@
  * proves runs only after the staff verb's commit. The fixture orders carry the leak
  * census's mark (invfx-...@invalid) and are removed on every exit path, with the work
  * their commits owed. The orders are paid with a Standard method of the run's own
- * (harness/OwnMethods.php, in this process's copies of the method tables) and the
+ * (harness/OwnMethods.php) and placed in a quiet status of its own
+ * (harness/OwnStatuses.php), in this process's copies of their tables, and the
  * staff verbs act as the run's own Super User (harness/OwnShop.php). [X1] counts
  * every table of the site on a connection of its own (harness/BackgroundTables.php).
  *
@@ -274,13 +275,10 @@ $shopItemId = (int) $db->setQuery(
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
 $itemId = 0;
-$quietStatus = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-)->loadResult();
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies of
+// the status tables, never the shop's.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+$quietStatus = OwnStatuses::make($db, 'record-refund quiet');
 // The run's own Standard method that maps no order status to a refunded payment, in this process's copies of the
 // method tables (OwnMethods), before the first fixture; the shipping method engage() asks for is never used.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -1486,7 +1484,7 @@ BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[SH] no shop row was changed: the stub\'s plugin row and the run\'s method lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrecord-refund: {$pass} passed, {$fail} failed\n";
 
