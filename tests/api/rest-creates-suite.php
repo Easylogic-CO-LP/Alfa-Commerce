@@ -9,7 +9,9 @@
  * reads only what is committed, so the fixtures are committed, all of the run's own and unpublished: a category, a
  * discount and a tax that reach only that category (it holds no product, so no price is worked out again), a currency,
  * a payment method, a shipping method and an order status. Each is removed through the API's own delete, from the
- * trash, on every exit path. No order, no stock and no mail is touched.
+ * trash, on every exit path, with what the shop derives from it: their names in each language go with them, the
+ * category holds no product (no search word or price index row names it), and the lines the API's writes left in
+ * Joomla's action log go with the run's user (ApiCall::close()). No order, no stock and no mail is touched.
  *
  *   [RC1] ★ a create that leaves out a column its table has no default for, or one whose default the edit screen
  *         does not show, stores the default the edit screen shows (the form's declared default, read from the form
@@ -25,7 +27,8 @@
  *   [RC4] ★ a media row's type is image or url: "video", a list and "placeholder" (the row a read without media shows)
  *         refused, 422 at media/0/type naming the two; nothing saved
  *   [RC9] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *         held, counted on a second connection
+ *         held, counted on a second connection, and no table of the run is left; nor is a line of the run's user in
+ *         the action log, which the count leaves out; a line of the run's user left behind for a moment turns it red
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/rest-creates-suite.php
  *
@@ -62,7 +65,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -85,11 +87,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -111,20 +110,8 @@ function check(string $what, $got, $want): void
 
 echo "REST creates: the screen's defaults, the model's sentence, the media types\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'RC' . strtoupper(bin2hex(random_bytes(3)));
@@ -330,22 +317,17 @@ try {
 
 // [RC9]
 check('[RC9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$countBefore, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [RC9] {$busy}\n";
-}
-
-check('[RC9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'RC9');
+check('[RC9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
+// log (and a price context of it, which none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[RC9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[RC9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[]]);
 
 echo "\nrest creates: {$pass} passed, {$fail} failed\n";
 

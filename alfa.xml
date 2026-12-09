@@ -15,7 +15,7 @@
          recorded version. A schema change therefore goes into install.mysql.utf8.sql (fresh
          installs) AND into a new sql/updates/mysql/<version>.sql (installed sites). -->
     <version>2.3.0</version>
-    <description>The smartest,fastest and easiest ecommerce solution for companies developed with love by Easylogic.</description>
+    <description>COM_ALFA_XML_DESCRIPTION</description>
     <namespace path="src">Alfa\Component\Alfa</namespace>
 
     <scriptfile>script.php</scriptfile>

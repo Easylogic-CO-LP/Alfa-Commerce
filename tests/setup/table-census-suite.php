@@ -22,6 +22,12 @@
  *   [TC5] ★ the census does not count the rows of the users the run made itself (OwnShop), in the tables those users
  *         have rows in; every other row of those tables is counted (build 74: checkout-field-delete made its user
  *         after its first count, and #__users and #__user_usergroup_map were one row up)
+ *   [TC6] ★ rowsOf() counts a run's rows in the tables a census leaves out by the ids that name them, a table each; an
+ *         action log line is the run's by its user, never by an item_id of the run's, which may be another extension's
+ *         row; a table the census judges by its count is not read
+ *   [TC7] ★ planted() proves a suite's check of what its run left: a row written for a moment must be named by the
+ *         check while it is there and not once it is gone; a check that misses it, or names its table still, is
+ *         answered by table; the row goes whatever the check does, a check that throws too
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -211,6 +217,152 @@ $runUsers->setValue(null, []);
 $check('[TC5] ★ the run\'s own user 501 is not counted in the users\' tables, a person\'s rows are; with no user of the run every row is', [$with, $without], [
     ['ab1_alfa_items' => 4, 'ab1_users' => 1, 'ab1_user_usergroup_map' => 2, 'ab1_user_profiles' => 0],
     ['ab1_alfa_items' => 4, 'ab1_users' => 2, 'ab1_user_usergroup_map' => 3, 'ab1_user_profiles' => 1],
+]);
+
+// ── TC6 ─────────────────────────────────────────────────────────────────────
+echo "TC6 a run's rows in the tables the census leaves out\n";
+
+/**
+ * Tables in memory with their columns and rows: information_schema answers which of the tables named have the columns
+ * named, COUNT(*) counts by a WHERE of column IN lists joined by OR, an insert adds a row and a DELETE takes away the
+ * rows a WHERE of column = value joined by AND names.
+ */
+final class LeftRows extends MysqliDriver
+{
+    /** @param array<string, array{columns: list<string>, rows: list<array<string, int|string>>}> $tables */
+    public function __construct(public array $tables)
+    {
+        parent::__construct(['prefix' => 'ab1_']);
+    }
+
+    public function connect()
+    {
+    }
+
+    public function escape($text, $extra = false)
+    {
+        return addslashes((string) $text);
+    }
+
+    public function setQuery($query, $offset = 0, $limit = 0)
+    {
+        $this->sql = $this->replacePrefix((string) $query);
+
+        return $this;
+    }
+
+    public function loadRowList($key = null)
+    {
+        preg_match('/TABLE_NAME IN \(([^)]*)\)/', (string) $this->sql, $named);
+        preg_match('/COLUMN_NAME IN \(([^)]*)\)/', (string) $this->sql, $asked);
+        $list = static fn (string $in): array => array_map(static fn (string $one): string => trim($one, " '"), explode(',', $in));
+        $out = [];
+
+        foreach ($list($named[1] ?? '') as $table) {
+            foreach (array_intersect($this->tables[$table]['columns'] ?? [], $list($asked[1] ?? '')) as $column) {
+                $out[] = [$table, $column];
+            }
+        }
+
+        return $out;
+    }
+
+    public function loadResult()
+    {
+        if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)` WHERE (.+)$/', (string) $this->sql, $m) !== 1) {
+            return 'not a count by ids';
+        }
+
+        preg_match_all('/`(\w+)` IN \(([0-9,]+)\)/', $m[2], $terms, PREG_SET_ORDER);
+
+        return (string) \count(array_filter($this->tables[$m[1]]['rows'] ?? [], static function (array $row) use ($terms): bool {
+            foreach ($terms as [, $column, $ids]) {
+                if (\in_array((int) ($row[$column] ?? 0), array_map('intval', explode(',', $ids)), true)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
+    }
+
+    public function insertObject($table, &$object, $key = null)
+    {
+        $this->tables[$this->replacePrefix((string) $table)]['rows'][] = (array) $object;
+
+        return true;
+    }
+
+    public function execute()
+    {
+        preg_match('/^DELETE FROM `(\w+)` WHERE (.+)$/', (string) $this->sql, $m);
+        preg_match_all("/`(\\w+)` = '([^']*)'/", $m[2] ?? '', $terms, PREG_SET_ORDER);
+        $this->tables[$m[1]]['rows'] = array_values(array_filter($this->tables[$m[1]]['rows'] ?? [], static function (array $row) use ($terms): bool {
+            foreach ($terms as [, $column, $value]) {
+                if ((string) ($row[$column] ?? '') !== $value) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
+
+        return true;
+    }
+}
+
+// The run's user is 501 and its product 900; 900 is also an article of com_content that user 7 edited.
+$shop = static fn (): LeftRows => new LeftRows([
+    'ab1_action_logs' => ['columns' => ['id', 'extension', 'user_id', 'item_id'], 'rows' => [
+        ['id' => 1, 'extension' => 'com_alfa', 'user_id' => 501, 'item_id' => 900],
+        ['id' => 2, 'extension' => 'com_content', 'user_id' => 7, 'item_id' => 900],
+    ]],
+    'ab1_alfa_items_price_index' => ['columns' => ['context_id', 'item_id', 'combination_id'], 'rows' => [
+        ['context_id' => 1, 'item_id' => 900, 'combination_id' => 0],
+        ['context_id' => 1, 'item_id' => 12, 'combination_id' => 0],
+    ]],
+    'ab1_alfa_price_contexts' => ['columns' => ['id', 'user_id'], 'rows' => [['id' => 1, 'user_id' => 0]]],
+    'ab1_alfa_search_words' => ['columns' => ['lang', 'word', 'item_id'], 'rows' => [['lang' => 'en_gb', 'word' => 'ab', 'item_id' => 900]]],
+]);
+$check('[TC6] ★ the run\'s rows by table: its user\'s line in the action log, its product\'s price index row; the line of another user about another extension\'s row 900 is not the run\'s; the search words are left to the census\'s count; no ids, no rows', [
+    BackgroundTables::rowsOf(db: $shop(), prefix: 'ab1_', ids: ['user_id' => [501], 'item_id' => [900]]),
+    BackgroundTables::rowsOf(db: $shop(), prefix: 'ab1_', ids: ['item_id' => [900]]),
+    BackgroundTables::rowsOf(db: $shop(), prefix: 'ab1_', ids: ['user_id' => [], 'item_id' => [0]]),
+], [
+    ['ab1_action_logs' => 1, 'ab1_alfa_items_price_index' => 1],
+    ['ab1_alfa_items_price_index' => 1],
+    [],
+]);
+
+// ── TC7 ─────────────────────────────────────────────────────────────────────
+echo "TC7 a suite's check proven by a row planted for a moment\n";
+$word = ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => 'planted', 'item_id' => 901]];
+$line = ['#__action_logs' => ['id' => 3, 'extension' => 'com_alfa', 'user_id' => 502, 'item_id' => 0]];
+$probe = static function (callable $check, array $rows) use ($shop): array {
+    $db = $shop();
+    $kept = $db->tables;
+
+    try {
+        $missed = BackgroundTables::planted(db: $db, left: static fn (): array => $check($db), rows: $rows);
+    } catch (\RuntimeException $e) {
+        $missed = 'threw: ' . $e->getMessage();
+    }
+
+    return [$missed, $db->tables === $kept];
+};
+$wordsOf = static fn (LeftRows $db): array => array_filter(['ab1_alfa_search_words' => \count(array_filter($db->tables['ab1_alfa_search_words']['rows'], static fn (array $row): bool => (int) $row['item_id'] === 901))]);
+$check('[TC7] ★ a check that names the table while the row is there and not after proves it; one that misses it is "not found"; one that names the table still is "still named"; one that throws throws; each time the tables read as they did', [
+    $probe($wordsOf, $word),
+    $probe(static fn (LeftRows $db): array => BackgroundTables::rowsOf(db: $db, prefix: 'ab1_', ids: ['user_id' => [502]]), $line),
+    $probe(static fn (LeftRows $db): array => [], $word),
+    $probe(static fn (LeftRows $db): array => ['ab1_alfa_search_words' => 1], $word),
+    $probe(static fn (LeftRows $db): array => throw new \RuntimeException('the check failed'), $word + $line),
+], [
+    [[], true],
+    [[], true],
+    [['#__alfa_search_words' => 'not found'], true],
+    [['#__alfa_search_words' => 'still named'], true],
+    ['threw: the check failed', true],
 ]);
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";

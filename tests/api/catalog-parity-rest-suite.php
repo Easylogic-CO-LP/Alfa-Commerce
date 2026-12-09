@@ -13,7 +13,9 @@
  * run's scoped to the run's category with two values, an unpublished checkout field hidden in every section and an
  * unpublished checkout group, and an unpublished discount of the run's category. Everything is removed by id on every
  * exit path, the products and the categories through the API's own delete, the files of the downloads through the code
- * the Downloads tab deletes them with.
+ * the Downloads tab deletes them with, and what the shop derives from them: the products' search words and price index
+ * rows go with their delete, the delayed run of the shop's checks their saves owed is withdrawn (DelayedRuns), and the
+ * lines the API's writes left in Joomla's action log go with the run's user (ApiCall::close()).
  *
  *   [CP1]  ★ the one batch route: POST <resource>/batch is routed for the Products, Categories and Checkout fields lists
  *          alone, the three whose model declares batch commands, each asking its list's Edit; a resource without them
@@ -53,7 +55,10 @@
  *   [CP13] ★ a discount's Reach card: read (no check yet), Check again (200 with the check, or 202 with the job's address),
  *          read back with the check
  *   [CP14] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it held,
- *          read on a second connection
+ *          read on a second connection, and no table of the run is left; nor is a line of the run's user in the action
+ *          log or a delayed run its writes owed, which the count leaves out; the run's checkout field made no column in
+ *          the customers' table; a search word of the run's product and a line of the run's user, each left behind for
+ *          a moment, turn it red
  *   [CP15] ★ Location names each record a write created at its address as before (http://localhost/api/index.php/ and
  *          its route): a category and a product made by the create, Save as Copy, a download, a field value made over
  *          REST, a combination made over REST of that value
@@ -92,6 +97,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -102,7 +108,6 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -126,11 +131,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -152,24 +154,15 @@ function check(string $what, $got, $want): void
 
 echo "The product and category screens' buttons over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'CP' . strtoupper(bin2hex(random_bytes(3)));
 $since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+// When the run began: a committed save or delete of a product owes the shop's setup checklist a delayed run that no id
+// of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+$owedSince = DelayedRuns::since(db: $db);
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
@@ -202,7 +195,9 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 // downloads' files through the code the Downloads tab deletes them with, the rest by the ids recorded here. An empty
 // list skips its statement.
 $owned = ['items' => [], 'categories' => [], 'field' => 0, 'values' => [], 'formfield' => 0, 'group' => 0, 'discount' => 0, 'user' => $api->userId];
-$teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $since, $ask): void {
+// The run's products, kept after the teardown for [CP14].
+$runItems = [];
+$teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $since, $owedSince, $ask): void {
     $items = array_values(array_filter(array_map('intval', $owned['items']), static fn (int $id): bool => $id > 0));
     $logged = $items;
 
@@ -309,6 +304,8 @@ $teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $
         $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $owned['user']
             . ' AND log_date >= ' . $db->quote($since))->execute();
     }
+
+    DelayedRuns::withdraw(db: $db, since: $owedSince);
 };
 register_shutdown_function($teardown);
 
@@ -335,7 +332,7 @@ try {
         'prices' => [['id' => 0, 'value' => '10.00', 'currency_id' => $currency, 'quantity_start' => 1]],
     ]);
     $item = (int) ($made['json']['data']['id'] ?? 0);
-    $owned['items'][] = $item;
+    $owned['items'][] = $runItems[] = $item;
 
     // A fixture that was not made stops the run: nothing is written for an id that is not the run's.
     if ($cat <= 0 || $cat2 <= 0 || $item <= 0) {
@@ -499,7 +496,7 @@ try {
     $copyId = (int) ($copy['json']['data']['id'] ?? 0);
 
     if ($copyId > 0) {
-        $owned['items'][] = $copyId;
+        $owned['items'][] = $runItems[] = $copyId;
     }
 
     $original = $ask('GET', $route . '?include=translations');
@@ -565,7 +562,7 @@ try {
     $formCopy = (int) ($landing['id'] ?? 0);
 
     if ($formCopy > 0 && $formCopy !== $item) {
-        $owned['items'][] = $formCopy;
+        $owned['items'][] = $runItems[] = $formCopy;
         // The copy's form closed, as its Close button closes it: checked in, its id let go.
         $screen('cancel', $formCopy, null);
     }
@@ -788,22 +785,24 @@ try {
 
 // [CP14]
 check('[CP14] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [CP14] {$busy}\n";
-}
-
-check('[CP14] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'CP14');
+check('[CP14] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
+// log (and a price context of it, which none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[CP14] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[CP14] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $owedSince), []);
+check('[CP14] the run\'s checkout field made no column in the customers\' table: the batch moves it between groups only', array_values(array_filter(
+    array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []),
+    static fn (string $column): bool => str_contains(strtolower($column), strtolower($run)),
+)), []);
+check('[CP14] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\ncatalog parity rest: {$pass} passed, {$fail} failed\n";
 

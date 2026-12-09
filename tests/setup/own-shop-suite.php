@@ -36,6 +36,11 @@
  *          nothing, and 43 checks of one suite failed far from their cause); a worker (SuiteWorker) that throws before
  *          its ready line does not start, and one that ends in the middle of a command gives no answer, each naming
  *          what it threw
+ *   [OS11] ★ customer(): a user of the run's own in the group com_users puts a user who registers in, made as the
+ *          Super User is (not blocked, no system email, no activation, no reset asked, a reserved address, a password
+ *          no word verifies, on the fixture line); listed with the run's users and never with its Super Users, so the
+ *          fixtures refuse it as their operator; refused while the process holds a copy of the users and where com_users
+ *          names no group, nothing written; taken away by cleanup(), the owner's rows kept
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -166,7 +171,7 @@ $check('[OS3] every user the run made and has not removed goes, nothing of them 
 
 // ── OS4 ─────────────────────────────────────────────────────────────────────
 echo "OS4 refused\n";
-$refused = static function (callable $make): array {
+$whyRefused = static function (callable $make): array {
     try {
         $make();
 
@@ -179,13 +184,13 @@ $seamTables = new ReflectionProperty(ProcessSeam::class, 'tables');
 $counted = static fn (SqliteDriver $db): array => [\count($rows($db, '#__users')), \count($rows($db, '#__user_usergroup_map'))];
 $before = $counted($db);
 $seamTables->setValue(null, ['users' => true]);
-$heldUsers = $refused(static fn () => OwnShop::superUser($db, 'seam'));
+$heldUsers = $whyRefused(static fn () => OwnShop::superUser($db, 'seam'));
 $seamTables->setValue(null, ['user_usergroup_map' => true]);
-$heldMap = $refused(static fn () => OwnShop::superUser($db, 'seam'));
+$heldMap = $whyRefused(static fn () => OwnShop::superUser($db, 'seam'));
 $seamTables->setValue(null, []);
 $bare = $site('{"core.login.site":{"6":1},"core.admin":{"8":0}}');
 $check('[OS4] ★ refused while the process holds a copy of the users or of their groups, and where no group is granted core.admin; nothing written', [
-    $heldUsers, $heldMap, $refused(static fn () => OwnShop::superUser($bare, 'bare')), $counted($db), $counted($bare),
+    $heldUsers, $heldMap, $whyRefused(static fn () => OwnShop::superUser($bare, 'bare')), $counted($db), $counted($bare),
 ], [
     [true, 'OwnShop: this process holds a copy of the users or their groups; make the Super User before ProcessSeam::engage()'],
     [true, 'OwnShop: this process holds a copy of the users or their groups; make the Super User before ProcessSeam::engage()'],
@@ -378,6 +383,49 @@ $check('[OS10] ★ a worker that throws before its ready line does not start, na
     str_starts_with($midway, basename($script) . ' ended without its answer; it said: '),
     str_contains($midway, 'Uncaught RuntimeException: the worker stops in the middle of its command'),
 ], [true, true, true, true]);
+
+// ── OS11 ────────────────────────────────────────────────────────────────────
+echo "OS11 a customer of the run's own\n";
+$usersParams = static function (array $params): void {
+    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+        'com_users' => new \Joomla\CMS\Component\ComponentRecord(['id' => 4, 'option' => 'com_users', 'enabled' => 1, 'params' => json_encode($params)]),
+    ]);
+};
+$usersParams(['new_usertype' => 12]);
+$db = $site();
+$owner = $theOwner($db);
+$buyer = OwnShop::customer($db, 'Buyer');
+$user = $rows($db, '#__users', 'id = ' . $buyer)[0] ?? [];
+$actors = (new ReflectionProperty(ShopChanges::class, 'actors'))->getValue();
+$check('[OS11] ★ in the group com_users puts a user who registers in; not blocked, no system email, no activation, no reset asked, an address of a reserved domain, the run\'s name, a password no word verifies, on the fixture line', [
+    $rows($db, '#__user_usergroup_map', 'user_id = ' . $buyer),
+    (int) $user['block'], (int) $user['sendEmail'], trim((string) $user['activation']) . (int) $user['requireReset'],
+    (bool) preg_match('/^alfa-run-buyer-[0-9a-f]{8}@alfa-test-run\.invalid$/', (string) $user['email']),
+    str_starts_with((string) $user['name'], 'Alfa test run buyer-'),
+    password_verify('', (string) $user['password']) || password_verify((string) $user['username'], (string) $user['password']),
+    \in_array((string) $buyer, FixtureIds::of('users'), true), isset($actors[$buyer]),
+], [[['user_id' => $buyer, 'group_id' => 12]], 0, 0, '0', true, true, false, true, true]);
+$super = OwnShop::superUser($db, 'beside');
+$check('[OS11] ★ listed with the run\'s users, never with its Super Users: the fixtures refuse it as their operator', [
+    \in_array($buyer, OwnShop::users(), true), OwnShop::superUsers(), $fixturesFor($buyer),
+], [true, [$super], [false, 'InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.']]);
+$before = $counted($db);
+$seamTables->setValue(null, ['users' => true]);
+$heldUsers = $whyRefused(static fn () => OwnShop::customer($db, 'seam'));
+$seamTables->setValue(null, []);
+$usersParams([]);
+$noGroup = $whyRefused(static fn () => OwnShop::customer($db, 'nogroup'));
+$usersParams(['new_usertype' => 12]);
+$check('[OS11] ★ refused while the process holds a copy of the users, and where com_users names no group; nothing written', [
+    $heldUsers, $noGroup, $counted($db),
+], [
+    [true, 'OwnShop: this process holds a copy of the users or their groups; make the customer before ProcessSeam::engage()'],
+    [true, 'OwnShop: com_users names no group for a user who registers (new_usertype)'],
+    $before,
+]);
+$check('[OS11] cleanup() takes the customer away with the Super User, nothing of them is left, the owner\'s rows stay', [
+    OwnShop::cleanup($db), $rows($db, '#__users', "id IN ({$buyer}, {$super})"), $rows($db, '#__user_usergroup_map', "user_id IN ({$buyer}, {$super})"), $theOwner($db), OwnShop::users(),
+], [[], [], [], $owner, []]);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

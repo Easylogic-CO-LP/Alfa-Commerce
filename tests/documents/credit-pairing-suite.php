@@ -1111,18 +1111,15 @@ try {
         $db->transactionRollback();
     }
 
-    // The shop's statuses hold, committed, the rules they held before. Were
-    // a statement inside to have committed, they are put back at once.
+    // The shop's statuses hold the rules they held before, read on the second
+    // connection: the changes above were this process's copy (ProcessSeam).
     $rulesAfter = $shopRules();
     $moved = array_keys(array_filter(
         $rulesBefore,
         static fn (string $rules, int $id): bool => ($rulesAfter[$id] ?? null) !== $rules,
         ARRAY_FILTER_USE_BOTH,
     ));
-
-    foreach ($moved as $statusId) {
-        ProcessSeam::update('alfa_orders_statuses', ['issues_doc_rules' => $rulesBefore[$statusId] === '' ? null : $rulesBefore[$statusId]], ['id' => (int) $statusId]);
-    }
+    $check('[SH1] the shop\'s statuses hold the rules they held before, read on the second connection', $moved, []);
 
     $positive = IncrementalCorrection::DIRECTION_POSITIVE;
     $label = static fn (string $alias): string => DocumentHelper::typeLabel($alias);

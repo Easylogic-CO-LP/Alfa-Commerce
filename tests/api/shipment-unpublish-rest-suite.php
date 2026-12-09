@@ -15,7 +15,10 @@
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: two published shipping methods of the run's own, offered
  * to no customer (their customers scope names an account that does not exist), and an unpublished product of the run's
- * own limited to one of them. Everything is removed by id on every exit path.
+ * own limited to one of them. Everything is removed by id on every exit path, with what the shop derives from it: the
+ * product's search words, written once the shop's runner ran the work its changes owed (WordIndex::remove()), and its
+ * price index rows, which go with it (the index's foreign key); the lines the API's writes left in Joomla's action log
+ * go with the run's user (ApiCall::close()).
  *
  *   [UR1] ★ a PATCH unpublishing the only method of a product: 200 at once, no confirmation asked; its answer's
  *         meta.warnings says one product cannot be shipped now; the product's list is unchanged
@@ -24,7 +27,9 @@
  *   [UR5] ★ the Shipping methods list's Unpublish over REST (POST v1/alfa/shipmentmethods/state) asks the confirmation
  *         the list asks: unpublishing the only method of a product answers 409 with the list's sentence and the way to
  *         confirm, nothing changed; sent again with force=1 it is made; Publish of both needs none
- *   [UR4] nothing of the run is left: every table holds exactly the rows it held, read on a second connection
+ *   [UR4] nothing of the run is left: every table holds exactly the rows it held, read on a second connection, and no
+ *         table of the run is left; nor is a line of the run's user in the action log, which the count leaves out; a
+ *         search word of the run's product and a line of the run's user, each left behind for a moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/shipment-unpublish-rest-suite.php
  *
@@ -59,7 +64,6 @@ use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -80,11 +84,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -106,20 +107,8 @@ function check(string $what, $got, $want): void
 
 echo "Over REST, unpublishing a product's only shipping method is made and said\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'UR' . strtoupper(bin2hex(random_bytes(3)));
@@ -145,6 +134,8 @@ $nameTables = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
 
 // The run's rows, removed by id on every exit path.
 $owned = ['methods' => [], 'item' => 0, 'user' => $api->userId];
+// The run's product, kept after the teardown for [UR4].
+$runItem = 0;
 $teardown = static function () use (&$owned, $db, $p, $nameTables, $since): void {
     $methods = array_values(array_filter(array_map('intval', $owned['methods'])));
 
@@ -231,7 +222,7 @@ try {
         'low_stock_notify' => 0, 'weight' => 0, 'is_virtual' => 0, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    $owned['item'] = (int) $item->id;
+    $owned['item'] = $runItem = (int) $item->id;
     ItemShipments::replace(db: $db, itemId: (int) $item->id, combinationId: 0, shipmentIds: [$only]);
     $listOf = static fn (): array => ItemShipments::allowed(ItemShipments::forItems($db, [(int) $item->id])[(int) $item->id] ?? null, null);
 
@@ -277,22 +268,19 @@ try {
 }
 
 // [UR4]
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [UR4] {$busy}\n";
-}
-
-check('[UR4] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'UR4');
+check('[UR4] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
+// log (and a price context of it, which none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[UR4] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[UR4] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\nshipment unpublish rest: {$pass} passed, {$fail} failed\n";
 

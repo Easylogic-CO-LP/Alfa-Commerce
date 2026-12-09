@@ -203,9 +203,12 @@
  * their own, so they run inside the harness transaction too. H22 places its
  * order through the order service, into a published status of the run's own that
  * holds a reservation, and edits and removes its lines through the order model,
- * all inside the harness transaction. That status lives in this process's copy of
- * the status tables only (harness ProcessSeam): no shop row is written, and the
- * closing census proves it. The
+ * all inside the harness transaction. The fixture orders that an arm takes out of
+ * the trash are put in an open or a completed status of the run's own
+ * (InventoryFixtures::orderStatus()), never in one of the shop's. Those statuses
+ * and H22's are the run's own, in this process's copies of the status tables
+ * (harness OwnStatuses): no shop row is written, and the closing census proves
+ * it. The
  * integrity notices a kernel command queues are forgotten after every arm, so
  * none is written for a fixture. The harness teardown, registered before the first
  * write, removes everything on every exit path; the closing census reads its
@@ -396,36 +399,15 @@ $ownCleanup = static function () use ($db, $p, &$ownCarts, &$ownDone): void {
 
 register_shutdown_function($ownCleanup);
 
-// ── H22's order status: published, holding a reservation, a new order may be created into it ──
-// A row of this process's copy of the status tables and their per-language names, numbered from the run's range and
-// ordered after the shop's own, so a fixture that looks for the shop's first status of a kind still finds the shop's.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-$statusNameTables = [];
-
-foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $p . 'alfa_orders_statuses_') . '%'))->loadColumn() ?: [] as $table) {
-    $name = substr((string) $table, \strlen($p));
-
-    if (preg_match('/^alfa_orders_statuses_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
-        $statusNameTables[] = $name;
-    }
-}
-
-ProcessSeam::engage($db, 'alfa_orders_statuses', ...$statusNameTables);
-$ownReserving = ProcessSeam::insert('alfa_orders_statuses', [
-    'color' => '#000', 'bg_color' => '#eee', 'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0,
-    'is_completed' => 0, 'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0,
-    'email_layout_customer' => '', 'email_layout_admin' => '', 'issues_doc_rules' => null, 'issues_delivery_note' => 0,
-    'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0,
-    'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0,
-    'ordering' => (int) $db->setQuery("SELECT COALESCE(MAX(ordering), 0) FROM `{$p}alfa_orders_statuses`")->loadResult() + 1,
-]);
-
-foreach ($statusNameTables as $table) {
-    ProcessSeam::link($table, ['id_orderstatus' => $ownReserving, 'name' => 'Reserved ' . $token, 'name_customer' => 'Reserved ' . $token]);
-}
-
-(new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
-\Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
+// ── the run's order statuses (OwnStatuses), in this process's copies of the status tables, ordered after the shop's own ──
+// H22's: published, holding a reservation, a new order may be created into it. The open and the completed status the
+// fixture orders are put in (InventoryFixtures::orderStatus()): each takes its stock physically, as a shop's working
+// statuses do.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+$afterShop       = (int) $db->setQuery("SELECT COALESCE(MAX(ordering), 0) FROM `{$p}alfa_orders_statuses`")->loadResult() + 1;
+$ownReserving    = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' => 1, 'ordering' => $afterShop]);
+$openStatus      = OwnStatuses::make($db, 'Open ' . $token, ['ordering' => $afterShop]);
+$completedStatus = OwnStatuses::make($db, 'Completed ' . $token, ['is_completed' => 1, 'ordering' => $afterShop]);
 
 // The Super Users group, the run's own Super User's (H15 restricts a product to it).
 $superGroup = $fx->superUserGroupId();
@@ -1488,7 +1470,7 @@ $arm('H5', 'a vanished-combination line recorded as the product itself moves onl
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H6', 'the unresolved line\'s stock effect stays refused across retries until the resolution is recorded, then applies', static function () use (
-    $fx, $pin, $shop, $kernel, $operator, $lineMoves, $held, $reasonFor, $db, $p, $defaultEnabled,
+    $fx, $pin, $shop, $kernel, $operator, $lineMoves, $held, $reasonFor, $db, $p, $defaultEnabled, $completedStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -1504,19 +1486,7 @@ $arm('H6', 'the unresolved line\'s stock effect stays refused across retries unt
     $vanished = $fx->vanishedCombinationLine(itemId: $item, combinationId: $gone, quantity: 2, deducted: 0.0);
     [$orderId, $lineId] = [$vanished['order_id'], $vanished['line_id']];
 
-    try {
-        $status = $fx->orderStatusKind(orderId: $orderId, kind: 'completed');
-    } catch (\RuntimeException $e) {
-        skip('H6: ' . $e->getMessage());
-
-        return;
-    }
-
-    if (StockPolicy::claimFor(statusId: $status) !== StockPolicy::CLAIM_PHYSICAL) {
-        skip('H6: the first completed order status of this shop does not deduct stock');
-
-        return;
-    }
+    $status = $fx->orderStatus(orderId: $orderId, statusId: $completedStatus);
 
     $obligation = static fn () => $db->setQuery(
         "SELECT status, attempts FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'order_claim' AND source_id = {$orderId}",
@@ -1657,7 +1627,7 @@ $arm('H8', 'stock comes first: a combination holding stock with order history is
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H9', 'a product with order history is archived, not deleted, once its stock is clear; stock on it is not written off while an open line still needs it', static function () use (
     $fx, $pin, $shop, $deleteItem, $refusedDelete, $itemState, $archiveCommands, $warnings, $ledger, $runTask, $held, $writeOffs,
-    $pageLabel, $reasonFor, $superId, $defaultEnabled,
+    $pageLabel, $reasonFor, $superId, $defaultEnabled, $openStatus, $completedStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -1715,13 +1685,7 @@ $arm('H9', 'a product with order history is archived, not deleted, once its stoc
     $lineId = $shape['line_ids'][0];
     $label  = $pageLabel(itemId: $product, combinationId: 0);
 
-    try {
-        $fx->orderStatusKind(orderId: $orderId, kind: 'open');
-    } catch (\RuntimeException $e) {
-        skip('H9: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $orderId, statusId: $openStatus);
 
     $reason  = $reasonFor(arm: 'H9 counted and found missing');
     $refused = $runTask(task: 'writeOff', body: ['id' => $product, 'combination_id' => 0, 'reason' => $reason]);
@@ -1740,13 +1704,7 @@ $arm('H9', 'a product with order history is archived, not deleted, once its stoc
         [],
     ]);
 
-    try {
-        $fx->orderStatusKind(orderId: $orderId, kind: 'completed');
-    } catch (\RuntimeException $e) {
-        skip('H9: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $orderId, statusId: $completedStatus);
 
     $done  = $runTask(task: 'writeOff', body: ['id' => $product, 'combination_id' => 0, 'reason' => $reason]);
     $moves = $writeOffs(itemId: $product, combinationId: 0);
@@ -1765,7 +1723,7 @@ $arm('H9', 'a product with order history is archived, not deleted, once its stoc
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H10', 'an open line still to deduct from a combination keeps it from being deleted or archived; once its order is completed it is archived, the cart and the reservation refuse a new sale, and a line placed on it anyway finds no stock to fulfil from', static function () use (
     $fx, $pin, $shop, $published, $generate, $combinationOfValue, $saveGrid, $labelOf, $warnings, $stateOf, $threw, $short, $refusedLines,
-    $ledger, $held, $placement, $openLinesSentence, $kernel, $fulfil, $newCart, $add, $cartLineCount, $selection, $defaultEnabled, $db, $p,
+    $ledger, $held, $placement, $openLinesSentence, $kernel, $fulfil, $newCart, $add, $cartLineCount, $selection, $defaultEnabled, $db, $p, $openStatus, $completedStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -1790,13 +1748,7 @@ $arm('H10', 'an open line still to deduct from a combination keeps it from being
     $open   = $fx->order(lines: [['item_id' => $item, 'combination_id' => $sold, 'quantity' => 1]]);
     $lineId = $open['line_ids'][0];
 
-    try {
-        $fx->orderStatusKind(orderId: $open['order_id'], kind: 'open');
-    } catch (\RuntimeException $e) {
-        skip('H10: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $open['order_id'], statusId: $openStatus);
 
     $reservations = static fn (): int => (int) $db->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_inventory_reservations` WHERE source_line_id = {$lineId}",
@@ -1828,13 +1780,7 @@ $arm('H10', 'an open line still to deduct from a combination keeps it from being
     ], [$openLinesSentence(itemId: $item, combinationId: $sold, lines: [[$open['order_id'], $lineId, '1']]), 1, true]);
 
     // The order completed: the line relies on the combination no more, and its order history keeps it archived.
-    try {
-        $fx->orderStatusKind(orderId: $open['order_id'], kind: 'completed');
-    } catch (\RuntimeException $e) {
-        skip('H10: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $open['order_id'], statusId: $completedStatus);
 
     $warnings();
     $saveGrid(itemId: $item, posted: [$sold, $kept], default: $kept, deleted: [$sold]);
@@ -2193,7 +2139,7 @@ $arm('H13', 'a return onto a unit whose records went missing is recorded and hol
 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H14', 'whether a sale deducts stock is fixed when it is placed, whatever the variant tracks later; under an open order the variant cannot stop tracking', static function () use (
-    $fx, $pin, $shop, $kernel, $operator, $fulfil, $placement, $lineMoves, $held, $ledger, $threw, $short, $defaultLocation, $defaultEnabled, $db, $p,
+    $fx, $pin, $shop, $kernel, $operator, $fulfil, $placement, $lineMoves, $held, $ledger, $threw, $short, $defaultLocation, $defaultEnabled, $db, $p, $openStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -2307,13 +2253,7 @@ $arm('H14', 'whether a sale deducts stock is fixed when it is placed, whatever t
     $openSale = $fx->order(lines: [['item_id' => $kept, 'combination_id' => $relied, 'quantity' => 2]]);
     $openLine = $openSale['line_ids'][0];
 
-    try {
-        $fx->orderStatusKind(orderId: $openSale['order_id'], kind: 'open');
-    } catch (\RuntimeException $e) {
-        skip(reason: 'H14: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $openSale['order_id'], statusId: $openStatus);
 
     /** The variant's own tracking setting; -1 while it inherits the product's. */
     $setting = static fn (): int => (int) $db->setQuery(
@@ -2484,7 +2424,7 @@ $arm('H15', 'deleting a product with order history archives it: it leaves every 
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H16', 'stock a return brings back onto an archived combination or product is written off with its reason, operator, movement type and time; not while an open line relies on it', static function () use (
     $fx, $pin, $shop, $fulfil, $returnLine, $saveGrid, $stateOf, $itemState, $held, $figures, $writeOffs, $runTask, $reasonFor, $superId,
-    $pageLabel, $defaultEnabled,
+    $pageLabel, $defaultEnabled, $openStatus, $completedStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -2516,13 +2456,7 @@ $arm('H16', 'stock a return brings back onto an archived combination or product 
     ], [CombinationState::ARCHIVED, 1.0, 1.0]);
 
     // The second line's order taken out of the trash again: that line relies on the unit.
-    try {
-        $fx->orderStatusKind(orderId: $later['order_id'], kind: 'open');
-    } catch (\RuntimeException $e) {
-        skip('H16: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $later['order_id'], statusId: $openStatus);
 
     $reason  = $reasonFor(arm: 'H16 came back damaged');
     $post    = ['id' => $item, 'combination_id' => $archived, 'reason' => $reason];
@@ -2541,13 +2475,7 @@ $arm('H16', 'stock a return brings back onto an archived combination or product 
         [],
     ]);
 
-    try {
-        $fx->orderStatusKind(orderId: $later['order_id'], kind: 'completed');
-    } catch (\RuntimeException $e) {
-        skip('H16: ' . $e->getMessage());
-
-        return;
-    }
+    $fx->orderStatus(orderId: $later['order_id'], statusId: $completedStatus);
 
     $done  = $runTask(task: 'writeOff', body: $post);
     $moves = $writeOffs(itemId: $item, combinationId: $archived);
@@ -2678,7 +2606,7 @@ $arm('H17', 'a recorded resolution is corrected, before stock has moved on it, b
 // ═════════════════════════════════════════════════════════════════════════════
 $arm('H18', 'a line whose whole product no longer exists stays refused: never settled without stock, never recorded against another product', static function () use (
     $fx, $pin, $shop, $fulfil, $cancel, $runTask, $threw, $short, $refusedLines, $ledger, $held, $lineMoves, $placement, $figures,
-    $audit, $reasonFor, $defaultEnabled, $db, $p,
+    $audit, $reasonFor, $defaultEnabled, $db, $p, $completedStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -2782,19 +2710,7 @@ $arm('H18', 'a line whose whole product no longer exists stays refused: never se
     ], ['item_gone', [], false]);
 
     // The order's stock claim, as a completed status queues it.
-    try {
-        $status = $fx->orderStatusKind(orderId: $sale['order_id'], kind: 'completed');
-    } catch (\RuntimeException $e) {
-        skip('H18: ' . $e->getMessage());
-
-        return;
-    }
-
-    if (StockPolicy::claimFor(statusId: $status) !== StockPolicy::CLAIM_PHYSICAL) {
-        skip('H18: the first completed order status of this shop does not deduct stock');
-
-        return;
-    }
+    $status = $fx->orderStatus(orderId: $sale['order_id'], statusId: $completedStatus);
 
     $obligation = static fn () => $db->setQuery(
         "SELECT status, attempts FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'order_claim' AND source_id = {$sale['order_id']}",
@@ -2924,7 +2840,7 @@ $arm('H19', 'a line on a vanished combination whose stock already moved there is
 // ═════════════════════════════════════════════════════════════════════════════
 $arm(id: 'H20', title: 'a return settles the delivery it brought back: an open order never keeps returned stock, and a re-shipment is a new claim that answers to the stock floor, is counted against removing its combination and is a floor under its stock', body: static function () use (
     $fx, $pin, $shop, $kernel, $fulfil, $returnLine, $saveGrid, $labelOf, $warnings, $stateOf, $held, $ledger, $lineMoves, $movesOn, $threw, $short,
-    $openLinesOf, $blockersOf, $audit, $runTask, $writeOffs, $pageLabel, $reasonFor, $superId, $defaultLocation, $defaultEnabled, $db, $p,
+    $openLinesOf, $blockersOf, $audit, $runTask, $writeOffs, $pageLabel, $reasonFor, $superId, $defaultLocation, $defaultEnabled, $db, $p, $openStatus,
 ): void {
     if (!$defaultEnabled) {
         return;
@@ -2944,13 +2860,7 @@ $arm(id: 'H20', title: 'a return settles the delivery it brought back: an open o
     $sale   = $fx->order(lines: [['item_id' => $item, 'combination_id' => $sold, 'quantity' => 2]]);
     $lineId = $sale['line_ids'][0];
 
-    try {
-        $open = $fx->orderStatusKind(orderId: $sale['order_id'], kind: 'open');
-    } catch (\RuntimeException $e) {
-        skip('H20: ' . $e->getMessage());
-
-        return;
-    }
+    $open = $fx->orderStatus(orderId: $sale['order_id'], statusId: $openStatus);
 
     $fulfil(orderId: $sale['order_id']);
     $saveGrid(itemId: $item, posted: [$sold, $kept], default: $kept, deleted: [$sold]);
@@ -3034,7 +2944,7 @@ $arm(id: 'H20', title: 'a return settles the delivery it brought back: an open o
         ['item_id' => $product, 'combination_id' => $claimed, 'quantity' => 2],
     ]);
     [$freeLine, $claimedLine] = $order['line_ids'];
-    $fx->orderStatusKind(orderId: $order['order_id'], kind: 'open');
+    $fx->orderStatus(orderId: $order['order_id'], statusId: $openStatus);
     $fulfil(orderId: $order['order_id']);
     $returnLine(itemId: $product, combinationId: $free, lineId: $freeLine, quantity: 2.0);
     $returnLine(itemId: $product, combinationId: $claimed, lineId: $claimedLine, quantity: 2.0);
@@ -3582,7 +3492,7 @@ check('census. the harness left nothing behind', $fx->residue(), []);
 check('census. no cart of this run remains', $ownCarts === [] ? 0 : (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_cart` WHERE id IN (" . implode(',', array_map('intval', array_keys($ownCarts))) . ')',
 )->loadResult(), 0);
-check('census. no shop row changed: H22\'s status lived in this process only', ProcessSeam::untouched(), []);
+check('census. no shop row changed: the run\'s statuses lived in this process only', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 check('census. every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
