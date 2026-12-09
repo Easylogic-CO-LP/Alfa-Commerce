@@ -25,8 +25,9 @@
  *
  * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
- * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
- * it red.
+ * run's user, nor one about the run's orders whoever queued it (a task names its record by subject_type and
+ * subject_id, BackgroundTables::aboutRun()), in any state; a job of the run's user and a single of no user about the
+ * run's order, each written there for a moment on the census's connection, turn it red.
  * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
  * (BackgroundTables::others()): nothing proves it the run's.
  *
@@ -120,9 +121,11 @@
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, no table of the run is left, and the run's columns are gone from the
- *          customers' table; no line of the run's user is left in the action log, which the count leaves out; no shop
- *          row changed (its methods and statuses were this process's copies alone); a search word of the run's
- *          product and a line of the run's user, each left behind for a moment, turn it red
+ *          customers' table; no line of the run's user is left in the action log, which the count leaves out, and no
+ *          single or job the run's user queued, or about the run's orders whoever queued it, in the shop's queue; no
+ *          shop row changed (its methods and statuses were this process's copies alone); a search word of the run's
+ *          product, a line of the run's user, a job the run's user queued and a single of no user about the run's
+ *          order, each left behind for a moment, turn it red
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
  *
@@ -149,13 +152,13 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DisposableSite.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -532,6 +535,7 @@ try {
             'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
         ]);
         $owned['orders'][] = $runOrders[] = $orderId = (int) $made->orderId;
+        FixtureIds::record('alfa_orders', $orderId);
         $orderRoute = 'v1/alfa/orders/' . $orderId;
         $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
 
@@ -1172,22 +1176,22 @@ try {
 
 // [SP9]
 check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
-// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
+// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
+// environment (others()), never counted, never removed.
 $runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'SP9', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 check('[SP9] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
-check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 // What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
-check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
+check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued or about the run\'s orders, in any state, in the shop\'s queue', $runLeft(), []);
+check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue, a single of no user about the run\'s order', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
@@ -1195,7 +1199,10 @@ check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], [], []]);
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'subject_type' => 'order', 'subject_id' => (int) (FixtureIds::of('alfa_orders')[0] ?? 0)]]),
+], [[], [], [], []]);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 

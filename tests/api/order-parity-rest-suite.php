@@ -19,8 +19,9 @@
  *
  * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
- * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
- * it red.
+ * run's user, nor one about the run's orders whoever queued it (a task names its record by subject_type and
+ * subject_id, BackgroundTables::aboutRun()), in any state; a job of the run's user and a single of no user about the
+ * run's order, each written there for a moment on the census's connection, turn it red.
  * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
  * (BackgroundTables::others()): nothing proves it the run's.
  *
@@ -69,9 +70,10 @@
  *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop
  *          still keeps gone), and the shop's default series are its own again. The jobs its writes owed, a delayed run
  *          of the shop's checks among them, were in the queue its processes held of their own (harness ProcessSeam). No
- *          line of the run's user is left in the action log, which the count leaves out, and no search word of the
- *          run's product; a search word of the run's product and a line of the run's user, each left behind for a
- *          moment, turn it red
+ *          line of the run's user is left in the action log, which the count leaves out, no single or job it queued
+ *          or about the run's orders whoever queued it in the shop's queue, and no search word of the run's product; a
+ *          search word of the run's product, a line of the run's user, a job it queued and a single of no user about
+ *          the run's order, each left behind for a moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -82,6 +84,7 @@
  */
 
 require_once __DIR__ . '/../disputes/DisputeKit.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
@@ -828,16 +831,17 @@ $k->check('[OP11] the shop\'s default receipt series are its own again', array_m
 // wrote, is read on a connection of the census's own.
 $api->close();
 $oracle = BackgroundTables::second();
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
-// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
+// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
+// environment (others()), never counted, never removed.
 $runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 BackgroundTables::say(judged: [], arm: 'OP11', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 $wordsLeft = static fn (): array => array_filter([$p . 'alfa_search_words' => (int) $oracle->setQuery(
     'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', array_map('intval', $runItems ?: [0])) . ')',
 )->loadResult()]);
-$k->check('[OP11] no line of the run\'s user is left in Joomla\'s action log, no single or job it queued in the shop\'s queue, in any state, and no search word of the run\'s product', [$runLeft(), $wordsLeft()], [[], []]);
-$k->check('[OP11] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
+$k->check('[OP11] no line of the run\'s user is left in Joomla\'s action log, no single or job it queued or about the run\'s orders in the shop\'s queue, in any state, and no search word of the run\'s product', [$runLeft(), $wordsLeft()], [[], []]);
+$k->check('[OP11] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue, a single of no user about the run\'s order', [
     BackgroundTables::planted(db: $db, left: $wordsLeft,
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
@@ -845,5 +849,8 @@ $k->check('[OP11] a row of each kind the run\'s rows give rise to, left behind, 
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], [], []]);
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'subject_type' => 'order', 'subject_id' => (int) (FixtureIds::of('alfa_orders')[0] ?? 0)]]),
+], [[], [], [], []]);
 $k->finish();

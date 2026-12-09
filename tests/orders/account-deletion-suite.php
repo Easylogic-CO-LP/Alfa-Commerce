@@ -7,9 +7,10 @@
  * onUserAfterDelete and the system plugin runs AccountDeletion::forget(), the one path.
  *
  * THE QUEUE. The singles and jobs the run's writes queued in the shop's queue, as its Super User or as the account,
- * are the run's, in any state: the shop's runner may run them on the run's rows, and the Super User's go with it
- * (ApiCall::close()). The end arm reads that none is left, and a job of the run's Super User left behind for a moment
- * turns it red.
+ * and those about the run's order whoever queued them (a task names its record by subject_type and subject_id,
+ * BackgroundTables::aboutRun()), are the run's, in any state: the shop's runner may run them on the run's rows, and
+ * the Super User's go with it (ApiCall::close()). The end arm reads that none is left; a job of the run's Super User
+ * and a single of no user about the run's order, each left behind for a moment, turn it red.
  * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
  * (BackgroundTables::others()): nothing proves it the run's.
  *
@@ -29,8 +30,9 @@
  *         (never as a guest's order), and the balance stays 25.00.
  *   [AD9] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
  *         own meanwhile (harness BackgroundTables), and no table of the run is left; nor is a line of the run's Super
- *         User or of the deleted account in the action log, which the count leaves out, or a task of the run's order;
- *         a line of the run's Super User left behind for a moment turns it red
+ *         User or of the deleted account in the action log, which the count leaves out, or a single or job either
+ *         queued, or one about the run's order whoever queued it, in the shop's queue; a line of the run's Super User,
+ *         a job it queued and a single of no user about the run's order, each left behind for a moment, turn it red
  *
  * Fixtures: a Joomla account of the run's own (Registered), its customer profile, two saved addresses, an order of
  * its own naming the second (no lines), a cart with one line of no product, a one-time key, and 30.00 added and 5.00
@@ -63,6 +65,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
@@ -225,6 +228,7 @@ try {
     $db->insertObject('#__alfa_orders', $order, 'id');
     $owned['order'] = (int) $order->id;
     $orders[] = (int) $order->id;
+    FixtureIds::record('alfa_orders', (int) $order->id);
 
     $cart = (object) [
         'id_customer' => $user, 'id_user_info_delivery' => (int) $home->id, 'id_user_info_invoice' => (int) $home->id,
@@ -338,8 +342,9 @@ try {
 }
 
 // [AD9]
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
-// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
+// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
+// environment (others()), never counted, never removed.
 $runUsers = array_values(array_filter([$api->userId, $runAccount]));
 $runIds = ['user_id' => $runUsers, 'created_by' => $runUsers];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
@@ -349,15 +354,17 @@ check('[AD9] nothing of the run is left: every table holds exactly the rows it h
 // of the deleted account in the action log and the singles and jobs either queued, in any state (the Super User's go
 // with it, ApiCall::close()), and a price context of either, which nothing here makes.
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log, and no single or job either queued, in any state, in the shop\'s queue', $runLeft(), []);
-check('[AD9] no task of the run\'s order is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log, a job it queued', [
+check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log, and no single or job either queued or about the run\'s order, in any state, in the shop\'s queue', $runLeft(), []);
+check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log, a job it queued, a single of no user about the run\'s order', [
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_users', 'user_id' => $api->userId]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], []]);
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'subject_type' => 'order', 'subject_id' => (int) (FixtureIds::of('alfa_orders')[0] ?? 0)]]),
+], [[], [], []]);
 
 echo "\naccount deletion: {$pass} passed, {$fail} failed\n";
 
