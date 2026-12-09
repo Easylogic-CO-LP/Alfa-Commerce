@@ -15,8 +15,9 @@
  * taxes are unpublished in this process's copy of the tax table (harness ProcessSeam), so none reaches the run's
  * category; no shop row is written, and [T1] proves it.
  *
- * A discount of the run's own reaches its category, first in the rules' order, so every write of the three products'
- * index rows after it rewrites rows with the rules beside them. The index and its rules are this process's copies,
+ * A discount of the run's own reaches its category, first in the rules' order and "only this discount", so it alone
+ * prices the three products whatever discounts the shop has (the first such rule in the order is applied and the
+ * rules after it are not), and every write of their index rows after it rewrites rows with a rule beside them. The index and its rules are this process's copies,
  * which carry the shop's foreign keys through the seam: a rewrite deletes the rows, and their rules go with them, as
  * in the shop's tables. Build 79: the copies did not, the old rules stayed, the rules written again broke on their
  * key, and every rewrite was left to the catalogue job with a warning in the log and nothing thrown, so [TX6] read no
@@ -35,8 +36,8 @@
  *   [TX7] ★ while only the tax naming one product exists, the price check's finding of products no tax reaches holds
  *         the other two and not the named one.
  *   [TX8] ★ every write of the index was made: no warning of the index writer in this process (a rewrite it could not
- *         make is left to the catalogue job and logged, never thrown); the run's discount stands beside each product's
- *         live row once, and no rule stands without its row.
+ *         make is left to the catalogue job and logged, never thrown); the engine applies the run's discount alone to
+ *         each product, it stands beside each product's live row once, and no rule stands without its row.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -279,9 +280,10 @@ try {
     $three = [$pA, $pB, $pC];
     sort($three);
 
-    // The run's discount over its category, first in the rules' order: every later write of the three products rewrites
+    // The run's discount over its category, first in the rules' order and "only this discount": it alone prices the
+    // three, as a shop's own "only this" rule after it is never reached, and every later write of the three rewrites
     // rows with this rule beside them.
-    $dRun = $saveDiscount(['value' => '10', 'categories' => [$category], 'items' => []]);
+    $dRun = $saveDiscount(['value' => '10', 'behavior' => 0, 'categories' => [$category], 'items' => []]);
     $db->setQuery("UPDATE `{$p}alfa_discounts` SET ordering = " . ((int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_discounts`")->loadResult() - 10) . " WHERE id = {$dRun}")->execute();
 
     // The tax naming one product, first in the rules' order: every tax of the shop comes after it.
@@ -320,9 +322,12 @@ try {
     PriceDataLoader::forgetLoaded();
     $units = (new PriceCalculator())->calculateUnits([$pA => [0], $pB => [0], $pC => [0]], 1, $context);
     $applied = [];
+    $discounted = [];
 
     foreach (['a' => $pA, 'b' => $pB, 'c' => $pC] as $name => $id) {
         $applied[$name] = $ours(array_map(static fn ($tax): int => (int) $tax->id, $units[$id][0]->getTaxes()->getApplied()));
+        // [TX8] the discount rules the engine applies to it.
+        $discounted[$name] = array_map(static fn ($discount): int => (int) $discount->id, $units[$id][0]->getDiscounts()->getApplied());
     }
 
     // [TX3] the reach.
@@ -395,7 +400,7 @@ try {
     }
 
     $result = ['three' => $three, 'ids' => ['a' => $pA, 'b' => $pB, 'c' => $pC, 'named' => $tNamed, 'category' => $tCategory], 'untaxed' => $untaxed, 'shopTaxes' => $shopTaxes,
-        'matched' => $matched, 'applied' => $applied, 'reach' => $reach, 'saved' => $saved, 'rest' => $rest, 'guard' => $guard, 'index' => $index, 'rules' => $rules];
+        'matched' => $matched, 'applied' => $applied, 'reach' => $reach, 'saved' => $saved, 'rest' => $rest, 'guard' => $guard, 'index' => $index, 'rules' => $rules, 'discounted' => $discounted, 'discount' => $dRun];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -439,7 +444,9 @@ echo "\nevery write of the index made\n";
 check('[TX8] ★ no warning of the index writer in this process: every rewrite of the products the run\'s discount reaches was made, none left to the catalogue job', $indexWarnings, []);
 
 if (($result['rules'] ?? null) !== null) {
-    check('[TX8] ★ the run\'s discount stands beside each product\'s live row once, and no rule of the three stands without its row', $result['rules'], ['beside' => ['a' => 1, 'b' => 1, 'c' => 1], 'alone' => 0]);
+    check('[TX8] ★ the engine applies the run\'s discount alone to each product; it stands beside each product\'s live row once, and no rule of the three stands without its row',
+        ['engine' => $result['discounted'], 'index' => $result['rules']],
+        ['engine' => array_fill_keys(['a', 'b', 'c'], [$result['discount']]), 'index' => ['beside' => ['a' => 1, 'b' => 1, 'c' => 1], 'alone' => 0]]);
 }
 
 echo "\nthe tables as they were\n";
