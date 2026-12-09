@@ -90,7 +90,7 @@ echo "\nE2 no screen names the words itself\n";
 $named = [];
 
 foreach ($views as $path => $source) {
-    foreach (preg_split('/\R/', $source) ?: [] as $index => $line) {
+    foreach (preg_split('/\r\n|\r|\n/', $source) ?: [] as $index => $line) {
         if (preg_match("/->cancel\\([^)]*'JTOOLBAR_(CANCEL|CLOSE)'|ToolbarHelper::cancel\\(|'JTOOLBAR_CANCEL'/", $line)) {
             $named[] = $path . ':' . ($index + 1);
         }

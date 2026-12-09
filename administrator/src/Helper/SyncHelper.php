@@ -460,6 +460,21 @@ final class SyncHelper
     // Language schema sync (multilingual auxiliary tables)
 
     /**
+     * The language columns a release no longer has, per base table: the language sync drops each from every language
+     * table of the base ({@see MultilingualHelper::alignLangSchema()}). Nothing reads or writes them; a new
+     * installation never makes them.
+     *
+     * The checkout fields' meta title and meta description: the development builds before 2.0.0 had them on the
+     * checkout field's form, no release has.
+     *
+     * @var array<string, list<string>>
+     * @since 2.3.0
+     */
+    public const REMOVED_LANGUAGE_COLUMNS = [
+        '#__alfa_form_fields' => ['meta_title', 'meta_desc'],
+    ];
+
+    /**
      * Create / update the per-language auxiliary tables for every translatable
      * entity, across all installed content languages.
      *
@@ -473,15 +488,19 @@ final class SyncHelper
      * Two tables have no form to be discovered from and are declared in
      * {@see self::languageTablesOutsideForms()}; they are made here with the rest.
      *
-     * Idempotent: missing lang tables are created, missing columns added; nothing
-     * is dropped. Then the names the installation seeds are given to every language
-     * whose table exists, never over a name the shop typed ({@see SeededNames}).
+     * Idempotent: missing lang tables are created, missing columns added, and every
+     * language table's columns given the definition this release makes them with
+     * ({@see MultilingualHelper::alignLangSchema()}); the only columns dropped are the
+     * ones {@see self::REMOVED_LANGUAGE_COLUMNS} names. Then the names the
+     * installation seeds are given to every language whose table exists, never over
+     * a name the shop typed ({@see SeededNames}).
      * Last, the "translations missing" notice of a language that is no longer a
      * content language resolves ({@see ContentLanguageAddedNotice::languagesRemoved()}).
      * Shared by the installer (script.php postflight), Clear everything, the
      * PlgSystemAlfasync runtime sync, and the admin "Resync languages" button.
      *
-     * @return array ['tables' => [table => ensureLangSchema summary], 'errors' => [table => message]];
+     * @return array ['tables' => [table => ensureLangSchema summary + alignLangSchema summary],
+     *               'errors' => [table => message]];
      *               a base table whose seeded names could not be completed is an error
      *               named "<table> (seeded names)".
      * @since  1.0.0
@@ -497,6 +516,10 @@ final class SyncHelper
                     tableName:         $table,
                     primaryColumnName: $definition['pk'],
                     fields:            $definition['fields'],
+                ) + MultilingualHelper::alignLangSchema(
+                    tableName: $table,
+                    fields:    $definition['fields'],
+                    removed:   self::REMOVED_LANGUAGE_COLUMNS[$table] ?? [],
                 );
             } catch (Exception $e) {
                 $summary['errors'][$table] = ErrorText::of($e);

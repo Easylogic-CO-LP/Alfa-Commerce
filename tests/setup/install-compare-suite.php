@@ -14,14 +14,14 @@
  *         one the update changed fails.
  *   [IC3] ★ on snapshots made by hand: an extension's version, row or schema version that differs fails, a switch
  *         the site set is its own; a column's type or default, a key, an engine, a table the release drops fail; the
- *         order of the columns and a comment are notes; a language's table on one site is a note, another
- *         extension's table the site's own, the customers' detail columns are not compared; a default setting the
+ *         order of the columns and a comment are notes; a language table both sites have is compared as any
+ *         other, a language's table on one site is a note, another extension's table the site's own, the customers' detail columns are not compared; a default setting the
  *         update lacks or one the release no longer has fails, a changed value is the site's own and never printed;
  *         a seeded row missing fails, one the shop may delete is its own; a guided tour missing fails; a suite whose
  *         result differs fails, one that fails alike is a note, one not on a site is a note of the environment.
  *   [IC4] ★ a suite of the run's own that prints the database's name, user and host, the site's root and a prefixed
- *         table: the result kept carries none of them, its exit code and its count line, and the label of its
- *         failure.
+ *         table: the result kept carries none of them, its exit code and its count line, and the labels of its
+ *         failures whole, a star and Greek letters too.
  *   [IC5] ★ the command, end to end, on two laid sites whose database cannot be reached: it reads the files, names
  *         the database's error by its class and code only, prints none of the configuration's words and fails.
  * Needs Joomla's classes (the installer's parent class, the database factory): no database. The laid sites are in
@@ -283,12 +283,15 @@ $table = static fn (array $columns, array $keys = []): array => [
 $base = [
     'package' => $package,
     'lists' => ['removedTables' => ['#__alfa_gone']] + $noLists,
-    'installTables' => ['#__alfa_a', '#__alfa_names_en_gb', '#__alfa_user_info', '#__alfa_meta', '#__alfa_currencies', '#__alfa_form_fields'],
+    'installTables' => ['#__alfa_a', '#__alfa_names', '#__alfa_names_en_gb', '#__alfa_user_info', '#__alfa_meta', '#__alfa_currencies', '#__alfa_form_fields'],
     'seededTables' => ['#__alfa_meta', '#__alfa_currencies', '#__alfa_form_fields'],
     'files' => ['app' => ['components/com_alfa/a.php' => 'h'], 'overrides' => [], 'obsoleteFolders' => [], 'removedPluginFolders' => []],
     'schema' => [
         '#__alfa_a' => $table(['id' => $column(1, 'int(11) unsigned', 'NO', null, 'auto_increment'), 'name' => $column(2, 'varchar(10)', 'YES', 'NULL'), 'state' => $column(3, 'tinyint(1)', 'NO', '1')], ['idx_name' => ['unique' => false, 'type' => 'BTREE', 'columns' => ['name']]]),
+        '#__alfa_names' => $table(['id' => $column(1, 'int(11)')]),
         '#__alfa_names_en_gb' => $table(['id' => $column(1, 'int(11)')]),
+        // A language table the language tables' mechanism makes, of a content language both sites have.
+        '#__alfa_names_de_de' => $table(['id' => $column(1, 'int(11)'), 'name' => $column(2, 'varchar(255)', 'NO', "''")]),
         '#__alfa_user_info' => $table(['id' => $column(1, 'int(11)'), 'id_user' => $column(2, 'int(11)'), 'phone' => $column(3, 'varchar(20)', 'YES', 'NULL')]),
         '#__alfa_meta' => $table(['id' => $column(1, 'int(11)')]),
         '#__alfa_currencies' => $table(['id' => $column(1, 'int(11)')]),
@@ -306,6 +309,7 @@ $base = [
         '#__alfa_form_fields' => ['1' => ['field_name' => md5('name')], '3' => ['field_name' => md5('phone')]],
     ],
     'tours' => ['com_alfa.orders', 'com_alfa.products'],
+    'languages' => ['de_de', 'el_gr', 'en_gb'],
     'suites' => ['setup/a-suite.php' => ['state' => 'run', 'code' => 0, 'last' => 'a: 3 passed, 0 failed', 'fails' => []]],
 ];
 $check('[IC3] two snapshots alike: nothing fails, nothing is named as the site\'s own', [
@@ -344,21 +348,26 @@ $u['schema']['#__alfa_currencies']['columns']['id']['comment'] = 'the id';
 $u['schema']['#__alfa_gone'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_items_price_index_prev'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_names_el_gr'] = $table(['id' => $column(1, 'int(11)')]);
+$u['schema']['#__alfa_names_de_de']['columns']['name'] = $column(2, 'varchar(255)', 'YES', 'NULL');
 $u['schema']['#__alfa_payments_other_logs'] = $table(['id' => $column(1, 'int(11)')]);
+$u['schema']['#__alfa_names_ab_logs'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_user_info']['columns']['surname'] = $column(4, 'varchar(40)', 'YES', 'NULL');
 unset($u['schema']['#__alfa_user_info']['columns']['phone']);
-$check('[IC3] ★ the tables: a type, a default, a key and an engine that differ and a table the release drops fail; the column order and a comment are notes; a language\'s table and the previous price index are notes, another extension\'s table the site\'s own; the customers\' detail columns are left alone', $lines(InstallCompare::judge(clean: $base, updated: $u), 'database', true), [
-    'ok 5 tables of the package with the same structure on both sites',
+$check('[IC3] ★ the tables: a type, a default, a key and an engine that differ and a table the release drops fail, in a language table both sites have too; the column order and a comment are notes; a language\'s table on one site and the previous price index are notes, another extension\'s table (one named as a language\'s that is none) the site\'s own; the customers\' detail columns are left alone', $lines(InstallCompare::judge(clean: $base, updated: $u), 'database', true), [
+    'ok 6 tables of the package with the same structure on both sites',
     'fail structure that differs (clean, then updated)',
     '    #__alfa_a: engine InnoDB, MyISAM',
     '    #__alfa_a.name: type "varchar(10)", "varchar(20)"',
     '    #__alfa_a.state: default "1", "0"',
     '    #__alfa_a key idx_name: {"unique":false,"type":"BTREE","columns":["name"]}, {"unique":false,"type":"BTREE","columns":["name","state"]}',
+    '    #__alfa_names_de_de.name: nullable "NO", "YES"',
+    '    #__alfa_names_de_de.name: default "\'\'", "NULL"',
     'fail tables the release drops, still there',
     '    #__alfa_gone (updated site)',
     'note tables of a language one site has and the other has not',
     '    #__alfa_names_el_gr (only on the updated site)',
     'user Alfa tables no part of the package installs: another extension\'s, not compared',
+    '    #__alfa_names_ab_logs (only on the updated site)',
     '    #__alfa_payments_other_logs (only on the updated site)',
     'note column order and comments, and transitional tables (not counted)',
     '    #__alfa_a: its columns stand in another order',
@@ -428,13 +437,14 @@ $suiteRoot = $laid[0];
 $write($suiteRoot, 'administrator/components/com_alfa/tests/ic/leak-suite.php', "<?php\n"
     . "echo \"  ok    [L1] one\\n\";\n"
     . "echo \"  FAIL  [L2] the schema {$secrets['db']} of {$secrets['user']} with {$secrets['password']} at 127.0.0.1 holds icx_alfa_items under \" . getcwd() . \"/images\\n\";\n"
-    . "echo \"leak: 1 passed, 1 failed\\n\";\necho \"fixture ids: 7\\n\";\nexit(1);\n");
+    . "echo \"  FAIL  [L3] \u{2605} a label with a star and Greek, υπάρχει\\n\";\n"
+    . "echo \"leak: 1 passed, 2 failed\\n\";\necho \"fixture ids: 7\\n\";\nexit(1);\n");
 $scrub = InstallCompare::scrubber(secrets: [$secrets['password'], $secrets['user'], $secrets['db'], '127.0.0.1:1', '127.0.0.1'], prefix: 'icx_', root: (string) realpath($suiteRoot));
-$check('[IC4] ★ the run keeps the exit code, the count line and the failure\'s label, with no secret, no root and #__ for the prefix; a suite the site lacks is absent', [
+$check('[IC4] ★ the run keeps the exit code, the count line and the failures\' labels whole (a star and Greek letters too), with no secret, no root and #__ for the prefix; a suite the site lacks is absent', [
     InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/leak-suite.php', php: PHP_BINARY, scrub: $scrub),
     InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/none-suite.php', php: PHP_BINARY, scrub: $scrub),
 ], [
-    ['state' => 'run', 'code' => 1, 'last' => 'leak: 1 passed, 1 failed', 'fails' => ['[L2] the schema [hidden] of [hidden] with [hidden] at [hidden] holds #__alfa_items under <site>/images']],
+    ['state' => 'run', 'code' => 1, 'last' => 'leak: 1 passed, 2 failed', 'fails' => ['[L2] the schema [hidden] of [hidden] with [hidden] at [hidden] holds #__alfa_items under <site>/images', "[L3] \u{2605} a label with a star and Greek, υπάρχει"]],
     ['state' => 'absent'],
 ]);
 
