@@ -22,6 +22,11 @@
  * after on a connection of its own (harness/BackgroundTables.php), and every inventory table must read as it did
  * before.
  *
+ * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
+ * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
+ * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
+ * it red.
+ *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
  *          field's settings before); showon null removes the rule alone; a layout name that cannot be one refused
@@ -1158,14 +1163,17 @@ check('[SP9] every inventory table reads as it did before the run\'s product was
 // What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
-check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
-check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
+check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-], [[], []]);
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], [], []]);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 

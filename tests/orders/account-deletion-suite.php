@@ -6,6 +6,11 @@
  * The account is deleted the way Users deletes one (com_users' own model, as a Super User), so Joomla raises
  * onUserAfterDelete and the system plugin runs AccountDeletion::forget(), the one path.
  *
+ * THE QUEUE. The singles and jobs the run's writes queued in the shop's queue, as its Super User or as the account,
+ * are the run's, in any state: the shop's runner may run them on the run's rows, and the Super User's go with it
+ * (ApiCall::close()). The end arm reads that none is left, and a job of the run's Super User left behind for a moment
+ * turns it red.
+ *
  *   [AD1] ★ before: the credit account reads as the live account's, over the ledger and over REST
  *         (GET v1/alfa/credit-accounts/:id), its balance 25.00.
  *   [AD2] ★ Users deletes the account: the model answers true and the account is gone.
@@ -331,14 +336,19 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 BackgroundTables::say(judged: $counted, arm: 'AD9');
 check('[AD9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the lines of the run's Super User and
-// of the deleted account in the action log (and a price context of either, which nothing here makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => array_values(array_filter([$api->userId, $runAccount]))]);
-check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log', $runLeft(), []);
+// of the deleted account in the action log and the singles and jobs either queued, in any state (the Super User's go
+// with it, ApiCall::close()), and a price context of either, which nothing here makes.
+$runUsers = array_values(array_filter([$api->userId, $runAccount]));
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => $runUsers, 'created_by' => $runUsers]);
+check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log, and no single or job either queued, in any state, in the shop\'s queue', $runLeft(), []);
 check('[AD9] no task of the run\'s order is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log', [
+check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log, a job it queued', [
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_users', 'user_id' => $api->userId]]),
-], [[]]);
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], []]);
 
 echo "\naccount deletion: {$pass} passed, {$fail} failed\n";
 

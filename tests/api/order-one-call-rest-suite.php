@@ -20,6 +20,11 @@
  * for the run's writes stays in the copies of its tables this process and its requests hold (ProcessSeam). Every
  * table is counted again after, and every inventory table must read as it did.
  *
+ * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
+ * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
+ * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
+ * it red.
+ *
  *   [OC0]  the fixtures were made
  *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
  *          order keeps its customer_note; the client names where an order comes from; an order keeps the other system's
@@ -1074,14 +1079,17 @@ check('[OC20] no shop row was changed: the run\'s two statuses lived in this pro
 // What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
-check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
-check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
+check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-], [[], []]);
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], [], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
 

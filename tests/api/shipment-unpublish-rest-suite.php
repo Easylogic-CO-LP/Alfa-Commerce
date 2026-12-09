@@ -20,6 +20,10 @@
  * price index rows, which go with it (the index's foreign key); the lines the API's writes left in Joomla's action log
  * go with the run's user (ApiCall::close()).
  *
+ * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
+ * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
+ * that none is left, and a job of the run's user left behind for a moment turns it red.
+ *
  *   [UR1] ★ a PATCH unpublishing the only method of a product: 200 at once, no confirmation asked; its answer's
  *         meta.warnings says one product cannot be shipped now; the product's list is unchanged
  *   [UR2] a PATCH publishing it again: 200, no warning
@@ -272,15 +276,19 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 BackgroundTables::say(judged: $counted, arm: 'UR4');
 check('[UR4] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
-// log (and a price context of it, which none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
-check('[UR4] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
-check('[UR4] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
+// which none of its writes makes.
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+check('[UR4] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
+check('[UR4] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-], [[], []]);
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], [], []]);
 
 echo "\nshipment unpublish rest: {$pass} passed, {$fail} failed\n";
 
