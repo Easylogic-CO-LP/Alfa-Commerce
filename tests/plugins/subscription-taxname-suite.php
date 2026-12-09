@@ -17,9 +17,11 @@
  * combined rules' name whole) can never abort an activation either.
  *
  * A real activation is driven twice: once at the width both columns always
- * held, so the fixture wiring and the teardown of the four plugin tables — none
- * of which the gate census covers — answer the same on any database, and once
- * at the catalogue width, which is what the widening is for.
+ * held, so the fixture wiring and the teardown of the four plugin tables answer
+ * the same on any database, and once at the catalogue width, which is what the
+ * widening is for. The orders stand in an order status of the run's own
+ * (OwnStatuses, in this process's copies), and the census counts every table of
+ * the site on a connection of its own (BackgroundTables).
  *
  * The subscriptions plugin is outside the shipped v1 scope; this suite skips
  * cleanly, on the record, where it is not installed.
@@ -45,7 +47,8 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Joomla\CMS\Factory;
@@ -225,49 +228,12 @@ $createdAddresses = [];
 $createdUsers = [];
 $torn = false;
 
-// The per-language item tables are written too (one name row per installed
-// content language), and none of them is in the gate's census either — so they
-// are discovered here, before the count, and the census covers every table the
-// suite touches rather than most of them.
-$censusTables = array_values(array_unique(array_merge(
-    ['plg_alfa_subscriptions', 'plg_alfa_subscriptions_orders', 'plg_alfa_subscriptions_attempts',
-        'plg_alfa_subscriptions_plans', 'alfa_orders', 'alfa_order_items', 'alfa_order_item_fields',
-        'alfa_order_activity_log', 'alfa_items', 'alfa_items_prices', 'alfa_items_categories',
-        'alfa_item_fields', 'alfa_item_field_values', 'alfa_item_option_values',
-        'alfa_item_combination_field_params', 'alfa_user_info', 'alfa_inventory_operations',
-        'alfa_notifications', 'alfa_documents', 'alfa_outbound_deliveries'],
-    array_values(array_filter(array_map(
-        static function (string $table) use ($db, $p): string {
-            if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
-                return '';
-            }
-
-            $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
-
-            if (!\in_array('id_item', $columns, true) || !\in_array('name', $columns, true)) {
-                return '';
-            }
-
-            return substr($table, \strlen($p));
-        },
-        $db->setQuery("SHOW TABLES LIKE '{$p}alfa_items\\_%'")->loadColumn() ?: [],
-    ))),
-)));
-
-$censusOf = static function () use ($db, $p, $censusTables): array {
-    $out = [];
-
-    foreach ($censusTables as $table) {
-        $out[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($p . $table))->loadResult();
-    }
-
-    return $out;
-};
+// Every table of the site, the plugin's and the per-language item tables among them, on a connection of the census's
+// own, which never counts this process's copies (BackgroundTables).
+$oracle = BackgroundTables::second();
+$censusOf = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $census = $censusOf();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 // ── teardown, registered before the first fixture row ───────────────────────
 // Activation COMMITS, and NONE of the four plugin tables is in the gate's
@@ -280,7 +246,6 @@ $teardown = static function () use (
     $p,
     $censusOf,
     $census,
-    $since,
     &$torn,
     &$createdOrders,
     &$createdItems,
@@ -339,7 +304,6 @@ $teardown = static function () use (
         }
 
         // The work the order's changes owed after their commit goes with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$orderList})")->execute());
 
@@ -383,10 +347,6 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute());
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: the last
-    // write, after every one above.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
-
     // The census will not do this for the plugin's own tables, so the suite
     // says it itself.
     if ($owned !== []) {
@@ -406,8 +366,10 @@ $teardown = static function () use (
             (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'users` WHERE id IN (' . implode(',', $users) . ')')->loadResult(), 0);
     }
 
-    check('and every table it wrote is back where it found it', $censusOf(), $census);
-    check('and no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+    $counted = BackgroundTables::judge(before: $census, after: $censusOf(), prefix: $p);
+    check('and every table of the site holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    BackgroundTables::say(judged: $counted, arm: 'teardown');
+    check('and no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -445,18 +407,11 @@ try {
     $db->insertObject('#__users', $account, 'id');
     $subscriber = (int) $account->id;
     $createdUsers[] = $subscriber;
-    $quiet = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
+    // The orders' status: a quiet one of the run's own, in this process's copies (OwnStatuses).
+    $quiet = OwnStatuses::make($db, 'subscription-taxname quiet');
     $category = (int) $db->setQuery("SELECT category_id FROM `{$p}alfa_items_categories` WHERE category_id > 0 ORDER BY category_id ASC", 0, 1)->loadResult();
 
-    check('3. the run has an account of its own to subscribe, and the shop a quiet status and a category', [$subscriber > 0, $quiet > 0, $category > 0], [true, true, true]);
+    check('3. the run has an account and a quiet status of its own to subscribe with, and the shop a category', [$subscriber > 0, $quiet > 0, $category > 0], [true, true, true]);
 
     if ($subscriber <= 0 || $quiet <= 0 || $category <= 0) {
         throw new \RuntimeException('the fixture preconditions are not met on this database');

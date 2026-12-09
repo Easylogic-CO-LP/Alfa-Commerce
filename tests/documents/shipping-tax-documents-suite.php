@@ -61,7 +61,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
@@ -172,15 +171,13 @@ $itemNameTables = array_values(array_filter($existing, static function (string $
 // (harness BackgroundTables).
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
 $openingCensus = $census();
-// When the run began: the delayed runs of the shop's checks its writes owe are withdrawn from then (DelayedRuns).
-$since = DelayedRuns::since(db: $oracle);
 $userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 $seriesCodes = ['STDI' . strtoupper($run), 'STDC' . strtoupper($run)];
 
 // Teardown, registered before the first fixture.
 $state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => [], 'series' => [], 'documents' => []];
 
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMark, $seriesCodes, $since): void {
+$sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMark, $seriesCodes): void {
     try {
         while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
             $db->transactionRollback();
@@ -233,7 +230,6 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
             $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$list})")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'document' AND subject_id IN ({$list})")->execute();
             $db->setQuery(
                 "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
                 . implode(',', array_map(static fn (int $id): string => $db->quote('documents.stockfailed.' . $id), $documents)) . ')',
@@ -252,7 +248,6 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}")->execute();
             $db->setQuery(
                 "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('order:' . $orderId)
                 . ' OR dedup_key = ' . $db->quote('orders.activitylog.' . $orderId)
@@ -306,15 +301,12 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
         )->execute();
     });
 
-    // The delayed runs of the shop's checks the run's writes owed and that have not started.
-    $group(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
-
     $state['torn'] = !$failed;
 };
 
 $verified = false;
 
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus, $since): void {
+$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
     if ($verified) {
         return;
     }
@@ -348,9 +340,8 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
     );
     $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
     $ownRows = [
-        // Its orders' tasks, and the delayed runs of the shop's checks its writes owed (DelayedRuns).
-        'alfa_tasks' => ($orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult())
-            + \count(DelayedRuns::left(db: $oracle, since: $since)),
+        // Its orders' tasks: the queue is this process's copy (ProcessSeam), so none may be in the shop's.
+        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
         'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
             "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
         )->loadResult(),

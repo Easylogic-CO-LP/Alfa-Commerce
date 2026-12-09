@@ -5,15 +5,19 @@
  * application as the suites of the release do (CLI session, com_alfa's language, the extension namespaces, the
  * document, a Super User as the identity) and gives the suite its fixtures, its checks and its teardown.
  *
- * Every row a suite makes hangs off disposable orders and methods it creates; all are removed by their ids on every exit
- * path (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, stock obligations and
- * commands, one-time keys), and the census of the tables the suites touch must read the same before and after; of the
- * queue, the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left, nor a
- * delayed run of the shop's checks its writes owed (DelayedRuns), which the teardown withdraws. No shop customer is
- * used: the orders are placed for an account the kit makes and removes. No shop product is used: the orders are
- * placed, with deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that
- * tracks no stock unless the suite asks the kit for stock of its own; finish() removes it last, with its whole stock
- * ledger and location, and every inventory table must then read as it did before the product was made.
+ * Every row a suite makes hangs off disposable orders it creates; all are removed by their ids on every exit path
+ * (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, stock obligations and
+ * commands, one-time keys), and once they are, with the kit's product, every table of the site must hold the rows it
+ * held before the run's first row (harness/BackgroundTables.php, on a connection of the census's own); of the queue,
+ * the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left in the shop's
+ * (the run's jobs are this process's copy of the queue, harness/ProcessSeam.php). No shop customer is used: the
+ * orders are placed for an account the kit makes and removes. No shop product is used: the orders are placed, with
+ * deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that tracks no stock unless the suite asks
+ * the kit for stock of its own; finish() removes it last, with its whole stock ledger and location, and every inventory
+ * table must then read as it did before the product was made. The orders stand in a quiet status of the run's own and
+ * are paid with Standard methods of its own (harness/OwnStatuses.php, harness/OwnMethods.php), in this process's copies
+ * of their tables, which the REST requests adopt (ApiCallWorker); the kit's shipping method ($carrier) is there too. No
+ * shop status or method is read or written.
  *
  * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
  * User whose API token is on (or none yet: the call makes one for the run and removes it).
@@ -45,10 +49,11 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
@@ -116,10 +121,17 @@ final class DisputeKit
     /** The account the kit made, by its id: what the teardown removes, whatever a suite sets $member to. */
     private int $memberMade = 0;
 
+    /** The quiet status of the run's own the kit's orders stand in. */
     public int $status = 0;
 
-    /** @var array{orders: list<int>, methods: list<int>, once: list<array{0: int, 1: string}>} */
-    public array $owned = ['orders' => [], 'methods' => [], 'once' => []];
+    /** The run's own standard shipping method, open to everybody: the parcels a suite books name it. */
+    public int $carrier = 0;
+
+    /** @var array{orders: list<int>, once: list<array{0: int, 1: string}>} */
+    public array $owned = ['orders' => [], 'once' => []];
+
+    /** The census's own connection: the real tables, never this process's copies. */
+    private \Joomla\Database\DatabaseInterface $oracle;
 
     /** @var array<string, int> */
     private array $before = [];
@@ -134,14 +146,6 @@ final class DisputeKit
     private array $gone = ['disputes' => [], 'payments' => []];
 
     private bool $torn = false;
-
-    /** When the run began, by the database's clock: the delayed runs its writes owe are withdrawn from then. */
-    private string $since = '';
-
-    private const TABLES = [
-        'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_disputes', 'alfa_order_activity_log',
-        'alfa_notifications', 'alfa_tasks', 'alfa_payments', 'alfa_user_info', 'action_logs',
-    ];
 
     /**
      * @param string $name The suite's name, printed above its checks and on its closing line.
@@ -158,6 +162,11 @@ final class DisputeKit
         $this->super = new User($superId);
         $app->loadIdentity($this->super);
         $this->currency = Currency::getDefault();
+        // The census of every table, before the first row of the run: the kit's product below is made after it and
+        // removed before the closing count (finish()), so neither count holds it. The run's Super User is left out by
+        // the census itself (OwnShop); the status and the methods live in this process's copies, which it never reads.
+        $this->oracle = BackgroundTables::second();
+        $this->before = $this->census();
         $shopItem = (int) $this->db->setQuery(
             "SELECT i.id FROM `{$this->p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$this->p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
             0,
@@ -172,15 +181,15 @@ final class DisputeKit
             }
         }
 
-        $this->status = (int) $this->db->setQuery(
-            "SELECT id FROM `{$this->p}alfa_orders_statuses` WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-               AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = '' AND grants_downloads = 0 AND requires_paid = 0 ORDER BY id",
-            0,
-            1,
-        )->loadResult();
-        $this->before = $this->census();
+        // The run's own status and methods, in this process's copies, outside a transaction and before the first order;
+        // the payment method engage() makes is not used: each order is paid with a method of its own (method()).
+        $this->status = OwnStatuses::make($this->db, $name . ' quiet');
+        [, $this->carrier] = OwnMethods::engage(
+            $this->db,
+            payment: ['type' => 'standard', 'name' => $name . ' payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+            shipment: ['type' => 'standard', 'name' => $name . ' carrier', 'params' => []],
+        );
         $this->lastIds = $this->lastIds();
-        $this->since = DelayedRuns::since(db: $this->db);
         $this->attentionBefore = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
         register_shutdown_function(fn () => $this->teardown());
 
@@ -232,15 +241,10 @@ final class DisputeKit
         // The kit's product last, after the orders that named it: its rows, its stock ledger and its location by their
         // ids; then every inventory table, by its checksum, as it was before the product was made.
         $this->check('[census] the kit\'s own product is gone, and every inventory table reads as it did before the run', [OwnProduct::cleanup(db: $this->db), OwnProduct::asFound()], [[], []]);
-        $after = $this->census();
-        $judged = static fn (array $counts): array => array_filter($counts, static fn (string $table): bool => !BackgroundTables::owns(table: $table, prefix: ''), ARRAY_FILTER_USE_KEY);
-        $busy = BackgroundTables::movedLine(before: $this->before, after: $after, prefix: '');
-
-        if ($busy !== '') {
-            echo '  note [census] ', $busy, "\n";
-        }
-
-        $this->check('[census] every table holds what it held before the run', $judged($after), $judged($this->before));
+        $counted = BackgroundTables::judge(before: $this->before, after: $this->census(), prefix: $this->p);
+        $this->check('[census] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+        BackgroundTables::say(judged: $counted, arm: 'census');
+        $this->check('[census] no shop row changed: the run\'s status and methods were this process\'s copies alone', ProcessSeam::untouched(), []);
         $this->check('[census] the run\'s customer is gone, with its credit rows, its addresses and its group', $this->memberMade <= 0 ? [] : array_filter([
             'alfa_customer_credit_transactions' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_customer_credit_transactions` WHERE id_user = " . $this->memberMade),
             'alfa_customer_credit_accounts' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_customer_credit_accounts` WHERE id_user = " . $this->memberMade),
@@ -250,13 +254,11 @@ final class DisputeKit
         ]), []);
         $left = $this->leftOfRun();
         $this->check('[census] nothing of the run is left in the queue, the bells or the action log', $left, []);
-        // A payment, parcel or dispute row committed by the run owes the reconciliation check a delayed, shop-wide run.
-        $this->check('[census] no delayed run of the shop\'s checks owed by the run is left in the queue', $this->since === '' ? [] : DelayedRuns::left(db: $this->db, since: $this->since), []);
 
         if ($left !== []) {
             // What the run left: rows of the two queues written after the run began, read only, so the cause is named.
             foreach (['alfa_tasks' => 'id, type, handler, subject_type, subject_id, scope_key, state', 'alfa_notifications' => 'id, dedup_key, url'] as $table => $columns) {
-                foreach ($this->db->setQuery("SELECT {$columns} FROM `{$this->p}{$table}` WHERE id > " . (int) ($this->lastIds[$table] ?? 0) . ' ORDER BY id')->loadAssocList() ?: [] as $row) {
+                foreach ($this->oracle->setQuery("SELECT {$columns} FROM `{$this->p}{$table}` WHERE id > " . (int) ($this->lastIds[$table] ?? 0) . ' ORDER BY id')->loadAssocList() ?: [] as $row) {
                     echo '    written in ', $table, ' since the run began: ', json_encode($row, JSON_UNESCAPED_SLASHES), "\n";
                 }
             }
@@ -307,7 +309,8 @@ final class DisputeKit
         }
 
         return array_filter([
-            'alfa_tasks' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE {$tasks}")->loadResult(),
+            // The queue on the census's connection: the run's jobs are this process's copy, so none may be in the shop's.
+            'alfa_tasks' => (int) $this->oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE {$tasks}")->loadResult(),
             'alfa_notifications' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ") OR {$notices}")->loadResult(),
             'action_logs' => (int) $db->setQuery(
                 "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'",
@@ -315,19 +318,10 @@ final class DisputeKit
         ]);
     }
 
-    /** A disposable, unpublished standard method, its name in every language table. */
+    /** An unpublished standard method of the run's own (OwnMethods::payment(), in this process's copies), named in every language table. */
     public function method(array $params = []): int
     {
-        $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => json_encode($params), 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
-        $this->db->insertObject('#__alfa_payments', $method, 'id');
-        $this->owned['methods'][] = FixtureIds::id('alfa_payments', (int) $method->id);
-
-        foreach ($this->languageTables() as $table) {
-            $name = (object) ['id_payment' => (int) $method->id, 'name' => 'Dispute suite ' . $this->run, 'description' => ''];
-            $this->db->insertObject('#__' . $table, $name);
-        }
-
-        return (int) $method->id;
+        return OwnMethods::payment(['type' => 'standard', 'name' => 'Dispute suite ' . $this->run, 'params' => $params, 'state' => 0]);
     }
 
     /** A disposable order in the shop currency, its payment method given, placed without touching stock. */
@@ -481,31 +475,19 @@ final class DisputeKit
         }
     }
 
-    /** @return array<string, int> The highest id of the two queues before the run. */
+    /** @return array<string, int> The highest id of the shop's two queues before the run, read on the census's connection. */
     private function lastIds(): array
     {
         return [
-            'alfa_tasks' => (int) $this->db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_tasks`")->loadResult(),
-            'alfa_notifications' => (int) $this->db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_notifications`")->loadResult(),
+            'alfa_tasks' => (int) $this->oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_tasks`")->loadResult(),
+            'alfa_notifications' => (int) $this->oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$this->p}alfa_notifications`")->loadResult(),
         ];
     }
 
-        /** @return array<string, int> */
+    /** @return array<string, int> Every table of the site by its rows, read on the census's own connection. */
     private function census(): array
     {
-        $counts = [];
-
-        foreach (self::TABLES as $table) {
-            $counts[$table] = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}{$table}`")->loadResult();
-        }
-
-        return $counts;
-    }
-
-    /** @return list<string> */
-    private function languageTables(): array
-    {
-        return array_values(array_filter(['alfa_payments_en_gb', 'alfa_payments_el_gr'], fn (string $table): bool => (string) $this->db->setQuery("SHOW TABLES LIKE '{$this->p}{$table}'")->loadResult() !== ''));
+        return BackgroundTables::census(db: $this->oracle, prefix: $this->p);
     }
 
     public function teardown(): void
@@ -570,17 +552,9 @@ final class DisputeKit
                 $exec("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
             }
 
-            $exec("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
-
             // The task engine's attention notice the run's failed e-mail raised: it was not up before the run.
             if (!$this->attentionBefore) {
                 $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'");
-            }
-
-            // The deadline reminders of the run's disputes: jobs scoped by the dispute, not about the order.
-            foreach ($disputes as $id) {
-                $exec("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND handler = " . $db->quote(\Alfa\Component\Alfa\Administrator\Service\Task\Job\DisputeRemindJob::NAME)
-                    . ' AND scope_key LIKE ' . $db->quote(\Alfa\Component\Alfa\Administrator\Service\Task\Job\DisputeRemindJob::NAME . ':' . $id . ':%'));
             }
 
             if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
@@ -601,14 +575,6 @@ final class DisputeKit
             }
         }
 
-        foreach ($this->owned['methods'] as $id) {
-            foreach ($this->languageTables() as $table) {
-                $exec("DELETE FROM `{$p}{$table}` WHERE id_payment = " . (int) $id);
-            }
-
-            $exec("DELETE FROM `{$p}alfa_payments` WHERE id = " . (int) $id);
-        }
-
         foreach ($this->owned['once'] as [$userId, $hash]) {
             $exec("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $userId . ' AND key_hash = ' . $db->quote($hash));
         }
@@ -621,11 +587,6 @@ final class DisputeKit
 
             $exec("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . $this->memberMade);
             $exec("DELETE FROM `{$p}users` WHERE id = " . $this->memberMade);
-        }
-
-        // The delayed runs of the shop's checks the run's writes owed and that have not started.
-        if ($this->since !== '') {
-            DelayedRuns::withdraw(db: $db, since: $this->since);
         }
     }
 }

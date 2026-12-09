@@ -24,18 +24,20 @@
  *   [E8] ★ a process that sends no mail (Send Mail: No, or a suite's own switch) hands nothing to the background: the
  *        placement's e-mail runs in its request as before and records that nothing was sent, so no other process, whose
  *        mail may be on, sends it in its place;
- *   [T1] every table touched holds exactly the rows it held; of the queue, the bells and the action log, which the
- *        shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
+ *   [T1] every table of the site holds exactly the rows it held, counted on a connection of its own; of the queue,
+ *        the bells and the action log, which the shop writes meanwhile (harness BackgroundTables), none of the run's
+ *        own rows is left; no shop row changed.
  *
  * Fixtures: two disposable guest orders of this run's own, with no lines, whose customer address is
  * test@easylogic.gr, written as the placement writes them: in a transaction, the download access and the e-mail owed
  * with each, the commit's work held until the release. The first is released with this process's mail on (nothing is
- * sent by the release itself: its e-mail is left to the background), the second with it off. The e-mails are owed for a
- * status that e-mails no staff when the shop has one, so a recipient other than test@easylogic.gr is never written to:
- * the first e-mail is due for any runner from its release until this run reserves it a moment later. Every row written
- * about the orders is removed before the census: their history, their singles, the staff notice their failed singles
- * raised when none stood before. A pending placement e-mail single of an order that no longer exists (what a run that
- * ended before its teardown leaves) is removed before the opening census and named. No shop stock is touched.
+ * sent by the release itself: its e-mail is left to the background), the second with it off. The orders start in an
+ * initial status of the run's own and their e-mails are owed for another status of the run's own, which tells the
+ * customer with the shipped texts and names no staff, so a recipient other than test@easylogic.gr is never written to;
+ * the shop's statuses are unpublished and hold no role beside them (harness OwnStatuses, in this process's copies). Every row written
+ * about the orders is removed before the census: their history, the staff notice their failed singles raised when
+ * none stood before. Their singles are this process's copy of the queue (harness ProcessSeam): the shop's runner, a
+ * cron or a visitor never takes them, and they go with the connection. No shop stock is touched.
  * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
  * e-mail really sent, to test@easylogic.gr alone.
  *
@@ -61,8 +63,6 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
@@ -83,11 +83,11 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -156,33 +156,9 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 echo "Placement e-mails: the background's\n", str_repeat('=', 70), "\n\n";
 echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
-$tables = [
-    'alfa_orders', 'alfa_order_activity_log', 'alfa_tasks', 'alfa_notifications', 'alfa_user_info',
-    'alfa_inventory_operations', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'action_logs',
-];
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
-
-// A placement e-mail single still pending for an order that no longer exists is what an earlier run of this suite left
-// when it ended before its teardown: removed before the census, and named. A single of an order the shop has is never
-// touched.
-$stale = array_map('intval', $db->setQuery(
-    "SELECT t.id FROM `{$p}alfa_tasks` t LEFT JOIN `{$p}alfa_orders` o ON o.id = t.subject_id"
-    . " WHERE t.subject_type = 'order' AND t.handler = " . $db->quote(OrderPlacementEmail::NAME) . " AND t.state = 'pending' AND o.id IS NULL",
-)->loadColumn() ?: []);
-
-if ($stale !== []) {
-    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', $stale) . ')')->execute();
-    echo '  removed ', \count($stale), ' stale placement e-mail single(s) of orders that no longer exist: #', implode(', #', $stale), "\n\n";
-}
+// The census: every table of the site, on a connection of its own, which never counts this process's copies.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $attentionBefore = (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY),
@@ -190,49 +166,18 @@ $attentionBefore = (int) $db->setQuery(
 
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's checks a delayed run that no id of the run
-// names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 $operatorId = OwnShop::superUser($db, 'placement-email');
 
-// The status the e-mail is owed for: one that tells the customer and names no staff recipient, else one that names no
-// staff recipient, else the initial status (said out loud: its staff may be written to while the e-mail is due for any
-// runner). A recipient that can no longer log in to the administrator is not written to, but the e-mail names it on the
-// order's history, so a status naming one is not taken while another names none.
-$noStaff = ['send' => [], 'skip' => []];
-$statuses = $db->setQuery(
-    "SELECT id, notify_customer FROM `{$p}alfa_orders_statuses` WHERE state = 1 ORDER BY ordering, id",
-)->loadObjectList() ?: [];
-$chosen = null;
+// The statuses, the run's own and the only published ones (OwnStatuses::alone): the initial status the orders start in,
+// and the status their e-mail is owed for, which tells the customer with the shipped texts and names no staff.
+OwnStatuses::alone($db);
+$initial = OwnStatuses::make($db, 'placement-email initial', ['is_initial' => 1]);
+$statusId = OwnStatuses::make($db, 'placement-email placed', ['notify_customer' => 1], [
+    'email_positions_customer' => (string) json_encode(EmailService::defaultsForLanguage(layoutId: 'emails.order.default', langTag: 'en-GB')),
+]);
 
-foreach ([true, false] as $wantsCustomer) {
-    foreach ($statuses as $status) {
-        if (EmailService::adminRecipients(statusId: (int) $status->id) === $noStaff && (!$wantsCustomer || (int) $status->notify_customer === 1)) {
-            $chosen ??= $status;
-        }
-    }
-}
-
-$initial = (int) OrderStatusHelper::getInitialId();
-$statusId = (int) ($chosen->id ?? $initial);
-
-if ($statusId <= 0 || $initial <= 0 || $operatorId <= 0) {
-    echo "  the shop has no published status, no initial status or no Super User; nothing run\n";
-    exit(1);
-}
-
-// Who the status's e-mail is for: the customer when the status tells the customer, and the staff it is sent to.
-$tellsCustomer = (int) $db->setQuery("SELECT notify_customer FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->loadResult() === 1;
-$staff = EmailService::adminRecipients(statusId: $statusId)['send'];
-$defaultTag = strtolower(str_replace('-', '_', (string) MultilingualHelper::getDefaultLanguageCode()));
-$hasTexts = (bool) $db->setQuery(
-    "SELECT 1 FROM `{$p}alfa_orders_statuses_{$defaultTag}` WHERE id_orderstatus = {$statusId}"
-    . " AND email_positions_customer IS NOT NULL AND email_positions_customer NOT IN ('', '[]', '{}')",
-)->loadResult();
-
-echo '  the e-mail is owed for status #', $statusId, $chosen === null ? ' (every status e-mails staff: they may be written to)' : '',
-    $tellsCustomer ? ' (it tells the customer' . ($hasTexts ? ', with its texts)' : ', with no texts in the default language)') : ' (it does not tell the customer by itself)', "\n\n";
+echo '  the e-mail is owed for status #', $statusId, ' (it tells the customer, with its texts, and no staff)', "\n\n";
 
 $task = static function (int $orderId, string $handler) use ($db, $p): ?array {
     $row = $db->setQuery(
@@ -391,29 +336,21 @@ try {
     $check('[E5] and ran it as the runner, never as the request', [(string) $email['last_trigger'], $byRequest], ['runner', []]);
     $check('[E5] it is no longer waiting', $email['state'] !== 'pending', true);
 
-    if ($tellsCustomer && $sendsMail && $hasTexts) {
+    if ($sendsMail) {
         $check('[E5] the customer was sent to', $customer[0]['outcome'] ?? null, 'done');
         $sent = $rowsOf($orderId, 'order.email_sent')[0] ?? null;
         $context = $sent ? (json_decode((string) $sent->context, true) ?: []) : [];
         $check('[E5] the order\'s history notes the e-mail and its recipient', $context['sent'][0]['unit'] ?? null, $customerUnit);
-    } elseif ($tellsCustomer && $sendsMail) {
-        $check('[E5] a status without customer texts says so for the customer', str_contains((string) ($customer[0]['error'] ?? ''), 'has no customer e-mail texts'), true);
-    } elseif ($tellsCustomer) {
+    } else {
         $check('[E5] would send: the customer\'s attempt failed for mail off, with the reason',
             str_starts_with((string) ($customer[0]['error'] ?? ''), 'Sending mail is switched off'), true);
         $check('[E5] the failure is on the order\'s history', \count($rowsOf($orderId, 'order.email_failed')) >= 1, true);
-    } else {
-        $check('[E5] a status that does not tell the customer writes nothing to the customer', $customer, []);
     }
 
-    foreach ($staff as $address) {
-        $staffUnit = array_values(array_filter($email['history'], static fn (array $entry): bool => ($entry['unit'] ?? '') === 'admin:' . $address));
-        $check('[E5] each staff recipient is attempted once, by the runner', [\count($staffUnit), $staffUnit[0]['trigger'] ?? null], [1, 'runner']);
-    }
-
-    if (!$tellsCustomer && $staff === []) {
-        $check('[E5] a status that tells nobody sends nothing, and the single ends done', $email['state'], 'done');
-    }
+    $check('[E5] no staff recipient is attempted: the status names none', array_values(array_filter(
+        $email['history'],
+        static fn (array $entry): bool => str_starts_with((string) ($entry['unit'] ?? ''), 'admin:'),
+    )), []);
 
     // E6: never twice
     $history = $email['history'];
@@ -452,12 +389,10 @@ try {
     $check('[E8] with mail off nothing is left to the background', (int) ($quietEmail['background'] ?? -1), 0);
     $check('[E8] the e-mail ran in its request as before', [(string) ($quietEmail['last_trigger'] ?? ''), ($quietEmail['state'] ?? 'pending') !== 'pending'], ['request', true]);
 
-    if ($tellsCustomer || $staff !== []) {
-        $check('[E8] and each recipient records that mail is off', array_values(array_unique(array_map(
-            static fn (array $entry): bool => str_starts_with((string) ($entry['error'] ?? ''), 'Sending mail is switched off'),
-            $quietAttempts,
-        ))), [true]);
-    }
+    $check('[E8] and each recipient records that mail is off', array_values(array_unique(array_map(
+        static fn (array $entry): bool => str_starts_with((string) ($entry['error'] ?? ''), 'Sending mail is switched off'),
+        $quietAttempts,
+    ))), [true]);
 } finally {
     if ($held) {
         $mailOn(false);
@@ -470,7 +405,6 @@ try {
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE `{$column}` = {$orderId}")->execute();
         }
 
-        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
@@ -482,18 +416,10 @@ try {
         $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 }
 
-$closing = $census();
+$counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
 $residue = [];
-
-foreach ($opening as $table => $count) {
-    if ($closing[$table] !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $residue[] = $table . ': ' . $count . ' -> ' . $closing[$table];
-    }
-}
 
 // The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
 $runOrders = array_values(array_filter(array_map('intval', $orders)));
@@ -501,7 +427,7 @@ $runOrders = array_values(array_filter(array_map('intval', $orders)));
 if ($runOrders !== []) {
     $list = implode(',', $runOrders);
     $left = [
-        'tasks about the run\'s orders' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
+        'tasks about the run\'s orders in the shop\'s queue' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
         'notifications about the run\'s orders' => OrderNotifications::left($db, $runOrders),
         'the attention notice the run raised' => $attentionBefore === 0
             ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->loadResult()
@@ -516,14 +442,10 @@ if ($runOrders !== []) {
     }
 }
 
-$busy = BackgroundTables::movedLine(before: $opening, after: $closing, prefix: $p);
-
-if ($busy !== '') {
-    echo '  note [T1] ', $busy, "\n";
-}
-
-$check('[T1] every table touched holds exactly the rows it held', $residue, []);
-$check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table holds exactly the rows it held, no table of this run is left, and none of the run\'s own rows is left in the tables the shop writes meanwhile' . $counted['which'],
+    [$counted['moved'], $counted['left'], $residue], [[], [], []]);
+$check('[T1] no shop row changed: the run\'s statuses, and the shop\'s unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);

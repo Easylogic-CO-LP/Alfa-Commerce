@@ -50,10 +50,12 @@
  *   what it wrote are two facts.
  *
  * NOTHING HERE TOUCHES THE SHOP. The product, its two variants, their stock,
- * the orders, the series and the documents are all this suite's own; the item
- * is unpublished and in no category, so nothing lists it and nothing can buy
- * it. Every row is removed on every exit path — including a fatal, through
- * register_shutdown_function — and the closing census proves it.
+ * the orders, their order status (OwnStatuses, in this process's copies), the
+ * series and the documents are all this suite's own; the item is unpublished
+ * and in no category, so nothing lists it and nothing can buy it. Every row is
+ * removed on every exit path, including a fatal, through
+ * register_shutdown_function, and the closing census of every table of the site
+ * (BackgroundTables, on a connection of its own) proves it.
  *
  * Run from the site root as the site user.
  *
@@ -97,7 +99,8 @@ use Joomla\Session\SessionInterface;
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
@@ -166,32 +169,11 @@ $run  = bin2hex(random_bytes(4));
 $mark = 'ALFA-DI-' . strtoupper($run);
 
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table this suite can write, including the ones the gate's own census
-// cannot see (the document tables, the inventory ledger and the effect outbox),
-// so "cleanup proven" is proven here rather than assumed.
-$touched = [
-    'alfa_documents', 'alfa_document_items', 'alfa_document_taxes', 'alfa_document_series',
-    'alfa_orders', 'alfa_order_items', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_items', 'alfa_item_combinations',
-    'alfa_inventory_stock', 'alfa_inventory_movements', 'alfa_inventory_reservations',
-    'alfa_inventory_operations', 'alfa_inventory_effect_outbox', 'alfa_notifications',
-];
-
-$census = static function () use ($db, $p, $touched): array {
-    $counts = [];
-
-    foreach ($touched as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
+// Every table of the site, on the other connection, which never counts this
+// process's copies, so "cleanup proven" is proven here rather than assumed.
+$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $p);
 
 $before = $census();
-
-// When the run began: an issued document owes the shop's reconciliation check a delayed run that no id of the run
-// names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 // ── teardown, registered BEFORE the first fixture row ───────────────────────
 // Issuance, the outbox drain and every kernel command COMMIT, so there is no
@@ -205,7 +187,7 @@ $created = [
 $seriesCodes = ['DN' . strtoupper($run), 'IV' . strtoupper($run), 'CN' . strtoupper($run)];
 $torn = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn, $since): void {
+$teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn): void {
     if ($torn) {
         return;
     }
@@ -337,7 +319,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn,
                 . $db->quote(InventoryEffectOutbox::ORDER_NOTICE_PREFIX . $orderId),
             )->execute();
             // The work the order's changes owed after their commit goes with the order.
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }
@@ -378,10 +359,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn,
             $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id IN (" . $ids($created['items']) . ')')->execute();
         }
     });
-
-    // Last, after every write above: the delayed runs of the shop's checks the
-    // run's writes owed and that have not started.
-    $sweep(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a sweep that ran to the end may stop the shutdown re-entry from
     // trying again; every DELETE above is idempotent, so a repeat costs nothing.
@@ -783,25 +760,13 @@ try {
         [$received, $shelf($comboA), $shelf($comboB)],
         [[$comboA => true, $comboB => true], 20.0, 20.0]);
 
-    // A status that notifies nobody, issues nothing of its own and grants
-    // nothing — and one that DEDUCTS (stock_operation = 0), which is the branch
-    // [C] characterises. Pinned rather than assumed: on a reservation status
-    // syncOrderLines takes an entirely different arm.
-    $quiet = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0 AND stock_operation = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
+    // A status of the run's own that notifies nobody, issues nothing of its own
+    // and grants nothing, and one that DEDUCTS (stock_operation = 0), which is
+    // the branch [C] characterises. Pinned rather than assumed: on a reservation
+    // status syncOrderLines takes an entirely different arm.
+    $quiet = OwnStatuses::make($db, 'document-identity quiet', ['stock_operation' => 0]);
 
     $check('fixture: a quiet, stock-deducting order status exists to place into', $quiet > 0, true);
-
-    if ($quiet <= 0) {
-        throw new RuntimeException('no quiet deducting order status exists: this suite cannot build its fixture.');
-    }
 
     // Three series of this suite's own, never default: is_default = 1 would
     // demote the merchant's own default series for the same type. The credit
@@ -1378,24 +1343,11 @@ try {
 } finally {
     $teardown();
 
-    $after = $census();
-    $destroyed = [];
-    $leftBehind = [];
-
-    foreach ($after as $table => $count) {
-        $delta = $count - $before[$table];
-
-        if ($delta < 0) {
-            $destroyed[$table] = $delta;
-        } elseif ($delta > 0) {
-            $leftBehind[$table] = $delta;
-        }
-    }
-
-    $check('[T-destroyed] the suite destroyed nothing that was there before it', $destroyed, []);
-    $check('[T-clean] the suite left nothing of its own behind', $leftBehind, []);
-    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
-    $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+    $check('[T-clean] the suite destroyed nothing that was there before it and left nothing of its own behind: every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    BackgroundTables::say(judged: $counted, arm: 'T-clean');
+    $check('[T-clean] no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
+    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $created['orders']), []);
 }
 
 echo "\ndocument identity: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
