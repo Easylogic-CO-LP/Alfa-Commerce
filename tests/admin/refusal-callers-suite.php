@@ -108,7 +108,10 @@ const CALLERS = [
     ['Pagesection::trial', 'media/js/admin/section-trial.js', "fetch(opener.getAttribute('data-address')", 1,
         ['.then(Alfa.refusal.read)', 'failed(reply.message);'], ['answer.replaceChildren(said);']],
     ['Pagesection::variables', 'media/js/admin/section-variables.js', "fetch(panel.getAttribute('data-refresh')", 1,
-        ['failed(answer && answer.message);', 'Alfa.refusal.clear(panel);'], ["Alfa.refusal.show(panel, message || Joomla.Text._('COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED'));"]],
+        ["failed(panel, answer && answer.message, 'COM_ALFA_PAGESECTION_VARIABLES_REFRESH_FAILED');", 'Alfa.refusal.clear(panel);'], ['Alfa.refusal.show(panel, message || Joomla.Text._(key));']],
+    // The product form's refresh of the Variables panel under each of its own sections: said in every row's panel.
+    ['Item::sectionVariables', 'media/js/admin/section-variables.js', "fetch(all[0].getAttribute('data-refresh')", 1,
+        ["current.forEach((panel) => failed(panel, answer && answer.message, 'COM_ALFA_ITEM_SECTION_VARIABLES_REFRESH_FAILED'));", 'Alfa.refusal.clear(panel);'], ['Alfa.refusal.show(panel, message || Joomla.Text._(key));']],
     ['Seo::getPreview', 'media/js/admin/seo.js', 'const response = await fetch(url, {', 1,
         ['await Alfa.refusal.read(response);', 'Alfa.refusal.show(said, responseData.message);'], ["const said = this.container.querySelector('[data-seo-preview-search]') || this.container;"]],
     ['Setup::state', 'media/js/admin/setup-dashboard.js', 'fetch(opts.stateUrl', 1,

@@ -492,9 +492,10 @@
          with a body needs a title in the shop's default language, and a row may replace only a page section that
          exists and that no other row replaces (SectionRowsRule). -->
     <fieldset name="sections" label="COM_ALFA_TAB_ITEM_SECTIONS" addruleprefix="Alfa\Component\Alfa\Administrator\Rule">
+        <!-- Joomla's repeatable subform; ItemsectionsField hands each row's Variables panel the product's categories. -->
         <field
                 name="sections"
-                type="subform"
+                type="itemsections"
                 multiple="true"
                 validate="SectionRows"
                 layout="joomla.form.field.subform.repeatable"
@@ -570,6 +571,16 @@
                         showon="page_section_id:0[OR]hidden:0"
                         label="COM_ALFA_SECTION_BODY_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_BODY"
+                />
+                <!-- Under the editor, closed: the page section screen's Variables panel, the fields of the product's
+                     categories, a click putting a variable in this row's editor (SectionvariablesField). -->
+                <field
+                        name="variables"
+                        type="sectionvariables"
+                        scope="product"
+                        editor_field="body"
+                        filter="unset"
+                        showon="page_section_id:0[OR]hidden:0"
                 />
             </form>
         </field>

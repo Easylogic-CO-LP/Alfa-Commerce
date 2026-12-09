@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
+use Alfa\Component\Alfa\Administrator\Field\SectionvariablesField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
@@ -966,6 +967,37 @@ class ItemController extends FormController
     public function saveCombination(): void
     {
         $this->persistCombination(closeAfter: 1);
+    }
+
+    /**
+     * The fields of the Variables panel under each of the product's own sections, drawn again for the product's
+     * categories as its form holds them now (its main category, jform[id_category_default], and its other ones,
+     * jform[categories][]), while it is edited and before anything is saved: the fields of those categories and of the
+     * categories above them, and those of every category (SectionvariablesField::productFieldsData()). Answers JSON
+     * {fields}, the markup of the layout pagesection.variables_fields.
+     *
+     * @since  2.3.0
+     */
+    public function sectionVariables(): void
+    {
+        $this->requireToken('post', postOnly: true);
+        $this->requirePermission(AlfaHelper::can(section: 'items', action: 'edit') || AlfaHelper::can(section: 'items', action: 'create'));
+
+        $this->app->setHeader('Content-Type', 'application/json', true);
+
+        $form = (array) $this->input->post->get('jform', [], 'array');
+        $categories = array_map('intval', array_merge([$form['id_category_default'] ?? 0], (array) ($form['categories'] ?? [])));
+
+        try {
+            echo new JsonResponse([
+                'fields' => LayoutHelper::render('pagesection.variables_fields', SectionvariablesField::productFieldsData(categories: $categories), null, ['component' => 'com_alfa', 'client' => 1]),
+            ]);
+        } catch (Throwable $e) {
+            Log::add('Product: the fields of the sections\' Variables could not be drawn again: ' . $e::class . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa');
+            echo new JsonResponse(null, Text::_('COM_ALFA_ITEM_SECTION_VARIABLES_REFRESH_FAILED'), true);
+        }
+
+        $this->app->close();
     }
 
     /**

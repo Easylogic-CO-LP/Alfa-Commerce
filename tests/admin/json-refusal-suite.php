@@ -49,7 +49,7 @@ const JSON_ENDPOINTS = [
     'Discount::reach', 'Discount::variantCell',
     'Item::addInfoValues', 'Item::addOptions', 'Item::bulkStock', 'Item::combinationDeleteCheck', 'Item::executeFieldAction',
     'Item::fieldsPopup', 'Item::generateCombinations', 'Item::inlineLoad', 'Item::inlineSave', 'Item::pricePreview',
-    'Item::relatedVariant', 'Item::saveVisibility',
+    'Item::relatedVariant', 'Item::saveVisibility', 'Item::sectionVariables',
     'Itemdownloads::delete', 'Itemdownloads::replace', 'Itemdownloads::upload',
     'Manufacturer::inlineLoad', 'Manufacturer::inlineSave',
     'Media::getSource',
