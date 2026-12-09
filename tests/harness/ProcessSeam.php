@@ -364,9 +364,11 @@ final class ProcessSeam
      *
      * Does nothing when the parent engaged no seam. A process may adopt before its application runs (a REST
      * request's, ApiCallWorker), when the extensions' classes are not yet known to the autoloader: they are made known
-     * here as the application makes them known when it runs, for the copy of the runner's slots names its gates
-     * (build 78: every REST request of a suite holding the seam stopped here, before its application, and answered
-     * nothing).
+     * here as the application makes them known when it is built (ExtensionNamespaceMapper), for the copy of the
+     * runner's slots names its gates. They are made known without asking the autoloader first: Composer's loader
+     * remembers a class it could not find and never looks for it again, so a class asked for before the map is loaded
+     * stays unknown after it (builds 78 and 79: every REST request of a suite holding the seam stopped here, before its
+     * application, and answered nothing).
      *
      * @param DatabaseInterface $db The child's driver.
      *
@@ -388,10 +390,8 @@ final class ProcessSeam
             throw new \RuntimeException('the seam handed down by the parent cannot be read');
         }
 
-        if (!class_exists(Runner::class)) {
-            \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
-            (new \JNamespacePsr4Map())->load();
-        }
+        \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
+        (new \JNamespacePsr4Map())->load();
 
         self::$base = (int) $spec['base'];
         $rebuild = false;

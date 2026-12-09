@@ -23,7 +23,9 @@
  * Its committed fixtures are its orders, each marked by its customer e-mail ('invfx-rq-<run>-<tag>@invalid'), and
  * everything keyed to them: their rows, and the product of its own the orders name, which moves no stock
  * (harness/OwnProduct.php). The notifications the shop raises about them and the work it queues are each process's
- * copies of the bells and the queue (harness/ProcessSeam.php) and go with it. The teardown removes them on exit and,
+ * copies of the bells and the queue (harness/ProcessSeam.php) and go with it: the shop's bells are judged by the
+ * numbers the run's copies give (ProcessSeam::untouched(), X3), never row by row, for the shop raises bells of its own
+ * there while the run runs, a job's notice naming no person. The teardown removes them on exit and,
  * where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), the
  * orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
  * order of its marker, with what hangs off it, before it counts anything. Never run two copies of this suite at once on
@@ -417,7 +419,7 @@ if ($leftOrders !== []) {
 
 // The tables the run writes, read row by row (harness ShopChanges): a row another person adds or removes while the run
 // runs is an ENV line, a row of the run's left behind a failure.
-$changes = ShopChanges::start(['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes'], rows: true);
+$changes = ShopChanges::start(['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_refund_report_outcomes'], rows: true);
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'pwq' . $run) : 0;
@@ -1186,7 +1188,7 @@ $teardown();
 $check('[X2] the suite left every table it touched as it found it (no row of the run added or removed)', $changes->failures(), []);
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status, its bells and its queue were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 

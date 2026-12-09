@@ -228,6 +228,7 @@
             <item>The Alfa Catalog module's cards are outlined in the module's Lines and borders colour, in light and dark, as its other lines are. Before, the outline was black on every page, from a colour no setting wrote.</item>
             <item>The options chosen for a cart line look the same in the Alfa Cart's panel as on the cart page, from one stylesheet that the cart line's layout loads wherever it draws them; in the panel they were drawn as a plain bulleted list. In the panel they take the cart's Text and Secondary text, as the words Chosen at checkout on the shipping line do.</item>
             <item>A value of an item field published again comes back to the filters and the search words of the products that use it: those products are now rebuilt. Before, they were not, and the value stayed out of their filters and search words until they were rebuilt for another reason.</item>
+            <item>REST API: a webhook whose address the shop will not send to, a host that does not resolve or resolves to an address that is not public, is refused with 422 at the address (source.pointer /url) and the reason, as every refused value is answered, when it is made (POST v1/alfa/webhooks) or its address changed (PATCH v1/alfa/webhooks/{id}). It answered 400 "Save failed with the following error:" and the reason, with no pointer. A new secret of a webhook whose stored address can no longer be used still answers 409 with the reason: no address was sent, and the stored one stands in the way.</item>
         </fix>
 
         <addition>

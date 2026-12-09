@@ -22,16 +22,18 @@
  *
  *   [WH1] ★ a POST makes a webhook: 201, Location; the answer carries its signing secret (64 hexadecimal digits), the
  *         one the shop keeps sealed; its status and topics as sent, its changes per request the form's default; one at
- *         a .invalid address is refused (400, naming the address) and nothing is made; no delivery is owed it
+ *         a .invalid address is refused (422 at /url, naming the address) and nothing is made; no delivery is owed it
  *   [WH2] ★ a read and the list carry has_secret and never the secret; the list finds it by filter[search] and
  *         filter[state]; a filter[state] that is neither 1 nor 0 answers 400
  *   [WH3] ★ a PATCH changes its name and topics (kept in the shop's order) and never its secret; one that leaves the
  *         topics out keeps them; a secret, a new_secret, topics that are not the shop's or none, an http address and a
- *         .invalid one are refused and change nothing; no delivery is owed it
+ *         .invalid one (422 at /url, naming the address) are refused and change nothing; no delivery is owed it
  *   [WH4] ★ New secret, overlap: 200, a new secret in the answer, the one kept; the replaced secret still signs until
  *         overlap_until, about 24 hours on; a read after it carries no secret
  *   [WH5] ★ Stop the old secret now: 200, overlap_until null, the replaced secret gone; asked again, 409
- *   [WH6] New secret, now: a new secret and no overlap; a rotation that is neither answers 422 and changes nothing
+ *   [WH6] New secret, now: a new secret and no overlap; a rotation that is neither answers 422 and changes nothing;
+ *         ★ New secret of a webhook whose stored address the guard refuses answers 409 naming the address (the shop's
+ *         data stands in the way) and changes nothing
  *   [WH7] ★ Send test: an address the guard refuses answers 200 with meta.test ok false and the reason, noted as the
  *         webhook's last attempt; nothing leaves
  *   [WH8] ★ the deliveries: listed newest first with what each is about, its state and whether Try again now applies;
@@ -161,6 +163,7 @@ ProcessSeam::readBack('alfa_outbound_consumers');
 
 // What the API's saves of the run's webhooks wrote to Joomla's action log as the run's user, removed on every exit
 // path; the webhooks themselves, their deliveries, notices and delivery jobs live in the run's copies.
+/** @var array{webhooks: list<int>, user: int} $owned */
 $owned = ['webhooks' => [], 'user' => $api->userId];
 $teardown = static function () use (&$owned, $db, $p, $since): void {
     $ids = array_values(array_filter(array_map('intval', $owned['webhooks']), static fn (int $id): bool => $id > 0));
@@ -194,6 +197,10 @@ $attributes = static fn (array $answer): array => (array) ($answer['json']['data
 // One attribute of an answer's record as sent, null included; 'absent' when the record does not carry it.
 $attr = static fn (array $answer, string $key): mixed => \array_key_exists($key, $attributes($answer)) ? $attributes($answer)[$key] : 'absent';
 $error = static fn (array $answer): string => ApiCall::errorTitle($answer);
+/** A refusal as the API answers it: its status, its pointer, whether its sentence names the refused address. */
+$refusedAt = static fn (array $answer, string $sentence): array => [
+    (int) $answer['status'], (string) ($answer['json']['errors'][0]['source']['pointer'] ?? ''), str_contains(ApiCall::errorTitle($answer), $sentence),
+];
 $row = static fn (int $id): array => (array) ($db->setQuery('SELECT * FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
 $delivery = static fn (int $id): array => (array) ($db->setQuery('SELECT * FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
 // What the run's copies owe a webhook: its deliveries and the job that would send them.
@@ -216,10 +223,10 @@ $address = 'https://example.com/alfa-suite-' . strtolower($run);
 try {
     // [WH1]
     $invalid = $ask('POST', 'v1/alfa/webhooks', ['name' => $run . ' invalid', 'url' => $invalidAddress, 'topics' => [OutboundTopics::STOCK], 'state' => 0]);
-    check('[WH1] ★ a POST at a .invalid address is refused, naming the address, and nothing is made', [
-        $invalid['status'], str_contains($error($invalid), $addressRefused),
+    check('[WH1] ★ a POST at a .invalid address is refused at /url, naming the address, and nothing is made', [
+        $refusedAt($invalid, $addressRefused),
         (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE name = ' . $db->quote($run . ' invalid'))->loadResult(),
-    ], [400, true, 0]);
+    ], [[422, '/url', true], 0]);
 
     $made = $ask('POST', 'v1/alfa/webhooks', ['name' => $run . ' hook', 'url' => $address, 'topics' => [OutboundTopics::ORDER_STATUS, OutboundTopics::STOCK], 'state' => 0]);
     $id = (int) ($made['json']['data']['id'] ?? 0);
@@ -271,8 +278,8 @@ try {
     check('[WH3] ★ a secret, a new_secret, a topic not the shop\'s, no topic, an http address and a .invalid one are refused', [
         [$refusedSecret['status'], str_contains($error($refusedSecret), 'secret')], [$refusedNew['status'], str_contains($error($refusedNew), 'new_secret')],
         [$refusedTopic['status'], str_contains($error($refusedTopic), 'stok')], $refusedNone['status'], \in_array($refusedHttp['status'], [400, 422], true),
-        [$refusedInvalid['status'], str_contains($error($refusedInvalid), $addressRefused)],
-    ], [[422, true], [422, true], [422, true], 422, true, [400, true]]);
+        $refusedAt($refusedInvalid, $addressRefused),
+    ], [[422, true], [422, true], [422, true], 422, true, [422, '/url', true]]);
     check('[WH3] ★ and change nothing; the saves owe it no delivery and no delivery job', [$after['secret'] ?? null, $after['topics'] ?? null, $after['url'] ?? null, $owedTo($id)],
         [$stored['secret'] ?? null, OutboundTopics::PRICE . ',' . OutboundTopics::ORDER_CREATED, $address, [0, 0]]);
 
@@ -305,8 +312,15 @@ try {
     check('[WH6] a rotation that is neither answers 422 and changes nothing; the secrets\' saves owe it no delivery and no delivery job', [$refusedRotation['status'], str_contains($error($refusedRotation), 'rotation'),
         (string) ($row($id)['secret'] ?? '') === $sealed, $owedTo($id)], [422, true, true, [0, 0]]);
 
-    // [WH7] An address the guard refuses: the test stops before anything leaves.
+    // A stored address the guard refuses: New secret is refused, the shop's data standing in the way (no address was
+    // sent), and Send test stops before anything leaves.
     ProcessSeam::update('alfa_outbound_consumers', ['url' => 'https://127.0.0.1/alfa-suite'], ['id' => $id]);
+    $refusedStored = $ask('POST', 'v1/alfa/webhooks/' . $id . '/secret', ['rotation' => 'now']);
+    check('[WH6] ★ New secret of a webhook whose stored address the guard refuses: 409 naming the address; the secret kept, nothing owed it', [
+        $refusedAt($refusedStored, $addressRefused), (string) ($row($id)['secret'] ?? '') === $sealed, $owedTo($id),
+    ], [[409, '', true], true, [0, 0]]);
+
+    // [WH7]
     $tested = $ask('POST', 'v1/alfa/webhooks/' . $id . '/test');
     $test = (array) ($tested['json']['meta']['test'] ?? []);
     check('[WH7] ★ Send test: 200, meta.test ok false with the reason in words, noted as the last attempt; nothing is owed it', [
