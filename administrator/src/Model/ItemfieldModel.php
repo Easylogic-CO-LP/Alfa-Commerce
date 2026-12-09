@@ -235,18 +235,19 @@ class ItemfieldModel extends AlfaAdminModel
     /**
      * A row of the Values tab as the value's fields {@see ItemFieldValueService} writes: its name in each language
      * (name_en_gb), its code, whether it is published and the field type's settings when the row has them, and its
-     * place in the list. Null for a new row with no name in any language, a blank row that is not saved.
+     * place in the list when one is given. Null for a new row with no name in any language, a blank row that is not
+     * saved.
      *
      * @param array $row The row as the form's filter gives it: id (0 for a new one), name, code, state, valueparams.
-     * @param int $ordering Its place in the list.
+     * @param int|null $ordering Its place in the list; null to leave the place as it is (a new value goes last).
      *
      * @return array<string, mixed>|null
      *
      * @since  2.3.0
      */
-    private static function serviceFields(array $row, int $ordering): ?array
+    private static function serviceFields(array $row, ?int $ordering): ?array
     {
-        $fields = ['ordering' => $ordering];
+        $fields = $ordering === null ? [] : ['ordering' => $ordering];
         $named = false;
 
         foreach ((array) ($row['name'] ?? []) as $language => $name) {
@@ -382,38 +383,55 @@ class ItemfieldModel extends AlfaAdminModel
     /**
      * The Values tab's list as one write of the field's values ({@see ItemFieldValueService}, the one way values are
      * written): the stored values the list leaves out removed, then the rows in their posted order, changed or created
-     * ({@see self::serviceFields()}: a new row without a name in any language is a blank row and skipped).
+     * ({@see self::serviceFields()}: a new row without a name in any language is a blank row and skipped). The places
+     * are written only when the list's order changed ({@see self::reordered()}); otherwise every value keeps its place
+     * and a new one goes last. The service writes of each row only what differs from the value.
      *
      * @param int $fieldId The field; 0 for one not saved yet, for the write's judgement only.
      * @param list<array> $rows The subform's rows: id (0 for a new one), name ({language: name}), code, state,
      *        valueparams.
-     * @param list<int> $removed The stored values the list leaves out.
+     * @param list<int> $storedIds The field's values, in their order.
      *
      * @since  2.3.0
      */
-    private static function valuesWrite(int $fieldId, array $rows, array $removed): ItemFieldValueService
+    private static function valuesWrite(int $fieldId, array $rows, array $storedIds): ItemFieldValueService
     {
         $write = ItemFieldValueService::of(fieldId: $fieldId);
+        $removed = self::leftOut(storedIds: $storedIds, rows: $rows);
 
         if ($removed !== []) {
             $write->remove(valueIds: $removed);
         }
 
-        $ordering = 0;
+        $kept = array_values(array_filter($rows, static fn (array $row): bool => self::serviceFields(row: $row, ordering: null) !== null));
+        $placed = self::reordered(rows: $kept, storedIds: array_values(array_diff($storedIds, $removed)));
 
-        foreach ($rows as $row) {
-            $fields = self::serviceFields(row: $row, ordering: $ordering);
-
-            if ($fields === null) {
-                continue;
-            }
-
+        foreach ($kept as $place => $row) {
+            $fields = (array) self::serviceFields(row: $row, ordering: $placed ? $place : null);
             $valueId = (int) ($row['id'] ?? 0);
             $valueId > 0 ? $write->change(valueId: $valueId, fields: $fields) : $write->create(fields: $fields);
-            $ordering++;
         }
 
         return $write;
+    }
+
+    /**
+     * Whether the list's order differs from the values' stored order: the values it keeps stand in another order, or a
+     * new row stands before one of them. A new row after all of them changes no order.
+     *
+     * @param list<array> $rows The rows that are saved, in their posted order.
+     * @param list<int> $storedIds The values the list keeps, in their stored order.
+     *
+     * @since  2.3.0
+     */
+    private static function reordered(array $rows, array $storedIds): bool
+    {
+        $ids = array_map(static fn (array $row): int => (int) ($row['id'] ?? 0), $rows);
+        $firstNew = array_search(0, $ids, true);
+        $kept = array_values(array_filter($ids, static fn (int $id): bool => $id > 0));
+
+        return $kept !== array_map('intval', $storedIds)
+            || ($firstNew !== false && array_filter(\array_slice($ids, $firstNew), static fn (int $id): bool => $id > 0) !== []);
     }
 
     /**
@@ -423,19 +441,19 @@ class ItemfieldModel extends AlfaAdminModel
      *
      * @param int $fieldId The field; 0 for a new one.
      * @param list<array> $rows The subform's rows.
-     * @param list<int> $removed The stored values the list leaves out.
+     * @param list<int> $storedIds The field's values, in their order.
      *
      * @since  2.3.0
      */
-    private static function valuesRefusal(int $fieldId, array $rows, array $removed): ?string
+    private static function valuesRefusal(int $fieldId, array $rows, array $storedIds): ?string
     {
-        $usage = ItemFieldValueService::usage(valueIds: $removed);
+        $usage = ItemFieldValueService::usage(valueIds: self::leftOut(storedIds: $storedIds, rows: $rows));
 
         if ($usage['ids'] !== []) {
             return Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_DELETE_IN_USE', \count($usage['ids']), $usage['items']);
         }
 
-        $sentences = array_map(static fn (Refusal $refusal): string => $refusal->sentence, self::valuesWrite(fieldId: $fieldId, rows: $rows, removed: $removed)->check());
+        $sentences = array_map(static fn (Refusal $refusal): string => $refusal->sentence, self::valuesWrite(fieldId: $fieldId, rows: $rows, storedIds: $storedIds)->check());
 
         return $sentences === [] ? null : implode(' ', array_values(array_unique($sentences)));
     }
@@ -512,11 +530,11 @@ class ItemfieldModel extends AlfaAdminModel
         // REST one, keeps the values as they are. It is judged before anything is written: a refused list refuses the
         // whole save, and Joomla keeps what was typed for the form, which shows it again with the reason.
         $values = \is_array($data['values'] ?? null) ? array_values(array_map(static fn (mixed $row): array => (array) $row, $data['values'])) : null;
-        $removed = [];
+        $storedIds = [];
 
         if ($values !== null) {
-            $removed = $isNew ? [] : self::leftOut(storedIds: array_column(ItemFieldValueService::read(fieldId: (int) $data[$key]), 'id'), rows: $values);
-            $valuesRefusal = self::valuesRefusal(fieldId: $isNew ? 0 : (int) $data[$key], rows: $values, removed: $removed);
+            $storedIds = $isNew ? [] : array_column(ItemFieldValueService::read(fieldId: (int) $data[$key]), 'id');
+            $valuesRefusal = self::valuesRefusal(fieldId: $isNew ? 0 : (int) $data[$key], rows: $values, storedIds: $storedIds);
 
             if ($valuesRefusal !== null) {
                 $this->setError($valuesRefusal);
@@ -525,9 +543,8 @@ class ItemfieldModel extends AlfaAdminModel
             }
         }
 
-        // Whether the field was searchable before this save: its values leave the products' search words when it stops
-        // being so.
-        $wasSearchable = !$isNew && $this->searchableAmong(fieldIds: [(int) $data[$key]]);
+        // What the field gives its products' search words before this save; a new field gives none.
+        $searchedBefore = $isNew ? [] : $this->searched(fieldIds: [(int) $data[$key]]);
 
         if (!parent::save($data)) {
             return false;
@@ -551,22 +568,20 @@ class ItemfieldModel extends AlfaAdminModel
         // The list, judged above, written. Refused here only when the values changed in between (another save): the field
         // is saved, and the reason is said.
         if ($values !== null) {
-            foreach (self::valuesWrite(fieldId: $currentId, rows: $values, removed: $removed)->save()->refusals as $refusal) {
+            foreach (self::valuesWrite(fieldId: $currentId, rows: $values, storedIds: $storedIds)->save()->refusals as $refusal) {
                 $app->enqueueMessage($refusal->sentence, 'error');
             }
         }
 
-        // Search fan-out: a value rename or a searchable toggle changes the search
-        // document of EVERY item using this field, so re-sync them (hash-skip keeps
-        // unchanged docs write-free). Routed through the projection manager so a
-        // third-party index hears about it too, by the work policy: few enough items
-        // are rebuilt now, more are marked and left to the background work.
-        // Non-fatal: never block the field save.
+        // The field's own part of its products' rows: its name in their search words while it is searchable and
+        // published. When that changed, every product with a published value of it is rebuilt, through the projection
+        // manager, so an index an extension registers hears it too, by the work policy: few enough products are rebuilt
+        // now, more are marked and left to the background work. A change of its values reached their own products
+        // above. Non-fatal: never block the field save.
         try {
-            // The products' search words change only when the field's values are searchable, now or before.
-            $words = $wasSearchable || $this->searchableAmong(fieldIds: [$currentId]);
+            $reached = $this->searchReached(before: $searchedBefore, after: $this->searched(fieldIds: [$currentId]));
 
-            if (!(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: [$currentId]), words: $words)) {
+            if ($reached !== [] && !(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: $reached), words: true)) {
                 $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $searchException) {
@@ -609,15 +624,16 @@ class ItemfieldModel extends AlfaAdminModel
     }
 
     /**
-     * Change the published state of one or more fields, then re-sync every item
-     * that uses them.
+     * Change the published state of one or more fields, then re-sync the items
+     * whose search words that changes.
      *
      * The search document only carries values of fields that are `searchable = 1
      * AND state = 1` (SearchDocumentBuilder::readFieldValues), and that document is
      * STORED, not evaluated at query time. So unpublishing a field leaves its value
      * names searchable (the merchant hides a field and it keeps producing hits)
      * and publishing one leaves its values unfindable until something else happens
-     * to re-save each item.
+     * to re-save each item. The filter rows do not read a field's state: a field
+     * that is not searchable reaches no item ({@see self::searched()}).
      *
      * @param array $pks The field ids being changed.
      * @param int $value The new state.
@@ -628,12 +644,15 @@ class ItemfieldModel extends AlfaAdminModel
      */
     public function publish(&$pks, $value = 1)
     {
+        $fieldIds = array_values(array_filter(array_map('intval', (array) $pks)));
+        $before = $this->searched(fieldIds: $fieldIds);
+
         if (!parent::publish($pks, $value)) {
             return false;
         }
 
         try {
-            $fieldIds = array_values(array_filter(array_map('intval', (array) $pks)));
+            $reached = $this->searchReached(before: $before, after: $this->searched(fieldIds: $fieldIds));
 
             // Through ProjectionManager, NOT ItemSearchProjection directly. Calling
             // the search projection alone would keep the built-in index correct while
@@ -641,7 +660,7 @@ class ItemfieldModel extends AlfaAdminModel
             // which is precisely the divergence the seam exists to prevent. By the
             // work policy: few enough items are rebuilt now, more are left to the
             // background work.
-            if ($fieldIds !== [] && !(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: $fieldIds), words: $this->searchableAmong(fieldIds: $fieldIds))) {
+            if ($reached !== [] && !(new ProjectionManager())->syncWhere(condition: $this->usingCondition(fieldIds: $reached), words: true)) {
                 $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $e) {
@@ -672,6 +691,66 @@ class ItemfieldModel extends AlfaAdminModel
 
         return $fieldIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_item_field_value_index')
             . ' WHERE ' . $db->quoteName('field_id') . ' IN (' . implode(',', $fieldIds) . '))';
+    }
+
+    /**
+     * What these fields give their products' search words: each field that is searchable and published, by its id,
+     * with its name in each language; a field that gives none is absent. A change of its values reaches their own
+     * products ({@see ItemFieldValueService::save()}).
+     *
+     * @param int[] $fieldIds The fields.
+     *
+     * @return array<int, array<string, string>>
+     *
+     * @since  2.3.0
+     */
+    private function searched(array $fieldIds): array
+    {
+        $db = $this->getDatabase();
+        $fieldIds = array_values(array_filter(array_map('intval', $fieldIds), static fn (int $id): bool => $id > 0));
+
+        if ($fieldIds === []) {
+            return [];
+        }
+
+        $ids = array_map('intval', $db->setQuery(
+            'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE ' . $db->quoteName('searchable') . ' = 1'
+            . ' AND ' . $db->quoteName('state') . ' = 1 AND ' . $db->quoteName('id') . ' IN (' . implode(',', $fieldIds) . ')',
+        )->loadColumn() ?: []);
+        $texts = MultilingualHelper::getMultilingualDataForIds(ids: $ids, primaryColumnName: 'id_item_field', tableName: '#__alfa_item_fields');
+        $searched = [];
+
+        foreach ($ids as $id) {
+            foreach (MultilingualHelper::getLanguageTags() as $tag) {
+                $searched[$id][$tag] = (string) ($texts[$id][$tag]['name'] ?? '');
+            }
+        }
+
+        return $searched;
+    }
+
+    /**
+     * The fields whose part of their products' search words a change made different: one that joined or left them
+     * (searchable or published, or no longer), or one renamed in a language while in them.
+     *
+     * @param array<int, array<string, string>> $before What the fields gave before ({@see self::searched()}).
+     * @param array<int, array<string, string>> $after What they give now.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private function searchReached(array $before, array $after): array
+    {
+        $reached = [];
+
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $id) {
+            if (($before[$id] ?? null) !== ($after[$id] ?? null)) {
+                $reached[] = (int) $id;
+            }
+        }
+
+        return $reached;
     }
 
     /**

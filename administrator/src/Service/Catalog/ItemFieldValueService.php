@@ -44,8 +44,13 @@ use Throwable;
  * is not removed: the save is refused with how many products use it. Removing a value takes with it everything that
  * names it: its translations, the cart selections that chose it and the links that preselect it.
  *
- * save() writes every step in one transaction, in the order given, or nothing; the products that carry a changed or
- * removed value are owed a rebuild of their catalogue to the catalogue job. The caller checks its own permission.
+ * save() writes every step in one transaction, in the order given, or nothing. A change writes only the fields that
+ * differ from what the value holds, and a value with none is not written. A product is owed a rebuild of its catalogue
+ * (to the catalogue job) only when what its rows are made of changes ({@see self::reach()}): a value it carries
+ * published or unpublished, renamed while the field's values are in the search, or removed. The code, the order and
+ * the type's settings of a value are in no product's rows; the storefront reads them as they are, and every save that
+ * writes moves the catalogue's revision, so the filters' stored counts are made again. The caller checks its own
+ * permission.
  *
  * @api CHANGE CATALOGUE: create, change or remove an item field's values with the Values tab's rules.
  *
@@ -157,7 +162,7 @@ final class ItemFieldValueService
     public function save(): ItemFieldValueResult
     {
         $db = self::db();
-        $field = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('searchable') . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE '
+        $field = $db->setQuery('SELECT ' . implode(', ', $db->quoteName(['id', 'searchable', 'state'])) . ' FROM ' . $db->quoteName('#__alfa_item_fields') . ' WHERE '
             . $db->quoteName('id') . ' = ' . $this->fieldId)->loadAssoc();
 
         if ($field === null) {
@@ -179,37 +184,64 @@ final class ItemFieldValueService
             MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_item_field_values', primaryColumnName: 'id_item_field_value', data: self::texts(fields: $step['fields']));
         }
 
+        // The field's values are in its products' search words while it is searchable and published.
+        $searched = (int) $field['searchable'] === 1 && (int) $field['state'] === 1;
         $nested = TransactionState::isOpen(db: $db);
-        $created = $changed = $removed = $items = [];
+        $created = $changed = $removed = $items = $words = $rowsReached = $wordsReached = [];
 
         try {
             $db->transactionStart(true);
 
             try {
+                // What the changed values hold, read once: a change writes only what differs from it.
+                $held = [];
+
+                foreach (self::read(fieldId: $this->fieldId, valueIds: array_column(array_filter($this->steps, static fn (array $step): bool => $step['op'] === 'change'), 'id')) as $value) {
+                    $held[$value['id']] = $value;
+                }
+
                 foreach ($this->steps as $step) {
                     if ($step['op'] === 'remove') {
-                        $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: $step['ids']));
+                        $carrying = self::itemsCarrying(db: $db, valueIds: $step['ids']);
+                        $items = array_merge($items, $carrying);
+                        $words = array_merge($words, $searched ? $carrying : []);
                         self::cascade(db: $db, valueIds: $step['ids']);
                         $removed = array_merge($removed, $step['ids']);
 
                         continue;
                     }
 
-                    $id = $this->write(db: $db, valueId: $step['id'], fields: $step['fields']);
-
                     if ($step['op'] === 'create') {
-                        $created[] = $id;
-                    } else {
-                        $changed[] = $id;
+                        $created[] = $this->write(db: $db, valueId: 0, fields: $step['fields']);
+
+                        continue;
                     }
+
+                    $differs = self::differs(held: $held[$step['id']], fields: $step['fields']);
+
+                    if ($differs === []) {
+                        continue;
+                    }
+
+                    $changed[] = $this->write(db: $db, valueId: $step['id'], fields: $differs);
+                    $reach = self::reach(held: $held[$step['id']], differs: $differs, searched: $searched);
+                    $held[$step['id']] = self::holding(held: $held[$step['id']], differs: $differs);
+
+                    $rowsReached = array_merge($rowsReached, $reach['rows'] ? [$step['id']] : []);
+                    $wordsReached = array_merge($wordsReached, $reach['words'] ? [$step['id']] : []);
                 }
 
-                $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: $changed));
+                // The products of the changed values the changes reach, read once each way.
+                $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: $rowsReached));
+                $words = array_merge($words, self::itemsCarrying(db: $db, valueIds: $wordsReached));
 
-                // The values of a searchable field are in their products' search words: owed with the change, so a
-                // search reads those products live until their words are written again.
-                if ((int) $field['searchable'] === 1) {
-                    WordIndex::owe(itemIds: $items);
+                // Owed with the change, so a search reads those products live until their words are written again.
+                if ($words !== []) {
+                    WordIndex::owe(itemIds: array_values(array_unique($words)));
+                }
+
+                if ($created !== [] || $changed !== [] || $removed !== []) {
+                    CatalogueRevision::moved(db: $db);
                 }
 
                 TransactionState::commitLevel(db: $db);
@@ -230,11 +262,117 @@ final class ItemFieldValueService
             return new ItemFieldValueResult(saved: false, refusals: [new Refusal(code: 'refused', sentence: ErrorText::of($e), status: Refusal::CONFLICT)]);
         }
 
-        // A renamed or removed value changes the search document of every product that carries it, and a value can be
-        // carried by thousands: they are owed to the catalogue job, never rebuilt inside the request.
+        // A value can be carried by thousands of products: they are owed to the catalogue job, never rebuilt inside
+        // the request.
         ProjectionManager::owe(itemIds: array_values(array_unique($items)));
 
         return new ItemFieldValueResult(saved: true, created: $created, changed: array_values(array_unique($changed)), removed: $removed);
+    }
+
+    /**
+     * The fields of a change that differ from what the value holds, as write() stores them: a name compared with the
+     * name it has in that language (read() gives an empty one where it has none), the code trimmed (an empty one is none), the state and the
+     * order as whole numbers, the type's settings as stored. An empty list for a change that changes nothing.
+     *
+     * @param array $held The value as read() gives it.
+     * @param array<string, mixed> $fields The fields of the change, by the Values tab's names.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  2.3.0
+     */
+    private static function differs(array $held, array $fields): array
+    {
+        $differs = [];
+
+        foreach (MultilingualHelper::getLanguageTags() as $tag) {
+            $name = MultilingualHelper::buildLangFieldKey(field: 'name', tag: $tag);
+
+            if (\array_key_exists($name, $fields) && (string) $fields[$name] !== $held['translations'][MultilingualHelper::normaliseTag(tag: $tag)]['name']) {
+                $differs[$name] = $fields[$name];
+            }
+        }
+
+        if (\array_key_exists('code', $fields)) {
+            $code = trim((string) $fields['code']);
+
+            if (($code === '' ? null : $code) !== $held['code']) {
+                $differs['code'] = $fields['code'];
+            }
+        }
+
+        foreach (['state', 'ordering'] as $column) {
+            if (\array_key_exists($column, $fields) && (int) $fields[$column] !== $held[$column]) {
+                $differs[$column] = $fields[$column];
+            }
+        }
+
+        if (\array_key_exists('valueparams', $fields) && $fields['valueparams'] !== $held['params']) {
+            $differs['valueparams'] = $fields['valueparams'];
+        }
+
+        return $differs;
+    }
+
+    /**
+     * Which products' rows a change of a value reaches. Their filter rows hold the value while it is published, so a
+     * change of its state reaches every product that carries it, in any of the three ways, published or not. Their
+     * search words hold its name in each language while the field is searchable and published and the value is
+     * published, so then a change of its state, or of a name, reaches their words too. Its code, its order and the
+     * type's settings are in no product's rows.
+     *
+     * @param array $held The value before the change, as read() gives it.
+     * @param array<string, mixed> $differs What the change writes ({@see self::differs()}).
+     * @param bool $searched Whether the field is searchable and published.
+     *
+     * @return array{rows: bool, words: bool} Whether the products that carry the value are owed their rows, and their
+     *         words.
+     *
+     * @since  2.3.0
+     */
+    private static function reach(array $held, array $differs, bool $searched): array
+    {
+        $state = \array_key_exists('state', $differs);
+        $renamed = array_filter(array_keys($differs), static fn (string $key): bool => str_starts_with($key, 'name_')) !== [];
+        $words = $searched && ($state || ($renamed && $held['state'] === 1));
+
+        return ['rows' => $state || $words, 'words' => $words];
+    }
+
+    /**
+     * A value as read() gives it with a written change in it: what a later step on the same value is compared with.
+     *
+     * @param array $held The value before the change.
+     * @param array<string, mixed> $differs What the change wrote.
+     *
+     * @since  2.3.0
+     */
+    private static function holding(array $held, array $differs): array
+    {
+        foreach (MultilingualHelper::getLanguageTags() as $tag) {
+            $name = MultilingualHelper::buildLangFieldKey(field: 'name', tag: $tag);
+
+            if (\array_key_exists($name, $differs)) {
+                $held['translations'][MultilingualHelper::normaliseTag(tag: $tag)]['name'] = (string) $differs[$name];
+            }
+        }
+
+        if (\array_key_exists('code', $differs)) {
+            $code = trim((string) $differs['code']);
+            $held['code'] = $code === '' ? null : $code;
+        }
+
+        foreach (['state', 'ordering'] as $column) {
+            if (\array_key_exists($column, $differs)) {
+                $held[$column] = (int) $differs[$column];
+            }
+        }
+
+        if (\array_key_exists('valueparams', $differs)) {
+            $held['params'] = $differs['valueparams'];
+        }
+
+        return $held;
     }
 
     /**
