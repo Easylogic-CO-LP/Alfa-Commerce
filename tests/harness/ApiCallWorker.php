@@ -6,7 +6,8 @@
  * address below api/index.php, the JSON body, the X-Joomla-Token header) and runs api/includes/app.php, what
  * api/index.php runs once its PHP version check has passed: Joomla's own entry, nothing stubbed. After the answer it
  * writes ApiCall::MARK and the headers the application set (the status among them), as JSON, with what the request
- * wrote to the runner's tables in this process's copies (ProcessSeam::runnerWrites()), which the suite never reads,
+ * wrote to the tables read back in this process's copies (the runner's, and those the suite named with
+ * ProcessSeam::readBack(): ProcessSeam::runnerWrites()), which the suite never reads,
  * and whether the request completed: whether its application ran, what was thrown before it answered, the fatal error
  * that ended it, and every Throwable Joomla's exception handler caught (its CRITICAL line, ExceptionHandler).
  *
