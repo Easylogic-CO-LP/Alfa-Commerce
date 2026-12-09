@@ -1689,13 +1689,15 @@ $check('[RQ24] a part settled under its own provider id is split off: its row ca
 // [RQ25] (lane B, 16 October; payments rulings 43/44) money a provider moved under a request beyond what was decided.
 echo "\n[RQ25] a provider refund beyond the decision: booked or kept and blocking, surfaced to staff once\n";
 
+/** The key prefixes of an order's notices about money moved beyond the decision: one per payment of the order. */
+$beyondPrefixes = static fn (int $orderId): array => array_map(
+    static fn ($paymentId): string => 'payments.refund.beyond.' . (int) $paymentId . '.',
+    $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} AND payment_type = 'payment'")->loadColumn() ?: [],
+);
 $beyondTold = static fn (int $orderId): array => [
     (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'payment.refund_beyond_decision'")->loadResult(),
     \count(array_filter(
-        array_merge([], ...array_map(
-            static fn ($paymentId): array => \Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::keys('payments.refund.beyond.' . (int) $paymentId . '.'),
-            $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} AND payment_type = 'payment'")->loadColumn() ?: [],
-        )),
+        array_merge([], ...array_map(\Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::keys(...), $beyondPrefixes($orderId))),
         static fn (string $key): bool => (\JournalNotices::row($db, $key)['severity'] ?? '') === 'danger',
     )),
 ];
@@ -3841,6 +3843,28 @@ if ($worker !== null) {
         $stop($holder2);
         $stop($writerC);
 
+        // The events of money moved beyond the decision, and its notices wherever a process raised them: the suite's
+        // copy of the bells and each writer's (ProcessSeam), a key once. The writers number their rows alike, so
+        // each is read where it stands, never carried into one copy.
+        $toldEverywhere = static function (int $orderId) use ($beyondTold, $beyondPrefixes, $writerA, $writerB, $send, $read, $db): array {
+            [$events] = $beyondTold($orderId);
+            $danger = [];
+
+            foreach (array_merge([], ...array_map(\Alfa\Component\Alfa\Administrator\Helper\NotificationHelper::keys(...), $beyondPrefixes($orderId))) as $key) {
+                $danger[$key] = (\JournalNotices::row($db, $key)['severity'] ?? '') === 'danger';
+            }
+
+            foreach ([$writerA, $writerB] as $writer) {
+                $send($writer, ['op' => 'notices', 'prefixes' => $beyondPrefixes($orderId)]);
+
+                foreach ((array) ($read($writer)['rows'] ?? []) as $key => $row) {
+                    $danger[(string) $key] = ($danger[(string) $key] ?? false) || (((array) $row)['severity'] ?? '') === 'danger';
+                }
+            }
+
+            return [$events, \count(array_filter($danger))];
+        };
+
         // [RC7] (M, main's decision (b)) two deliveries of ONE provider refund with no id under a used-up request,
         // arriving together (both decided while a third connection holds the order): decided under the order's lock
         // from a row reference, never from the timeline. Booked under a provider id before ([RQ25]'s fixture): one
@@ -3859,7 +3883,7 @@ if ($worker !== null) {
             [$held, $heldError, $a, $b] = $race($ord, $delivery, $delivery);
             $outcomes = [$a['outcome'] ?? $a['error'] ?? null, $b['outcome'] ?? $b['error'] ?? null];
             sort($outcomes);
-            $rounds[$variant] = [$held, $heldError, $outcomes, ($a['t1'] ?? 0) - ($a['t0'] ?? 0) > 1.0 && ($b['t1'] ?? 0) - ($b['t0'] ?? 0) > 1.0, $refundRows($ord), $beyondTold($ord)];
+            $rounds[$variant] = [$held, $heldError, $outcomes, ($a['t1'] ?? 0) - ($a['t0'] ?? 0) > 1.0 && ($b['t1'] ?? 0) - ($b['t0'] ?? 0) > 1.0, $refundRows($ord), $toldEverywhere($ord)];
             $keysOf[$variant] = [$r['key'], $first];
         }
 
