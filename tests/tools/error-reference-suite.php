@@ -13,23 +13,25 @@
  * process's configuration in memory once its database connection is open; the site's real values are only read, to
  * prove that none of them is in any line, and never printed.
  *
- *   [ER1] ★ entry 171: a storefront page that fails, opened by a visitor not logged in, answers 500, shows the sentence
- *         with a reference of 16 hexadecimal characters and nothing of what failed, and sends the same reference in
- *         X-Alfa-Error-Reference.
- *   [ER2] ★ entry 171: one line of administrator/logs/com_alfa_errors.php holds that reference, the client, the address
- *         asked for with the token, the password and a 32-character hexadecimal parameter hidden, the referrer's host
- *         alone, the browser, a hash of the session (never the session's id) and the user.
- *   [ER3] ★ entries 171 and 211: what failed, in the line: the error's class and code, its text made safe by
- *         ErrorText::of() on one line, and where in Alfa Commerce's code it was thrown; its cause, the database's
- *         refusal, with the database's error number and the schema replaced; and the site's own database user, host,
- *         schema and password, its secret and its mail password nowhere in the line.
- *   [ER4] ★ entry 171: the same page opened by a Super User shows what failed after the reference, cleaned as in the
- *         log, and the line names the user.
- *   [ER5] ★ entry 171: an administrator page that fails, opened by a Super User: 500, the reference in the header and
- *         in the sentence with what failed, one line with the client administrator.
- *   [ER6] ★ entry 171: a REST API request that fails: 500, the reference in the header, one line with the client api,
- *         and the answer names the reference.
- *   [ER7] ★ entry 211: ErrorText::of() in this process, the run's stand-ins configured as the site's values: the
+ *   [ER1] ★ (changelog: a failing page recorded in com_alfa_errors.php) a storefront page that fails, opened by a
+ *         visitor not logged in, answers 500, shows the sentence with a reference of 16 hexadecimal characters and
+ *         nothing of what failed, and sends the same reference in X-Alfa-Error-Reference.
+ *   [ER2] ★ (changelog: a failing page recorded in com_alfa_errors.php) one line of
+ *         administrator/logs/com_alfa_errors.php holds that reference, the client, the address asked for with the
+ *         token, the password and a 32-character hexadecimal parameter hidden, the referrer's host alone, the browser,
+ *         a hash of the session (never the session's id) and the user.
+ *   [ER3] ★ (changelog: a failing page recorded in com_alfa_errors.php) what failed, in the line: the error's class and
+ *         code, its text made safe by ErrorText::of() on one line, and where in Alfa Commerce's code it was thrown; its
+ *         cause, the database's refusal, with the database's error number and the schema replaced; and the site's own
+ *         database user, host, schema and password, its secret and its mail password nowhere in the line.
+ *   [ER4] ★ (changelog: a failing page recorded in com_alfa_errors.php) the same page opened by a Super User shows what
+ *         failed after the reference, cleaned as in the log, and the line names the user.
+ *   [ER5] ★ (changelog: a failing page recorded in com_alfa_errors.php) an administrator page that fails, opened by a
+ *         Super User: 500, the reference in the header and in the sentence with what failed, one line with the client
+ *         administrator.
+ *   [ER6] ★ (changelog: a failing page recorded in com_alfa_errors.php) a REST API request that fails: 500, the
+ *         reference in the header, one line with the client api, and the answer names the reference.
+ *   [ER7] ★ ErrorText::of() in this process, the run's stand-ins configured as the site's values: the
  *         database user, host, schema and password, the site secret, the mail password, an account, an address's user
  *         and password, Bearer and Basic credentials and named secrets are replaced, the site's folder taken out of a
  *         path, line breaks made spaces, a long text cut at 1,000 characters, a plain text kept as it is.
@@ -475,7 +477,7 @@ $run = bin2hex(random_bytes(4));
 $standins = er_standins($run);
 
 // [ER7] ErrorText::of() in this process, with the run's stand-ins as the site's configured values.
-echo "\nErrorText::of() (entry 211)\n";
+echo "\nErrorText::of()\n";
 
 try {
     foreach ($standins + ['db' => 'aerd' . $run] as $key => $value) {
@@ -647,7 +649,7 @@ $tells = static function (string $body) use ($run, $standins): array {
 
 try {
     // [ER1] [ER2] [ER3] A storefront page, a visitor.
-    echo "\na storefront page, a visitor not logged in (entries 171 and 211)\n";
+    echo "\na storefront page, a visitor not logged in (changelog: a failing page recorded in com_alfa_errors.php; ErrorText::of())\n";
     $guest = $fails('ER1', 'ER2', 'site', '', 'index.php?option=com_alfa&view=items&' . $asked, 0);
 
     if ($guest !== null) {
@@ -659,7 +661,7 @@ try {
     }
 
     // [ER4] The same page, a Super User.
-    echo "\nthe same page, a Super User (entry 171)\n";
+    echo "\nthe same page, a Super User (changelog: a failing page recorded in com_alfa_errors.php)\n";
     check('[ER4] a Super User of the site opens it', $superUser > 0, true);
 
     if ($superUser > 0) {
@@ -672,7 +674,7 @@ try {
         }
 
         // [ER5] An administrator page, a Super User.
-        echo "\nan administrator page, a Super User (entry 171)\n";
+        echo "\nan administrator page, a Super User (changelog: a failing page recorded in com_alfa_errors.php)\n";
         $admin = $fails('ER5', 'ER5', 'administrator', '/administrator', 'index.php?option=com_alfa&view=items&' . $asked, $superUser);
 
         if ($admin !== null) {
@@ -683,7 +685,7 @@ try {
     }
 
     // [ER6] A REST API request, no token.
-    echo "\na REST API request (entry 171)\n";
+    echo "\na REST API request (changelog: a failing page recorded in com_alfa_errors.php)\n";
     $api = $fails('ER6', 'ER6', 'api', '/api', 'index.php/v1/alfa/items?' . $asked, 0);
 
     if ($api !== null) {

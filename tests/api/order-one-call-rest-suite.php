@@ -2,77 +2,87 @@
 
 /**
  * AN ORDER IS CREATED IN ONE CALL OVER REST, AND CHANGED, PAID AND SHIPPED OVER REST, BY THE RULES THE ORDER SCREEN
- * KEEPS: rows 104, 105 and 106 of the 2.3.0 changelog's REST proofs.
+ * KEEPS, as the 2.3.0 changelog says. Each arm names the entries it proves in their own words, in short.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token, mail off in that process
- * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the
- * run's own: two products (copies of a shop product that tracks no stock, OwnProduct), two order statuses (published,
- * as an order may only open in a published one, with no role, no recipient and nothing e-mailed), two payment methods
+ * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the run's
+ * own: two products (copies of a shop product that tracks no stock, OwnProduct), two order statuses (published, as an
+ * order may only open in a published one, with no role, no recipient and nothing e-mailed), two payment methods
  * (Standard, unpublished), three shipping methods (offered to no customer: one serving every category, one serving
  * none, one whose charge carries a tax of the run's own that reaches no product), two currencies (one published, one
- * not), and for row 105 a required delivery field of the run's own, made by POST as small-parity-rest-suite SP24 makes
- * checkout fields; it is published for the arms that need it and removed with its column right after them. Every
- * order is a guest's at test@easylogic.gr, placed in a status of the run's own with "silent": true. Everything is
+ * not), and for the update arms a required delivery field of the run's own, made by POST as small-parity-rest-suite
+ * SP24 makes checkout fields; it is published for the arms that need it and removed with its column right after them.
+ * Every order is a guest's at test@easylogic.gr, placed in a status of the run's own with "silent": true. Everything is
  * removed by id on every exit path, every table is counted again after, and every inventory table must read as it did.
  *
  *   [OC0]  the fixtures were made
- *   [OC1]  ★ row 104, entries 195, 194, 92, 199, 198: POST v1/alfa/orders creates the order in one call: 201 with its
- *          Location; its lines with id_item, quantity, a custom unit price and a manual discount; its parcel carrying
- *          the order's lines with their units (194), its method, the carrier as carrier_name and the tracking number;
- *          its payment with its method, amount, pending status and transaction_id; customer_note kept (92); source and
- *          the external pair kept (199, 198); the status it opened in; the order's methods are the parcel's and the
- *          payment's (83); no id_currency places it in the shop's default currency (66)
- *   [OC2]  ★ row 104, entry 194: a shipping method that does not deliver a line refuses the create 409 at /shipment,
- *          the reason naming the method and the product; no order is left
- *   [OC3]  ★ row 104, entries 195 and 83: a part not in its shape 422 (/lines/0/quantity), a part refused 409 (a
- *          combination that is not the product's at /lines/0, a payment beyond what the order owes at /payment), the
- *          top-level method keys and the read's lists 422 naming them; no order is left. On an update, lines, shipment
- *          and payment are refused 422
- *   [OC4]  ★ row 104, entries 195, 66 and 199: a create sent twice makes two orders; an id_currency the shop publishes
- *          places the order in it at the rate the checkout uses (1); no source reads api
- *   [OC5]  ★ row 104, entry 66: an id_currency unpublished, unknown or not an id answers 400 naming the field with the
- *          shop's sentence; nothing is created
- *   [OC6]  ★ row 104, entry 198: one half of the pair alone 422 at the other's pointer; a source not in its shape 422;
- *          the same pair again 409 with meta.existing_id and nothing created; PATCH gives an order without a pair one
- *          once, a change of it 422, another order's pair 409 with meta.existing_id; filter[external_source] and
- *          filter[external_reference] find the orders of the system and the one order of a pair
- *   [OC7]  ★ row 104, entry 199: storefront, admin and renewal refused 422 at /source; source not changed by PATCH
- *          (422, kept); filter[source] finds the orders of the channel
- *   [OC8]  ★ row 105, entry 67: with a required delivery field of the run's own, a PATCH of customer_note alone 200; a
- *          PATCH of the delivery details without it, on an order that holds none, 400 naming it; with it 200; a later
- *          PATCH of the details without it 200, the stored value kept; a create without it 400 naming it, nothing made
- *   [OC9]  ★ row 105, entry 96: a PATCH of a guest order's delivery details that empties the e-mail is refused 400,
- *          the order's e-mail kept
- *   [OC10] ★ row 105, entry 97: a PATCH of the delivery details alone keeps the order's own invoice details and answers
- *          them (invoice_address not null); invoice_differs 0 invoices the order to its delivery details
- *   [OC11] ★ row 105, entry 86: a second payment while a pending one covers what the order owes answers 409 with the
- *          sentence naming that pending payment and the order
- *   [OC12] ★ row 105, entry 83: the order follows its payments (a cancelled one replaced by another moves it to the
- *          new method, with its name) and its first parcel fills its shipping method
- *   [OC13] ★ row 105, entry 200: PATCH of a payment's method, reference and note, the order's method following; the
- *          amount, the status and a key the window has not refused 422, a method that does not exist 422; DELETE of a
- *          pending payment 200 with the order, the history recording it; DELETE of a parcel releases its lines, the
- *          history recording it
- *   [OC14] ★ row 105, entry 170: GET .../payments and .../shipments list the rows the order's read gives, with
- *          page[limit] and page[offset]; an order that does not exist 404
- *   [OC15] ★ row 105, entry 42: the history is the status changes, newest first, each with from_status and to_status
- *          (id and name), the note to the customer and customer_emailed; the internal note, created_by,
+ *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
+ *          order keeps its customer_note; the client names where an order comes from; an order keeps the other system's
+ *          id) POST v1/alfa/orders creates the order in one call: 201 with its Location; its lines with id_item,
+ *          quantity, a custom unit price and a manual discount; its parcel carrying the order's lines with their units,
+ *          its method, the carrier as carrier_name and the tracking number; its payment with its method, amount,
+ *          pending status and transaction_id; customer_note kept; source and the external pair kept; the status it
+ *          opened in; the order's methods are the parcel's and the payment's; no id_currency places it in the shop's
+ *          default currency
+ *   [OC2]  ★ (changelog: the parcel of a one-call order carries its lines) a shipping method that does not deliver a
+ *          line refuses the create 409 at /shipment, the reason naming the method and the product; no order is left
+ *   [OC3]  ★ (changelog: an order is created in one call; the order's methods follow its payments and parcels) a part
+ *          not in its shape 422 (/lines/0/quantity), a part refused 409 (a combination that is not the product's at
+ *          /lines/0, a payment beyond what the order owes at /payment), the top-level method keys and the read's lists
+ *          422 naming them; no order is left. On an update, lines, shipment and payment are refused 422
+ *   [OC4]  ★ (changelog: an order is created in one call; an order placed in the currency its id_currency names; the
+ *          client names where an order comes from) a create sent twice makes two orders; an id_currency the shop
+ *          publishes places the order in it at the rate the checkout uses (1); no source reads api
+ *   [OC5]  ★ (changelog: an order placed in the currency its id_currency names) an id_currency unpublished, unknown or
+ *          not an id answers 400 naming the field with the shop's sentence; nothing is created
+ *   [OC6]  ★ (changelog: an order keeps the other system's id) one half of the pair alone 422 at the other's pointer; a
+ *          source not in its shape 422; the same pair again 409 with meta.existing_id and nothing created; PATCH gives
+ *          an order without a pair one once, a change of it 422, another order's pair 409 with meta.existing_id;
+ *          filter[external_source] and filter[external_reference] find the orders of the system and the one order of a
+ *          pair
+ *   [OC7]  ★ (changelog: the client names where an order comes from) storefront, admin and renewal refused 422 at
+ *          /source; source not changed by PATCH (422, kept); filter[source] finds the orders of the channel
+ *   [OC8]  ★ (changelog: an update without the delivery details) with a required delivery field of the run's own, a
+ *          PATCH of customer_note alone 200; a PATCH of the delivery details without it, on an order that holds none,
+ *          400 naming it; with it 200; a later PATCH of the details without it 200, the stored value kept; a create
+ *          without it 400 naming it, nothing made
+ *   [OC9]  ★ (changelog: a guest order's e-mail stays required) a PATCH of a guest order's delivery details that
+ *          empties the e-mail is refused 400, the order's e-mail kept
+ *   [OC10] ★ (changelog: the delivery details alone keep the invoice details) a PATCH of the delivery details alone
+ *          keeps the order's own invoice details and answers them (invoice_address not null); invoice_differs 0
+ *          invoices the order to its delivery details
+ *   [OC11] ★ (changelog: a refused payment or parcel answers 409 with the reason) a second payment while a pending one
+ *          covers what the order owes answers 409 with the sentence naming that pending payment and the order
+ *   [OC12] ★ (changelog: the order's methods follow its payments and parcels) the order follows its payments (a
+ *          cancelled one replaced by another moves it to the new method, with its name) and its first parcel fills its
+ *          shipping method
+ *   [OC13] ★ (changelog: the order screen's changes of payments and parcels) PATCH of a payment's method, reference and
+ *          note, the order's method following; the amount, the status and a key the window has not refused 422, a
+ *          method that does not exist 422; DELETE of a pending payment 200 with the order, the history recording it;
+ *          DELETE of a parcel releases its lines, the history recording it
+ *   [OC14] ★ (changelog: an order's payments and parcels listed on their own) GET .../payments and .../shipments list
+ *          the rows the order's read gives, with page[limit] and page[offset]; an order that does not exist 404
+ *   [OC15] ★ (changelog: an order's history) the history is the status changes, newest first, each with from_status and
+ *          to_status (id and name), the note to the customer and customer_emailed; the internal note, created_by,
  *          id_order_status and the order's other entries (payments, parcels) are not in it
- *   [OC16] ★ row 106, entry 84: a parcel reads its status, shipment_method_name, carrier_name, shipped, delivered and
- *          items (the lines with their units); a cancelled parcel reads cancelled
- *   [OC17] ★ row 106, entry 88: carrier is written as carrier_name, on an add and on a PATCH; a note is refused 422
- *          naming note, on an add and on a PATCH
- *   [OC18] ★ row 106, entry 89: a parcel charged while another open one already charges shipping, and a parcel line
- *          asked beyond what the line has left, are said in meta.warnings with code, detail and pointer
- *   [OC19] ★ row 106, entry 90: a parcel with no charge (the method alone, 0.00 alone, 0.00 and 0.00 with another
- *          rate) on a method whose shipping is taxed is accepted and takes the tax that applies, with its rate
+ *   [OC16] ★ (changelog: each parcel carries its status) a parcel reads its status, shipment_method_name, carrier_name,
+ *          shipped, delivered and items (the lines with their units); a cancelled parcel reads cancelled
+ *   [OC17] ★ (changelog: carrier written as carrier_name, a note refused) carrier is written as carrier_name, on an add
+ *          and on a PATCH; a note is refused 422 naming note, on an add and on a PATCH
+ *   [OC18] ★ (changelog: a charge set to 0 or a cut line said in meta.warnings) a parcel charged while another open one
+ *          already charges shipping, and a parcel line asked beyond what the line has left, are said in meta.warnings
+ *          with code, detail and pointer
+ *   [OC19] ★ (changelog: a parcel with no charge on taxed shipping) a parcel with no charge (the method alone, 0.00
+ *          alone, 0.00 and 0.00 with another rate) on a method whose shipping is taxed is accepted and takes the tax
+ *          that applies, with its rate
  *   [OC20] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection; the run's column is gone from the customers' table; every inventory
  *          table reads as it did; no delayed run of the shop's checks the run's writes owed is left
  *
- * Not proved here, each proved elsewhere: entry 68 (order-parity-rest-suite OP12), 275 (order-api-coupons-sync-suite
- * S1), 277 (orders/reconciliation), 156 (order-line-authority-suite).
+ * Not proved here, each proved elsewhere: an update changes only the fields it sends (order-parity-rest-suite OP12),
+ * filter[changed_since] on the orders (order-api-coupons-sync-suite S1), meta.reconciliation on the orders
+ * (orders/reconciliation), a renewal line's quantity (order-line-authority-suite).
  *
  * Run from the site root: cd <docroot> && php administrator/components/com_alfa/tests/api/order-one-call-rest-suite.php
  *
@@ -703,21 +713,21 @@ try {
     $payment = (array) (($read['payments'] ?? [])[0] ?? []);
     $wantItems = [[$lineIds[0] ?? 0, 2], [$lineIds[1] ?? 0, 1]];
     sort($wantItems);
-    check('[OC1] ★ row 104, entry 195: the create answers 201 with its Location, the order whole', [
+    check('[OC1] ★ (changelog: an order is created in one call) the create answers 201 with its Location, the order whole', [
         $made['status'], str_ends_with((string) ($made['headers']['location'] ?? ''), '/v1/alfa/orders/' . $o1), (int) ($read['id_order_status'] ?? 0),
     ], [201, true, $q1]);
-    check('[OC1] ★ entry 195: the lines with id_item, quantity, the custom unit price and the manual discount', array_map(static fn (array $line): array => [
+    check('[OC1] ★ (changelog: an order is created in one call) the lines with id_item, quantity, the custom unit price and the manual discount', array_map(static fn (array $line): array => [
         (int) $line['id_item'], (int) $line['quantity'], $figure($line['custom_unit_price_tax_incl'] ?? null), (float) $figure($line['manual_discount_percent'] ?? 0),
     ], $lines), [[$one, 2, 12.5, 0.0], [$two, 1, null, 10.0]]);
-    check('[OC1] ★ entries 195 and 194: the parcel carries the order\'s lines with their units, its method, the carrier as carrier_name and the tracking number', [
+    check('[OC1] ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines) the parcel carries the order\'s lines with their units, its method, the carrier as carrier_name and the tracking number', [
         \count((array) ($read['shipments'] ?? [])), (int) ($parcel['id_shipment_method'] ?? 0), (string) ($parcel['carrier_name'] ?? ''), (string) ($parcel['tracking_number'] ?? ''),
         $parcelItems($parcel),
     ], [1, $methodA, $run . ' carrier', $run . '-T1', $wantItems]);
-    check('[OC1] ★ entry 195: the payment with its method, amount, pending status and transaction_id', [
+    check('[OC1] ★ (changelog: an order is created in one call) the payment with its method, amount, pending status and transaction_id', [
         \count((array) ($read['payments'] ?? [])), (int) ($payment['id_payment_method'] ?? 0), $figure($payment['amount'] ?? null), (string) ($payment['transaction_status'] ?? ''),
         (string) ($payment['transaction_id'] ?? ''),
     ], [1, $payOne, 1.0, 'pending', $run . '-tx1']);
-    check('[OC1] ★ entries 92, 199, 198, 83 and 66: customer_note kept, source and the pair kept, the order\'s methods the parcel\'s and the payment\'s, the default currency', [
+    check('[OC1] ★ (changelog: creating an order keeps its customer_note; the client names where an order comes from; an order keeps the other system\'s id; the order\'s methods follow its payments and parcels; an order placed in the currency its id_currency names) customer_note kept, source and the pair kept, the order\'s methods the parcel\'s and the payment\'s, the default currency', [
         $keyed($read, 'customer_note'), $stored($o1, 'customer_note'), $keyed($read, 'source'), [$keyed($read, 'external_source'), $keyed($read, 'external_reference')],
         [(int) ($read['id_payment_method'] ?? 0), (string) ($read['payment_method_name'] ?? '')], [(int) ($read['id_shipment_method'] ?? 0), (string) ($read['shipment_method_name'] ?? '')],
         (int) ($read['id_currency'] ?? 0),
@@ -725,7 +735,7 @@ try {
 
     // [OC2] A shipping method that serves no category: it delivers neither product.
     $refusedB = $ask('POST', 'v1/alfa/orders', $order($run . ' refused B', ['lines' => [['id_item' => $one, 'quantity' => 1]], 'shipment' => ['id_shipment_method' => $methodB]]));
-    check('[OC2] ★ row 104, entry 194: a method that does not deliver a line refuses the create 409 at /shipment, naming the method and the product; no order left', [
+    check('[OC2] ★ (changelog: the parcel of a one-call order carries its lines) a method that does not deliver a line refuses the create 409 at /shipment, naming the method and the product; no order left', [
         $refusedB['status'], str_starts_with($title($refusedB), '/shipment: '), str_contains($title($refusedB), $run . ' method B'),
         str_contains($title($refusedB), $run . ' product one'), $madeWith($run . ' refused B'),
     ], [409, true, true, true, 0]);
@@ -745,7 +755,7 @@ try {
         $got[$what] = [$answer['status'], str_starts_with($title($answer), $pointer), $madeWith($note)];
     }
 
-    check('[OC3] ★ row 104, entry 195: a part not in its shape 422 at its pointer, a part refused 409 at its pointer; no order left', $got, [
+    check('[OC3] ★ (changelog: an order is created in one call) a part not in its shape 422 at its pointer, a part refused 409 at its pointer; no order left', $got, [
         'a quantity of 0' => [422, true, 0],
         'a combination not the product\'s' => [409, true, 0],
         'a payment beyond what the order owes' => [409, true, 0],
@@ -759,7 +769,7 @@ try {
         $keys[$key] = [$answer['status'], str_contains($title($answer), $key), $madeWith($note)];
     }
 
-    check('[OC3] ★ entries 195 and 83: the top-level method keys and the read\'s lists refused 422 naming them; no order left', $keys, array_fill_keys(
+    check('[OC3] ★ (changelog: an order is created in one call; the order\'s methods follow its payments and parcels) the top-level method keys and the read\'s lists refused 422 naming them; no order left', $keys, array_fill_keys(
         ['id_payment_method', 'payment_method_name', 'id_shipment_method', 'shipment_method_name', 'payments', 'shipments', 'items'],
         [422, true, 0],
     ));
@@ -770,7 +780,7 @@ try {
     $second = $ask('POST', 'v1/alfa/orders', $order($twiceNote, ['id_currency' => $published]));
     $o2 = (int) ($first['json']['data']['id'] ?? 0);
     $o2b = (int) ($second['json']['data']['id'] ?? 0);
-    check('[OC4] ★ row 104, entries 195, 66 and 199: a create sent twice makes two orders, each in the published currency it names at rate 1, its source api', [
+    check('[OC4] ★ (changelog: an order is created in one call; an order placed in the currency its id_currency names; the client names where an order comes from) a create sent twice makes two orders, each in the published currency it names at rate 1, its source api', [
         [$first['status'], $second['status']], $o2 > 0 && $o2b > 0 && $o2 !== $o2b, $madeWith($twiceNote),
         [(int) ($attributes($first)['id_currency'] ?? 0), $figure($attributes($first)['conversion_rate'] ?? null), (int) ($attributes($second)['id_currency'] ?? 0)],
         [$keyed($attributes($first), 'source'), $stored($o2, 'source')],
@@ -786,7 +796,7 @@ try {
         $currencies[$what] = [$answer['status'], $says($title($answer), 'COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', [(string) $sent]), $madeWith($note)];
     }
 
-    check('[OC5] ★ row 104, entry 66: an id_currency unpublished, unknown or not an id answers 400 naming the field with the shop\'s sentence; nothing created', $currencies, [
+    check('[OC5] ★ (changelog: an order placed in the currency its id_currency names) an id_currency unpublished, unknown or not an id answers 400 naming the field with the shop\'s sentence; nothing created', $currencies, [
         'unpublished' => [400, true, 0], 'unknown' => [400, true, 0], 'not an id' => [400, true, 0],
     ]);
 
@@ -805,14 +815,14 @@ try {
     }
 
     $again = $ask('POST', 'v1/alfa/orders', $order($run . ' pair again', ['external_source' => 'ext-' . $tag, 'external_reference' => $run . '-1']));
-    check('[OC6] ★ row 104, entry 198: one half alone 422 at the other\'s pointer, a source not in its shape 422; the same pair again 409 with meta.existing_id; nothing created', [
+    check('[OC6] ★ (changelog: an order keeps the other system\'s id) one half alone 422 at the other\'s pointer, a source not in its shape 422; the same pair again 409 with meta.existing_id; nothing created', [
         $got, $again['status'], (int) ($again['json']['meta']['existing_id'] ?? 0), $madeWith($run . ' pair again'),
     ], [array_fill_keys(array_keys($halves), [422, true, 0]), 409, $o1, 0]);
 
     $taken = $ask('PATCH', 'v1/alfa/orders/' . $o2, ['external_source' => 'ext-' . $tag, 'external_reference' => $run . '-1']);
     $given = $ask('PATCH', 'v1/alfa/orders/' . $o2, ['external_source' => 'ext-' . $tag, 'external_reference' => $run . '-2']);
     $changed = $ask('PATCH', 'v1/alfa/orders/' . $o2, ['external_source' => 'ext-' . $tag, 'external_reference' => $run . '-3']);
-    check('[OC6] ★ entry 198: PATCH with another order\'s pair 409 (meta.existing_id); a pair given once 200; a change of it 422; the stored pair the one given', [
+    check('[OC6] ★ (changelog: an order keeps the other system\'s id) PATCH with another order\'s pair 409 (meta.existing_id); a pair given once 200; a change of it 422; the stored pair the one given', [
         $taken['status'], (int) ($taken['json']['meta']['existing_id'] ?? 0), $given['status'], [$keyed($attributes($given), 'external_source'), $keyed($attributes($given), 'external_reference')],
         $changed['status'], str_starts_with($title($changed), '/external_reference: '), $stored($o2, 'external_reference'),
     ], [409, $o1, 200, ['ext-' . $tag, $run . '-2'], 422, true, $run . '-2']);
@@ -825,7 +835,7 @@ try {
     };
     $pairOrders = [$o1, $o2];
     sort($pairOrders);
-    check('[OC6] ★ entry 198: filter[external_source] finds the system\'s orders, with filter[external_reference] the one order of a pair', [
+    check('[OC6] ★ (changelog: an order keeps the other system\'s id) filter[external_source] finds the system\'s orders, with filter[external_reference] the one order of a pair', [
         $listed('filter[external_source]=' . rawurlencode('ext-' . $tag)),
         $listed('filter[external_source]=' . rawurlencode('ext-' . $tag) . '&filter[external_reference]=' . rawurlencode($run . '-2')),
     ], [$pairOrders, [$o2]]);
@@ -840,7 +850,7 @@ try {
     }
 
     $resourced = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['source' => 'other_' . $tag]);
-    check('[OC7] ★ row 104, entry 199: core\'s sources refused 422 at /source; source not changed by PATCH (422, kept); filter[source] finds the channel\'s orders', [
+    check('[OC7] ★ (changelog: the client names where an order comes from) core\'s sources refused 422 at /source; source not changed by PATCH (422, kept); filter[source] finds the channel\'s orders', [
         $sources, $resourced['status'], $stored($o1, 'source'), $listed('filter[source]=' . rawurlencode('suite_' . $tag)),
     ], [array_fill_keys(['storefront', 'admin', 'renewal'], [422, true, 0]), 422, 'suite_' . $tag, [$o1]]);
 
@@ -850,7 +860,7 @@ try {
         $updates[$key] = $ask('PATCH', 'v1/alfa/orders/' . $o2, [$key => $value])['status'];
     }
 
-    check('[OC3] ★ entry 195: lines, shipment and payment on an update refused 422', $updates, ['lines' => 422, 'shipment' => 422, 'payment' => 422]);
+    check('[OC3] ★ (changelog: an order is created in one call) lines, shipment and payment on an update refused 422', $updates, ['lines' => 422, 'shipment' => 422, 'payment' => 422]);
 
     // [OC8] A required delivery field of the run's own, made by POST as the list's New makes one; published and
     // required in the delivery section, for the arms below only.
@@ -873,17 +883,17 @@ try {
     $without = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' first move']]);
     $with = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$runColumn => $run . '-v']]);
     $kept = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' second move']]);
-    check('[OC8] ★ row 105, entry 67: a PATCH of customer_note alone 200; the details without the required field, on an order holding none, 400 naming it; with it 200; without it later 200, its value kept', [
+    check('[OC8] ★ (changelog: an update without the delivery details) a PATCH of customer_note alone 200; the details without the required field, on an order holding none, 400 naming it; with it 200; without it later 200, its value kept', [
         $noteOnly['status'], $stored($o1, 'customer_note'), $without['status'], $namesField($without), $with['status'], $kept['status'],
         $deliveryValue($o1, $runColumn), $deliveryValue($o1, $textColumn),
     ], [200, $o1Note . ' changed', 400, true, 200, 200, $run . '-v', $run . ' second move']);
 
     $noField = $ask('POST', 'v1/alfa/orders', $order($run . ' no field'));
-    check('[OC8] ★ entry 67: a create without the required field 400 naming it; nothing made', [$noField['status'], $namesField($noField), $madeWith($run . ' no field')], [400, true, 0]);
+    check('[OC8] ★ (changelog: an update without the delivery details) a create without the required field 400 naming it; nothing made', [$noField['status'], $namesField($noField), $madeWith($run . ' no field')], [400, true, 0]);
 
     // [OC10] The PATCH above sent the delivery details alone: the order keeps its own invoice details.
     $keptRead = $attributes($kept);
-    check('[OC10] ★ row 105, entry 97: a PATCH of the delivery details alone keeps the order\'s own invoice details and answers them', [
+    check('[OC10] ★ (changelog: the delivery details alone keep the invoice details) a PATCH of the delivery details alone keeps the order\'s own invoice details and answers them', [
         \is_array($keptRead['invoice_address'] ?? null), (string) (($keptRead['invoice_address'] ?? [])[$nameColumn] ?? ''),
         (int) $stored($o1, 'id_address_invoice') !== (int) $stored($o1, 'id_address_delivery'),
     ], [true, (string) $billing[$nameColumn], true]);
@@ -895,12 +905,12 @@ try {
 
     // [OC9] A guest order's e-mail.
     $emptied = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$emailColumn => '']]);
-    check('[OC9] ★ row 105, entry 96: a PATCH of the delivery details that empties a guest order\'s e-mail is refused 400, the e-mail kept', [
+    check('[OC9] ★ (changelog: a guest order\'s e-mail stays required) a PATCH of the delivery details that empties a guest order\'s e-mail is refused 400, the e-mail kept', [
         $emptied['status'], $stored($o1, 'customer_email'), $deliveryValue($o1, (string) $emailColumn),
     ], [400, 'test@easylogic.gr', 'test@easylogic.gr']);
 
     $toDelivery = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['invoice_differs' => 0, FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' third move']]);
-    check('[OC10] ★ entry 97: invoice_differs 0 invoices the order to its delivery details', [
+    check('[OC10] ★ (changelog: the delivery details alone keep the invoice details) invoice_differs 0 invoices the order to its delivery details', [
         $toDelivery['status'], $keyed($attributes($toDelivery), 'invoice_address'), (int) $stored($o1, 'id_address_invoice') === (int) $stored($o1, 'id_address_delivery'),
     ], [200, null, true]);
 
@@ -917,7 +927,7 @@ try {
     $pendingAnswer = $ask('POST', $route . '/payments', ['id_payment_method' => $payOne, 'amount' => $owed, 'transaction_status' => 'pending']);
     $pending = (int) ($newest($pendingAnswer, 'payments')['id'] ?? 0);
     $second = $ask('POST', $route . '/payments', ['id_payment_method' => $payTwo, 'amount' => '1.00', 'transaction_status' => 'pending']);
-    check('[OC11] ★ row 105, entry 86: a second payment while a pending one covers what the order owes answers 409 with the sentence naming that payment and the order', [
+    check('[OC11] ★ (changelog: a refused payment or parcel answers 409 with the reason) a second payment while a pending one covers what the order owes answers 409 with the sentence naming that payment and the order', [
         $pendingAnswer['status'], $pending > 0, $second['status'], $says($title($second), 'COM_ALFA_PAYMENT_REFUSED_OPEN_ATTEMPT', [null, (string) $o3, $pending, null]),
         $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}"),
     ], [200, true, 409, true, 1]);
@@ -927,7 +937,7 @@ try {
     $latest = (int) ($newest($replaced, 'payments')['id'] ?? 0);
     $shipped = $ask('POST', $route . '/shipments', ['id_shipment_method' => $methodA, 'items' => [['id_order_item' => $o3Line, 'quantity' => 1]]]);
     $o3Parcel = (int) ($newest($shipped, 'shipments')['id'] ?? 0);
-    check('[OC12] ★ row 105, entry 83: the order follows its payments (the pending one cancelled, the new one\'s method and name) and its first parcel fills its shipping method', [
+    check('[OC12] ★ (changelog: the order\'s methods follow its payments and parcels) the order follows its payments (the pending one cancelled, the new one\'s method and name) and its first parcel fills its shipping method', [
         (int) ($attributes($pendingAnswer)['id_payment_method'] ?? 0), $cancelled['status'], $replaced['status'],
         [(int) ($attributes($replaced)['id_payment_method'] ?? 0), (string) ($attributes($replaced)['payment_method_name'] ?? '')],
         $shipped['status'], [(int) ($attributes($shipped)['id_shipment_method'] ?? 0), (string) ($attributes($shipped)['shipment_method_name'] ?? '')],
@@ -952,13 +962,13 @@ try {
     $firstPage = $ask('GET', $route . '/payments?page[limit]=1');
     $secondPage = $ask('GET', $route . '/payments?page[limit]=1&page[offset]=1');
     $readPayments = $asRows((array) ($readNow['payments'] ?? []));
-    check('[OC14] ★ row 105, entry 170: the payments and the parcels listed with the values the order\'s read gives them; a page of one and the next', [
+    check('[OC14] ★ (changelog: an order\'s payments and parcels listed on their own) the payments and the parcels listed with the values the order\'s read gives them; a page of one and the next', [
         $paymentsList['status'], json_encode($listRows($paymentsList)) === json_encode($readPayments), \count($readPayments),
         $shipmentsList['status'], json_encode($listRows($shipmentsList)) === json_encode($asRows((array) ($readNow['shipments'] ?? []))),
         array_map(static fn (array $row): int => $row['id'], $listRows($firstPage)), array_map(static fn (array $row): int => $row['id'], $listRows($secondPage)),
     ], [200, true, 2, 200, true, [$readPayments[0]['id'] ?? 0], [$readPayments[1]['id'] ?? 0]]);
     $missing = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}alfa_orders`")->loadResult();
-    check('[OC14] ★ entry 170: an order that does not exist answers 404 on both lists', [
+    check('[OC14] ★ (changelog: an order\'s payments and parcels listed on their own) an order that does not exist answers 404 on both lists', [
         $ask('GET', 'v1/alfa/orders/' . $missing . '/payments')['status'], $ask('GET', 'v1/alfa/orders/' . $missing . '/shipments')['status'],
     ], [404, 404]);
 
@@ -972,14 +982,14 @@ try {
         'a method that does not exist' => $ask('PATCH', $paymentRoute, ['id_payment_method' => 2000000000])['status'],
     ];
     $row = $oracle->setQuery("SELECT id_payment_method, transaction_id, note, amount, transaction_status FROM `{$p}alfa_order_payments` WHERE id = {$latest}")->loadAssoc() ?: [];
-    check('[OC13] ★ row 105, entry 200: a payment\'s reference, note and method changed by PATCH, the order\'s method following; the amount, the status and an unknown method refused 422, nothing of them written', [
+    check('[OC13] ★ (changelog: the order screen\'s changes of payments and parcels) a payment\'s reference, note and method changed by PATCH, the order\'s method following; the amount, the status and an unknown method refused 422, nothing of them written', [
         $retold['status'], $remethod['status'], (int) ($attributes($remethod)['id_payment_method'] ?? 0), $refusedKeys,
         [(int) ($row['id_payment_method'] ?? 0), (string) ($row['transaction_id'] ?? ''), (string) ($row['note'] ?? ''), round((float) ($row['amount'] ?? 0), 2), (string) ($row['transaction_status'] ?? '')],
     ], [200, 200, $payOne, ['amount' => 422, 'transaction_status' => 422, 'a method that does not exist' => 422], [$payOne, $run . '-tx2', $run . ' paid note', 1.0, 'pending']]);
 
     $paymentGone = $ask('DELETE', $paymentRoute);
     $parcelGone = $ask('DELETE', $route . '/shipments/' . $o3Parcel);
-    check('[OC13] ★ entry 200: DELETE of a pending payment and of a parcel answer 200 with the order; the parcel\'s lines released; the history records each', [
+    check('[OC13] ★ (changelog: the order screen\'s changes of payments and parcels) DELETE of a pending payment and of a parcel answer 200 with the order; the parcel\'s lines released; the history records each', [
         $paymentGone['status'], (int) ($paymentGone['json']['data']['id'] ?? 0), $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id = {$latest}"),
         $parcelGone['status'], \count((array) ($attributes($parcelGone)['shipments'] ?? [])), $count("SELECT COUNT(*) FROM `{$p}alfa_order_shipment_items` WHERE id_order = {$o3}"),
         $events($o3, 'payment.deleted'), $events($o3, 'shipment.deleted'),
@@ -996,10 +1006,10 @@ try {
     ];
     $kinds = array_values(array_unique(array_map(static fn (array $entry): string => (string) ($entry['kind'] ?? ''), $history)));
     $leaked = array_values(array_filter($history, static fn (array $entry): bool => \array_key_exists('id_order_status', $entry) || \array_key_exists('created_by', $entry)));
-    check('[OC15] ★ row 105, entry 42: the history is the status changes, newest first, each with from_status and to_status, the note to the customer and customer_emailed', [
+    check('[OC15] ★ (changelog: an order\'s history) the history is the status changes, newest first, each with from_status and to_status, the note to the customer and customer_emailed', [
         $moved['status'], $back['status'], $step((array) ($history[0] ?? [])), $step((array) ($history[1] ?? [])),
     ], [200, 200, ['status_change', $q2, $run . ' moved', $q1, $run . ' opened', null, false, true], ['status_change', $q1, $run . ' opened', $q2, $run . ' moved', $run . ' to the customer', false, true]]);
-    check('[OC15] ★ entry 42: the internal note, created_by, id_order_status and the order\'s other entries (payments, parcels) are not in it', [
+    check('[OC15] ★ (changelog: an order\'s history) the internal note, created_by, id_order_status and the order\'s other entries (payments, parcels) are not in it', [
         array_values(array_diff($kinds, ['status_change', 'status_email_again'])), str_contains((string) json_encode($history), $run . ' internal'), $leaked,
     ], [[], false, []]);
 
@@ -1015,11 +1025,11 @@ try {
     $firstParcel = $ask('POST', $route . '/shipments', ['id_shipment_method' => $methodA, 'carrier' => $run . ' courier', 'tracking_number' => $run . '-T4',
         'shipping_cost_tax_incl' => '5.00', 'items' => [['id_order_item' => $o4Line, 'quantity' => 1]]]);
     $s1 = $newest($firstParcel, 'shipments');
-    check('[OC16] ★ row 106, entry 84: a parcel reads its status, its method\'s name, carrier_name, shipped, delivered and its lines with their units', [
+    check('[OC16] ★ (changelog: each parcel carries its status) a parcel reads its status, its method\'s name, carrier_name, shipped, delivered and its lines with their units', [
         $firstParcel['status'], (string) ($s1['status'] ?? ''), (string) ($s1['shipment_method_name'] ?? ''), \array_key_exists('shipped', $s1), \array_key_exists('delivered', $s1),
         $parcelItems($s1), (string) ($s1['tracking_number'] ?? ''),
     ], [200, 'pending', $run . ' method A', true, true, [[$o4Line, 1]], $run . '-T4']);
-    check('[OC17] ★ row 106, entry 88: carrier is written as the parcel\'s carrier_name', [(string) ($s1['carrier_name'] ?? ''), (string) $oracle->setQuery(
+    check('[OC17] ★ (changelog: carrier written as carrier_name, a note refused) carrier is written as the parcel\'s carrier_name', [(string) ($s1['carrier_name'] ?? ''), (string) $oracle->setQuery(
         "SELECT carrier_name FROM `{$p}alfa_order_shipments` WHERE id = " . (int) ($s1['id'] ?? 0),
     )->loadResult()], [$run . ' courier', $run . ' courier']);
 
@@ -1027,7 +1037,7 @@ try {
     $noted = $ask('POST', $route . '/shipments', ['id_shipment_method' => $methodA, 'note' => $run . ' parcel note']);
     $patchedNote = $ask('PATCH', $route . '/shipments/' . (int) ($s1['id'] ?? 0), ['note' => $run . ' parcel note']);
     $recarried = $ask('PATCH', $route . '/shipments/' . (int) ($s1['id'] ?? 0), ['carrier' => $run . ' other courier']);
-    check('[OC17] ★ entry 88: a note refused 422 naming note, on an add and on a PATCH, nothing written; carrier on a PATCH written as carrier_name', [
+    check('[OC17] ★ (changelog: carrier written as carrier_name, a note refused) a note refused 422 naming note, on an add and on a PATCH, nothing written; carrier on a PATCH written as carrier_name', [
         $noted['status'], str_contains($title($noted), 'note'), $patchedNote['status'], str_contains($title($patchedNote), 'note'),
         $count("SELECT COUNT(*) FROM `{$p}alfa_order_shipments` WHERE id_order = {$o4}") === $parcelsBefore,
         $recarried['status'], (string) $oracle->setQuery("SELECT carrier_name FROM `{$p}alfa_order_shipments` WHERE id = " . (int) ($s1['id'] ?? 0))->loadResult(),
@@ -1041,7 +1051,7 @@ try {
         $byCode[$warning['code']] = $warning;
     }
 
-    check('[OC18] ★ row 106, entry 89: the charge set to 0 under another open parcel\'s charge, and the line cut to what it has left, said in meta.warnings with code, detail and pointer', [
+    check('[OC18] ★ (changelog: a charge set to 0 or a cut line said in meta.warnings) the charge set to 0 under another open parcel\'s charge, and the line cut to what it has left, said in meta.warnings with code, detail and pointer', [
         $secondParcel['status'], $figure($s2['shipping_cost_tax_incl'] ?? null), $parcelItems($s2),
         ($byCode['shipping_charged_once']['pointer'] ?? ''), $says((string) ($byCode['shipping_charged_once']['detail'] ?? ''), 'COM_ALFA_SHIPMENT_CHARGED_ONCE', [$o4]),
         ($byCode['quantity_cut']['pointer'] ?? ''), $says((string) ($byCode['quantity_cut']['detail'] ?? ''), 'COM_ALFA_SHIPMENT_QUANTITY_CUT', [$o4Line, 5, 2]),
@@ -1054,7 +1064,7 @@ try {
         $statuses[(int) $parcelRow['id']] = (string) ($parcelRow['status'] ?? '');
     }
 
-    check('[OC16] ★ entry 84: a cancelled parcel is told from an open one', [$cancelledParcel['status'], $statuses[(int) ($s1['id'] ?? 0)] ?? '', $statuses[(int) ($s2['id'] ?? 0)] ?? ''], [200, 'cancelled', 'pending']);
+    check('[OC16] ★ (changelog: each parcel carries its status) a cancelled parcel is told from an open one', [$cancelledParcel['status'], $statuses[(int) ($s1['id'] ?? 0)] ?? '', $statuses[(int) ($s2['id'] ?? 0)] ?? ''], [200, 'cancelled', 'pending']);
 
     // [OC19] A method whose charge carries the run's tax, the order's parcels free.
     $taxed = $ask('POST', 'v1/alfa/orders', $order($run . ' taxed', ['lines' => [['id_item' => $one, 'quantity' => 1, 'custom_unit_price_tax_incl' => '10.00']],
@@ -1064,7 +1074,7 @@ try {
     $zero = $ask('POST', $route . '/shipments', ['id_shipment_method' => $methodT, 'shipping_cost_tax_incl' => '0.00']);
     $otherRate = $ask('POST', $route . '/shipments', ['id_shipment_method' => $methodT, 'shipping_cost_tax_incl' => '0.00', 'shipping_cost_tax_excl' => '0.00', 'shipping_tax_rate' => '5']);
     $rateOf = static fn (array $parcel): array => [$figure($parcel['shipping_cost_tax_incl'] ?? null), $figure($parcel['shipping_tax_rate'] ?? null)];
-    check('[OC19] ★ row 106, entry 90: a parcel with no charge on a method whose shipping is taxed is accepted and takes the tax that applies with its rate: the method alone, 0.00 alone, 0.00 and 0.00 with another rate', [
+    check('[OC19] ★ (changelog: a parcel with no charge on taxed shipping) a parcel with no charge on a method whose shipping is taxed is accepted and takes the tax that applies with its rate: the method alone, 0.00 alone, 0.00 and 0.00 with another rate', [
         [$taxed['status'], $rateOf((array) (($attributes($taxed)['shipments'] ?? [])[0] ?? []))],
         [$zero['status'], $rateOf($newest($zero, 'shipments'))],
         [$otherRate['status'], $rateOf($newest($otherRate, 'shipments'))],

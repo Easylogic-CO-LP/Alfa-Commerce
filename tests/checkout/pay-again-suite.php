@@ -10,33 +10,37 @@
  * page process below), the visitor's session carried from one request to the next as a browser carries it. A second
  * stand-in gateway keeps PaymentsPlugin's default.
  *
- *   [PA1] ★ entries 167 and 168: the order owes money and its payment failed; its gateway of record is the stand-in,
- *         which declares pay again, while a gateway that does not override supportsPayAgain() answers false; the order
- *         may be paid again (PayAgain::verdict() open).
- *   [PA2] ★ entry 167: Pay now's link carries the order's payment token, which opens the order, and never the order's
- *         key, which does not.
- *   [PA3] ★ entry 167: the order's confirmation page, opened by a visitor not logged in, answers 200 in the order's
- *         language and shows Pay now: its block, its button in that language, linking the page's own Pay now link, which
- *         carries the token and not the key.
- *   [PA4] ★ entry 167: the order's e-mail to its customer, composed as the status e-mail composes it (the customer's
- *         send, with mail off nothing is sent), shows Pay now in the order's language linking the order's Pay now link.
- *         Send payment link with mail off answers mail_off for the order's address.
- *   [PA5] ★ entry 167: Pay now followed by that visitor answers 303 to the payment step (the process page) in the order's
- *         language, and the session names the order as opened by its pay again address; no gateway is asked yet.
- *   [PA6] ★ entry 167: the payment step, the session as the link left it, asks the order's gateway of record for the
- *         existing order, in the order's language, and sends the buyer on to the gateway's payment page; from the link
- *         to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail
- *         (task), the order's payments as they were, and every table holds the rows it held.
- *   [PA7] ★ entry 167: made an account's order, Pay now followed by a visitor not logged in answers 303 to the login
- *         page with the notice that asks to log in, coming back to the link, the session naming no order; followed by
- *         the account's customer logged in, it answers 303 to the payment step and the session names the order.
- *   [PA8] ★ entry 167: checked again before the payment provider is asked: the session [PA5] left, the order's gateway of
- *         record now one that does not declare pay again, the payment step answers 303 to the order's confirmation page
- *         with the reason, forgets the order, and asks no gateway.
- *   [PA9] ★ entry 168: on a gateway that does not override supportsPayAgain() the order may not be paid again (gateway):
- *         its confirmation page shows no Pay now, its e-mail carries none, Send payment link refuses, and the link
- *         followed answers 303 to the confirmation page with the reason, the session naming no order.
- *   [PA10] ★ entry 167: the core Standard method, paid outside the shop, keeps PaymentsPlugin's supportsPayAgain().
+ *   [PA1] ★ (changelog: Pay again; PaymentsPlugin::supportsPayAgain()) the order owes money and its payment failed; its
+ *         gateway of record is the stand-in, which declares pay again, while a gateway that does not override
+ *         supportsPayAgain() answers false; the order may be paid again (PayAgain::verdict() open).
+ *   [PA2] ★ (changelog: Pay again) Pay now's link carries the order's payment token, which opens the order, and never
+ *         the order's key, which does not.
+ *   [PA3] ★ (changelog: Pay again) the order's confirmation page, opened by a visitor not logged in, answers 200 in the
+ *         order's language and shows Pay now: its block, its button in that language, linking the page's own Pay now
+ *         link, which carries the token and not the key.
+ *   [PA4] ★ (changelog: Pay again) the order's e-mail to its customer, composed as the status e-mail composes it (the
+ *         customer's send, with mail off nothing is sent), shows Pay now in the order's language linking the order's
+ *         Pay now link. Send payment link with mail off answers mail_off for the order's address.
+ *   [PA5] ★ (changelog: Pay again) Pay now followed by that visitor answers 303 to the payment step (the process page)
+ *         in the order's language, and the session names the order as opened by its pay again address; no gateway is
+ *         asked yet.
+ *   [PA6] ★ (changelog: Pay again) the payment step, the session as the link left it, asks the order's gateway of
+ *         record for the existing order, in the order's language, and sends the buyer on to the gateway's payment page;
+ *         from the link to the payment page nothing is placed again: no order, order line or stock movement more, no
+ *         order e-mail (task), the order's payments as they were, and every table holds the rows it held.
+ *   [PA7] ★ (changelog: Pay again) made an account's order, Pay now followed by a visitor not logged in answers 303 to
+ *         the login page with the notice that asks to log in, coming back to the link, the session naming no order;
+ *         followed by the account's customer logged in, it answers 303 to the payment step and the session names the
+ *         order.
+ *   [PA8] ★ (changelog: Pay again) checked again before the payment provider is asked: the session [PA5] left, the
+ *         order's gateway of record now one that does not declare pay again, the payment step answers 303 to the
+ *         order's confirmation page with the reason, forgets the order, and asks no gateway.
+ *   [PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) on a gateway that does not override supportsPayAgain() the
+ *         order may not be paid again (gateway): its confirmation page shows no Pay now, its e-mail carries none, Send
+ *         payment link refuses, and the link followed answers 303 to the confirmation page with the reason, the session
+ *         naming no order.
+ *   [PA10] ★ (changelog: Pay again) the core Standard method, paid outside the shop, keeps PaymentsPlugin's
+ *          supportsPayAgain().
  *   [PA11] ★ the shop showing its catalogue only, the order otherwise open to pay again (its gateway of record the
  *         stand-in that declares it): the order may not be paid again (catalogue_only); its confirmation page shows the
  *         order and no Pay now; its e-mail carries none; Send payment link refuses, staff's as well, with the sentence
@@ -766,7 +770,7 @@ try {
 
     // [PA1]
     echo "\nthe order and its gateway\n";
-    check('[PA1] ★ entries 167 and 168: the order owes money, its payment failed, its gateway of record is the stand-in that declares pay again, a gateway that does not override supportsPayAgain() answers false, and the order may be paid again', [
+    check('[PA1] ★ (changelog: Pay again; PaymentsPlugin::supportsPayAgain()) the order owes money, its payment failed, its gateway of record is the stand-in that declares pay again, a gateway that does not override supportsPayAgain() answers false, and the order may be paid again', [
         PaymentLedger::amountToCollect($order) > 0,
         (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} AND transaction_status = " . $db->quote(PaymentLedger::STATUS_FAILED))->loadResult(),
         (string) $order->payment_method_type,
@@ -778,7 +782,7 @@ try {
 
     // [PA2]
     $link = PayAgain::link(order: $order);
-    check('[PA2] ★ entry 167: Pay now\'s link carries the order\'s payment token, which opens the order, and never its key, which does not', [
+    check('[PA2] ★ (changelog: Pay again) Pay now\'s link carries the order\'s payment token, which opens the order, and never its key, which does not', [
         $link !== '', str_contains($link, $token), str_contains($link, $key), (int) (PayAgain::orderFromLink(orderId: $orderId, token: $token)?->id ?? 0),
         PayAgain::orderFromLink(orderId: $orderId, token: $key),
     ], [true, true, false, $orderId, null]);
@@ -814,13 +818,13 @@ try {
     $payWord = $wordIn($orderTag);
     $payWord = $payWord !== 'COM_ALFA_ORDEREMAIL_PAY_NOW' ? $payWord : $wordIn($app->getLanguage()->getTag());
     $mail = $composed();
-    check('[PA4] ★ entry 167: the order\'s e-mail to its customer shows Pay now in the order\'s language, linking the order\'s Pay now link', [
+    check('[PA4] ★ (changelog: Pay again) the order\'s e-mail to its customer shows Pay now in the order\'s language, linking the order\'s Pay now link', [
         $mail['payUrl'] === $link,
         str_contains($mail['html'], 'href="' . htmlspecialchars($link, ENT_COMPAT, 'UTF-8') . '"'),
         str_contains($mail['html'], '>' . htmlspecialchars($payWord, ENT_COMPAT, 'UTF-8') . '</a>'),
     ], [true, true, true]);
     $sent = EmailService::sendPaymentLink(orderId: $orderId);
-    check('[PA4] Send payment link (entry 169) with mail off: the order may be paid again, nothing is sent, the answer names the order\'s address', [
+    check('[PA4] Send payment link with mail off: the order may be paid again, nothing is sent, the answer names the order\'s address', [
         $sent['outcome'] ?? null, $sent['recipient'] ?? null,
     ], [EmailService::OUTCOME_MAIL_OFF, 'test@easylogic.gr']);
 
@@ -830,7 +834,7 @@ try {
     $page = pa_page($site, $completedAddress, 0, $run, $orderId, [], $problems);
     $shown = pa_pay_now((string) ($page['body'] ?? ''));
     $pageLink = (string) ($page['made']['payLink'] ?? '');
-    check('[PA3] ★ entry 167: the order\'s confirmation page, a visitor not logged in, answers 200 in the order\'s language and shows Pay now, its button in that language linking the page\'s Pay now link, with the token and without the key', [
+    check('[PA3] ★ (changelog: Pay again) the order\'s confirmation page, a visitor not logged in, answers 200 in the order\'s language and shows Pay now, its button in that language linking the page\'s Pay now link, with the token and without the key', [
         $page['status'] ?? null, $page['language'] ?? null, $shown !== null, ($shown['href'] ?? null) === $pageLink && $pageLink !== '',
         ($shown['text'] ?? null) === trim(html_entity_decode((string) ($page['made']['button'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
         str_contains($pageLink, $token), str_contains($pageLink, $key),
@@ -855,17 +859,17 @@ try {
     $censusBefore = $census();
     $paid = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
     $processAt = (string) ($paid['made']['processAt'] ?? '');
-    check('[PA5] ★ entry 167: Pay now followed answers 303 to the payment step in the order\'s language, the session names the order opened by its pay again address, and no gateway is asked yet', [
+    check('[PA5] ★ (changelog: Pay again) Pay now followed answers 303 to the payment step in the order\'s language, the session names the order opened by its pay again address, and no gateway is asked yet', [
         $paid['status'] ?? null, $processAt !== '' && str_ends_with((string) ($paid['location'] ?? ''), $processAt), $paid['language'] ?? null,
         $paid['session'] ?? null, $paid['asked'] ?? null,
     ], [303, true, $orderTag, ['id' => $orderId, 'origin' => $orderId . ':' . SessionOrder::PAY_AGAIN], ['open' => [], 'plain' => []]]);
 
     $carried = [SessionOrder::ID => (int) ($paid['session']['id'] ?? 0), SessionOrder::ORIGIN => (string) ($paid['session']['origin'] ?? '')];
     $step = pa_page($site, pa_target($site, (string) ($paid['location'] ?? '')), 0, $run, $orderId, $carried, $problems);
-    check('[PA6] ★ entry 167: the payment step asks the order\'s gateway of record for the existing order, in the order\'s language, and sends the buyer on to its payment page', [
+    check('[PA6] ★ (changelog: Pay again) the payment step asks the order\'s gateway of record for the existing order, in the order\'s language, and sends the buyer on to its payment page', [
         $step['status'] ?? null, $step['location'] ?? null, $step['language'] ?? null, $step['asked'] ?? null,
     ], [303, 'https://pay.invalid/' . $run . '/order-' . $orderId . '/' . $orderTag, $orderTag, ['open' => [$orderId], 'plain' => []]]);
-    check('[PA6] ★ entry 167: from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
+    check('[PA6] ★ (changelog: Pay again) from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
     check('[PA6] and every table holds the rows it held (second connection; the shop\'s own background tables aside)', $moved($censusBefore, $census()), []);
 
     // [PA7]
@@ -882,14 +886,14 @@ try {
             $location = (string) ($refused['location'] ?? '');
             parse_str((string) parse_url($location, PHP_URL_QUERY), $loginQuery);
             $back = (string) base64_decode(strtr((string) ($loginQuery['return'] ?? ''), ' ', '+'));
-            check('[PA7] ★ entry 167: Pay now of an account\'s order, followed by a visitor not logged in, answers 303 to the login page with the notice that asks to log in, coming back to the link; the session names no order and no gateway is asked', [
+            check('[PA7] ★ (changelog: Pay again) Pay now of an account\'s order, followed by a visitor not logged in, answers 303 to the login page with the notice that asks to log in, coming back to the link; the session names no order and no gateway is asked', [
                 $refused['status'] ?? null, $loginAt !== '' && parse_url($location, PHP_URL_PATH) === parse_url($loginAt, PHP_URL_PATH),
                 $back !== '' && str_ends_with($back, $payTarget), \in_array((string) ($refused['made']['login'] ?? ''), (array) ($refused['messages'] ?? []), true),
                 $refused['session']['id'] ?? null, $refused['asked'] ?? null,
             ], [303, true, true, true, 0, ['open' => [], 'plain' => []]]);
 
             $own = pa_page($site, $payTarget, $customerId, $run, $orderId, [], $problems);
-            check('[PA7] ★ entry 167: followed by the account\'s customer logged in, it answers 303 to the payment step and the session names the order', [
+            check('[PA7] ★ (changelog: Pay again) followed by the account\'s customer logged in, it answers 303 to the payment step and the session names the order', [
                 $own['status'] ?? null, str_ends_with((string) ($own['location'] ?? ''), (string) ($own['made']['processAt'] ?? "\0")), $own['session'] ?? null,
             ], [303, true, ['id' => $orderId, 'origin' => $orderId . ':' . SessionOrder::PAY_AGAIN]]);
         } finally {
@@ -902,7 +906,7 @@ try {
     $db->setQuery("UPDATE `{$p}alfa_orders` SET payment_method_type = " . $db->quote(PA_PLAIN) . " WHERE id = {$orderId}")->execute();
     $again = pa_page($site, pa_target($site, (string) ($paid['location'] ?? '')), 0, $run, $orderId, $carried, $problems);
     $completedAt = (string) ($again['made']['completedAt'] ?? '');
-    check('[PA8] ★ entry 167: checked again before the provider is asked: the payment step, the session the link left, answers 303 to the order\'s confirmation page with the reason, forgets the order and asks no gateway', [
+    check('[PA8] ★ (changelog: Pay again) checked again before the provider is asked: the payment step, the session the link left, answers 303 to the order\'s confirmation page with the reason, forgets the order and asks no gateway', [
         $again['status'] ?? null, $completedAt !== '' && str_ends_with((string) ($again['location'] ?? ''), $completedAt),
         \in_array((string) ($again['made']['gateway'] ?? ''), (array) ($again['messages'] ?? []), true), $again['session']['id'] ?? null, $again['asked'] ?? null,
     ], [303, true, true, 0, ['open' => [], 'plain' => []]]);
@@ -918,14 +922,14 @@ try {
 
     $plainPage = pa_page($site, $completedAddress, 0, $run, $orderId, [], $problems);
     $plainPaid = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
-    check('[PA9] ★ entry 168: on a gateway that does not override supportsPayAgain() the order may not be paid again (gateway); its e-mail carries no Pay now and Send payment link refuses', [
+    check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) on a gateway that does not override supportsPayAgain() the order may not be paid again (gateway); its e-mail carries no Pay now and Send payment link refuses', [
         PayAgain::verdict(orderId: $orderId), $plainMail['payUrl'], $plainMail['html'] !== '' && !str_contains($plainMail['html'], $token),
         str_contains($thrown, '(' . PayAgain::GATEWAY . ')'),
     ], [PayAgain::GATEWAY, '', true, true]);
-    check('[PA9] ★ entry 168: its confirmation page shows the order and no Pay now', [
+    check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) its confirmation page shows the order and no Pay now', [
         $plainPage['status'] ?? null, str_contains((string) ($plainPage['body'] ?? ''), 'order-facts'), pa_pay_now((string) ($plainPage['body'] ?? '')),
     ], [200, true, null]);
-    check('[PA9] ★ entry 168: its link followed answers 303 to the order\'s confirmation page with the reason, the session naming no order, no gateway asked', [
+    check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) its link followed answers 303 to the order\'s confirmation page with the reason, the session naming no order, no gateway asked', [
         $plainPaid['status'] ?? null, $completedAt !== '' && str_ends_with((string) ($plainPaid['location'] ?? ''), $completedAt),
         \in_array((string) ($plainPaid['made']['gateway'] ?? ''), (array) ($plainPaid['messages'] ?? []), true), $plainPaid['session']['id'] ?? null, $plainPaid['asked'] ?? null,
     ], [303, true, true, 0, ['open' => [], 'plain' => []]]);
@@ -934,7 +938,7 @@ try {
     $standard = 'Alfa\\Plugin\\AlfaPayments\\Standard\\Extension\\Standard';
 
     if (class_exists($standard)) {
-        check('[PA10] ★ entry 167: the core Standard method keeps PaymentsPlugin\'s supportsPayAgain(), so its orders are never offered Pay now',
+        check('[PA10] ★ (changelog: Pay again) the core Standard method keeps PaymentsPlugin\'s supportsPayAgain(), so its orders are never offered Pay now',
             (new ReflectionMethod($standard, 'supportsPayAgain'))->getDeclaringClass()->getName(), PaymentsPlugin::class);
     } else {
         echo "  note [PA10] the Standard payment plugin is not installed on this site\n";
