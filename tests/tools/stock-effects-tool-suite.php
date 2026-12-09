@@ -99,6 +99,7 @@ $p  = $db->getPrefix();
 // every obligation the shop owes; the run's own order, product, stock and location
 // are recorded and removed by id, and its mail stays in this process.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -169,15 +170,9 @@ try {
         . " AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id AND pr.usergroup_id = 0)"
         . ' ORDER BY i.id LIMIT 1',
     )->loadResult();
-    $quietStatus = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0 AND stock_operation = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
+    // The order stands in a quiet status of the run's own that claims its goods from stock as the shop's working
+    // statuses do (tests/harness/OwnStatuses.php), in this process's copies of the status tables.
+    $quietStatus = OwnStatuses::make($db, 'stock-effects-tool quiet');
 
     if ($shopItem <= 0 || $quietStatus <= 0) {
         throw new RuntimeException("precondition: a variant-free priced product #{$shopItem} and a quiet physical-claim status #{$quietStatus}");
@@ -513,7 +508,7 @@ try {
                 OwnProduct::asFound(),
             ],
             [0, [], [], []]);
-        check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten',
+        check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten, and the run\'s status lived in this process only',
             ProcessSeam::untouched(), []);
     } finally {
         // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last,
