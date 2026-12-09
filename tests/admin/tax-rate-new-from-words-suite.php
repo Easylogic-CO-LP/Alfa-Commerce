@@ -8,11 +8,11 @@
  * it was made was kept ..."); the code counts a product without the day stored (NewProducts::date()) as new only with
  * its own choice or its own date.
  *
- *   [W1] ★ the tax rate's help is in the administrator's file, says that a rate is typed as the number (24 for 24%),
- *        and is the same in the site's file.
+ *   [W1] ★ the tax rate's help is in the administrator's file, says that a rate is typed as the number alone, without
+ *        the % sign, in general words with no example, and is the same in the site's file.
  *   [W2] ★ Counted from says that a product with no such day stored is new only when its New label is Yes or it has
  *        a New until date; the garbled sentence is gone.
- *   [W3] its number example is the one the owner has (1 March, 10 March, 30 days: 31 March or 9 April).
+ *   [W3] Counted from says it in general words: no example, no date, no number of days.
  *   [W4] NewProducts says the same of a product with no day stored.
  *   [W5] ★ the tax's Name has its help (it was empty): what the name is for and where it shows, beside a product's
  *        prices and on an order's invoices and other documents.
@@ -78,9 +78,9 @@ if ($admin === [] || $site === [] || $newProducts === '') {
 echo "W1 the tax rate's help\n";
 $tax = (string) ($admin['COM_ALFA_FORM_DESC_TAX_VALUE'] ?? '');
 $check(
-    '[W1] ★ the administrator\'s file has it, and it says a rate is typed as the number',
-    [$tax !== '', str_contains($tax, 'a rate of 24% is typed as 24')],
-    [true, true],
+    '[W1] ★ the administrator\'s file has it, and it says a rate is typed as the number alone, with no example',
+    [$tax !== '', str_contains($tax, 'typed as the number alone, without the % sign'), (bool) preg_match('/\\d\\s*%|example|e\\.g\\./i', $tax)],
+    [true, true, false],
 );
 $check('[W1] ★ the site\'s file says the same', (string) ($site['COM_ALFA_FORM_DESC_TAX_VALUE'] ?? ''), $tax);
 
@@ -95,9 +95,9 @@ $check(
     [true, false],
 );
 $check(
-    '[W3] its number example is the owner\'s',
-    str_contains($from, 'Example: a product made on 1 March and published on 10 March, at 30 days, is new until 31 March counted from the day it was made, until 9 April counted from the day it was published.'),
-    true,
+    '[W3] it says it in general words: no example, no date, no number of days',
+    (bool) preg_match('/example|e\\.g\\.|\\b(march|april)\\b|\\b\\d+ days\\b/i', $from),
+    false,
 );
 
 echo "\nW4 the code says the same\n";
