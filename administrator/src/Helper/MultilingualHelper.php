@@ -2695,6 +2695,9 @@ class MultilingualHelper
      * @return array<int, array{tag:string,label:string,value:string}>
      *                                                                 One entry per content language, in installed order.
      *
+     * @throws RuntimeException When a language's read is refused, or its table's columns cannot be read: an editor
+     *                          never opens with a box the read could not fill, which Save would write back empty.
+     *
      * @since  2.0.0
      */
     public static function getFieldTranslations(
@@ -2821,8 +2824,23 @@ class MultilingualHelper
     }
 
     /**
-     * Read one field for one record from a single language table, or '' if the
-     * table doesn't exist / the row is missing.
+     * Read one field for one record from one language's table, exactly as stored: '' where the record has no text
+     * in it.
+     *
+     * A language whose table the language sync has not made yet, or whose table it has not given the column yet, has
+     * no text there: '' with no error, as a language with no texts. A read the database refuses is an error that names
+     * the field, the record and the table, and nothing of it is remembered: getFieldTranslations() fills the inline
+     * editor's boxes from here and Save writes every box back, so a refused read taken for an empty text emptied the
+     * stored text at the next Save.
+     *
+     * @param int $id Record id.
+     * @param string $tableName Base table with prefix (e.g. "#__alfa_items").
+     * @param string $primaryColumnName PK column of the lang tables (e.g. "id_item").
+     * @param string $field Field to read.
+     * @param string $langTag Lower-snake tag of the language.
+     *
+     * @throws RuntimeException When the read is refused, or the table's columns cannot be read.
+     *
      * @since  1.0.0
      */
     private static function readFieldFromLangTable(
@@ -2845,7 +2863,8 @@ class MultilingualHelper
         $db = self::getDb();
         $table = $db->replacePrefix($tableName . '_' . $langTag);
 
-        if (!in_array($table, self::fetchTableList(db: $db), true)) {
+        // A language the sync has not reached yet, or whose table it has not given the column yet: no text there.
+        if (!\in_array($table, self::fetchTableList(db: $db), true) || !\in_array($field, self::fetchColumnList(db: $db, table: $table), true)) {
             return $cache[$cacheKey] = '';
         }
 
@@ -2859,7 +2878,11 @@ class MultilingualHelper
                 1,
             )->loadResult();
         } catch (Throwable $e) {
-            return $cache[$cacheKey] = '';
+            throw new RuntimeException(
+                '[MultilingualHelper::readFieldFromLangTable] Could not read "' . $field . '" of #' . $id . ' from "' . $table . '": '
+                . ErrorText::of($e),
+                previous: $e,
+            );
         }
 
         return $cache[$cacheKey] = (string) ($value ?? '');
