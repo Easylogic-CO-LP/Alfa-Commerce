@@ -5,7 +5,7 @@
  * the entries it proves in their own words, in short.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token, mail off in that process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that process
  * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the
  * run's own: five copies of a shop product without combinations (OwnProduct): one that tracks stock and holds none
  * (stock written by the units at a location of the run's own), one that tracks no stock (its prices and its image

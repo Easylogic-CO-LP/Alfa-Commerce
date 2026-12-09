@@ -7,7 +7,7 @@
  * tab reads them and acted on as Outgoing notifications acts on them.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed. The run's webhooks are made over REST, paused (the shop's
  * runner and the shop's changes leave a paused webhook alone), at https://example.com, a name reserved for examples:
  * nothing is ever sent there, the test's arm moving the address to a loopback one first, which the address guard refuses

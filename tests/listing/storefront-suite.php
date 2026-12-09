@@ -29,7 +29,7 @@
  *
  * Fixtures: a category of this run's own with three categories inside it (and one more inside the first), three
  * manufacturers, three products and two discount rules, written by SQL inside one transaction that is rolled back. The
- * operator is the first Super User; the facet is read as a guest, whose prices the price index holds.
+ * operator is a Super User of the run's own; the facet is read as a guest, whose prices the price index holds.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/storefront-suite.php
  *
@@ -67,6 +67,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -203,6 +204,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'storefront');
 $before = $census();
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $site = JPATH_SITE . '/components/com_alfa';
@@ -212,11 +214,7 @@ $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 // then puts its own forms ahead of them when it reads its filter form, and its filter_items is the one read, not the
 // Products list's of the same name.
 \Joomla\CMS\Form\Form::addFormPath($admin . '/forms');
-$operatorId = (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id",
-    0,
-    1,
-)->loadResult();
+$operatorId = $runSuperUser;
 
 if ($operatorId <= 0) {
     echo "\nThe site needs a Super User to act as; it has none.\n";

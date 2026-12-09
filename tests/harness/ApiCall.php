@@ -5,8 +5,9 @@
  * exactly as api/index.php runs it (the router, the token login, the component, Joomla's JSON:API error handlers), and
  * its answer: the status, the headers, the body and every PHP warning, notice or error the request raised.
  *
- * The identity is a Joomla API token of the shop's first active Super User: the one the user already holds (read, never
- * replaced, never printed), or one made for this run and removed by close(). The request itself runs in
+ * The identity is a Joomla API token of a Super User of the run's own (OwnShop::superUser()), made by open() with the
+ * token and removed with it by close() (never printed); no person's account or token of the shop is read. A suite that
+ * counts the rows of every table opens and closes it on the same side of its counts. The request itself runs in
  * harness/ApiCallWorker.php, started from the site root with proc_open(); its PHP log goes to a file of its own, read
  * and removed after the request.
  *
@@ -25,7 +26,7 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
-require_once __DIR__ . '/ShopChanges.php';
+require_once __DIR__ . '/OwnShop.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -40,9 +41,9 @@ final class ApiCall
 
     /**
      * @param DatabaseInterface $db The site's database.
-     * @param int $userId The Super User the requests run as.
+     * @param int $userId The run's own Super User the requests run as.
      * @param string $token The API token (never printed).
-     * @param bool $minted Whether this run made the token (and removes it on close()).
+     * @param bool $open Whether the user and its token are still there (close() removes them).
      *
      * @since  2.2.1
      */
@@ -50,71 +51,44 @@ final class ApiCall
         private readonly DatabaseInterface $db,
         public readonly int $userId,
         private readonly string $token,
-        private bool $minted,
+        private bool $open = true,
     ) {
     }
 
     /**
-     * The shop's first active Super User, with its API token.
+     * A Super User of the run's own, with an API token of its own.
      *
      * @param DatabaseInterface $db The site's database.
      * @param string $secret The site's secret (the token's key).
      *
-     * @throws RuntimeException When the site has no active Super User, or the user's token is switched off.
+     * @throws RuntimeException When the site's root grants core.admin to no group.
      *
      * @since  2.2.1
      */
     public static function open(DatabaseInterface $db, string $secret): self
     {
-        $userId = (int) $db->setQuery(
-            'SELECT u.id FROM #__users u JOIN #__user_usergroup_map m ON m.user_id = u.id'
-            . ' WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id',
-            0,
-            1,
-        )->loadResult();
+        $userId = OwnShop::superUser($db, 'api');
+        $seed = base64_encode(random_bytes(32));
+        $db->setQuery(
+            'INSERT INTO #__user_profiles (user_id, profile_key, profile_value, ordering) VALUES ('
+            . $userId . ", 'joomlatoken.token', " . $db->quote($seed) . ', 1), ('
+            . $userId . ", 'joomlatoken.enabled', '1', 2)",
+        )->execute();
+        $token = base64_encode('sha256:' . $userId . ':' . hash_hmac('sha256', base64_decode($seed), $secret));
 
-        if ($userId <= 0) {
-            throw new RuntimeException('ApiCall: this site has no active Super User');
-        }
-
-        $rows = $db->setQuery(
-            'SELECT profile_key, profile_value FROM #__user_profiles WHERE user_id = ' . $userId
-            . " AND profile_key IN ('joomlatoken.token', 'joomlatoken.enabled')",
-        )->loadAssocList('profile_key', 'profile_value');
-        $minted = false;
-
-        if (!isset($rows['joomlatoken.token'])) {
-            $rows['joomlatoken.token'] = base64_encode(random_bytes(32));
-            $db->setQuery(
-                'INSERT INTO #__user_profiles (user_id, profile_key, profile_value, ordering) VALUES ('
-                . $userId . ", 'joomlatoken.token', " . $db->quote($rows['joomlatoken.token']) . ', 1), ('
-                . $userId . ", 'joomlatoken.enabled', '1', 2)",
-            )->execute();
-            $minted = true;
-        } elseif ((string) ($rows['joomlatoken.enabled'] ?? '') !== '1') {
-            throw new RuntimeException('ApiCall: the Super User\'s API token is switched off; nothing was changed');
-        }
-
-        $token = base64_encode('sha256:' . $userId . ':' . hash_hmac('sha256', base64_decode($rows['joomlatoken.token']), $secret));
-
-        // The requests act as this user: a change that names it is never taken for another person's.
-        ShopChanges::actedAs($userId);
-
-        return new self(db: $db, userId: $userId, token: $token, minted: $minted);
+        return new self(db: $db, userId: $userId, token: $token);
     }
 
     /**
-     * Remove the token this run made; a token the user already held is left as it is.
+     * Remove the run's Super User and its token.
      *
      * @since  2.2.1
      */
     public function close(): void
     {
-        if ($this->minted) {
-            $this->db->setQuery(
-                'DELETE FROM #__user_profiles WHERE user_id = ' . $this->userId . " AND profile_key IN ('joomlatoken.token', 'joomlatoken.enabled')",
-            )->execute();
-            $this->minted = false;
+        if ($this->open) {
+            OwnShop::remove(db: $this->db, userId: $this->userId);
+            $this->open = false;
         }
     }
 

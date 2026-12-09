@@ -7,7 +7,7 @@
  * show (a category's audience and layouts, an item field's visibility rule, a discount's badge).
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: two unpublished categories and an unpublished product of
  * the run's own made over REST (not tracking stock, so no stock or price is told to anyone), a variant field of the
  * run's scoped to the run's category with two values, an unpublished checkout field hidden in every section and an

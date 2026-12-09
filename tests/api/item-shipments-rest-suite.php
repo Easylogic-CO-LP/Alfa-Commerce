@@ -13,7 +13,7 @@
  * variant at a time, as its window writes it, and a product's write that carries one in its combinations is refused.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: four shipping methods of the run's own offered to no
  * customer (A and B published, C archived, D not published), an unpublished category and an unpublished product of the run's own
  * made over REST (not tracking stock, so no stock or price is told to anyone), and a variant field of the run's with two

@@ -43,6 +43,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -117,7 +118,7 @@ $check('[N1] the quote\'s endpoint asks it too', str_contains($flat($admin . '/s
 // ── N2 ──────────────────────────────────────────────────────────────────────
 echo "N2 who may enter one\n";
 $p = $db->getPrefix();
-$superUser = (int) $db->setQuery("SELECT u.id FROM {$p}users u JOIN {$p}user_usergroup_map m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1")->loadResult();
+$superUser = OwnShop::superUser($db, 'no-price-line-words');
 $currency = (int) $db->setQuery("SELECT id FROM {$p}alfa_currencies ORDER BY id LIMIT 1")->loadResult();
 $before = (int) $oracle->setQuery("SELECT COUNT(*) FROM {$p}alfa_cart")->loadResult();
 $db->transactionStart();

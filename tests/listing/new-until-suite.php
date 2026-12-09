@@ -88,6 +88,7 @@ use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -156,6 +157,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'new-until');
 $before = $census();
 
 // [NU1] The three columns, as the three places state them and as the database has them.
@@ -241,11 +243,7 @@ check('[NU2] at most a hundred years: a date the database adds the days to stays
     [true, false, false, CategoryNewDays::MAX_DAYS]);
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
-$operatorId = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
-    0,
-    1,
-)->loadResult();
+$operatorId = $runSuperUser;
 
 if ($operatorId <= 0) {
     echo "\nThe site needs an active Super User to act as; it has none.\n";

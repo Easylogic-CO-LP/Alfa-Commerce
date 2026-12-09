@@ -3122,41 +3122,46 @@ class MultilingualHelper
     }
 
     /**
-     * Give every language table of one entity the columns this release makes, as {@see self::ensureLangSchema()}
-     * makes them: each declared field with the definition {@see self::columnTypeForField()} gives it, and no column
-     * the release no longer has.
+     * Give every language table of one entity exactly the columns this release makes, as {@see self::ensureLangSchema()}
+     * makes them: its key, each declared field with the definition {@see self::columnTypeForField()} gives it, and no
+     * other column.
      *
      * A language table made by an earlier release, or written by the install SQL, can hold a column of another
-     * definition (a name NULL by default where the language tables make it '' and NOT NULL) or one the release dropped.
-     * This is what makes an updated shop's language tables the same as a new installation's. Every language table of
-     * the entity is read, whatever its language, so a table of a language no longer published is aligned too.
+     * definition (a name NULL by default where the language tables make it '' and NOT NULL) or a column the release no
+     * longer has (a field a development build or an earlier release translated). This is what makes an updated shop's
+     * language tables the same as a new installation's. Every language table of the entity is read, whatever its
+     * language, so a table of a language no longer published is aligned too.
      *
-     * A column becomes LONGTEXT NULL, which loses nothing. A column becomes VARCHAR(255) NOT NULL DEFAULT '' only when
-     * every value it holds fits: an empty value (NULL) becomes '', and a longer text of the shop's is never cut, the
-     * column is kept as it is and named in the result. A dropped column is one the release names in $removed and no
-     * other: a column of a plugin's in the same table stays.
+     * A declared column becomes LONGTEXT NULL, which loses nothing, or VARCHAR(255) NOT NULL DEFAULT '' only when every
+     * value it holds fits: an empty value (NULL) becomes '', and a longer text of the shop's is never cut, the column is
+     * kept as it is and named in the result. A column the release does not declare is read by nothing: it is dropped
+     * when it holds no value, and kept as it is and named in the result and the maintenance log when dropping it would
+     * lose a value of the shop's (or it is part of the table's primary key).
      *
      * Run by the language sync ({@see SyncHelper::syncLanguageSchema()}): at the installation, an update, Clear
      * everything, Resync languages and a content language saved, never on a record's save, as it reads the columns of
      * every language table.
      *
      * @param string $tableName Base table with Joomla prefix (e.g. "#__alfa_orders_statuses").
-     * @param string[] $fields Translatable field names.
-     * @param string[] $removed The language columns the release no longer has for this entity.
+     * @param string $primaryColumnName The key column of its language tables (e.g. "id_orderstatus").
+     * @param string[] $fields Translatable field names: with the key, every column the release makes.
      *
      * @return array{aligned: list<string>, dropped: list<string>, kept: list<string>} Each "table.column".
      *
      * @throws RuntimeException On any unrecoverable database error, or when a transaction is open.
      *
-     * @since  2.3.0
+     * @since 2.3.0
      */
-    public static function alignLangSchema(string $tableName, array $fields, array $removed = []): array
+    public static function alignLangSchema(string $tableName, string $primaryColumnName, array $fields): array
     {
         $db = self::getDb();
         $summary = ['aligned' => [], 'dropped' => [], 'kept' => []];
         $base = $db->replacePrefix($tableName);
         $fields = array_values(array_filter($fields, static fn (string $f): bool => self::isSafeIdentifier(name: $f)));
-        $removed = array_values(array_filter($removed, static fn (string $f): bool => self::isSafeIdentifier(name: $f)));
+        $made = [$primaryColumnName, ...$fields];
+        $longest = static fn (string $langTableName, string $column): int => (int) $db->setQuery(
+            'SELECT COALESCE(MAX(CHAR_LENGTH(' . $db->qn($column) . ')), 0) FROM ' . $db->qn($langTableName),
+        )->loadResult();
 
         foreach (self::fetchTableList(db: $db) as $langTableName) {
             if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,4}$/', (string) $langTableName) !== 1) {
@@ -3167,7 +3172,7 @@ class MultilingualHelper
                 $columns = [];
 
                 foreach ($db->setQuery(
-                    'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS'
+                    'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY FROM information_schema.COLUMNS'
                     . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ' . $db->q($langTableName),
                 )->loadAssocList() ?: [] as $column) {
                     $columns[(string) $column['COLUMN_NAME']] = $column;
@@ -3178,10 +3183,19 @@ class MultilingualHelper
 
             $changes = [];
 
-            foreach ($removed as $fieldName) {
-                if (isset($columns[$fieldName]) && !\in_array($fieldName, $fields, true)) {
-                    $changes[] = ['DROP COLUMN ' . $db->qn($fieldName), 'dropped', $fieldName];
+            foreach (array_diff(array_keys($columns), $made) as $fieldName) {
+                if ((string) ($columns[$fieldName]['COLUMN_KEY'] ?? '') !== 'PRI' && $longest($langTableName, (string) $fieldName) === 0) {
+                    $changes[] = ['DROP COLUMN ' . $db->qn((string) $fieldName), 'dropped', (string) $fieldName];
+
+                    continue;
                 }
+
+                $summary['kept'][] = $langTableName . '.' . $fieldName;
+                self::log(
+                    callerMethod: __METHOD__,
+                    message:      'Kept "' . $fieldName . '" of "' . $langTableName . '" as it is: this release no longer has the column, and dropping it would lose the shop\'s values in it.',
+                    priority:     Log::WARNING,
+                );
             }
 
             foreach ($fields as $fieldName) {
@@ -3209,9 +3223,7 @@ class MultilingualHelper
                     continue;
                 }
 
-                $longest = (int) $db->setQuery('SELECT COALESCE(MAX(CHAR_LENGTH(' . $db->qn($fieldName) . ')), 0) FROM ' . $db->qn($langTableName))->loadResult();
-
-                if ($longest > self::VARCHAR_LENGTH) {
+                if ($longest($langTableName, $fieldName) > self::VARCHAR_LENGTH) {
                     $summary['kept'][] = $langTableName . '.' . $fieldName;
                     self::log(
                         callerMethod: __METHOD__,
@@ -3241,7 +3253,9 @@ class MultilingualHelper
                     $summary[$kind][] = $langTableName . '.' . $fieldName;
                     self::log(
                         callerMethod: __METHOD__,
-                        message:      ($kind === 'dropped' ? 'Dropped' : 'Aligned') . ' column "' . $fieldName . '" of "' . $langTableName . '".',
+                        message:      $kind === 'dropped'
+                            ? 'Dropped column "' . $fieldName . '" of "' . $langTableName . '": this release no longer has it, and it held no value.'
+                            : 'Aligned column "' . $fieldName . '" of "' . $langTableName . '".',
                         priority:     Log::INFO,
                     );
                 }

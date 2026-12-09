@@ -115,6 +115,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
@@ -619,10 +620,7 @@ $splitAt = static function (int $grossMinor, int $rateThousandths): int {
     return $quotient;
 };
 
-$superId = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
-      WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id ASC LIMIT 1",
-)->loadResult();
+$superId = OwnShop::superUser($db, 'order-line-edit');
 
 $servedCategory = (int) $db->setQuery(
     "SELECT i.id_category_default FROM `{$p}alfa_items` i

@@ -1,0 +1,208 @@
+<?php
+
+/**
+ * A suite acts as a Super User of its own, never as a person of the shop.
+ *
+ * WHY THIS EXISTS. The suites acted as the shop's first active Super User: on the demo the owner's own account, on a
+ * site laid fresh the installer's. Every record a run made or changed carried that person's name (created_by,
+ * modified_by, the API's token on his account), a census could not tell the run's change from his own work in the
+ * admin, and a site whose first Super User was blocked, or had switched his API token off, could not run the suites.
+ *
+ * WHAT IT DOES. superUser() makes a user of the run's own in the group the site's root grants core.admin (Joomla's
+ * Super Users), and answers its id. Nobody can sign in as it: its password is the hash of random bytes that are never
+ * kept, a password reset is required, it receives no system email and its address is of a reserved domain. The id is
+ * recorded on the run's "fixture ids:" line (users=...) and given to ShopChanges as a user the run acted as and made,
+ * so no change of it is ever taken for a person's. remove() takes one away again; cleanup() takes every one this run
+ * made, with its group links, its profile rows (an API token) and the action log rows it wrote, and answers what is
+ * still there. cleanup() is queued to run at the end of the process that made the first one, after every other
+ * shutdown function, so a run that stops early leaves none behind; a run that is killed prints their ids.
+ *
+ * GROUPS. A group a suite needs is made by ProcessSeam::group(), in this process's copy of the group tree: storing a
+ * group in the shop's tree renumbers the whole tree. The user is made in the shop's own tables, so a process the
+ * suite starts (an API request) knows it too; it is refused while this process holds a copy of the users or of their
+ * groups, where the shop's row would not be seen: make it before ProcessSeam::engage().
+ *
+ * WHO CALLS IT. A suite that acts as a Super User, and ApiCall, whose token is this user's:
+ *
+ *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+ *   $superId = OwnShop::superUser($db, $runTag);
+ *   $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($superId));
+ *   ...
+ *   check('...', OwnShop::cleanup($db), []);       // in the teardown, or left to the end of the run
+ *
+ * A suite that counts the rows of every table makes the user before its first count, or removes it before its last.
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or die;
+
+require_once __DIR__ . '/FixtureIds.php';
+require_once __DIR__ . '/ShopChanges.php';
+
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
+
+final class OwnShop
+{
+    /** The domain of the run's users' addresses: reserved, so no mail can reach one (RFC 2606). */
+    public const DOMAIN = 'alfa-test-run.invalid';
+
+    /** @var array<int, true> The users this run made and has not removed. */
+    private static array $users = [];
+
+    /** @var int|null The process that queued the cleanup. */
+    private static ?int $owner = null;
+
+    /**
+     * A Super User of this run's own.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     * @param string $tag The run's tag, carried in the user's name and username.
+     *
+     * @return int The user's id.
+     *
+     * @throws RuntimeException When the site's root grants core.admin to no group, or this process holds a copy of the
+     *                          users or of their groups.
+     */
+    public static function superUser(DatabaseInterface $db, string $tag): int
+    {
+        if (class_exists('ProcessSeam', false) && (ProcessSeam::holds('users') || ProcessSeam::holds('user_usergroup_map'))) {
+            throw new RuntimeException('OwnShop: this process holds a copy of the users or their groups; make the Super User before ProcessSeam::engage()');
+        }
+
+        $group = self::superUsersGroup(db: $db);
+        $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
+        $unique = $name . '-' . bin2hex(random_bytes(4));
+        $user = (object) [
+            'name' => 'Alfa test run ' . $unique,
+            'username' => 'alfa-run-' . $unique,
+            'email' => 'alfa-run-' . $unique . '@' . self::DOMAIN,
+            'password' => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT),
+            'block' => 0,
+            'sendEmail' => 0,
+            'registerDate' => gmdate('Y-m-d H:i:s'),
+            'activation' => '',
+            'params' => '{}',
+            'requireReset' => 1,
+            'otpKey' => '',
+            'otep' => '',
+        ];
+        $db->insertObject('#__users', $user, 'id');
+        $id = (int) $user->id;
+
+        if ($id <= 0) {
+            throw new RuntimeException('OwnShop: the Super User was not made');
+        }
+
+        self::$users[$id] = true;
+        FixtureIds::id('users', $id);
+        ShopChanges::actedAs($id);
+        self::queue();
+        $db->setQuery('INSERT INTO ' . $db->quoteName('#__user_usergroup_map') . ' (' . $db->quoteName('user_id') . ', ' . $db->quoteName('group_id') . ') VALUES (' . $id . ', ' . $group . ')')->execute();
+
+        return $id;
+    }
+
+    /**
+     * The group the site's root grants core.admin: Joomla's Super Users.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     *
+     * @throws RuntimeException When the root grants it to no group.
+     */
+    public static function superUsersGroup(DatabaseInterface $db): int
+    {
+        $rules = json_decode((string) $db->setQuery(
+            'SELECT ' . $db->quoteName('rules') . ' FROM ' . $db->quoteName('#__assets') . ' WHERE ' . $db->quoteName('parent_id') . ' = 0 ORDER BY ' . $db->quoteName('id'),
+            0,
+            1,
+        )->loadResult(), true);
+        $groups = array_keys(array_filter((array) ($rules['core.admin'] ?? []), static fn ($allowed): bool => (int) $allowed === 1));
+        sort($groups);
+
+        if ($groups === [] || (int) $groups[0] <= 0) {
+            throw new RuntimeException('OwnShop: the site\'s root grants core.admin to no group');
+        }
+
+        return (int) $groups[0];
+    }
+
+    /**
+     * Remove one user this run made, with its group links, its profile rows and the action log rows it wrote.
+     *
+     * A user the run did not make is never touched.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     * @param int $userId The user.
+     *
+     * @return void
+     */
+    public static function remove(DatabaseInterface $db, int $userId): void
+    {
+        if (!isset(self::$users[$userId])) {
+            return;
+        }
+
+        foreach (['#__user_usergroup_map' => 'user_id', '#__user_profiles' => 'user_id', '#__action_logs' => 'user_id', '#__users' => 'id'] as $table => $column) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $userId)->execute();
+        }
+
+        unset(self::$users[$userId]);
+    }
+
+    /**
+     * Remove every user this run made and has not removed, and say what of them is still there.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     *
+     * @return array<string, int> Per table, the rows of the run's users still there (empty when clean).
+     */
+    public static function cleanup(DatabaseInterface $db): array
+    {
+        $ids = array_keys(self::$users);
+
+        foreach ($ids as $id) {
+            self::remove(db: $db, userId: $id);
+        }
+
+        $left = [];
+
+        foreach ($ids === [] ? [] : ['#__user_usergroup_map' => 'user_id', '#__user_profiles' => 'user_id', '#__action_logs' => 'user_id', '#__users' => 'id'] as $table => $column) {
+            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $ids) . ')')->loadResult();
+
+            if ($count > 0) {
+                $left[$table] = $count;
+            }
+        }
+
+        return $left;
+    }
+
+    /**
+     * Queue the cleanup after every other shutdown function, in the process that made the first user only: a child
+     * forked later ends with the same shutdown functions.
+     */
+    private static function queue(): void
+    {
+        if (self::$owner !== null) {
+            return;
+        }
+
+        self::$owner = getmypid();
+        $owner = self::$owner;
+
+        register_shutdown_function(static function () use ($owner): void {
+            register_shutdown_function(static function () use ($owner): void {
+                if (getmypid() === $owner && self::$users !== []) {
+                    self::cleanup(Factory::getContainer()->get('DatabaseDriver'));
+                }
+            });
+        });
+    }
+}

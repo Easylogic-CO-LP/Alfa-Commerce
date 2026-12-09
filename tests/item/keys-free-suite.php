@@ -63,6 +63,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -106,11 +107,8 @@ $oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
     'database' => $conf->get('db'), 'prefix' => $p,
 ]);
 
-// An identity, as an administrator page has one: the first Super User.
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById((int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id"
-    . ' WHERE m.group_id = 8 AND u.block = 0 ORDER BY m.user_id LIMIT 1',
-)->loadResult()));
+// An identity, as an administrator page has one: a Super User of the run's own.
+$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById(OwnShop::superUser($db, 'keys-free')));
 
 $pass = 0;
 $fail = 0;

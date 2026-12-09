@@ -82,6 +82,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
@@ -193,9 +194,7 @@ $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 // names, and the teardown withdraws those owed since then (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
 
-$operatorId = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1",
-)->loadResult();
+$operatorId = OwnShop::superUser($db, 'placement-email');
 
 // The status the e-mail is owed for: one that tells the customer and names no staff recipient, else one that names no
 // staff recipient, else the initial status (said out loud: its staff may be written to while the e-mail is due for any
