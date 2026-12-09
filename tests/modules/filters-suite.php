@@ -39,6 +39,11 @@
  *         Discount filter (Show by default) that hides it everywhere; read by the items model alone, the facet reads only
  *         the rules set to show and none while the Options hide it; the list's bar shows the rules that narrow the list
  *         only when it may show every one of them, and otherwise carries them as one hidden value, drawn bare.
+ *   [FS10] the Checkbox Disabled Color: empty, nothing is written and the stylesheet draws a checkbox that cannot be
+ *         ticked as it always has (the panel's line colour around its light fill), in light and dark; a colour is
+ *         written on the instance rule only and paints that checkbox's border and fill on a light page; the dark one is
+ *         written in the dark rule, under both of its selectors; a light colour never reaches a dark page; no stored
+ *         default.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -537,6 +542,47 @@ namespace {
         (bool) preg_match("/->whereIn\(\\\$db->quoteName\('id'\), \\\$ids\)\s*->where\(\\\$db->quoteName\('filterable'\) \. ' = 1'\),/", $model),
         (bool) preg_match('/<\?php if \(\$field->hidden\) : \?>\s*<\?php echo \$field->input; \?>\s*<\?php elseif \(\$fieldName !== \'filter_search\'\) : \?>/', $bar),
     ], [true, true, true]);
+
+    // [FS10] The Checkbox Disabled Color.
+    $disabledToken = '--mod-alfa-filters-checkbox-color-disabled';
+    /** The value a piece of CSS gives the disabled checkbox's token, each time it gives one. */
+    $disabledValues = static function (string $css) use ($disabledToken): array {
+        preg_match_all('/' . preg_quote($disabledToken, '/') . '\s*:\s*([^;}]+)/', $css, $found);
+
+        return array_map('trim', $found[1]);
+    };
+    $none = written([]);
+    $chosen = written(['checkbox_color_disabled' => '#aa1122']);
+    $both = written(['checkbox_color_disabled' => '#aa1122', 'checkbox_color_disabled_dark' => '#33cc44']);
+    $darkOnly = written(['checkbox_color_disabled_dark' => '#33cc44']);
+    is_same('[FS10] ★ empty: the token is written nowhere, so the stylesheet\'s own look holds', $disabledValues(implode("\n", $none['styles'])), []);
+    is_same('[FS10] ★ a colour is written on the instance rule, and only there', [$disabledValues($chosen['instance']), $disabledValues($chosen['dark'])], [['#aa1122'], []]);
+    is_same('[FS10] ★ the dark colour is written in the dark rule, under both of its selectors, the light one on the instance rule', [$disabledValues($both['instance']), $disabledValues($both['dark'])], [['#aa1122'], ['#33cc44', '#33cc44']]);
+    is_same('[FS10] a dark colour alone writes nothing on the instance rule', [$disabledValues($darkOnly['instance']), \count($disabledValues($darkOnly['dark']))], [[], 2]);
+    $flat = preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', $css));
+    $disabledRule = preg_match('/:where\(\.mod-alfa-filters-wrapper\) \.mod-alfa-filters input\[type="checkbox"\]:disabled \{([^}]*)\}/', $flat, $rule) ? trim($rule[1]) : '';
+    is_same('[FS10] ★ the disabled checkbox\'s rule reads the token for its border and its fill, today\'s look as the fallback of each', $disabledRule,
+        'border-color: var(' . $disabledToken . ', var(--alfa-filters-border)); background: var(' . $disabledToken . ', var(--alfa-filters-surface-hover)); cursor: not-allowed;');
+    is_same('[FS10] the rule matches the panel\'s checkboxes: the checkbox the template draws in the module\'s form', [
+        (bool) preg_match('/<form\b(?:[^>]|\?>)*?\sclass="mod-alfa-filters"/s', (string) file_get_contents(filters_path('tmpl/default.php'))),
+        (bool) preg_match('/type="checkbox"/', implode('', array_map('file_get_contents', glob(filters_path('tmpl') . '/*.php') ?: []))),
+    ], [true, true]);
+    $darkBlocks = [];
+
+    foreach ([
+        '/:is\(:root\[data-theme="dark"\], :root\[data-theme-default="dark"\]:not\(\[data-theme\]\)\) \.mod-alfa-filters-wrapper \{([^}]*)\}/',
+        '/@media \(prefers-color-scheme: dark\) \{ :is\(:root\[data-theme="auto"\], :root\[data-theme-default="auto"\]:not\(\[data-theme\]\), :root:not\(\[data-theme\]\):not\(\[data-theme-default\]\)\) \.mod-alfa-filters-wrapper \{([^}]*)\}/',
+    ] as $pattern) {
+        $darkBlocks[] = preg_match($pattern, $flat, $block) ? $disabledValues($block[1]) : null;
+    }
+
+    is_same('[FS10] ★ the stylesheet\'s dark look sets the token to nothing, under both dark selectors, so a light colour never reaches a dark page and the fallback draws the dark look', $darkBlocks, [['initial'], ['initial']]);
+    $disabledField = $field('checkbox_color_disabled');
+    $disabledDark = $field('checkbox_color_disabled_dark');
+    is_same('[FS10] the two settings store nothing by default, as hex colours, and show the token on their line', [
+        [(string) $disabledField['type'], (string) $disabledField['format'], (string) $disabledField['default'], (string) $disabledField['cssvariables']],
+        [(string) $disabledDark['type'], (string) $disabledDark['format'], (string) $disabledDark['default'], (string) $disabledDark['cssvariables']],
+    ], [['color', 'hex', '', $disabledToken], ['color', 'hex', '', $disabledToken]]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

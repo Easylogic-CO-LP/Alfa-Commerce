@@ -587,14 +587,15 @@
 
                 <field
                         name="checkbox_color_disabled"
-                        type="color"
+                        type="color" cssvariables="--mod-alfa-filters-checkbox-color-disabled" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
+                        format="hex"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_DISABLED_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_DISABLED_DESC"
-                        default="#cccccc"
+                        default=""
                 />
 
                 <field name="checkbox_color_disabled_dark"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-filters-checkbox-color-disabled" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_CHECKBOX_COLOR_DISABLED_DARK_LBL"

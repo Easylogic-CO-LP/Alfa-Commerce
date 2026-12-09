@@ -28,7 +28,7 @@
  *         writes, reads var(--name), and the dispatcher writes that variable from that setting (a dark twin through
  *         the same list).
  *   [SV5] ★ every setting of a Style tab that its dispatcher writes to a variable the CSS reads shows the line, so a
- *         new one cannot miss it; a setting whose variable nothing reads shows none, and is named here.
+ *         new one cannot miss it; no setting of a Style tab is written to a variable nothing reads.
  *   [SV6] the card look editors of the catalogue and the articles draw their settings' variables through the same
  *         line, after the description and not inside it; their old "CSS variables:" words are gone.
  *   [SV7] ★ the component's own forms show no CSS line anywhere: none of its forms names a CSS variable or asks for
@@ -38,6 +38,8 @@
  *         component's line layouts name no module; Easy Articles' manifest and layouts name no Alfa Commerce class,
  *         layout or folder, its rows and its card look editor draw its own layouts, and they draw the same markup as
  *         the component's.
+ *   [SV10] ★ an update empties the filters' Checkbox Disabled Color where it still holds the old default (#cccccc)
+ *         that no one ever saw, and leaves a colour of the shop's own, the other settings and other modules alone.
  *
  * Joomla's administrator application, with no database: the forms load from this copy's files and each field is
  * drawn as the module's and the component's edit screens draw it.
@@ -179,6 +181,7 @@ $styleForms = [
         'style_hairline' => ['--alfa-filters-border'],
         'checkbox_color' => ['--mod-alfa-filters-checkbox-color'],
         'checkbox_color_before' => ['--mod-alfa-filters-checkbox-color-before'],
+        'checkbox_color_disabled' => ['--mod-alfa-filters-checkbox-color-disabled'],
         'submit_color' => ['--mod-alfa-filters-submit-color'],
         'submit_color_hover' => ['--mod-alfa-filters-submit-color-hover'],
         'submit_color_text' => ['--mod-alfa-filters-submit-color-text'],
@@ -198,9 +201,6 @@ $styleForms = [
 
 /** The colour fields of the component's own forms: a shop worker's, drawn as Joomla's colour field, no CSS at all. */
 const COMPONENT_COLOURS = ['label.xml' => ['bg', 'color'], 'label_look.xml' => ['bg', 'color'], 'item_own_label.xml' => ['bg', 'color'], 'discount.xml' => ['tag_bg', 'tag_color']];
-
-/** Settings of a Style tab that their dispatcher writes to a variable no CSS reads: drawn without the line. */
-const UNREAD = ['mod_alfa_filters checkbox_color_disabled --mod-alfa-filters-checkbox-color-disabled'];
 
 /** A CSS variable's name as a language string would carry it. */
 const VARIABLE_IN_TEXT = '/(?<![\w-])--[a-z][a-z0-9-]*/';
@@ -872,7 +872,7 @@ foreach ($styleForms as $id => $form) {
 }
 
 $check('[SV5] ★ every Style tab setting written to a variable the CSS reads shows that variable', $missing, []);
-$check('[SV5] the settings written to a variable nothing reads show no line (the filters\' disabled checkbox colour: reported, its CSS reads other variables)', array_values(array_unique(array_filter($unread, static fn (string $item): bool => !str_ends_with(explode(' ', $item)[1], '_dark')))), UNREAD);
+$check('[SV5] ★ no Style tab setting is written to a variable nothing reads', array_values(array_unique($unread)), []);
 
 // SV6
 echo "SV6 the card look editors draw the same line\n";
@@ -1013,6 +1013,101 @@ $check('[SV8] ★ with Alfa Commerce off, an Alfa module\'s row has no line and 
     'mod_alfa_cart' => [],
     'mod_easy_articles' => ['--mod-easy-articles-accent'],
 ]);
+
+// SV10
+echo "SV10 an update empties the old default of the filters' Checkbox Disabled Color, which no one ever saw\n";
+
+/** The modules' table, in memory: its rows, and each update run on it. Joomla's own query builder writes them. */
+final class UnseenDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
+{
+    /** @var array<int, array{module: string, params: string}> */
+    public array $rows = [];
+
+    public function __construct()
+    {
+        parent::__construct(['prefix' => 'x_']);
+    }
+
+    public function connect()
+    {
+    }
+
+    public function connected()
+    {
+        return true;
+    }
+
+    public function escape($text, $extra = false)
+    {
+        return addslashes((string) $text);
+    }
+
+    public function setQuery($query, $offset = 0, $limit = 0)
+    {
+        $this->sql = $query;
+
+        return $this;
+    }
+
+    public function loadObjectList($key = '', $class = \stdClass::class)
+    {
+        // The rows of the modules the query names (its whereIn values).
+        $asked = array_map(static fn (object $bound): mixed => $bound->value, $this->sql->getBounded());
+
+        return array_values(array_map(
+            static fn (int $id, array $row): object => (object) ['id' => $id, 'module' => $row['module'], 'params' => $row['params']],
+            array_keys(array_filter($this->rows, static fn (array $row): bool => \in_array($row['module'], $asked, true))),
+            array_filter($this->rows, static fn (array $row): bool => \in_array($row['module'], $asked, true)),
+        ));
+    }
+
+    public function execute()
+    {
+        $sql = (string) $this->sql;
+
+        if (preg_match("/^UPDATE .*SET `params` = '(.*)'\\s+WHERE `id` = (\\d+)$/s", trim($sql), $update) === 1) {
+            $this->rows[(int) $update[2]]['params'] = stripslashes($update[1]);
+        }
+
+        return true;
+    }
+}
+
+require_once $component . '/script.php';
+$installerScript = new ReflectionClass('com_alfaInstallerScript');
+$table = new UnseenDefaultsDatabase();
+$table->rows = [
+    1 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc', 'checkbox_color' => '#cccccc', 'fixed_btn' => '0'])],
+    2 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ' #CCCCCC '])],
+    3 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#aa1122'])],
+    4 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled_dark' => '#cccccc'])],
+    5 => ['module' => 'mod_alfa_search', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc'])],
+    6 => ['module' => 'mod_alfa_filters', 'params' => 'not json'],
+    7 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ''])],
+];
+$before = $table->rows;
+$joomlaContainer = Factory::$container;
+$updateContainer = new \Joomla\DI\Container();
+$updateContainer->share('DatabaseDriver', $table);
+Factory::$container = $updateContainer;
+
+try {
+    $installerScript->getMethod('dropUnseenDefaults')->invoke($installerScript->newInstanceWithoutConstructor());
+} finally {
+    Factory::$container = $joomlaContainer;
+}
+
+$after = array_map(static fn (array $row): mixed => json_decode($row['params'], true) ?? $row['params'], $table->rows);
+$check('[SV10] ★ the old default is emptied, written in any case and with spaces around it; every other setting of the module stays', [$after[1], $after[2]], [
+    ['checkbox_color_disabled' => '', 'checkbox_color' => '#cccccc', 'fixed_btn' => '0'],
+    ['checkbox_color_disabled' => ''],
+]);
+$check('[SV10] ★ a colour of the shop\'s own stays, the dark twin is not touched, another module is not touched, a module whose settings are no JSON is skipped, an empty one stays empty', [$table->rows[3], $table->rows[4], $table->rows[5], $table->rows[6], $table->rows[7]], [$before[3], $before[4], $before[5], $before[6], $before[7]]);
+$check('[SV10] the old default is the manifest\'s no more: the setting stores nothing by default now', [
+    $installerScript->getConstant('UNSEEN_DEFAULTS'),
+    (string) (simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'))->xpath('//field[@name="checkbox_color_disabled"]')[0]['default'] ?? 'none'),
+], [['mod_alfa_filters' => ['checkbox_color_disabled' => '#cccccc']], '']);
+$check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\);\s*\$this->dropUnseenDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
 
 echo "\nstyle variables: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
