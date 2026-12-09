@@ -25,6 +25,10 @@
  *         its group link, a token and an action log row, leaves every count as it was, and so does its removal; a
  *         person's new row is counted; a row of a user the run removed, still there, is counted as a leak (build 74:
  *         checkout-field-delete made its user after its first count, and #__users and its groups were one row up)
+ *   [OS8] ★ a request whose process did not complete it is no answer (ApiCall): one that threw before its application
+ *         ran is refused once, naming what it threw (build 78: such requests were read as a 200 with nothing, and 43
+ *         checks of one suite failed far from their cause); a worker (SuiteWorker) that throws before its ready line
+ *         does not start, and one that ends in the middle of a command gives no answer, each naming what it threw
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -60,6 +64,7 @@ require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
@@ -268,6 +273,60 @@ $check('[OS6] ★ the run\'s own user, made between two counts with its group li
 ], [true, 1, true, 1]);
 $db->setQuery("DELETE FROM `#__user_usergroup_map` WHERE `user_id` = {$made}")->execute();
 $check('[OS6] nothing of the run\'s users is left', OwnShop::cleanup($db), []);
+
+// ── OS8 ─────────────────────────────────────────────────────────────────────
+echo "OS8 a request that did not complete is no answer\n";
+
+// A docroot holding Joomla's installation folder: its API answers that Joomla is not installed, before any request.
+if (is_file(JPATH_INSTALLATION . '/index.php')) {
+    echo "  SKIP [OS8] the docroot holds Joomla's installation folder: its API runs no request\n";
+} else {
+    $db = $site();
+    $api = ApiCall::open($db, 'the site secret');
+    $handedDown = getenv(ProcessSeam::ENV);
+    $refusal = 'ApiCall: the request GET v1/alfa/notifications did not complete, it threw before its application answered: '
+        . 'RuntimeException: the seam handed down by the parent cannot be read';
+
+    // A seam its process cannot read: the request throws where it adopts the seam, before its application runs.
+    putenv(ProcessSeam::ENV . '=' . json_encode(['base' => 0, 'writes' => []]));
+
+    try {
+        $answer = $api->request('GET', 'v1/alfa/notifications');
+        $said = 'read as an answer: ' . $answer['status'] . ' ' . json_encode($answer['headers']);
+    } catch (RuntimeException $e) {
+        $said = $e->getMessage();
+    } finally {
+        putenv($handedDown === false ? ProcessSeam::ENV : ProcessSeam::ENV . '=' . $handedDown);
+    }
+
+    $api->close();
+    $check('[OS8] ★ a request whose process threw before its application ran is no answer: one refusal, naming what it threw', substr($said, 0, \strlen($refusal)), $refusal);
+    $check('[OS8] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
+}
+
+// A worker that does not start, and one that ends in the middle of a command (SuiteWorker): never read as an answer.
+$script = (string) tempnam(sys_get_temp_dir(), 'alfa-own-shop-worker-');
+file_put_contents($script, "<?php\nthrow new RuntimeException('the worker stops before it is ready');\n");
+
+try {
+    SuiteWorker::start($script);
+    $notReady = 'started';
+} catch (RuntimeException $e) {
+    $notReady = $e->getMessage();
+}
+
+file_put_contents($script, "<?php\necho json_encode(['ready' => true]), \"\\n\";\nfgets(STDIN);\nthrow new RuntimeException('the worker stops in the middle of its command');\n");
+$worker = SuiteWorker::start($script);
+$worker->send(['op' => 'anything']);
+$midway = (string) ($worker->read(10.0)['error'] ?? 'read as an answer');
+$worker->stop();
+unlink($script);
+$check('[OS8] ★ a worker that throws before its ready line does not start, naming what it threw; one that ends in the middle of a command gives no answer, naming what it threw', [
+    str_starts_with($notReady, 'SuiteWorker: ' . basename($script) . ' did not start: '),
+    str_contains($notReady, 'Uncaught RuntimeException: the worker stops before it is ready'),
+    str_starts_with($midway, basename($script) . ' ended without its answer; it said: '),
+    str_contains($midway, 'Uncaught RuntimeException: the worker stops in the middle of its command'),
+], [true, true, true, true]);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -69,6 +69,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SuiteWorker.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -374,11 +375,8 @@ if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal'))
             echo "\n  note stopped by signal {$signo}: the workers are stopped and this run's fixtures removed\n";
 
             foreach (\is_array($workers) ? $workers : [] as $w) {
-                if (\is_array($w)) {
-                    @proc_terminate($w['proc']);
-                    @fclose($w['pipes'][0]);
-                    @fclose($w['pipes'][1]);
-                    @proc_close($w['proc']);
+                if ($w instanceof SuiteWorker) {
+                    $w->kill();
                 }
             }
 
@@ -991,82 +989,14 @@ $invariants = static function (array $snap, array $last, bool $recordWord): arra
 };
 
 $workerFile = JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProviderWordWorker.php';
-$read = static function (array $w, float $deadline = 45.0): array {
-    $until = microtime(true) + $deadline;
-
-    while (($left = $until - microtime(true)) > 0) {
-        $readable = [$w['pipes'][1]];
-        $none = null;
-
-        if (@stream_select($readable, $none, $none, (int) $left, (int) (($left - (int) $left) * 1e6)) < 1) {
-            break;
-        }
-
-        $line = fgets($w['pipes'][1]);
-
-        if ($line === false) {
-            return ['error' => 'the worker ended'];
-        }
-
-        $answer = json_decode(trim($line), true);
-
-        if (\is_array($answer)) {
-            return $answer;
-        }
+// A worker that does not start is closed at once and answers why (harness/SuiteWorker.php): its own words when it could
+// say them (its ready line carries the error), else what it printed and logged, and how it ended.
+$spawn = static function () use ($workerFile): SuiteWorker|string {
+    try {
+        return SuiteWorker::start(file: $workerFile);
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
     }
-
-    return ['error' => 'no answer within ' . $deadline . ' s'];
-};
-// The database's names in a worker's words are never printed.
-$hidden = array_values(array_filter([(string) $app->get('user'), (string) $app->get('db'), (string) $app->get('host')], static fn (string $name): bool => $name !== ''));
-// A worker that does not start is closed at once and answers why: its own words when it could say them (its ready line
-// carries the error), else what the wait saw, with the binary and how the process ended.
-$spawn = static function () use ($workerFile, $read, $hidden): array|string {
-    $log = (string) ini_get('error_log');
-    $proc = proc_open(
-        [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=' . ($log !== '' ? $log : '/dev/null'), $workerFile],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']],
-        $pipes,
-        JPATH_BASE,
-    );
-
-    if (!\is_resource($proc)) {
-        return 'proc_open did not start ' . PHP_BINARY;
-    }
-
-    $w = ['proc' => $proc, 'pipes' => $pipes];
-    $said = $read($w);
-
-    if (($said['ready'] ?? false) === true) {
-        return $w;
-    }
-
-    $status = proc_get_status($proc);
-    @fclose($pipes[0]);
-    @fclose($pipes[1]);
-
-    if ($status['running']) {
-        proc_terminate($proc);
-    }
-
-    proc_close($proc);
-    $why = str_replace($hidden, '[hidden]', (string) ($said['error'] ?? 'no ready line'));
-
-    return $why . ' (' . PHP_BINARY . ', ' . ($status['running'] ? 'still running, stopped' : 'ended with ' . $status['exitcode']) . ')';
-};
-$send = static function (array $w, array $command): void {
-    fwrite($w['pipes'][0], json_encode($command) . "\n");
-    fflush($w['pipes'][0]);
-};
-$stop = static function (?array $w): void {
-    if ($w === null) {
-        return;
-    }
-
-    @fwrite($w['pipes'][0], json_encode(['op' => 'exit']) . "\n");
-    @fclose($w['pipes'][0]);
-    @fclose($w['pipes'][1]);
-    proc_close($w['proc']);
 };
 $started = [$spawn(), $spawn(), $spawn()];
 $notStarted = array_values(array_filter($started, '\is_string'));
@@ -1075,25 +1005,25 @@ $check('[RW0] the lock holder and the two delivering workers start (three proces
 if ($notStarted === []) {
     $workers = $started;
 } else {
-    array_map($stop, array_filter($started, '\is_array'));
+    array_map(static fn (SuiteWorker $w) => $w->stop(), array_filter($started, static fn ($w): bool => $w instanceof SuiteWorker));
 }
 
 // One round: the state built (committed), a third connection holds the order's lock, the two words queue behind it in
 // a known order and are released together; then the same two words, in the order the lock served them, on a fresh
 // build of the state inside a rolled-back transaction. The race must equal that replay, and keep the invariants.
-$round = static function (string $stateName, callable $build, string $n1, string $n2, string $tag, ?callable $wordsFor = null, string $hold = 'holdorder') use (&$workers, $wordsOf, $apply, $snap, $invariants, $send, $read, $isolated): array {
+$round = static function (string $stateName, callable $build, string $n1, string $n2, string $tag, ?callable $wordsFor = null, string $hold = 'holdorder') use (&$workers, $wordsOf, $apply, $snap, $invariants, $isolated): array {
     [$holder, $w1, $w2] = $workers;
     $wordsFor ??= $wordsOf;
     $s = $build($tag);
     $words = $wordsFor($s, $tag);
-    $send($holder, ['op' => $hold, 'order' => $s['order'], 'seconds' => $hold === 'holdlog' ? 1.5 : 0.5]);
-    $held = (string) ($read($holder)['phase'] ?? '');
+    $holder->send(['op' => $hold, 'order' => $s['order'], 'seconds' => $hold === 'holdlog' ? 1.5 : 0.5]);
+    $held = (string) ($holder->read()['phase'] ?? '');
     $at = microtime(true) + 0.05;
-    $send($w1, ['op' => 'word'] + $words[$n1] + ['at' => $at]);
-    $send($w2, ['op' => 'word'] + $words[$n2] + ['at' => $at + 0.15]);
-    $a1 = $read($w1);
-    $a2 = $read($w2);
-    $read($holder);
+    $w1->send(['op' => 'word'] + $words[$n1] + ['at' => $at]);
+    $w2->send(['op' => 'word'] + $words[$n2] + ['at' => $at + 0.15]);
+    $a1 = $w1->read();
+    $a2 = $w2->read();
+    $holder->read();
 
     if ($held !== 'held' || ($a1['error'] ?? '') !== '' || ($a2['error'] ?? '') !== '') {
         return ['error' => [$held, $a1['error'] ?? '', $a2['error'] ?? '']];
@@ -1244,7 +1174,7 @@ $check(sprintf('[RW1] non-vacuous: %d rounds ran, %d differ from the sequential 
 echo '  note  rounds: ', $rounds, "\n";
 
 if ($workers !== null) {
-    array_map($stop, $workers);
+    array_map(static fn (?SuiteWorker $w) => $w?->stop(), $workers);
     $workers = null;
 }
 
