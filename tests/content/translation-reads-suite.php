@@ -103,7 +103,6 @@ $_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
 $_SERVER['PHP_SELF'] = '/administrator/index.php';
 
 define('_JEXEC', 1);
-define('JDEBUG', false);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
