@@ -55,7 +55,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -239,12 +238,8 @@ $userInfoMark          = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `
 $walletMark            = (int) $db->setQuery(
     "SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`",
 )->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since                 = DelayedRuns::since(db: $db);
 
 $teardown = static function () use (
-    $since,
     &$db,
     &$p,
     &$created,
@@ -305,7 +300,6 @@ $teardown = static function () use (
         }
 
         // The work the order's changes owed after their commit, with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute());
     }
 
@@ -407,9 +401,6 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . (int) $memberMade)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . (int) $memberMade)->execute());
     }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -1757,9 +1748,8 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no shop row changed: the run\'s methods and status were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders']), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 // Re-authored 2026-10-06 (PDO-FIX). This pinned that the plugin path had
 // COMMITTED its claim, which it did only because the plugin's first log write

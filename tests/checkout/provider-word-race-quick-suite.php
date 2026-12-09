@@ -64,7 +64,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ShopChanges.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -345,8 +344,6 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
 
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
     $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-    // The work the orders' writes owed after their commit, kept as tasks about each order.
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
 
     if ($addresses !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
@@ -357,13 +354,9 @@ $purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p,
     return !$failed;
 };
 
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-
 // This run's own: the orders it made, the addresses made since it started, then its product (after the orders that
 // named it) and the delayed runs its writes owed.
-$teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $purge, $since): void {
+$teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $purge): void {
     if ($torn) {
         return;
     }
@@ -377,7 +370,6 @@ $teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $pur
         echo '  note the run\'s product could not be removed: ', $e->getMessage(), "\n";
     }
 
-    DelayedRuns::withdraw(db: $db, since: $since);
 };
 
 register_shutdown_function($teardown);
@@ -1278,9 +1270,8 @@ unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-paymen
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $teardown();
 $check('[X2] the suite left every table it touched as it found it (no row of the run added or removed)', $changes->failures(), []);
-$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
+$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X2] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";

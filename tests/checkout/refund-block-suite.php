@@ -61,7 +61,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -281,11 +280,8 @@ $walletRows = [];
 $onceClaims = [];
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 $walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletRows, &$onceClaims, &$superId, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $since): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletRows, &$onceClaims, &$superId, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn): void {
     if ($torn) {
         return;
     }
@@ -326,8 +322,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletR
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
         }
 
-        // The work the run's committed changes owed after their commit (singles, notices), with the orders.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
     }
 
@@ -358,9 +352,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletR
             ->bind(':hash', $hash);
         $guarded(static fn () => $db->setQuery(query: $query)->execute());
     }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     $torn = !$failed;
 };
@@ -910,9 +901,8 @@ $teardown();
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[SH] no shop row was changed: the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-block: {$pass} passed, {$fail} failed\n";

@@ -136,7 +136,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
@@ -216,9 +215,6 @@ echo "The administrator's small buttons and reads over REST\n", str_repeat('=', 
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
-// When the run began: a committed write of the run's (its order's lines, a product save) can owe the shop's checks a
-// delayed run that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
 $logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $api = ApiCall::open($db, (string) $app->get('secret'));
@@ -275,7 +271,7 @@ $owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => [], 'not
 $runOrders = [];
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $since, $api, $runColumns, $attentionBefore): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $api, $runColumns, $attentionBefore): void {
     $logged = [];
 
     if ($owned['notifications'] !== []) {
@@ -305,7 +301,6 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
             $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
         }
 
-        OrderTasks::remove(db: $db, orderIds: $orders);
 
         if (!$attentionBefore) {
             $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->execute();
@@ -368,9 +363,6 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
             . ' AND log_date >= ' . $db->quote($logSince))->execute();
     }
 
-    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
-    // started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 };
 register_shutdown_function($teardown);
 
@@ -1187,10 +1179,9 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'SP9');
 check('[SP9] no shop row changed: the run\'s methods were this process\'s copies alone', ProcessSeam::untouched(), []);
-check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
+check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-check('[SP9] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 

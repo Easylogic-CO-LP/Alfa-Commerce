@@ -201,7 +201,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNoti
 // 2026-10-06 (SUITE-HAZARD-3): its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -408,11 +407,8 @@ $state = [
     'refunds' => [],
 ];
 $torn = false;
-// When the run began: a document issued or voided and a payment row owe the shop's reconciliation check a delayed run
-// that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-$sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
+$sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
     if ($torn) {
         return;
     }
@@ -480,7 +476,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
         $guarded(static fn () => OrderNotifications::forget(db: $db, orderIds: [(int) $orderId]));
 
         // The work the order's changes owed after their commit goes with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -556,10 +551,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn, $since): void {
     }
 
     Access::clearStatics();
-
-    // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
-    // started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
@@ -4476,7 +4467,6 @@ try {
                 'grant'    => DocumentHelper::STATUS_ISSUED,
             ]);
 
-
         // (9f) The shape is the same wherever it is asked, the note's own
         // status apart. A grant note G2 that is itself unaccounted for as the
         // order stands (a second grant of it made to name no rule, on this
@@ -8285,7 +8275,6 @@ CHILD;
 
     $check('[TS] no table the sweep names holds a row keyed by an id this run recorded', [$unswept, $orderIds !== [] && $documentIds !== [] && $state['users'] !== [] && $state['profiles'] !== [] && $state['series'] !== [] && $state['groups'] !== []], [[], true]);
     $check('[TS] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
-    $check('[TS] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),

@@ -102,7 +102,6 @@ CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
@@ -214,10 +213,6 @@ $census = static fn (): array => BackgroundTables::census(db: $observer, prefix:
 
 $before = $census();
 
-// When the run began: an issued document owes the shop's reconciliation check a delayed run that no id of the run
-// names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-
 // ── teardown, registered BEFORE the first fixture row ───────────────────────
 // Registration, series creation and issuance all COMMIT, so there is no
 // transaction to roll back: the rows have to be removed by id. Registered as a
@@ -227,7 +222,7 @@ $created = ['types' => [], 'series' => [], 'documents' => [], 'orders' => [], 'u
 $seriesCodes = ['CPM' . strtoupper($run), 'CPC' . strtoupper($run)];
 $torn = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCodes, &$auxTables, &$torn, $since): void {
+$teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCodes, &$auxTables, &$torn): void {
     if ($torn) {
         return;
     }
@@ -296,7 +291,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
                 . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('order:' . $orderId),
             )->execute();
             // The work the order's changes owed after their commit goes with the order.
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }
@@ -361,10 +355,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
     $sweep(static function () use ($db, $p, $provider): void {
         $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE provider = " . $db->quote($provider))->execute();
     });
-
-    // Last, after every write above: the delayed runs of the shop's checks the
-    // run's writes owed and that have not started.
-    $sweep(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 
     // Only a sweep that ran to the end may stop the shutdown re-entry from
     // trying again; every DELETE above is idempotent, so a repeat costs nothing.
@@ -1084,8 +1074,7 @@ try {
     $check('[T-clean] the suite destroyed nothing that was there before it and left nothing of its own behind: every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
     BackgroundTables::say(judged: $counted, arm: 'T-clean');
     $check('[T-clean] no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
-    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
-    $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $created['orders']), []);
 }
 
 echo "\ndoctype credit pool matrix: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";

@@ -56,16 +56,34 @@
  *     missing or changed, by whom, and names any real row that carries an id
  *     of this run's range. The run never writes a real table it holds a copy
  *     of, but the shop, the people working on it and a process of the run
- *     that did not adopt the copies do. A change is printed as an ENV line
- *     and not counted (as the runner reads ENV) when it is the shop's own
- *     writing (a table BackgroundTables lists: its queue, its bells, its
- *     index), when its row names another person who made it while the run
- *     ran (ShopChanges::authorOf(), the same rule as every census of
- *     changes), or when the row only moved in its tree (lft and rgt, which
+ *     that did not adopt the copies do. A table the shop writes on its own
+ *     (BackgroundTables: its queue, its bells, its index) is judged by this
+ *     run's id range alone. In any other, a change is printed as an ENV line
+ *     and not counted (as the runner reads ENV) when its row names another
+ *     person who made it while the run ran (ShopChanges::authorOf(), the same
+ *     rule as every census of changes), or when the row only moved in its
+ *     tree (lft and rgt, which
  *     Joomla renumbers in a whole nested set when a row is added or removed
  *     anywhere in it). Anything else is counted: a row gone, a row that names
  *     no author dated inside the run (the command line, a user the run acted
  *     as), and every row of this run's range.
+ *
+ * The queue (alfa_tasks) is always held with the first copy, whatever the
+ * suite names, and it starts empty. A job the run writes (an order's e-mail
+ * or stock single, a delayed run of the shop's checks) names rows that exist
+ * only in this process's copies, and the shop's runner, a cron or a visitor
+ * would take it from the real queue and read the real tables, where they are
+ * not. The other way round, a tick in the run's processes (the one the API
+ * runs after each answer, a tool's step) would take a job of the shop's from
+ * a copy that held it, run it against the run's copies and mark it done only
+ * there, so the shop would run it again. In the empty copy only this process
+ * sees the run's jobs, and runs them itself, and never sees one of the shop's;
+ * they go with the connection, so a suite neither removes them nor withdraws
+ * them, and its "nothing of the run is left in the queue" reads the real table
+ * on a connection of its own, where none may be. A process the suite starts
+ * holds an empty queue of its own the same way (adopt()): what it queues its
+ * parent never reads, so a child that must say what it queued says it in its
+ * answer.
  *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
@@ -113,6 +131,9 @@ final class ProcessSeam
 {
     /** The environment variable a child reads the seam from. */
     public const ENV = 'ALFA_TEST_SEAM';
+
+    /** The queue, held empty with the first copy (see the header). */
+    public const QUEUE = 'alfa_tasks';
 
     /** How many ids of a run's range are kept for groups; rows a copy numbers itself start above them. */
     private const GROUP_IDS = 5000;
@@ -208,7 +229,7 @@ final class ProcessSeam
 
         self::assertConnection();
 
-        foreach ($tables as $table) {
+        foreach ([self::QUEUE, ...$tables] as $table) {
             $table = self::name($table);
 
             if (isset(self::$tables[$table])) {
@@ -527,11 +548,11 @@ final class ProcessSeam
      *
      * Every real row that existed when the copy was made is read again on the
      * seam's own connection. A row gone, or changed with no other writer to
-     * name, is counted; a change of the shop's own writing, of another person
-     * named on the row, or of the row's place in its tree only, is printed as
-     * an ENV line and not counted (the rule in the header). No real row may
-     * carry an id of this run's range. Rows other processes add meanwhile are
-     * not this run's and are not compared.
+     * name, is counted; a change of another person named on the row, or of the
+     * row's place in its tree only, is printed as an ENV line and not counted
+     * (the rule in the header). A table the shop writes on its own is not read
+     * this way. No real row may carry an id of this run's range. Rows other
+     * processes add meanwhile are not this run's and are not compared.
      *
      * @return string[] One line per difference counted; empty when none is.
      *
@@ -545,23 +566,19 @@ final class ProcessSeam
         $prefix = self::real()->getPrefix();
 
         foreach (self::$snapshots as $table => [$keys, $rows]) {
-            $read = self::realRows($table, $keys);
-            $changed = [];
-            $gone = [];
+            if (!BackgroundTables::owns(table: $table, prefix: $prefix)) {
+                $read = self::realRows($table, $keys);
+                $changed = [];
+                $gone = [];
 
-            foreach ($rows as $key => $fingerprint) {
-                if (!isset($read[$key])) {
-                    $gone[] = (string) $key;
-                } elseif (($now = self::fingerprint($read[$key])) !== $fingerprint) {
-                    $changed[(string) $key] = $now[1] !== null && $now[1] === $fingerprint[1];
+                foreach ($rows as $key => $fingerprint) {
+                    if (!isset($read[$key])) {
+                        $gone[] = (string) $key;
+                    } elseif (($now = self::fingerprint($read[$key])) !== $fingerprint) {
+                        $changed[(string) $key] = $now[1] !== null && $now[1] === $fingerprint[1];
+                    }
                 }
-            }
 
-            if (BackgroundTables::owns(table: $table, prefix: $prefix)) {
-                if ($changed !== [] || $gone !== []) {
-                    $environment[] = $table . ': ' . \count($changed) . ' row(s) changed and ' . \count($gone) . ' gone while the run ran, the shop\'s own writing (BackgroundTables), not the run\'s';
-                }
-            } else {
                 foreach ($gone as $key) {
                     $differences[] = $table . ' ' . $key . ': gone from the shop';
                 }
@@ -882,7 +899,8 @@ final class ProcessSeam
     }
 
     /**
-     * Copy one table under its own name, for this connection.
+     * Copy one table under its own name, for this connection. The queue's copy holds none of the shop's rows (the
+     * header).
      *
      * @since  1.14.0
      */
@@ -906,7 +924,11 @@ final class ProcessSeam
 
         $list = implode(', ', $columns);
         $db->setQuery('CREATE TEMPORARY TABLE ' . $stage . ' LIKE ' . $base)->execute();
-        $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $base)->execute();
+
+        if ($table !== self::QUEUE) {
+            $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $base)->execute();
+        }
+
         $copied = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $stage)->loadResult();
         $db->setQuery('CREATE TEMPORARY TABLE ' . $base . ' LIKE ' . $stage)->execute();
         $db->setQuery('INSERT INTO ' . $base . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $stage)->execute();
@@ -931,7 +953,9 @@ final class ProcessSeam
         if ($snapshot) {
             self::$window ??= ShopChanges::window(self::real());
             $keys = self::keys($table);
-            self::$snapshots[$table] = [$keys, array_map(self::fingerprint(...), self::realRows($table, $keys))];
+            // A table the shop writes on its own is judged by this run's id range only (untouched()): its rows are not read.
+            self::$snapshots[$table] = [$keys, BackgroundTables::owns(table: $table, prefix: self::real()->getPrefix())
+                ? [] : array_map(self::fingerprint(...), self::realRows($table, $keys))];
         }
     }
 

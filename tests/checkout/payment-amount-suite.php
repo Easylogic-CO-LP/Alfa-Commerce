@@ -51,7 +51,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -224,9 +223,6 @@ $counts = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
 $before = $counts();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 $details = [
     'name' => 'Amount', 'epitheto' => 'Probe', 'email' => 'amount@example.test',
@@ -244,7 +240,7 @@ $created = [];
 // clean table. The flag makes the second call a no-op.
 $teardownDone = false;
 
-$teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$items, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
+$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$items, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
     if ($teardownDone) {
         return;
     }
@@ -283,13 +279,6 @@ $teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccoun
         $fixtureContexts = "SELECT id FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')';
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index_discounts` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
-        // Each context of a new set owes its price.set.prepare job, scoped to the context: the run's own jobs, removed
-        // before the contexts they name, whatever state they reached.
-        $prepareJob = \Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceSetPrepareJob::NAME;
-        $guarded(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND handler = " . $db->quote($prepareJob)
-            . ' AND scope_key IN (SELECT CONCAT(' . $db->quote($prepareJob . ':') . ', id) FROM (' . $fixtureContexts . ') AS fixture_contexts)',
-        )->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')')->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne)->execute());
     }
@@ -325,7 +314,6 @@ $teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccoun
         }
 
         // The work the order's changes owed after their commit, with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -467,9 +455,6 @@ $teardown = static function () use ($since, &$db, &$p, &$created, &$creditAccoun
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = " . (int) $cartId)->execute());
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
-
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $teardownDone = !$sweepFailed;
 };
@@ -512,7 +497,6 @@ foreach ([2, 8] as $memberGroup) {
 
 $memberProfile = (object) ['id_user' => $memberId, 'note' => ''];
 $db->insertObject('#__alfa_users', $memberProfile, 'id');
-
 
 /**
  * Place one order and answer with what it came to and what was asked for.
@@ -1078,7 +1062,6 @@ if ($memberId > 0) {
         $scale8    = null;
         $scale8Why = 'the fixture currency raised: ' . $e->getMessage();
     }
-
 
     // ── the oracles ────────────────────────────────────────────────────────
     $rawWalletSum = static fn (): float => (float) $db->setQuery(
@@ -4257,8 +4240,7 @@ $end = $counts();
 $counted = BackgroundTables::judge(before: $before, after: $end, prefix: $p);
 check('every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X');
-check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders'] ?? []), []);
-check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders'] ?? []), []);
 
 // Added 2026-10-01 (unit P-W3 fix pass; review F2): the census above counts
 // no session row, since every visitor of the site adds one. This run's own is

@@ -309,7 +309,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -416,9 +415,6 @@ $superId = OwnShop::superUser($db, 'effect-refusal');
 $app->loadIdentity(new User($superId));
 
 // ── fixtures, teardown registered by the helper before any write ────────────
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
@@ -488,7 +484,7 @@ $dropStagedDocuments = static function () use (&$stagedDocuments, $db, $p, $toke
 // A run that ends before [T] removes them at shutdown, after the helper's own
 // teardown, which is then repeated for the order a document row held back.
 // Last, it withdraws the delayed runs the run's committed writes owed.
-register_shutdown_function(static function () use ($dropStagedDocuments, $fx, $db, $since): void {
+register_shutdown_function(static function () use ($dropStagedDocuments, $fx): void {
     try {
         if ($dropStagedDocuments() > 0) {
             $fx->teardown();
@@ -497,9 +493,6 @@ register_shutdown_function(static function () use ($dropStagedDocuments, $fx, $d
         fwrite(stream: \STDERR, data: 'effect refusal: a staged document row could not be removed at shutdown: ' . $e->getMessage() . "\n");
     }
 
-    // After every write of the teardown: the delayed runs of the shop's checks that the run's committed writes owed
-    // and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 });
 
 // ── what the outbox and the kernel logged, read back from their category ────
@@ -6267,10 +6260,6 @@ try {
         NotificationHelper::clear(dedupKey: $key, hard: true);
     }
 
-    // Last, after every write of the teardown and outside any transaction: the delayed runs of the shop's checks that
-    // the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
-
     $check('[T-residue] nothing of this run is left (read after every transaction closed)', $fx->residue(), []);
 
     $runMarker = $db->quote(text: InventoryFixtures::MARKER . ' ' . $token . ' %');
@@ -6283,7 +6272,6 @@ try {
             "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
             . implode(',', array_map([$db, 'quote'], $raisedKeys)) . ')',
         ), 0);
-    $check('[T-delayed] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
     $check('[T-shop] no shop row was changed: the run\'s statuses, and the shop\'s unpublished, lived in this process only', ProcessSeam::untouched(), []);
 } catch (\Throwable $e) {
     $armFailed('T-residue', $e);

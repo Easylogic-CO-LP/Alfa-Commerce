@@ -92,7 +92,6 @@ CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
@@ -225,11 +224,8 @@ $config = Factory::getApplication()->getConfig();
 $torn         = false;
 $ownedOrders  = [];
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since        = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$torn, $transactionDepth, $since): void {
+$teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$torn, $transactionDepth): void {
     if ($torn) {
         return;
     }
@@ -272,8 +268,6 @@ $teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$
 
         $statements[] = "DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})";
         $statements[] = "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})";
-        // The work the orders' writes owed after their commit, kept as tasks about each order.
-        $statements[] = "DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})";
 
         $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders));
         $statements[] = "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})";
@@ -301,9 +295,6 @@ $teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$
     } catch (\Throwable $e) {
         echo '  teardown: the run\'s product: ', $e->getMessage(), "\n";
     }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
 
     $torn = true;
 };
@@ -1454,9 +1445,8 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no shop row changed: the run\'s method and status were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
+$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $ownedOrders), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X1] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
 echo "\nledger-verdict-dedup: {$pass} passed, {$fail} failed\n";
 

@@ -47,7 +47,6 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
@@ -235,9 +234,6 @@ $oracle = BackgroundTables::second();
 $censusOf = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $census = $censusOf();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
 // ── teardown, registered before the first fixture row ───────────────────────
 // Activation COMMITS, and NONE of the four plugin tables is in the gate's
@@ -250,7 +246,6 @@ $teardown = static function () use (
     $p,
     $censusOf,
     $census,
-    $since,
     &$torn,
     &$createdOrders,
     &$createdItems,
@@ -309,7 +304,6 @@ $teardown = static function () use (
         }
 
         // The work the order's changes owed after their commit goes with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$orderList})")->execute());
 
@@ -353,10 +347,6 @@ $teardown = static function () use (
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . $id)->execute());
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: the last
-    // write, after every one above.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
-
     // The census will not do this for the plugin's own tables, so the suite
     // says it itself.
     if ($owned !== []) {
@@ -380,7 +370,6 @@ $teardown = static function () use (
     check('and every table of the site holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
     BackgroundTables::say(judged: $counted, arm: 'teardown');
     check('and no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
-    check('and no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
