@@ -21,7 +21,7 @@
  *   [LC7] ★ a line invoiced in part before the coupon: the share of the quantity invoiced (the share times the
  *         quantity over the line's, rounded once) is named; the next invoice claims the rest of the line's share and the
  *         other line's share, and the part named stays named.
- *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held; of the task queue
+ *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue
  *        and the bells, which the shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left,
  *        nor a delayed run of the shop's checks that its writes owed (DelayedRuns), which the teardown withdraws.
  *
@@ -30,7 +30,8 @@
  * own: 10% off the order, no conditions, open to everyone, taking lines whose price was given by hand. The coupon is
  * added through OrderCoupons::add(), as the order screen adds it; the expected figures are the frozen shares as read
  * from the order, and the suite's own arithmetic in minor units on them, never a figure the code under test hands
- * back. Everything is removed by id on every exit path.
+ * back. Everything is removed by id on every exit path. The orders stand in a quiet status of the run's own, in this
+ * process's copies of the status tables (harness OwnStatuses), and the run acts as a Super User of its own (OwnShop).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/documents/late-coupon-claims-suite.php
  *
@@ -57,6 +58,8 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -68,7 +71,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -162,26 +164,9 @@ $nameTables = static function (string $base, string $key) use ($existing, $oracl
 $itemNameTables = $nameTables('alfa_items', 'id_item');
 $ruleNameTables = $nameTables('alfa_cart_rules', 'id_cart_rule');
 
-$censusTables = array_values(array_filter(array_merge(array_map(static fn (string $t): string => $op . $t, [
-    'alfa_documents', 'alfa_document_items', 'alfa_document_taxes', 'alfa_document_series',
-    'alfa_orders', 'alfa_order_items', 'alfa_order_shipments', 'alfa_order_shipment_items', 'alfa_order_activity_log',
-    'alfa_order_cart_rule', 'alfa_order_item_cart_rule', 'alfa_order_item_fields', 'alfa_order_contributions', 'alfa_order_payments',
-    'alfa_user_info', 'alfa_items', 'alfa_items_categories', 'alfa_items_prices', 'alfa_items_price_index',
-    'alfa_inventory_stock', 'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
-    'alfa_inventory_effect_outbox', 'alfa_inventory_line_provenance', 'alfa_customer_credit_accounts', 'alfa_customer_credit_transactions',
-    'alfa_cart_rules', 'alfa_cart_rules_users', 'alfa_cart_rules_usergroups',
-    'alfa_outbound_deliveries', 'alfa_notifications', 'alfa_tasks',
-]), $itemNameTables, $ruleNameTables), static fn (string $t): bool => \in_array($t, $existing, true)));
-
-$census = static function () use ($oracle, $censusTables): array {
-    $counts = [];
-
-    foreach ($censusTables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM `' . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
+// The census: every table of the site, on the oracle's connection, which never counts this process's copies
+// (harness BackgroundTables).
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
 $openingCensus = $census();
 // When the run began: the delayed runs of the shop's checks its writes owe (a document issued, a coupon added) are
 // withdrawn from then (DelayedRuns).
@@ -366,14 +351,8 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
         + $countIn('alfa_order_activity_log', 'id_order', $ids('orders')) + $countIn('alfa_user_info', 'id', $ids('userinfo'))
         + $countIn('alfa_cart_rules', 'id', $ids('rules')) + $countIn('alfa_items', 'id', $ids('items')), 0);
 
-    $closing = $census();
-    $moved = [];
-
-    foreach ($openingCensus as $table => $before) {
-        if (($closing[$table] ?? -1) !== $before && !BackgroundTables::owns(table: $table, prefix: $op)) {
-            $moved[$table] = ['before' => $before, 'after' => $closing[$table] ?? -1];
-        }
-    }
+    $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $op);
+    $moved = $counted['moved'] + array_fill_keys($counted['left'], 'left');
 
     // The task queue and the bells are written by the shop meanwhile: the run's own rows in them are counted instead.
     $orders = $ids('orders');
@@ -394,13 +373,8 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
         $moved[$op . $table] = ['rows of the run' => $rows];
     }
 
-    $busy = BackgroundTables::movedLine(before: $openingCensus, after: $closing, prefix: $op);
-
-    if ($busy !== '') {
-        echo "  note [T3] {$busy}\n";
-    }
-
-    lcc_check('[T3] every table the run can reach holds exactly the rows it held (' . \count($openingCensus) . ' tables)', $moved, []);
+    BackgroundTables::say(judged: $counted, arm: 'T3');
+    lcc_check('[T3] every table of the site holds exactly the rows it held, and no shop row of the status tables changed (' . \count($openingCensus) . ' tables)' . $counted['which'], [$moved, ProcessSeam::untouched()], [[], []]);
     lcc_check('[T3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
     echo "\nlate coupon claims: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
 };
@@ -420,24 +394,10 @@ $half = static fn (int $numerator, int $denominator): int => intdiv(2 * $numerat
 // [0] preconditions
 lcc_section('[0] preconditions');
 
-$superUserId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC")->loadColumn() ?: [] as $candidate) {
-    if (Access::check((int) $candidate, 'core.admin')) {
-        $superUserId = (int) $candidate;
-        break;
-    }
-}
-
-$quietStatus = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0 AND stock_operation = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-    0,
-    1,
-)->loadResult();
+// The run acts as a Super User of its own (harness OwnShop), and places its orders in a quiet status of its own
+// (harness OwnStatuses, in this process's copies of the status tables), never the shop's.
+$superUserId = OwnShop::superUser($db, 'late-coupon-claims');
+$quietStatus = OwnStatuses::make($db, 'late-coupon-claims quiet');
 $currency = Currency::getDefault();
 
 $ready = lcc_check('[0a] the run can judge: com_alfa issues, a Super User, a quiet status, a two-place currency, the rule shares table',

@@ -80,7 +80,6 @@ $_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
 $_SERVER['PHP_SELF'] = '/administrator/index.php';
 
 define('_JEXEC', 1);
-define('JDEBUG', false);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
@@ -122,6 +121,9 @@ foreach ([
 ] as $statement) {
     $db->setQuery($statement)->execute();
 }
+
+// Every other table of the site (Joomla's own, what its code reads during a request), the run's own and empty.
+$run->siteTables();
 
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')

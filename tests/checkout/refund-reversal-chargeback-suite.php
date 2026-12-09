@@ -32,10 +32,13 @@
  * the dispute that booked it: each chargeback here names a dispute record the
  * suite writes for its payment.
  *
- * Every row hangs off disposable orders, customers, methods, dispute records and one credit note,
+ * Every row hangs off disposable orders, customers, dispute records and one credit note,
  * all removed by collected id on every exit path (fact rows by raw DELETE, as an
  * order delete removes them), and so are the one-time key claims its action pages
- * made (by user and key hash); it censuses itself. [RC6] runs a second PHP process
+ * made (by user and key hash). Its payment methods and order statuses are the run's
+ * own, in this process's copies of their tables (harness/OwnMethods.php,
+ * harness/OwnStatuses.php), which go with its connection; [X1] counts every table of
+ * the site on a connection of its own (harness/BackgroundTables.php). [RC6] runs a second PHP process
  * that holds the order row, so it needs proc_open and the mysqli extension.
  *
  * Run against a real install, as the site user, while no other suite writes:
@@ -67,6 +70,9 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
@@ -279,32 +285,12 @@ $attempt = static function (\Closure $f): mixed {
 
 echo "Refund reversals and chargebacks\n", str_repeat('=', 70), "\n\n";
 
-// ── census: what the gate counts, plus what this suite writes ───────────────
-$tables = [
-    'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments',
-    'alfa_order_shipment_items', 'alfa_order_cart_rule', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_inventory_operations', 'alfa_notifications', 'alfa_customer_credit_transactions',
-    'alfa_payments', 'alfa_documents', 'alfa_document_items', 'users', 'user_usergroup_map',
-    // The dispute records the chargebacks are booked for.
-    'alfa_order_disputes',
-];
-
-// The Standard plugin's log table: [RC28] refunds through the plugin, which logs.
-foreach (['alfa_payments_en_gb', 'alfa_payments_el_gr', 'alfa_customer_credit_accounts', 'alfa_payments_standard_logs'] as $optional) {
-    if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}{$optional}'")->loadResult() !== '') {
-        $tables[] = $optional;
-    }
-}
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
-    }
-
-    return $counts;
-};
+// ── census: every table of the site, on a connection of the census's own ────
+// It never counts this process's copies of the method and status tables in place of the shop's, nor the run's own
+// Super User and its rows (BackgroundTables::rows()), which is made after the first count and taken away when the run
+// ends.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 // When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
@@ -327,27 +313,21 @@ $shopItemId = (int) $db->setQuery(
 )->loadResult();
 $itemId = 0;
 
-// Two quiet statuses: nothing notifies, issues, grants or requires payment.
-$quiet = array_map('intval', $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-    0,
-    2,
-)->loadColumn() ?: []);
-$statusQA = $quiet[0] ?? 0;
-$statusQB = $quiet[1] ?? 0;
+// Two quiet statuses of the run's own (OwnStatuses): nothing notifies, issues, grants or requires payment.
+$statusQA = OwnStatuses::make($db, 'refund-reversal-chargeback quiet A');
+$statusQB = OwnStatuses::make($db, 'refund-reversal-chargeback quiet B');
 
-// A published standard method that maps no order status: shared demo configuration, never written.
-$methodPlain = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_completed')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
+// The run's own payment methods (OwnMethods), in this process's copies of the method tables, which no shop row of is
+// changed: a published Standard method that maps no order status, one that maps both quiet statuses, and one [RC17]
+// retypes. The last two are unpublished: no checkout ever offers them. The shipping method engage() asks for is never
+// used.
+[$methodPlain] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'refund-reversal-chargeback plain', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'refund-reversal-chargeback carrier', 'params' => []],
+);
+$methodMapped = OwnMethods::payment(['type' => 'standard', 'name' => 'refund-reversal-chargeback mapped', 'params' => ['status_on_refunded' => $statusQA, 'status_on_completed' => $statusQB], 'state' => 0]);
+$methodRetype = OwnMethods::payment(['type' => 'standard', 'name' => 'refund-reversal-chargeback retype', 'params' => [], 'state' => 0]);
 
 $foreignCurrencyId = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_currencies` WHERE state = 1 AND number <> " . (int) $shopCurrency->getNumber() . ' ORDER BY id ASC',
@@ -358,17 +338,12 @@ $foreignCurrencyId = (int) $db->setQuery(
 $config = $app->getConfig();
 $run    = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 
-$languageTables = array_values(array_filter(
-    ['alfa_payments_en_gb', 'alfa_payments_el_gr'],
-    static fn (string $table): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== '',
-));
-
 // ── teardown, registered before the first fixture row ───────────────────────
-$owned        = ['orders' => [], 'methods' => [], 'users' => [], 'userinfo' => [], 'documents' => [], 'once' => []];
+$owned        = ['orders' => [], 'users' => [], 'userinfo' => [], 'documents' => [], 'once' => []];
 $torn         = false;
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
-$teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth, $languageTables): void {
+$teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth): void {
     if ($torn) {
         return;
     }
@@ -487,15 +462,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$userInfoMark, 
         $run("DELETE FROM `{$p}alfa_user_info` WHERE id = " . (int) $infoId);
     }
 
-    // The disposable methods: names first, then the base rows.
-    foreach ($owned['methods'] as $methodId) {
-        foreach ($languageTables as $names) {
-            $run("DELETE FROM `{$p}{$names}` WHERE id_payment = " . (int) $methodId);
-        }
-
-        $run("DELETE FROM `{$p}alfa_payments` WHERE id = " . (int) $methodId);
-    }
-
     // The one-time keys this run's action pages claimed, by user and key hash
     // (added 2026-09-26: a used key is a committed claim row).
     foreach ($owned['once'] as [$userId, $hash]) {
@@ -550,7 +516,7 @@ $fixturesReady = $memberId > 0 && $superId > 0 && $itemId > 0 && $statusQA > 0 &
 if (!$fixturesReady) {
     echo "  FAIL [RC0] fixtures: this install cannot host the suite\n";
     echo '    got  ', json_encode([
-        'member' => $memberId, 'super' => $superId, 'item' => $itemId, 'quiet' => $quiet,
+        'member' => $memberId, 'super' => $superId, 'item' => $itemId, 'quiet' => [$statusQA, $statusQB],
         'standard_method_without_status_maps' => $methodPlain, 'foreign_currency' => $foreignCurrencyId,
     ]), "\n";
     $teardown();
@@ -561,34 +527,6 @@ if (!$fixturesReady) {
 }
 
 // ═══ fixtures ═══════════════════════════════════════════════════════════════
-/** A disposable, unpublished standard method, its name in every language table. */
-$newMethod = static function (string $tag, array $params) use ($db, $run, $languageTables, &$owned): int {
-    $method = (object) [
-        'type'            => 'standard',
-        'color'           => '',
-        'bg_color'        => '',
-        'params'          => json_encode($params),
-        'show_on_product' => 0,
-        'ordering'        => 0,
-        'created_by'      => 0,
-        'modified_by'     => 0,
-        // Unpublished: no checkout ever offers a fixture method.
-        'state'           => 0,
-    ];
-    $db->insertObject('#__alfa_payments', $method, 'id');
-    $owned['methods'][] = FixtureIds::id('alfa_payments', (int) $method->id);
-
-    foreach ($languageTables as $table) {
-        $name = (object) ['id_payment' => (int) $method->id, 'name' => "Ledger RC {$tag} {$run}", 'description' => ''];
-        $db->insertObject('#__' . $table, $name);
-    }
-
-    return (int) $method->id;
-};
-
-$methodMapped = $newMethod('mapped', ['status_on_refunded' => $statusQA, 'status_on_completed' => $statusQB]);
-$methodRetype = $newMethod('retype', []);
-
 /** A disposable order of the member, in the shop currency. */
 $newOrder = static function (string $tag, int $methodId, int $status, float $total = 100.0, int $userId = 0) use ($memberId, $shopCurrency, $itemId, $run, &$owned): int {
     $made = OrderCreator::create(draft: ($methodId > 0 ? ['id_payment_method' => $methodId] : []) + [
@@ -1359,7 +1297,7 @@ $check('[RC16] ★ a chargeback is refused on wallet money, a pending payment, a
 $order17  = $newOrder('O17', $methodRetype, $statusQB);
 $paid17   = $pay($order17, 100.0, $methodRetype);
 $refund17 = (int) (PaymentLedger::refundPayment($paid17, $money(40.0), ['transaction_id' => 're_RC17_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
-$db->setQuery("UPDATE `{$p}alfa_payments` SET type = 'cardlink' WHERE id = {$methodRetype}")->execute();
+ProcessSeam::update('alfa_payments', ['type' => 'cardlink'], ['id' => $methodRetype]);
 $rv17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordReversal($refund17, null, ['transaction_id' => 'rv_RC17_' . $run]))));
 $cb17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid17, $money(10.0), ['transaction_id' => 'cb_RC17_' . $run, 'dispute' => $disputeOf($paid17)]))));
 
@@ -2013,22 +1951,10 @@ $claimsBefore = [$runClaims(false), $runClaims(true)];
 
 $teardown();
 
-$after      = $census();
-$destroyed  = [];
-$leftBehind = [];
-
-foreach ($after as $table => $count) {
-    $delta = $count - $before[$table];
-
-    if ($delta < 0) {
-        $destroyed[$table] = $delta;
-    } elseif ($delta > 0) {
-        $leftBehind[$table] = $delta;
-    }
-}
-
-$check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
-$check('[X1] the suite left nothing behind', $leftBehind, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X1');
+$check('[X1] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $owned['orders']), []);
 
 $check('[X1] non-vacuous: before the teardown this run had committed claims, every one under the user recorded for it, which the teardown deletes by',

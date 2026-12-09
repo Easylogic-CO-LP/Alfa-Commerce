@@ -195,6 +195,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 // 2026-10-06 (SUITE-HAZARD-3): its order lines name a product of the run's own
@@ -731,7 +732,9 @@ try {
     // storefront lists it and no line of the run reaches a shop product.
     $shopItem = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
     $itemId = $shopItem > 0 ? OwnProduct::copyOf($db, $shopItem, 'VR' . strtoupper($run), columns: ['state' => 0]) : 0;
-    $quietStatus = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders_statuses` ORDER BY id ASC LIMIT 1")->loadResult();
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
+    // the status tables, never in one of the shop's.
+    $quietStatus = OwnStatuses::make($db, 'void-replace quiet');
     $language = DocumentHelper::defaultLanguageTag();
 
     $check('[R0] non-vacuous: a stock-free credit type, a NON-default invoice series beside the default one, and a Super User',
@@ -1388,7 +1391,7 @@ try {
 
     ProcessSeam::update('assets', ['rules' => json_encode($rules, JSON_FORCE_OBJECT)], ['id' => (int) $state['asset']]);
     Access::clearStatics();
-    $check('[SH1] the grants are in force in this process only: no shop row changed', ProcessSeam::untouched(), []);
+    $check('[SH1] the grants and the run\'s status are in force in this process only: no shop row changed', ProcessSeam::untouched(), []);
 
     $actAs = static function (int $userId) use ($app, $container): User {
         Access::clearStatics();

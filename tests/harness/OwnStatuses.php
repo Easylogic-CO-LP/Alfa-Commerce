@@ -1,0 +1,111 @@
+<?php
+
+/**
+ * A run places its orders in order statuses of its own, in its own process.
+ *
+ * WHY THIS EXISTS. A record placed its orders in "the shop's first published status that mails nobody and issues
+ * nothing": it depended on how the merchant set up his statuses (a commercial setting), a shop without such a status
+ * could not run it, and a merchant's edit of that status (a mail switched on, a document rule) moved the record or sent
+ * his customers' mail about the run's orders. Writing the shop's status rows to suit the run would change every order
+ * screen while it runs.
+ *
+ * WHAT IT DOES. It holds the status table and its per-language name tables in this process's own copies
+ * (tests/harness/ProcessSeam.php) and writes a status of the run's own there, named in every language table. By default
+ * the status is quiet: published, neither the initial status nor one of the cancelled or completed families, no
+ * customer cancel, no mail to anybody, no document, no delivery note, no download, no payment asked before it, stock
+ * as the shop's seeded working statuses leave it (QUIET). A suite asks for the roles and gates an arm needs on top of
+ * it. The product's own queries read the copies; every other process reads the real tables, which are never written.
+ * The copies go when the connection closes.
+ *
+ * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction:
+ *
+ *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+ *   $quiet = OwnStatuses::make($db, 'refund-block');
+ *   $refunded = OwnStatuses::make($db, 'refund-block refunded', ['is_cancelled' => 1]);
+ *   ...
+ *   ProcessSeam::untouched();   // [] when no shop row was changed
+ *
+ * A process the suite starts sees the statuses only if it adopts the seam (ProcessSeam::adopt()).
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or die;
+
+require_once __DIR__ . '/ProcessSeam.php';
+
+use Joomla\Database\DatabaseInterface;
+
+final class OwnStatuses
+{
+    /** The status table, without the prefix. */
+    private const TABLE = 'alfa_orders_statuses';
+
+    /**
+     * A quiet status: what make() writes unless a column is asked otherwise.
+     *
+     * @var array<string, int|string|null>
+     */
+    public const QUIET = [
+        'color' => '#ffffff', 'bg_color' => '#6c757d', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0,
+        'is_completed' => 0, 'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0,
+        'email_layout_customer' => 'emails.order.default', 'email_layout_admin' => 'emails.order.default',
+        'issues_doc_rules' => null, 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0,
+        'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified_by' => 0,
+        'ordering' => 0,
+    ];
+
+    /** @var array<string, string[]>|null The per-language name tables, with their columns, once engaged. */
+    private static ?array $names = null;
+
+    /**
+     * An order status of the run's own, in this process's copies.
+     *
+     * @param DatabaseInterface        $db   The process's driver.
+     * @param string                   $name Its name in every language, the run's tag in it.
+     * @param array<string, int|string|null> $set Columns of QUIET asked otherwise (a role, a gate, a mail, document
+     *                                             rules as their JSON).
+     *
+     * @return int Its id, of this run's range.
+     *
+     * @throws \InvalidArgumentException When a column asked is not one of QUIET, or the name is empty.
+     */
+    public static function make(DatabaseInterface $db, string $name, array $set = []): int
+    {
+        if (trim($name) === '') {
+            throw new \InvalidArgumentException('a status of the run\'s own needs a name');
+        }
+
+        $unknown = array_diff(array_keys($set), array_keys(self::QUIET));
+
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException('not a column of a status: ' . implode(', ', $unknown));
+        }
+
+        if (self::$names === null) {
+            // The name tables are listed before any copy exists: a listing never shows a copy.
+            $names = ProcessSeam::languageTables($db, self::TABLE);
+            ProcessSeam::engage($db, self::TABLE, ...array_keys($names));
+            self::$names = $names;
+        }
+
+        $id = ProcessSeam::insert(self::TABLE, ['modified' => gmdate('Y-m-d H:i:s')] + $set + self::QUIET);
+
+        foreach (self::$names as $table => $columns) {
+            $row = ['id_orderstatus' => $id, 'name' => $name];
+
+            if (\in_array('name_customer', $columns, true)) {
+                $row['name_customer'] = $name;
+            }
+
+            ProcessSeam::link($table, $row);
+        }
+
+        return $id;
+    }
+}

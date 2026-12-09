@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SeededNames;
 use Exception;
@@ -102,7 +103,8 @@ final class SyncHelper
      *  B) Plugin / frontend
      *     Passes null -> reads from the already-seeded com_alfa component params
      *     via ComponentHelper so the component configuration panel is the live
-     *     control for these defaults.
+     *     control for these defaults (a key the Options do not hold is read as
+     *     their form's default).
      *
      * @param array|null $sourceParams Explicit key->value map, or null to
      *                                 read from ComponentHelper at runtime.
@@ -118,7 +120,7 @@ final class SyncHelper
             $sourceParams = [];
 
             foreach (self::PRICES_DISPLAY_KEYS as $key) {
-                $sourceParams[$key] = $componentParams->get($key, '0');
+                $sourceParams[$key] = $componentParams->get($key, ComponentOptions::defaults()[$key]);
             }
         }
 

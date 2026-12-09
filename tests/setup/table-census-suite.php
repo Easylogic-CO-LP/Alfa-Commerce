@@ -15,9 +15,13 @@
  *   [TC2] ★ the same registry is counted when its feature's table moved too (something was indexed), when it lost
  *         rows, or when its feature's table is not there
  *   [TC3] another table that moved or was removed counts, with its counts; a table only the second census has is left;
- *         a table the shop writes on its own is a note, not counted; the names with #__ or with the site's prefix
+ *         a table the shop writes on its own is a note, not counted; the names with #__ or with the site's prefix; the
+ *         moved and left tables named for the arm's label; say() prints the first-use lines as ENV and the note
  *   [TC4] ★ the census reads every table of the site's prefix but its sessions, each by its rows, the prefix's
  *         underscore matched as itself
+ *   [TC5] ★ the census does not count the rows of the users the run made itself (OwnShop), in the tables those users
+ *         have rows in; every other row of those tables is counted (build 74: checkout-field-delete made its user
+ *         after its first count, and #__users and #__user_usergroup_map were one row up)
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -50,6 +54,7 @@ if (!is_file($docroot . '/administrator/includes/defines.php')) {
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require \dirname(__DIR__) . '/harness/OwnShop.php';
 
 use Joomla\Database\Mysqli\MysqliDriver;
 
@@ -80,6 +85,7 @@ $check('[TC1] ★ the content types registered, nothing indexed: a first-use reg
     'left' => [],
     'firstUse' => ['#__finder_types from 0 to 5: Joomla\'s own registry, filled on the first use of its feature (#__finder_links held 0 rows before and after)'],
     'busy' => '',
+    'which' => '',
 ]);
 
 // ── TC2 ─────────────────────────────────────────────────────────────────────
@@ -104,7 +110,15 @@ $check('[TC3] a table that moved or was removed counts, one only the second cens
     'left' => ['ab1_alfa_items_fd1'],
     'firstUse' => [],
     'busy' => 'written by the shop meanwhile, not judged by their count: alfa_tasks 2 to 9',
+    'which' => ': #__alfa_items from 4 to 5; #__users from 1 to gone; #__alfa_items_fd1 left',
 ]);
+ob_start();
+BackgroundTables::say(judged: $judge($after), arm: 'T1');
+BackgroundTables::say(judged: $judge(['ab1_finder_types' => 5] + $base), arm: 'X1');
+$said = (string) ob_get_clean();
+$check('[TC3] say(): a first-use registration as ENV and the shop\'s writing as a note, under the arm', $said,
+    "  note [T1] written by the shop meanwhile, not judged by their count: alfa_tasks 2 to 9\n"
+    . "  ENV   [X1] #__finder_types from 0 to 5: Joomla's own registry, filled on the first use of its feature (#__finder_links held 0 rows before and after)\n");
 $check('[TC3] names with #__ are judged alike', BackgroundTables::judge(
     before: ['#__finder_types' => 0, '#__finder_links' => 3],
     after: ['#__finder_types' => 5, '#__finder_links' => 3],
@@ -114,13 +128,16 @@ $check('[TC3] names with #__ are judged alike', BackgroundTables::judge(
 // ── TC4 ─────────────────────────────────────────────────────────────────────
 echo "TC4 the census\n";
 
-/** Tables in memory: SHOW TABLES answers by the LIKE pattern as MySQL reads it, COUNT(*) by the rows. */
+/**
+ * Tables in memory: SHOW TABLES answers by the LIKE pattern as MySQL reads it, COUNT(*) by the rows. A table given as a
+ * list holds one row a user id, and answers a count of the rows whose user is not among those named too.
+ */
 final class CensusTables extends MysqliDriver
 {
     /** @var list<string> */
     public array $asked = [];
 
-    /** @param array<string, int> $tables Table => rows. */
+    /** @param array<string, int|list<int>> $tables Table => rows, or the user id of each row. */
     public function __construct(private array $tables)
     {
         parent::__construct(['prefix' => 'ab1_']);
@@ -165,14 +182,36 @@ final class CensusTables extends MysqliDriver
 
     public function loadResult()
     {
-        preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`$/', (string) $this->sql, $m);
+        if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`(?: WHERE `\w+` NOT IN \(([0-9,]+)\))?$/', (string) $this->sql, $m) !== 1 || !isset($this->tables[$m[1]])) {
+            return 'not a count of a table';
+        }
 
-        return (string) ($this->tables[$m[1] ?? ''] ?? 'no such table');
+        $rows = $this->tables[$m[1]];
+        $not = isset($m[2]) ? array_map('intval', explode(',', $m[2])) : [];
+
+        if (\is_int($rows)) {
+            return $not === [] ? (string) $rows : 'a count of a table of no users';
+        }
+
+        return (string) \count(array_diff($rows, $not));
     }
 }
 
 $db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_session' => 30, 'ab1_finder_types' => 5, 'abx_users' => 9, 'ab12_alfa_items' => 7, 'zz_alfa_items' => 1]);
 $check('[TC4] ★ every table of the prefix but its sessions, each by its rows; a prefix\'s underscore matches only itself', BackgroundTables::census(db: $db, prefix: 'ab1_'), ['ab1_alfa_items' => 4, 'ab1_finder_types' => 5]);
+
+// ── TC5 ─────────────────────────────────────────────────────────────────────
+echo "TC5 the run's own users\n";
+$runUsers = new ReflectionProperty(OwnShop::class, 'users');
+$db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_users' => [7, 501], 'ab1_user_usergroup_map' => [7, 7, 501], 'ab1_user_profiles' => [501], 'ab1_session' => 3]);
+$without = BackgroundTables::census(db: $db, prefix: 'ab1_');
+$runUsers->setValue(null, [501 => true]);
+$with = BackgroundTables::census(db: $db, prefix: 'ab1_');
+$runUsers->setValue(null, []);
+$check('[TC5] ★ the run\'s own user 501 is not counted in the users\' tables, a person\'s rows are; with no user of the run every row is', [$with, $without], [
+    ['ab1_alfa_items' => 4, 'ab1_users' => 1, 'ab1_user_usergroup_map' => 2, 'ab1_user_profiles' => 0],
+    ['ab1_alfa_items' => 4, 'ab1_users' => 2, 'ab1_user_usergroup_map' => 3, 'ab1_user_profiles' => 1],
+]);
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

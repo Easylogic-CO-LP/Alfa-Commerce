@@ -720,14 +720,14 @@ class ItemsModel extends UrlListModel
         // "show the whole catalogue". A corrupt tier falls through instead.
         $limit = self::firstConfigured(
             self::wholeNumberOrNull($category['items_limit'] ?? null),
-            self::wholeNumberOrNull($params->get('items_limit')),
+            self::wholeNumberOrNull($params->get('items_limit', 25)),
         );
 
         if ($limit !== null) {
             $defaults['limit'] = (string) (int) $limit;
         }
 
-        $ordering = self::firstConfigured($category['items_ordering'] ?? null, $params->get('items_ordering'));
+        $ordering = self::firstConfigured($category['items_ordering'] ?? null, $params->get('items_ordering', 'a.id DESC'));
 
         if ($ordering !== null) {
             $defaults['fullordering'] = (string) $ordering;
@@ -1362,8 +1362,8 @@ class ItemsModel extends UrlListModel
      * The first products of each of these categories, each category in its own order, read together in one statement:
      * what each category's page lists first to this visitor, read as the listing reads it (published and inside the
      * publish window, what the visitor may see, the shop's stock rule, a subcategory's products when the shop includes
-     * them). A category lists by the order its listing options set (items_ordering), else the Options', else the
-     * listing's default; a sort by a price falls back as the listing's does where the visitor's prices cannot be read
+     * them). A category lists by the order its listing options set (items_ordering), else the Options' (their default
+     * where the site holds none); a sort by a price falls back as the listing's does where the visitor's prices cannot be read
      * ({@see self::effectiveOrdering()}).
      *
      * The listing's own query of every product the categories list is the base, with the columns its sorts read; each
@@ -1444,11 +1444,10 @@ class ItemsModel extends UrlListModel
 
         // Each category's order, the categories of one order together: within a category's window only its own terms
         // are not NULL.
-        $default = (string) ($this->getDefaults()['list']['fullordering'] ?? 'a.id DESC');
         $orders = [];
 
         foreach ($categoryIds as $categoryId) {
-            $asked = self::firstConfigured(((array) $listOptions[$categoryId])['items_ordering'] ?? null, ComponentHelper::getParams('com_alfa')->get('items_ordering')) ?? $default;
+            $asked = self::firstConfigured(((array) $listOptions[$categoryId])['items_ordering'] ?? null, ComponentHelper::getParams('com_alfa')->get('items_ordering', 'a.id DESC'));
             [$column, $direction] = $this->parseFullordering((string) $asked);
             [$column, $direction] = $this->effectiveOrdering(column: (string) $column, direction: (string) $direction);
             $terms = $this->orderTerms(column: $column, direction: $direction, named: $named);
@@ -2335,7 +2334,7 @@ class ItemsModel extends UrlListModel
             );
 
             if ($item->stock_action == -1) {
-                $item->stock_action = $settings->get('stock_action');
+                $item->stock_action = $settings->get('stock_action', 0);
             }
 
             // The product's own stock messages, else the shop's, whatever its stock action.
@@ -3007,7 +3006,7 @@ class ItemsModel extends UrlListModel
         $settings = ComponentHelper::getParams('com_alfa');
 
         if ((int) $item->stock_action === -1) {
-            $item->stock_action = $settings->get('stock_action');
+            $item->stock_action = $settings->get('stock_action', 0);
         }
 
         // The product's own stock messages, else the shop's, whatever its stock action.

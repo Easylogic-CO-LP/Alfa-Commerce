@@ -85,6 +85,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Api\View\Items\JsonapiView as ItemsApiView;
 use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
@@ -350,7 +351,7 @@ Labels::forget();
 check('[LB4] the New label as the Options set it', [Labels::newLabel()->name, Labels::newLabel()->bg, Labels::newLabel()->corner->value, Labels::newLabel()->itemSlot], ['Fresh', '#1d4ed8', 'top-right', 'title']);
 $params->set(Labels::PARAM_NEW_LABEL, null);
 Labels::forget();
-check('[LB4] until the Options are saved once, the New label says New', Labels::newLabel()->name, Labels::NEW_NAME);
+check('[LB4] until the Options are saved once, the New label is the Options form\'s default', Labels::newLabel()->name, ComponentOptions::defaults()[Labels::PARAM_NEW_LABEL]['name']);
 $params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'title', 'corner' => 'top-right']);
 Labels::forget();
 

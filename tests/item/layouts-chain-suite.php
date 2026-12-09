@@ -24,7 +24,8 @@
  *   [LC4] ★ every choice of the page's Layouts goes through that method, with its key and its option: the page
  *         layout, the images and their grid columns, the manufacturers, the categories, the related products and the
  *         sections; none is read any other way, and no second resolver is left.
- *   [LC5] the other values on the same chain: a category's grid columns reach a product that sets none.
+ *   [LC5] the other values on the same chain: a category's grid columns reach a product that sets none; set nowhere,
+ *         a choice is the Options form's default (ComponentOptions::defaults()), empty where the form gives none.
  *   [LC6] the Options' help says a product, then its default category, then a menu item can set their own.
  *
  * Joomla's libraries with no database: the forms are read from this copy's files, the view is built without its
@@ -169,10 +170,10 @@ $sectionsOf = static function (array $own, array $categories, int $default, arra
         (new ReflectionProperty(HtmlView::class, $property))->setValue($view, $value);
     }
 
-    return $chosen->invoke($view, 'sections', 'item_sections', 'stacked');
+    return $chosen->invoke($view, 'sections', 'item_sections');
 };
 
-$check('[LC2] ★ the levels in turn: the product\'s; empty, its category\'s; empty, the menu item\'s; Use Global there, the Options\'; nothing saved anywhere, one under the other', [
+$check('[LC2] ★ the levels in turn: the product\'s; empty, its category\'s; empty, the menu item\'s; Use Global there, the Options\'; nothing saved anywhere, the Options form\'s default (one under the other)', [
     $sectionsOf(['sections' => 'tabs'], [5 => ['sections' => 'accordion']], 5, ['item_sections' => 'stacked'], ['item_sections' => 'accordion']),
     $sectionsOf(['sections' => ''], [5 => ['sections' => 'accordion']], 5, ['item_sections' => 'tabs'], ['item_sections' => 'stacked']),
     $sectionsOf(['sections' => ''], [5 => ['sections' => '']], 5, ['item_sections' => 'tabs'], ['item_sections' => 'accordion']),
@@ -201,11 +202,11 @@ $display = preg_match('/public function display\(.*?\n    \}\n/s', $source, $bod
 $keys = [
     'layout' => "chosen(key: 'layout', param: 'item_layout', categoryKey: 'item')",
     'images' => "chosen(key: 'images', param: 'item_images_layout')",
-    'images_grid_columns' => "chosen(key: 'images_grid_columns', param: 'item_images_grid_columns', default: '2')",
+    'images_grid_columns' => "chosen(key: 'images_grid_columns', param: 'item_images_grid_columns')",
     'manufacturers' => "chosen(key: 'manufacturers', param: 'item_manufacturers_layout')",
     'categories' => "chosen(key: 'categories', param: 'item_categories_layout')",
     'related' => "chosen(key: 'related', param: 'item_related_layout')",
-    'sections' => "chosen(key: 'sections', param: 'item_sections', default: 'stacked')",
+    'sections' => "chosen(key: 'sections', param: 'item_sections')",
 ];
 $check('[LC4] ★ each choice is read through chosen() with its key and its option', array_map(static fn (string $call): bool => str_contains($display, '$this->' . $call), $keys), array_fill_keys(array_keys($keys), true));
 $check('[LC4] ★ and no other way: no Layouts read beside it, none of those options asked for directly, no second resolver', [
@@ -218,7 +219,7 @@ $check('[LC4] the product\'s Layouts tab holds those, and the keys of its cards 
 
 // LC5
 echo "LC5 the other values on the same chain\n";
-$valueOf = static function (string $key, string $param, string $default, array $own, array $category, array $global, string $categoryKey = '') use ($view, $chosen, $pageOptions): string {
+$valueOf = static function (string $key, string $param, array $own, array $category, array $global, string $categoryKey = '') use ($view, $chosen, $pageOptions): string {
     $item = new stdClass();
     $item->layouts = $own;
     $item->id_category_default = 5;
@@ -226,12 +227,16 @@ $valueOf = static function (string $key, string $param, string $default, array $
     (new ReflectionProperty(HtmlView::class, 'item'))->setValue($view, $item);
     (new ReflectionProperty(HtmlView::class, 'params'))->setValue($view, $pageOptions($global, []));
 
-    return $chosen->invoke($view, $key, $param, $default, $categoryKey);
+    return $chosen->invoke($view, $key, $param, $categoryKey);
 };
 $check('[LC5] a category\'s grid columns reach a product that sets none; the main layout reads the category\'s under its own key', [
-    $valueOf('images_grid_columns', 'item_images_grid_columns', '2', ['images_grid_columns' => ''], ['images_grid_columns' => '3'], ['item_images_grid_columns' => '4']),
-    $valueOf('layout', 'item_layout', '', ['layout' => ''], ['item' => 'compact', 'layout' => 'wide'], ['item_layout' => 'default'], 'item'),
+    $valueOf('images_grid_columns', 'item_images_grid_columns', ['images_grid_columns' => ''], ['images_grid_columns' => '3'], ['item_images_grid_columns' => '4']),
+    $valueOf('layout', 'item_layout', ['layout' => ''], ['item' => 'compact', 'layout' => 'wide'], ['item_layout' => 'default'], 'item'),
 ], ['3', 'compact']);
+$check('[LC5] nothing saved anywhere: the Options form\'s default, an empty choice where the form gives none', [
+    $valueOf('images_grid_columns', 'item_images_grid_columns', [], [], []),
+    $valueOf('layout', 'item_layout', [], [], [], 'item'),
+], ['2', '']);
 
 // LC6
 echo "LC6 the words\n";

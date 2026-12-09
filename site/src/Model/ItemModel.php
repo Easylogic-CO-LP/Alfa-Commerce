@@ -161,7 +161,7 @@ class ItemModel extends BaseItemModel
             $settings = AlfaHelper::getGeneralSettings();
 
             if ($data->stock_action == -1) {
-                $data->stock_action = $settings->get('stock_action');
+                $data->stock_action = $settings->get('stock_action', 0);
             }
 
             // The product's own stock messages, else the shop's: the stock action decides what the page does at no

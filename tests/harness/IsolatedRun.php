@@ -9,16 +9,18 @@
  * tables a stopped run of the same suite left are dropped first. No table of the shop is read or written and no stock
  * moves. In this repository no site's database is reached: SQLite in memory, with the statements of MySQL the component
  * speaks said in SQLite's words (IsolatedSqlite). Either way the component's own tables are made from its install SQL
- * (componentTables()), and the run's log lines go to a folder of its own, removed when it ends.
+ * (componentTables()), and the run's log lines go to a folder of its own, removed when it ends. On a site, every other
+ * table of the site is the run's own empty copy of it (siteTables()).
  *
  * Required by a suite after Joomla's bootstrap.php and the component's namespaces, before anything reads Joomla's
- * configuration:
+ * configuration; it defines JDEBUG (off), which Joomla's framework.php would define from the site's configuration:
  *
  *   require \dirname(__DIR__) . '/harness/IsolatedRun.php';
  *   $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zvalue', settings: $settings);
  *   $db = $run->db;
  *   $run->componentTables(installSql: $installSql, tables: ['alfa_item_fields', 'alfa_item_field_values']);
  *   $db->setQuery('CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `lang_code` VARCHAR(7))' . $run->options)->execute();
+ *   $run->siteTables();   // every other table of the site, empty, for what Joomla's own code reads
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -29,6 +31,10 @@
 PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
+
+// Joomla's own framework.php defines JDEBUG from the site's configuration; a run reaches Joomla through bootstrap.php
+// alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
+\defined('JDEBUG') || \define('JDEBUG', false);
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Factory;
@@ -47,15 +53,17 @@ final class IsolatedRun
     private const SQLITE = '3.24.0';
 
     /**
-     * @param  bool               $onSite   Whether the run is on the site's own database server.
-     * @param  DatabaseInterface  $db       The run's database, Joomla's own for the run.
-     * @param  string             $options  The table options of a table the suite makes itself: MySQL's InnoDB in
-     *                                      utf8mb4, as Joomla makes its own, or none on SQLite.
+     * @param  bool               $onSite      Whether the run is on the site's own database server.
+     * @param  DatabaseInterface  $db          The run's database, Joomla's own for the run.
+     * @param  string             $options     The table options of a table the suite makes itself: MySQL's InnoDB in
+     *                                         utf8mb4, as Joomla makes its own, or none on SQLite.
+     * @param  string             $sitePrefix  The site's own table prefix, on a site; '' on SQLite.
      */
     private function __construct(
         public readonly bool $onSite,
         public readonly DatabaseInterface $db,
         public readonly string $options,
+        private readonly string $sitePrefix = '',
     ) {
     }
 
@@ -204,12 +212,80 @@ final class IsolatedRun
     }
 
     /**
+     * Every table of Joomla and of the other extensions of the site that the run has not made, made for the run empty,
+     * with the site's own definition (its columns and keys; MySQL copies no foreign key): whatever their code reads
+     * during the run, it reads none of the shop's rows, and what it writes stays in the run, dropped with it. The
+     * component's own tables are the suite's to make (componentTables(), or its own), never copied: a suite decides
+     * which of them a run has. Called once, after the suite made its own tables, which keep their own definitions. On
+     * SQLite in memory there is no site: nothing is made, and a table the suite does not make is not there.
+     */
+    public function siteTables(): void
+    {
+        if (!$this->onSite) {
+            return;
+        }
+
+        $prefix = $this->db->getPrefix();
+        $tables = $this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [];
+
+        foreach ($tables as $table) {
+            $name = substr((string) $table, \strlen($this->sitePrefix));
+
+            if (!str_starts_with((string) $table, $this->sitePrefix) || preg_match('/^z[a-z]{2,10}[0-9a-f]{6}_/', (string) $table) === 1
+                || str_starts_with($name, 'alfa_') || \in_array($prefix . $name, $tables, true)) {
+                continue;
+            }
+
+            $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
+        }
+    }
+
+    /**
+     * The order tables are dropped in so the server refuses none: a table before every table it references, a child
+     * before its parent, whatever the order of the names. A table that references itself is no reason to wait.
+     *
+     * @param  list<string>                $tables      The tables to drop.
+     * @param  list<array{0: string, 1: string}>  $references  Each foreign key, as [the table, the table it references].
+     *
+     * @return list<string> The tables, in the order to drop them; tables that reference each other in a ring, which no
+     *                      install SQL makes, last, in their own order.
+     */
+    public static function dropOrder(array $tables, array $references): array
+    {
+        $left = array_values(array_unique($tables));
+        $order = [];
+
+        while ($left !== []) {
+            $referenced = [];
+
+            foreach ($references as [$child, $parent]) {
+                if ($child !== $parent && \in_array($child, $left, true)) {
+                    $referenced[$parent] = true;
+                }
+            }
+
+            $free = array_values(array_filter($left, static fn (string $table): bool => !isset($referenced[$table])));
+
+            if ($free === []) {
+                return [...$order, ...$left];
+            }
+
+            $order = [...$order, ...$free];
+            $left = array_values(array_diff($left, $free));
+        }
+
+        return $order;
+    }
+
+    /**
      * The site's database server under the run's own prefix. The tables of a run of the same suite that was stopped
-     * before it ended are dropped first, then this run's when it ends, however it ends.
+     * before it ended are dropped first, then this run's when it ends, however it ends, each child before the table it
+     * references ({@see self::dropOrder()}).
      */
     private static function onSite(Container $container, string $word): self
     {
         $prefix = $word . bin2hex(random_bytes(3)) . '_';
+        $sitePrefix = (string) $container->get('config')->get('dbprefix');
         $container->get('config')->set('dbprefix', $prefix);
         $db = $container->get(DatabaseInterface::class);
         $runTables = static fn (string $pattern): array => array_values(array_filter(
@@ -217,7 +293,12 @@ final class IsolatedRun
             static fn (string $table): bool => preg_match($pattern, $table) === 1,
         ));
         $drop = static function (array $names) use ($db): void {
-            foreach ($names as $name) {
+            $references = array_map(
+                static fn (array $row): array => [(string) $row[0], (string) $row[1]],
+                $db->setQuery('SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()')->loadRowList() ?: [],
+            );
+
+            foreach (self::dropOrder(tables: $names, references: $references) as $name) {
                 $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
             }
         };
@@ -230,7 +311,7 @@ final class IsolatedRun
 
         register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
-        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix);
     }
 
     /** SQLite in memory, in Joomla's container in place of the site's database. */

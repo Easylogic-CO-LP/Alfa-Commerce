@@ -937,7 +937,7 @@ final class DashboardStatsService
         }
 
         $db = $this->db();
-        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
         $threshold = 'COALESCE(NULLIF(i.' . $db->quoteName('stock_low') . ', 0), ' . $global . ')';
 
         // EVERY PRODUCT SOLD IN THE WINDOW, not the first of a best-sellers list: a product the list would show ninth

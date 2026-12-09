@@ -374,24 +374,11 @@ try {
 }
 
 // ── T1 ──────────────────────────────────────────────────────────────────────
+// A table that moved is named in the failure's own line; Joomla's own registry filled on the first use of a feature
+// (Smart Search's content types, on a site laid fresh) is the environment (BackgroundTables::judge() and say()).
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-// A table that moved is named in the failure's own line, with its counts and never a row, so a run that keeps only the
-// labels of its failures (tests/harness/InstallCompare.php) still says which table it was. Joomla's own registry
-// filled on the first use of a feature (Smart Search's content types, on a site laid fresh) is the environment.
-$named = static fn (string $table): string => '#__' . substr($table, \strlen($p));
-$which = implode('; ', [
-    ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($counted['moved']), $counted['moved']),
-    ...array_map(static fn (string $table): string => $named($table) . ' left', $counted['left']),
-]);
-check('[T1] every table holds exactly the rows it held, and no table of this run is left' . ($which === '' ? '' : ': ' . $which), [$counted['moved'], $counted['left']], [[], []]);
-
-foreach ($counted['firstUse'] as $line) {
-    echo "  ENV   [T1] {$line}\n";
-}
-
-if ($counted['busy'] !== '') {
-    echo "  note [T1] {$counted['busy']}\n";
-}
+check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'T1');
 
 echo "\ncheckout field delete: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);

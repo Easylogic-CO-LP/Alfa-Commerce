@@ -47,6 +47,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 \DebugMonitorOff::apply();
 
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
@@ -80,6 +81,10 @@ $superId = (int) ($argv[1] ?? 0);
 $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $db->setQuery('SET SESSION innodb_lock_wait_timeout = 20')->execute();
+
+// The suite's copies of shop tables (the payment method and the order status of its own, a stub plugin row), held on
+// this connection too, so this process reads the method and status the suite's orders name. Nothing when it holds none.
+ProcessSeam::adopt($db);
 
 $money = static function ($amount, int $paymentId) use ($db): ?Money {
     if ($amount === null) {

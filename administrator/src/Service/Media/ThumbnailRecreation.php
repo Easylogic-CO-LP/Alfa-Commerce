@@ -627,7 +627,7 @@ final class ThumbnailRecreation
      */
     private static function saveFolder(object $params): string
     {
-        return trim((string) $params->get('media_save_location', 'images/commerce'), '/');
+        return trim((string) $params->get('media_save_location', '/images/commerce'), '/');
     }
 
     /**
