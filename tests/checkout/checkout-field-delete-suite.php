@@ -22,7 +22,9 @@
  *         field is as it was.
  *   [FD7] ★ inside a transaction already open, a field whose column would be removed is refused, and nothing changes.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables); a registry Joomla fills on the first use of a feature (Smart
+ *         Search's content types, on a site laid fresh) is printed as ENV when it only gained rows and the
+ *         feature's own table did not move.
  *
  * Fixtures: the run's own checkout fields, written directly, and a stand-in for the customers' details
  * (#__alfa_user_info_fd<run>: an id per address, and the run's columns) that the model is pointed at, so that no
@@ -129,19 +131,7 @@ function skip(string $reason): void
 echo "A checkout field is deleted with its column, or not at all\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 
@@ -387,28 +377,23 @@ try {
 }
 
 // ── T1 ──────────────────────────────────────────────────────────────────────
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$stayed = array_values(array_diff(array_keys($after), array_keys($before)));
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 // A table that moved is named in the failure's own line, with its counts and never a row, so a run that keeps only the
-// labels of its failures (tests/harness/InstallCompare.php) still says which table it was.
+// labels of its failures (tests/harness/InstallCompare.php) still says which table it was. Joomla's own registry
+// filled on the first use of a feature (Smart Search's content types, on a site laid fresh) is the environment.
 $named = static fn (string $table): string => '#__' . substr($table, \strlen($p));
 $which = implode('; ', [
-    ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($moved), $moved),
-    ...array_map(static fn (string $table): string => $named($table) . ' left', $stayed),
+    ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($counted['moved']), $counted['moved']),
+    ...array_map(static fn (string $table): string => $named($table) . ' left', $counted['left']),
 ]);
-check('[T1] every table holds exactly the rows it held, and no table of this run is left' . ($which === '' ? '' : ': ' . $which), [$moved, $stayed], [[], []]);
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
+check('[T1] every table holds exactly the rows it held, and no table of this run is left' . ($which === '' ? '' : ': ' . $which), [$counted['moved'], $counted['left']], [[], []]);
 
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
+foreach ($counted['firstUse'] as $line) {
+    echo "  ENV   [T1] {$line}\n";
+}
+
+if ($counted['busy'] !== '') {
+    echo "  note [T1] {$counted['busy']}\n";
 }
 
 echo "\ncheckout field delete: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
