@@ -154,7 +154,8 @@ final class DisputeKit
         $this->db = Factory::getContainer()->get('DatabaseDriver');
         $this->p = $this->db->getPrefix();
         $this->run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
-        $this->super = new User(OwnShop::superUser($this->db, 'disputes'));
+        $superId = OwnShop::superUser($this->db, 'disputes');
+        $this->super = new User($superId);
         $app->loadIdentity($this->super);
         $this->currency = Currency::getDefault();
         $shopItem = (int) $this->db->setQuery(
