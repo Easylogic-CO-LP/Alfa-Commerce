@@ -6,13 +6,17 @@
  * tool, the dashboard, Alfa's extensions and the inventory audit.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
- * reads only what is committed, so the fixtures are committed: a document type of the run's own (informational, not a
- * core type, no provider), the series the run makes over REST, and tasks of the run's own written as the work writes
- * them (a failed single of a work no handler has, a failed job of an extension that does not exist, and a job of the
- * same work waiting until 2999). While the job waits again every tick is paused (runner.paused_until, put back after),
- * so no runner takes it between two requests. Everything is removed by id on every exit path, and the tasks needing
- * attention are counted again after.
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. The tables the buttons
+ * write that the shop's runner and its staff read are this process's copies (harness/ProcessSeam.php): the runner's
+ * queue, its bells, its own rows and the changes owed to the consumers, which the seam holds, and the consumers and
+ * the one-time keys, held whole. Each request's process holds the same copies and says what it wrote there, and the
+ * suite holds that for the next request (ProcessSeam::readBack(), carry()). The tasks of the run's own (a failed
+ * single of a work no handler has, a failed job of an extension that does not exist, and a job of the same work
+ * waiting until 2999), its consumer and its changes are written in the copies: no runner of the shop sees them, and no
+ * request of the run ticks one (the copies' gates are shut). A document type of the run's own (informational, not a
+ * core type, no provider), the series the run makes over REST, and its media rows and upload file are the run's rows
+ * in the shop's tables, removed by id on every exit path; the run's user goes with the lines it wrote to the action
+ * log.
  *
  *   [TP1]  ★ document types: listed; one of the run's edited (its colour) and unpublished by PATCH, as its form and the
  *          list's Unpublish; a core type's delete refused (409, kept); the run's deleted (204, gone); Sync providers by
@@ -41,12 +45,11 @@
  *          not list it, a tool that changes the shop with no key, a step with no place to start; Delete finished tasks
  *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
  *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task's full address, as a
- *          record's), deleted before any tick;
- *          every route asks Use Maintenance Tools on the API routes page
+ *          record's), in the run's copy of the queue; every route asks Use Maintenance Tools on the API routes page
  *   [TP6]  ★ the price check: where it stands (its state, its sections when a result is kept); a section's findings a
  *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
- *          (Location its task, meta.message the page's sentence), the run deleted before any tick, one already waiting
- *          joined and kept; every route asks Super User on the API routes page
+ *          (Location its task, meta.message the page's sentence), in the run's copy of the queue; every route asks
+ *          Super User on the API routes page
  *   [TP7]  ★ Tools > Media, on rows and a file of the run's own (two rows of a product that does not exist, a row of a
  *          live product, none with its file, and an upload file no row names): the rows by status (orphan, missing)
  *          and the untracked files listed as the screen lists them, a status or a sort it does not offer 400; Delete of
@@ -56,7 +59,7 @@
  *   [TP8]  ★ the Dashboard as it reads for the run's user: its figures, its checks (the figures first, the price check
  *          among them), its tiles; Check again on the price check's tile 202, joining the run TP6 asked for (Location
  *          its task), a tile the user does not see 404; Update all 202, every check asked for, none failed, the runs it
- *          queued deleted before any tick and its record put back; every route asks nothing beyond the API's sign-in
+ *          queued and its record in the run's copies; every route asks nothing beyond the API's sign-in
  *   [TP10] ★ Tools > Extensions: listed as the screen lists them (each row with what Clear Data can do with it; meta
  *          busy, may clear, may remove, the words a clear asks); Clear Data with no ids nor words 422 at /ids and
  *          /phrase, with the wrong words 422 at /phrase; Clear Data, Remove extension only and Remove extension and
@@ -64,8 +67,8 @@
  *          sentence, and it stays installed; Try loading again of a row no failed load marks 200, of one the screen
  *          does not list 404; every route asks Use Maintenance Tools on the API routes page
  *   [TP11] ★ the stock check: where it stands, a section's findings a page at a time (a section it does not have
- *          400); Check again 202 with the run due now (Location its task), the run deleted before any tick, one already
- *          waiting joined and kept; Repair figures, Repair all, Write off, Resolve an order line and Serve an order
+ *          400); Check again 202 with the run due now (Location its task), in the run's copy of the queue; Repair
+ *          figures, Repair all, Write off, Resolve an order line and Serve an order
  *          first refused before anything is written, each at its pointer: a product, a line, an order that do not
  *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
  *          nothing repaired; every route asks Super User on the API routes page
@@ -80,8 +83,9 @@
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection; the one-time keys by their rows: none the run claimed is left, none the
- *          shop still keeps is gone (claiming a key removes claims older than the shop keeps them, said as a note)
+ *          held, counted on a second connection, and the action log keeps no line of the run's user; no shop row
+ *          changed and none of the run's reached the shop (ProcessSeam::untouched()): its tasks, its consumer and its
+ *          changes, the one-time keys its tools claimed and the rows the runner keeps lived in the run's copies
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/tools-parity-rest-suite.php
  *
@@ -109,9 +113,9 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
-use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -124,7 +128,6 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAuditActions;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
-use Alfa\Component\Alfa\Administrator\Service\Media\ThumbnailRecreation;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
@@ -132,11 +135,8 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\OutboundDeliveryJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\PriceAuditJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
@@ -210,21 +210,19 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
-/**
- * The one-time keys claimed, each user's key with when it was claimed (UTC). Claiming a key also removes claims older
- * than the shop keeps them (ActionRegistry::ONCE_KEEP_DAYS), so the run's own keys may take others' expired claims with
- * them: the table is judged by its rows, not by its count.
- */
-$claims = static fn (): array => array_column($oracle->setQuery(
-    'SELECT CONCAT(id_user, ' . $oracle->quote(':') . ', key_hash) AS claim, claimed FROM ' . $oracle->quoteName('#__alfa_action_once'),
-)->loadAssocList() ?: [], 'claimed', 'claim');
-
 $before = $census();
-$claimsBefore = $claims();
 $run = 'TP' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
+// The run's own Super User is made before the seam holds anything: it is a row of the shop's users, removed by close()
+// with the lines it wrote to the action log.
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
+
+// The consumers and the one-time keys are this process's copies, read back from every request with the runner's tables
+// (the header).
+ProcessSeam::engage($db, 'alfa_outbound_consumers', 'alfa_action_once');
+ProcessSeam::readBack('alfa_outbound_consumers', 'alfa_action_once');
+/** What every request writes in its copies and the next one begins from: the runner's tables and the two above. */
+$readBack = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, 'alfa_outbound_consumers', 'alfa_action_once'];
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 $defaultTag = MultilingualHelper::getDefaultLanguageTag();
 
@@ -247,20 +245,24 @@ $logs = [];
 /** Every answer of the run: its method, its address, its status and the reference a server error's answer carries. */
 $answered = [];
 
-/** One request as a REST client sends it, its PHP problems kept. */
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, &$answered): array {
+/** One request as a REST client sends it, its PHP problems kept, what it wrote in its copies held for the suite and the next request. */
+$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, &$answered, $readBack): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
     $answered[] = [$method, (string) strtok($route, '?'), (int) $answer['status'], (string) ($answer['headers'][strtolower(ErrorRecorder::HEADER)] ?? '')];
 
+    foreach ($readBack as $table) {
+        ProcessSeam::carry($answer['runner'], $table);
+    }
+
     return $answer;
 };
 
-// The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['types' => [], 'series' => [], 'tasks' => [], 'pause' => null, 'consumers' => [], 'once' => [], 'meta' => [], 'media' => [], 'files' => []];
-$teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api): void {
-    $logged = [];
-
+// The run's rows in the shop's tables, removed by id on every exit path. An empty list skips its statement. Its tasks,
+// its consumer, its changes, its claims and the runner's rows its requests wrote go with the copies.
+/** @var array{types: list<int>, series: list<int>, media: list<int>, files: list<string>} $owned */
+$owned = ['types' => [], 'series' => [], 'media' => [], 'files' => []];
+$teardown = static function () use (&$owned, $db, $p, $typeNames): void {
     // The run's media rows, and its files and folder in the upload folder.
     if ($owned['media'] !== []) {
         $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE id IN (" . implode(',', array_map('intval', $owned['media'])) . ')')->execute();
@@ -277,57 +279,8 @@ $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api):
 
     $owned['files'] = [];
 
-    // The one-time keys the run's tools claimed.
-    if ($owned['once'] !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $api->userId . ' AND key_hash IN ('
-            . implode(', ', array_map(static fn (string $key): string => $db->quote(hash('sha256', $key)), $owned['once'])) . ')')->execute();
-        $owned['once'] = [];
-    }
-
-    // The rows of #__alfa_meta the run's requests wrote (the thumbnails' mode, the Dashboard's last Update all), as
-    // they were: none, or the value they held.
-    foreach ($owned['meta'] as $name => $before) {
-        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote((string) $name))->execute();
-
-        if (\is_string($before)) {
-            $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote((string) $name) . ', ' . $db->quote($before) . ')')->execute();
-        }
-    }
-
-    $owned['meta'] = [];
-
-    // The run's consumer: its changes, its row, its notices in the bell and the job that sends its changes.
-    foreach (array_map('intval', $owned['consumers']) as $consumer) {
-        $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE consumer_id = ' . $consumer)->execute();
-        $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer . ' AND kind = ' . $db->quote(OutboundConsumers::KIND_PLUGIN))->execute();
-        $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE dedup_key IN ('
-            . $db->quote(OutboundConsumers::NOTICE . $consumer) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $consumer) . ')')->execute();
-        $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(OutboundDeliveryJob::NAME . ':' . $consumer))->execute();
-        OutboundFeed::forget();
-    }
-
-    $owned['consumers'] = [];
-
-    if ($owned['tasks'] !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', array_map('intval', $owned['tasks'])) . ')')->execute();
-        $owned['tasks'] = [];
-        TaskAttention::sync();
-    }
-
-    // The runner's pause as it was: none, or the one an update had set.
-    if ($owned['pause'] !== null) {
-        $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(Runner::META_PAUSED))->execute();
-
-        if (\is_string($owned['pause']['before'])) {
-            $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote(Runner::META_PAUSED) . ', ' . $db->quote($owned['pause']['before']) . ')')->execute();
-        }
-
-        $owned['pause'] = null;
-    }
-
     foreach (array_map('intval', $owned['series']) as $series) {
         $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = {$series}")->execute();
-        $logged[] = $series;
     }
 
     $owned['series'] = [];
@@ -338,33 +291,23 @@ $teardown = static function () use (&$owned, $db, $p, $typeNames, $since, $api):
         }
 
         $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id = {$type}")->execute();
-        $logged[] = $type;
     }
 
     $owned['types'] = [];
-
-    // What the API's writes wrote to Joomla's action log as the run's user.
-    if ($logged !== []) {
-        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
-            . ' AND log_date >= ' . $db->quote($since))->execute();
-    }
 };
 register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 
-/** A row of #__alfa_meta a request of the run writes, kept as it was before the first, put back by the teardown. */
-$remember = static function (string $name) use (&$owned, $db, $p): void {
-    if (!\array_key_exists($name, $owned['meta'])) {
-        $owned['meta'][$name] = $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($name))->loadResult();
-    }
-};
 $errors = static fn (array $answer): array => array_map(
     static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
     (array) ($answer['json']['errors'] ?? []),
 );
 $ids = static fn (array $answer): array => array_map(static fn (array $one): int => (int) ($one['id'] ?? 0), (array) ($answer['json']['data'] ?? []));
-$count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
+// Read on the suite's connection: the shop's tables as committed, the copies as the requests left them.
+$count = static fn (string $sql): int => (int) $db->setQuery($sql)->loadResult();
+// UTC moments read from the server, as the shop writes them.
+$at = static fn (string $offset = ''): string => (string) $db->setQuery('SELECT UTC_TIMESTAMP(6)' . $offset)->loadResult();
 
 try {
     // [TP1] Document types: a type of the run's own, informational, no provider, named in every language.
@@ -457,19 +400,15 @@ try {
         (int) $unpublished['status'], ApiCall::errorTitle($unpublished), (int) ($attributes($unpublished)['state'] ?? -9), (int) $gone['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE id = {$seriesId}"),
     ], [200, '', 0, 204, 0]);
 
-    // [TP3] The Background screen's actions. A task of the run's own, as the work writes one; its run_after far ahead
-    // unless it is staff's to wait.
-    $task = static function (array $row) use ($db, &$owned): int {
-        $object = (object) ($row + ['batch' => null, 'subject_type' => '', 'subject_id' => 0, 'scope_key' => null, 'weight' => 'light', 'priority' => 0,
+    // [TP3] The Background screen's actions. A task of the run's own in the run's copy of the queue, as the work writes
+    // one; its run_after far ahead unless it is staff's to wait.
+    $task = static function (array $row): int {
+        return ProcessSeam::insert('alfa_tasks', $row + ['batch' => null, 'subject_type' => '', 'subject_id' => 0, 'scope_key' => null, 'weight' => 'light', 'priority' => 0,
             'rerun' => 0, 'payload' => '{}', 'history' => null, 'done_units' => 0, 'total_units' => 0, 'run_after' => '2999-01-01 00:00:00', 'claims' => 0,
             'failures' => 1, 'max_failures' => 6, 'last_error' => '', 'last_trigger' => '', 'origin' => 'cli', 'created_by' => 0, 'owner' => 'com_alfa',
             'cancel_requested' => 0, 'background' => 0, 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
-        $db->insertObject('#__alfa_tasks', $object, 'id');
-        $owned['tasks'][] = (int) $object->id;
-
-        return (int) $object->id;
     };
-    $stateOf = static fn (int $id): string => (string) $oracle->setQuery("SELECT state FROM `{$p}alfa_tasks` WHERE id = {$id}")->loadResult();
+    $stateOf = static fn (int $id): string => (string) $db->setQuery("SELECT state FROM `{$p}alfa_tasks` WHERE id = {$id}")->loadResult();
     $single = $task(['type' => Tasks::TYPE_SINGLE, 'handler' => 'suite.' . strtolower($run), 'state' => Tasks::STATE_FAILED]);
     $singleRoute = 'v1/alfa/tasks/' . $single;
     $resent = $ask('POST', $singleRoute . '/resend');
@@ -500,10 +439,8 @@ try {
         (int) $blocked['status'], $stateOf($job),
     ], [204, 404, 409, Tasks::STATE_PENDING, 409, Tasks::STATE_FAILED]);
 
-    // Every tick paused while the job waits again, until the run puts the pause back.
-    $owned['pause'] = ['before' => $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote(Runner::META_PAUSED))->loadResult()];
-    $db->setQuery("REPLACE INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote(Runner::META_PAUSED) . ", DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 2 MINUTE, '%Y-%m-%d %H:%i:%s'))")->execute();
-    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id = {$blocker}")->execute();
+    // The job of the same work no longer waiting: no runner takes the job back in the queue, as no runner sees the copy.
+    ProcessSeam::delete('alfa_tasks', ['id' => $blocker]);
     $retried = $ask('POST', $jobRoute . '/retry');
     $uncancelled = $ask('POST', $jobRoute . '/cancel', ['reason' => '']);
     $cancelled = $ask('POST', $jobRoute . '/cancel', ['reason' => $run . ' started by mistake']);
@@ -512,27 +449,21 @@ try {
         (int) $uncancelled['status'], $errors($uncancelled), (int) $cancelled['status'], (string) ($attributes($cancelled)['state'] ?? ''), $stateOf($job),
     ], [200, Tasks::STATE_PENDING, true, 422, ['422 /reason'], 200, Tasks::STATE_CANCELLED, Tasks::STATE_CANCELLED]);
 
-    // [TP4] Outgoing notifications: an extension's consumer of the run's own, a plugin that is not installed (the
-    // runner's ticks stay paused, so nothing is handed to it), with three changes: one given up, one waiting out its
-    // wait after a failed attempt, one sent.
-    $consumerRow = (object) ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run), 'name' => $run . ' extension',
-        'topics' => OutboundTopics::ORDER_STATUS . ',' . OutboundTopics::ORDER_CREATED, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s')];
-    $db->insertObject(OutboundFeed::CONSUMERS, $consumerRow, 'id');
-    $owned['consumers'][] = $consumer = (int) $consumerRow->id;
-    $order = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_orders'))->loadResult() + 5001;
-    $write = static function (string $topic, int $subject, string $state, string $extra) use ($db, $consumer): int {
-        $db->setQuery(
-            'INSERT INTO ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET consumer_id = ' . $consumer . ', topic = ' . $db->quote($topic) . ', subject_id = ' . $subject
-            . ', unit_id = 0, payload = ' . $db->quote($topic === OutboundTopics::ORDER_STATUS ? '1:2' : '') . ', state = ' . $db->quote($state)
-            . ', created = UTC_TIMESTAMP(6)' . $extra,
-        )->execute();
-
-        return (int) $db->insertid();
-    };
-    $given = $write(OutboundTopics::ORDER_STATUS, $order, OutboundDelivery::STATE_DEAD, ', attempts = 7, last_error = ' . $db->quote('suite: refused') . ', dead_at = UTC_TIMESTAMP(6)');
-    $waiting = $write(OutboundTopics::ORDER_STATUS, $order + 1, OutboundDelivery::STATE_PENDING, ', attempts = 2, next_attempt_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, last_error = ' . $db->quote('suite: busy'));
-    $sent = $write(OutboundTopics::ORDER_CREATED, $order + 2, OutboundDelivery::STATE_SENT, ', sent_at = UTC_TIMESTAMP(6), sent_json = ' . $db->quote('{"id":1,"topic":"order.created"}'));
-    $deliveryRow = static fn (int $id): array => (array) ($oracle->setQuery('SELECT * FROM ' . $oracle->quoteName(OutboundFeed::DELIVERIES) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
+    // [TP4] Outgoing notifications: an extension's consumer of the run's own in the run's copy, a plugin that is not
+    // installed (no runner ticks over the copies, so nothing is handed to it), with three changes: one given up, one
+    // waiting out its wait after a failed attempt, one sent.
+    $consumerMade = substr($at(), 0, 19);
+    $consumer = ProcessSeam::insert('alfa_outbound_consumers', ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run),
+        'name' => $run . ' extension', 'topics' => OutboundTopics::ORDER_STATUS . ',' . OutboundTopics::ORDER_CREATED, 'state' => 1, 'created' => $consumerMade, 'modified' => $consumerMade]);
+    $order = $count('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_orders')) + 5001;
+    $write = static fn (string $topic, int $subject, string $state, array $more): int => ProcessSeam::insert('alfa_outbound_deliveries', [
+        'consumer_id' => $consumer, 'topic' => $topic, 'subject_id' => $subject, 'unit_id' => 0, 'payload' => $topic === OutboundTopics::ORDER_STATUS ? '1:2' : '',
+        'state' => $state, 'created' => $at(),
+    ] + $more);
+    $given = $write(OutboundTopics::ORDER_STATUS, $order, OutboundDelivery::STATE_DEAD, ['attempts' => 7, 'last_error' => 'suite: refused', 'dead_at' => $at()]);
+    $waiting = $write(OutboundTopics::ORDER_STATUS, $order + 1, OutboundDelivery::STATE_PENDING, ['attempts' => 2, 'next_attempt_at' => $at(' + INTERVAL 1 HOUR'), 'last_error' => 'suite: busy']);
+    $sent = $write(OutboundTopics::ORDER_CREATED, $order + 2, OutboundDelivery::STATE_SENT, ['sent_at' => $at(), 'sent_json' => '{"id":1,"topic":"order.created"}']);
+    $deliveryRow = static fn (int $id): array => (array) ($db->setQuery('SELECT * FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
     $consumerRoute = 'v1/alfa/outbound/consumers/' . $consumer;
     $deliveriesRoute = 'v1/alfa/outbound/deliveries';
 
@@ -571,8 +502,7 @@ try {
         (int) $notWaiting['status'], ApiCall::errorTitle($notWaiting) !== '', (string) ($deliveryRow($sent)['state'] ?? ''),
     ], [200, OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, 0, 409, true, OutboundDelivery::STATE_SENT]);
 
-    $giveUp = static fn () => $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET state = ' . $db->quote(OutboundDelivery::STATE_DEAD)
-        . ', pending = NULL, dead_at = UTC_TIMESTAMP(6) WHERE id = ' . $given)->execute();
+    $giveUp = static fn (): int => ProcessSeam::update('alfa_outbound_deliveries', ['state' => OutboundDelivery::STATE_DEAD, 'pending' => null, 'dead_at' => $at()], ['id' => $given]);
     $giveUp();
     $retried = $ask('POST', $consumerRoute . '/retry');
     $giveUp();
@@ -584,7 +514,7 @@ try {
     ], [200, 1, false, 200, 1, OutboundDelivery::STATE_DISCARDED, 0]);
 
     $paused = $ask('POST', $consumerRoute . '/pause');
-    $pausedState = $count('SELECT state FROM ' . $oracle->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer);
+    $pausedState = $count('SELECT state FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $consumer);
     $resumed = $ask('POST', $consumerRoute . '/resume');
     check('[TP4] ★ Pause and Resume: the consumer with the screen\'s sentence; none 404', [
         (int) $paused['status'], (int) ($attributes($paused)['state'] ?? -1), $pausedState, (string) ($paused['json']['meta']['message'] ?? '') !== '',
@@ -645,9 +575,7 @@ try {
         $attributes($checked)['refresh'] ?? null,
     ], [200, '', 'core/com_alfa:pricing.check', true, false]);
 
-    $key = static function (string $what) use (&$owned, $run): string {
-        return $owned['once'][] = $run . '-tool-' . $what;
-    };
+    $key = static fn (string $what): string => $run . '-tool-' . $what;
     check('[TP5] ★ refused at their pointers: no action, a tool no one lists, a page, an owner that does not list it, no key, no place to start', [
         $errors($ask('POST', 'v1/alfa/tools/run', [])),
         $errors($ask('POST', 'v1/alfa/tools/run', ['action' => 'nosuch.' . strtolower($run)])),
@@ -681,23 +609,14 @@ try {
         (string) ($attributes($last)['message'] ?? '') !== '',
     ], [200, true, null, 409, ['409 /once'], [200], true, true]);
 
-    // The gallery's missing thumbnails: the job it queues waits (every tick is paused) and is deleted with the run's
-    // tasks; one already waiting or running is joined, and kept.
-    $remember(ThumbnailRecreation::META);
-    $activeThumbnails = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE scope_key = " . $db->quote(ThumbnailsRecreateJob::NAME)
-        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
+    // The gallery's missing thumbnails: the job it queues waits in the run's copy of the queue.
     $queued = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'media.thumbnails.missing', 'once' => $key('thumbnails')]);
     $thumbnailsJob = (int) ($attributes($queued)['job'] ?? 0);
-
-    if ($activeThumbnails === 0 && $thumbnailsJob > 0) {
-        $owned['tasks'][] = $thumbnailsJob;
-    }
-
-    check('[TP5] ★ a tool that queues a job: 202 with the job, Location the task\'s full address as a record\'s is (one already waiting joined)', [
-        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0, str_starts_with($addressRoot, 'http'),
-        (string) ($queued['headers']['location'] ?? '') === $addressRoot . 'v1/alfa/tasks/' . $thumbnailsJob,
-        $activeThumbnails === 0 || $thumbnailsJob === $activeThumbnails,
-    ], [202, '', true, true, true, true]);
+    check('[TP5] ★ a tool that queues a job: 202 with the job, in the run\'s copy of the queue, Location the task\'s full address as a record\'s is', [
+        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > ProcessSeam::base(),
+        (string) $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` WHERE id = {$thumbnailsJob}")->loadResult(),
+        str_starts_with($addressRoot, 'http'), (string) ($queued['headers']['location'] ?? '') === $addressRoot . 'v1/alfa/tasks/' . $thumbnailsJob,
+    ], [202, '', true, ThumbnailsRecreateJob::NAME, true, true]);
 
     $listedTools = [];
 
@@ -715,8 +634,7 @@ try {
         'POST v1/alfa/tools/run' => $tools,
     ]);
 
-    // [TP6] The price check, as its page reads it; its run asked for waits (every tick is paused) and is deleted with
-    // the run's tasks, one already waiting or running joined and kept.
+    // [TP6] The price check, as its page reads it; the run Check again asks for waits in the run's copy of the queue.
     $standing = $ask('GET', 'v1/alfa/priceaudit');
     $standingState = (string) ($attributes($standing)['state'] ?? '');
     $sectionsShown = \is_array($attributes($standing)['sections'] ?? null) ? array_keys($attributes($standing)['sections']) : [];
@@ -729,20 +647,13 @@ try {
         (int) $ask('GET', 'v1/alfa/priceaudit/findings?filter[section]=prices')['status'], (int) $ask('GET', 'v1/alfa/priceaudit/findings')['status'],
     ], [200, true, [], 200, true, true, [], 400, 400]);
 
-    $activeCheck = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(PriceAuditJob::NAME)
-        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
     $rechecked = $ask('POST', 'v1/alfa/priceaudit/recheck');
     $checkJob = (int) ($attributes($rechecked)['job']['id'] ?? 0);
-
-    if ($activeCheck === 0 && $checkJob > 0) {
-        $owned['tasks'][] = $checkJob;
-    }
-
-    check('[TP6] ★ Check again: 202 with the run due now, Location its task, the page\'s sentence (one already waiting joined)', [
-        (int) $rechecked['status'], ApiCall::errorTitle($rechecked), $checkJob > 0, (string) ($attributes($rechecked)['state'] ?? ''),
+    check('[TP6] ★ Check again: 202 with the run due now, the price check\'s job in the run\'s copy of the queue, Location its task, the page\'s sentence', [
+        (int) $rechecked['status'], ApiCall::errorTitle($rechecked), $checkJob > ProcessSeam::base(),
+        (string) $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` WHERE id = {$checkJob}")->loadResult(), (string) ($attributes($rechecked)['state'] ?? ''),
         str_ends_with((string) ($rechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $checkJob), (string) ($rechecked['json']['meta']['message'] ?? '') !== '',
-        $activeCheck === 0 || $checkJob === $activeCheck,
-    ], [202, '', true, PriceAuditStore::STATE_RUNNING, true, true, true]);
+    ], [202, '', true, PriceAuditJob::NAME, PriceAuditStore::STATE_RUNNING, true, true]);
 
     $listedCheck = [];
 
@@ -842,7 +753,7 @@ try {
         'POST v1/alfa/media/untracked/delete' => $tools,
     ]);
 
-    // [TP8] The Dashboard, as it reads for the run's user; the runs its buttons ask for wait (every tick is paused).
+    // [TP8] The Dashboard, as it reads for the run's user; the runs its buttons ask for wait in the run's copy of the queue.
     $board = $ask('GET', 'v1/alfa/dashboard');
     $checkKeys = array_map(static fn (array $one): string => (string) ($one['key'] ?? ''), (array) ($attributes($board)['checks'] ?? []));
     check('[TP8] ★ the Dashboard as it reads: its figures, its checks (the figures first, the price check among them), its tiles', [
@@ -858,20 +769,12 @@ try {
         (int) $ask('POST', $tileRoute . 'nosuch/recheck')['status'],
     ], [202, '', PriceAuditStore::key(), true, true, true, 404]);
 
-    $remember(DashboardFiguresStore::key() . '.update');
-    $taskCeiling = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks`");
     $updated = $ask('POST', 'v1/alfa/dashboard/update');
-
-    foreach ((array) ($updated['json']['meta']['update']['jobs'] ?? []) as $job) {
-        if ((int) $job > $taskCeiling) {
-            $owned['tasks'][] = (int) $job;
-        }
-    }
-
-    check('[TP8] ★ Update all: 202, every check the Dashboard reads asked for, none failed, the Dashboard\'s sentence', [
+    $updateJobs = array_map('intval', (array) ($updated['json']['meta']['update']['jobs'] ?? []));
+    check('[TP8] ★ Update all: 202, every check the Dashboard reads asked for, none failed, its runs in the run\'s copy of the queue, the Dashboard\'s sentence', [
         (int) $updated['status'], ApiCall::errorTitle($updated), (int) ($updated['json']['meta']['update']['queued'] ?? -1), (int) ($updated['json']['meta']['update']['failed'] ?? -1),
-        (string) ($updated['json']['meta']['message'] ?? '') !== '',
-    ], [202, '', \count($checkKeys), 0, true]);
+        array_values(array_filter($updateJobs, static fn (int $job): bool => $job <= ProcessSeam::base())), (string) ($updated['json']['meta']['message'] ?? '') !== '',
+    ], [202, '', \count($checkKeys), 0, [], true]);
 
     $listedBoard = [];
 
@@ -953,8 +856,8 @@ try {
     ]);
 
     // [TP11] The stock check. Its actions are asked of a product, an order line and an order that do not exist, and
-    // with values missing, so each is refused before anything is written; the run Check again asks for waits (every
-    // tick is paused) and is deleted with the run's tasks, one already waiting or running joined and kept.
+    // with values missing, so each is refused before anything is written; the run Check again asks for waits in the
+    // run's copy of the queue.
     $stockSections = StockAuditStore::sections();
     $stock = $ask('GET', 'v1/alfa/inventoryaudit');
     $stockShown = \is_array($attributes($stock)['sections'] ?? null) ? array_keys($attributes($stock)['sections']) : [];
@@ -968,20 +871,13 @@ try {
         (int) $ask('GET', 'v1/alfa/inventoryaudit/findings?filter[section]=nosuch')['status'],
     ], [200, StockAuditStore::key(), true, [], 200, true, true, [], 400]);
 
-    $activeStock = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(StockAuditStore::handler())
-        . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')');
     $stockRechecked = $ask('POST', 'v1/alfa/inventoryaudit/recheck');
     $stockJob = (int) ($attributes($stockRechecked)['job']['id'] ?? 0);
-
-    if ($activeStock === 0 && $stockJob > 0) {
-        $owned['tasks'][] = $stockJob;
-    }
-
-    check('[TP11] ★ Check again: 202 with the run due now, Location its task, the page\'s sentence (one already waiting joined)', [
-        (int) $stockRechecked['status'], ApiCall::errorTitle($stockRechecked), $stockJob > 0, (string) ($attributes($stockRechecked)['state'] ?? ''),
+    check('[TP11] ★ Check again: 202 with the run due now, the stock check\'s job in the run\'s copy of the queue, Location its task, the page\'s sentence', [
+        (int) $stockRechecked['status'], ApiCall::errorTitle($stockRechecked), $stockJob > ProcessSeam::base(),
+        (string) $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` WHERE id = {$stockJob}")->loadResult(), (string) ($attributes($stockRechecked)['state'] ?? ''),
         str_ends_with((string) ($stockRechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $stockJob), (string) ($stockRechecked['json']['meta']['message'] ?? '') !== '',
-        $activeStock === 0 || $stockJob === $activeStock,
-    ], [202, '', true, StockAuditStore::STATE_RUNNING, true, true, true]);
+    ], [202, '', true, StockAuditStore::handler(), StockAuditStore::STATE_RUNNING, true, true]);
 
     $noItem = $count("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_items`");
     $noLine = $count("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_order_items`");
@@ -1163,7 +1059,7 @@ $after = $census();
 $moved = [];
 
 foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p) && $key !== $p . 'alfa_action_once') {
+    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
         $moved[$key] = [$countBefore, $after[$key] ?? null];
     }
 }
@@ -1175,22 +1071,9 @@ if ($busy !== '') {
 }
 
 check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
-
-// The one-time keys: a claim the run left, or one gone that the shop still keeps, is the run's; a claim older than the
-// shop keeps them went with the clean-up the run's own claims ran.
-$claimsAfter = $claims();
-$keepDays = (int) (new ReflectionClassConstant(ActionRegistry::class, 'ONCE_KEEP_DAYS'))->getValue();
-$expiredBefore = gmdate('Y-m-d H:i:s', time() - $keepDays * 86400);
-$claimsGone = array_diff_key($claimsBefore, $claimsAfter);
-$claimsExpired = array_filter($claimsGone, static fn (string $claimed): bool => $claimed < $expiredBefore);
-
-if ($claimsExpired !== []) {
-    echo '  note [TP9] the shop\'s clean-up removed ' . \count($claimsExpired) . " one-time key claim(s) older than {$keepDays} days while the run claimed its keys\n";
-}
-
-check('[TP9] the one-time keys: none the run claimed is left, and none the shop still keeps is gone', [
-    array_keys(array_diff_key($claimsAfter, $claimsBefore)), array_keys(array_diff_key($claimsGone, $claimsExpired)),
-], [[], []]);
+check('[TP9] the action log keeps no line of the run\'s user, removed with it', (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__action_logs')
+    . ' WHERE user_id = ' . (int) $api->userId)->loadResult(), 0);
+check('[TP9] no shop row changed and none of the run\'s reached the shop: its tasks, its consumer and its changes, the one-time keys its tools claimed and the rows the runner keeps lived in the run\'s copies', ProcessSeam::untouched(), []);
 
 echo "\ntools parity rest: {$pass} passed, {$fail} failed\n";
 
