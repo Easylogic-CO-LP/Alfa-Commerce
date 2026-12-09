@@ -100,6 +100,10 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * The runner's tables are the tables read back by default: a suite names any
+ * other table it holds whose rows its processes write and it reads
+ * (readBack(): the webhooks a REST request makes, changes or deletes), and
+ * what they write there is answered and carried the same way.
  *
  * What the product derives from the tables a process holds is held with them
  * (DERIVATIONS, the one map of it). A derivation reads some tables and writes
@@ -116,6 +120,26 @@
  * holds them the same way, copied from the shop's tables when it starts: what
  * its parent derived there before is not handed down.
  *
+ * The shop's foreign keys hold in the copies too. A temporary table has none:
+ * CREATE TEMPORARY TABLE ... LIKE leaves them out, and the server keeps none on
+ * a temporary table. The product relies on them: a rewrite of a product's
+ * index rows deletes the rows and leaves the rules beside them to ON DELETE
+ * CASCADE (fk_price_index_discounts_row). Over copies without it the old rules
+ * stayed, the rules written again broke on their key, and the rewrite was left
+ * to the catalogue job without a word (build 79, tax-scope TX6). When it
+ * copies a table, the seam reads the shop's foreign keys of it. It carries ON
+ * DELETE CASCADE, the one rule the shop's schema uses, and refuses to copy a
+ * table whose key has another; ON UPDATE is not carried, as the product never
+ * changes a key a row refers to. It watches this process's statements (the
+ * driver's query monitor, which hands each statement on to the monitor that
+ * was attached before it). After a statement that removes rows from a table
+ * such a copy refers to, and before the next statement runs, it deletes the
+ * copy's rows that no longer find the row they refer to, and on down, as the
+ * server would. A suite that sets a monitor of its own for one operation hands
+ * back the one it found. The statements run meanwhile were not watched, so the
+ * seam then sweeps every copy that refers to another table: it counts the
+ * driver's statements. untouched() fails when the watch was not handed back.
+ *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
  * child replays it with adopt(). The seam is never read from the database.
@@ -129,7 +153,9 @@
  *   ProcessSeam::engage($db, 'assets', 'usergroups');
  *
  * then writes through it, never with its own statement: update(), insert(),
- * link(), delete(), column(), group() and carry(). It asserts ProcessSeam::untouched() is
+ * link(), delete(), column(), group() and carry(), and names with readBack()
+ * the tables beside the runner's whose rows its processes write and it reads.
+ * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
  * says which tables engage() holds for the tables named. A child
  * bootstrap calls ProcessSeam::adopt($db) right after its container exists.
@@ -159,6 +185,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseEvents;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Event\ConnectionEvent;
+use Joomla\Database\QueryMonitorInterface;
 
 final class ProcessSeam
 {
@@ -233,8 +260,11 @@ final class ProcessSeam
     /** @var array{0: string, 1: array<int, true>}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
     private static ?array $window = null;
 
-    /** @var array<string, array<string, string>> Per copy of the runner's tables, each row's digest once the copies were complete. */
-    private static array $runnerStart = [];
+    /** @var array<string, true> The tables held beside the runner's whose writes a process answers (readBack()). */
+    private static array $readBack = [];
+
+    /** @var array<string, array<string, string>> Per table read back, each row's digest once the copies were complete. */
+    private static array $readStart = [];
 
     /** @var array<string, list<string>> Per copy, the columns its table computes itself (GENERATED), never written. */
     private static array $generated = [];
@@ -244,6 +274,22 @@ final class ProcessSeam
 
     /** @var bool Whether the copies are being made again on a new connection. */
     private static bool $restoring = false;
+
+    /**
+     * @var array<string, list<array{0: string, 1: list<string>, 2: list<string>}>> Per copy (without the prefix) whose
+     *      table refers to another: the shop's foreign keys, each as the table referred to (with the prefix), the
+     *      copy's columns and that table's columns, in order.
+     */
+    private static array $foreignKeys = [];
+
+    /** @var array<string, true> The tables (with the prefix) rows were removed from since the copies referring to them were swept. */
+    private static array $removedFrom = [];
+
+    /** @var QueryMonitorInterface|null The seam's watch over this process's statements (the header). */
+    private static ?QueryMonitorInterface $watcher = null;
+
+    /** @var int The driver's count of statements when the watch last saw one. */
+    private static int $watched = 0;
 
     /**
      * Give these tables a copy in this process's connection.
@@ -280,6 +326,7 @@ final class ProcessSeam
             self::$db = $db;
             self::$connection = $db->getConnection();
             self::$base = $base;
+            self::watch($db);
 
             Factory::getContainer()->get('config')->set('caching', 0);
 
@@ -316,7 +363,7 @@ final class ProcessSeam
         }
 
         if ($first) {
-            self::markRunnerStart();
+            self::markReadStart();
         }
 
         self::release();
@@ -355,9 +402,11 @@ final class ProcessSeam
      *
      * Does nothing when the parent engaged no seam. A process may adopt before its application runs (a REST
      * request's, ApiCallWorker), when the extensions' classes are not yet known to the autoloader: they are made known
-     * here as the application makes them known when it runs, for the copy of the runner's slots names its gates
-     * (build 78: every REST request of a suite holding the seam stopped here, before its application, and answered
-     * nothing).
+     * here as the application makes them known when it is built (ExtensionNamespaceMapper), for the copy of the
+     * runner's slots names its gates. They are made known without asking the autoloader first: Composer's loader
+     * remembers a class it could not find and never looks for it again, so a class asked for before the map is loaded
+     * stays unknown after it (builds 78 and 79: every REST request of a suite holding the seam stopped here, before its
+     * application, and answered nothing).
      *
      * @param DatabaseInterface $db The child's driver.
      *
@@ -379,10 +428,8 @@ final class ProcessSeam
             throw new \RuntimeException('the seam handed down by the parent cannot be read');
         }
 
-        if (!class_exists(Runner::class)) {
-            \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
-            (new \JNamespacePsr4Map())->load();
-        }
+        \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
+        (new \JNamespacePsr4Map())->load();
 
         self::$base = (int) $spec['base'];
         $rebuild = false;
@@ -405,6 +452,9 @@ final class ProcessSeam
                 case 'column':
                     self::replay($write);
                     break;
+                case 'readBack':
+                    self::$readBack[(string) $write[1]] = true;
+                    break;
                 default:
                     throw new \RuntimeException('the seam handed down holds an unknown write: ' . $write[0]);
             }
@@ -420,7 +470,7 @@ final class ProcessSeam
             self::refresh($table);
         }
 
-        self::markRunnerStart();
+        self::markReadStart();
         self::$writes = $spec['writes'];
         self::export();
     }
@@ -454,6 +504,7 @@ final class ProcessSeam
         try {
             $held = $db->getQuery();
             self::$connection = $db->getConnection();
+            self::$removedFrom = [];
             $db->setQuery('CREATE TEMPORARY TABLE ' . self::marker() . ' (run INT NOT NULL)')->execute();
             $db->setQuery('INSERT INTO ' . self::marker() . ' (run) VALUES (' . self::$base . ')')->execute();
             $rebuild = false;
@@ -477,7 +528,7 @@ final class ProcessSeam
                 self::rebuildGroups();
             }
 
-            self::markRunnerStart();
+            self::markReadStart();
 
             if ($held !== null && (string) $held !== '') {
                 $db->setQuery($held);
@@ -678,6 +729,10 @@ final class ProcessSeam
     {
         $differences = [];
         $environment = [];
+
+        if (self::$watcher !== null && self::$db?->getMonitor() !== self::$watcher) {
+            $differences[] = 'this process\'s statements are no longer watched: a monitor set over the seam\'s was not handed back, so the shop\'s foreign keys may not have held in its copies';
+        }
         [$since, $known] = self::$window ?? ['', []];
         $prefix = self::real()->getPrefix();
 
@@ -738,9 +793,10 @@ final class ProcessSeam
     }
 
     /**
-     * What this process wrote to the runner's tables (the header): every row of its queue, the work it owes, its bells,
-     * its slots and its own rows that is new, changed or gone since its copies were complete (with its parent's writes, in a process the
-     * suite started). A process the suite started answers it, as its parent never reads its copies.
+     * What this process wrote to the tables read back (the header): every row of the runner's queue, the work it owes,
+     * its bells, its slots and its own rows, and of every table the suite named with readBack(), that is new, changed
+     * or gone since its copies were complete (with its parent's writes, in a process the suite started). A process the
+     * suite started answers it, as its parent never reads its copies.
      *
      * @return array<string, array<string, array<string, mixed>|null>> Table => the row's key => the row, or null for a
      *                                                                  row gone; none when this process holds no copy.
@@ -751,13 +807,13 @@ final class ProcessSeam
     {
         $writes = [];
 
-        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE] as $table) {
+        foreach (self::readTables() as $table) {
             if (!isset(self::$tables[$table])) {
                 continue;
             }
 
             self::assertConnection();
-            $began = self::$runnerStart[$table] ?? [];
+            $began = self::$readStart[$table] ?? [];
             $now = self::rowsOn(self::$db, $table, self::keys($table));
             $writes[$table] = array_filter(
                 $now,
@@ -770,13 +826,14 @@ final class ProcessSeam
     }
 
     /**
-     * Hold in this process's copy of one of the runner's tables the rows a process the suite started reported writing
-     * there (runnerWrites(), in its answer), so the processes started after it begin from them, as they would from the
+     * Hold in this process's copy of a table read back the rows a process the suite started reported writing there
+     * (runnerWrites(), in its answer), so the processes started after it begin from them, as they would from the
      * shop's tables: a row the copy holds is changed to the reported one, a row it does not hold is added, a row
      * reported gone is removed. Handed down like the suite's own writes.
      *
      * @param array  $written What the process reported: table => the row's key => the row.
-     * @param string $table   One of the runner's tables (RUNNER_EMPTY, RUNNER_WHOLE), engaged with the first copy.
+     * @param string $table   A table read back: one of the runner's (RUNNER_EMPTY, RUNNER_WHOLE), engaged with the
+     *                        first copy, or one the suite named with readBack().
      * @param array  $keys    The rows to hold, by their keys as reported ('12', or a name); every reported row when empty.
      *
      * @return int The rows held.
@@ -787,8 +844,8 @@ final class ProcessSeam
     {
         $table = self::name($table);
 
-        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE], true)) {
-            throw new \LogicException('only what a process wrote to the runner\'s tables is carried: ' . $table);
+        if (!\in_array($table, self::readTables(), true)) {
+            throw new \LogicException('only what a process wrote to a table read back (the runner\'s, or one named with readBack()) is carried: ' . $table);
         }
 
         self::requireCopy($table);
@@ -837,6 +894,35 @@ final class ProcessSeam
         }
 
         return $held;
+    }
+
+    /**
+     * Name tables this process holds, beside the runner's, whose rows the processes the suite starts write and the
+     * suite reads (the header): each such process answers what it wrote there (runnerWrites()), and the suite holds it
+     * with carry(). Handed down like the suite's writes, so a process the suite starts answers them too.
+     *
+     * @param string ...$tables Tables engaged before, without the prefix ('alfa_outbound_consumers') or with #__.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    public static function readBack(string ...$tables): void
+    {
+        foreach ($tables as $table) {
+            $table = self::name($table);
+            self::requireCopy($table);
+
+            if (\in_array($table, self::readTables(), true)) {
+                continue;
+            }
+
+            self::$readBack[$table] = true;
+            self::$writes[] = ['readBack', $table];
+            self::$readStart[$table] = self::digests($table);
+        }
+
+        self::export();
     }
 
     /**
@@ -1125,6 +1211,7 @@ final class ProcessSeam
     private static function copy(string $table, bool $snapshot = true): void
     {
         $db = self::$db;
+        $keys = self::foreignKeysOf($table);
         $base = $db->quoteName('#__' . $table);
         $stage = $db->quoteName('#__alfa_process_seam_stage');
         $columns = [];
@@ -1165,6 +1252,10 @@ final class ProcessSeam
 
         if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $base)->loadResult() !== $copied) {
             throw new \RuntimeException('the copy of ' . $table . ' is not whole');
+        }
+
+        if ($keys !== []) {
+            self::$foreignKeys[$table] = $keys;
         }
 
         if ($serial !== '') {
@@ -1217,18 +1308,42 @@ final class ProcessSeam
     }
 
     /**
-     * Each row of the runner's tables as this process's copies hold them now, so runnerWrites() says only what it
+     * Each row of the tables read back as this process's copies hold them now, so runnerWrites() says only what it
      * writes after: called once its copies are complete (the first engage(), the end of adopt(), a reconnection).
      *
      * @since  2.3.0
      */
-    private static function markRunnerStart(): void
+    private static function markReadStart(): void
     {
-        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE] as $table) {
+        foreach (self::readTables() as $table) {
             if (isset(self::$tables[$table])) {
-                self::$runnerStart[$table] = array_map(static fn (array $row): string => md5(serialize($row)), self::rowsOn(self::$db, $table, self::keys($table)));
+                self::$readStart[$table] = self::digests($table);
             }
         }
+    }
+
+    /**
+     * The tables read back: the runner's, then the ones the suite named (readBack()).
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function readTables(): array
+    {
+        return [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(self::$readBack)];
+    }
+
+    /**
+     * Each row of a copy, by its key, as a digest.
+     *
+     * @return array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private static function digests(string $table): array
+    {
+        return array_map(static fn (array $row): string => md5(serialize($row)), self::rowsOn(self::$db, $table, self::keys($table)));
     }
 
     /**
@@ -1320,6 +1435,199 @@ final class ProcessSeam
         }
 
         return self::$real;
+    }
+
+    /**
+     * Watch this process's statements, so the shop's foreign keys hold in its copies (the header). The monitor attached
+     * before, if any, is handed every statement as before.
+     *
+     * @param DatabaseDriver $db The process's driver.
+     *
+     * @since  2.3.0
+     */
+    private static function watch(DatabaseDriver $db): void
+    {
+        self::$watched = (int) $db->getCount();
+        self::$watcher = new class ($db->getMonitor()) implements QueryMonitorInterface {
+            /**
+             * @param QueryMonitorInterface|null $found The monitor attached before the seam's.
+             */
+            public function __construct(private readonly ?QueryMonitorInterface $found)
+            {
+            }
+
+            /**
+             * @param string     $sql         The statement, its prefix replaced.
+             * @param array|null $boundParams Its bound values.
+             */
+            public function startQuery(string $sql, ?array $boundParams = null): void
+            {
+                ProcessSeam::beforeStatement($sql);
+                $this->found?->startQuery($sql, $boundParams);
+            }
+
+            /**
+             * The statement ran.
+             */
+            public function stopQuery(): void
+            {
+                $this->found?->stopQuery();
+            }
+        };
+        $db->setMonitor(self::$watcher);
+    }
+
+    /**
+     * The watch's step before each statement of this process (watch()), for nothing else to call: the copies that
+     * refer to a table rows were removed from are swept first, then a statement that removes rows from such a table is
+     * noted. When statements ran that the watch did not see (a suite's own monitor stood in its place), every copy that
+     * refers to another table is swept.
+     *
+     * @param string $sql The statement, its prefix replaced.
+     *
+     * @since  2.3.0
+     */
+    public static function beforeStatement(string $sql): void
+    {
+        $count = (int) self::$db?->getCount();
+        $unseen = $count > self::$watched + 1;
+        self::$watched = $count;
+        $removes = preg_match('/^\s*(?:DELETE|REPLACE)\b/i', $sql) === 1;
+        $named = [];
+
+        foreach (self::$foreignKeys as $keys) {
+            foreach ($keys as [$table]) {
+                if ($unseen) {
+                    self::$removedFrom[$table] = true;
+                }
+
+                if ($removes && preg_match('/(?<![\w$])' . preg_quote($table, '/') . '(?![\w$])/', $sql) === 1) {
+                    $named[$table] = true;
+                }
+            }
+        }
+
+        if (self::$removedFrom !== []) {
+            self::sweep();
+        }
+
+        self::$removedFrom = $named;
+    }
+
+    /**
+     * Delete the rows of the copies that no longer find the row they refer to in a table rows were removed from, and
+     * on down: what ON DELETE CASCADE does in the shop's tables (the header).
+     *
+     * @since  2.3.0
+     */
+    private static function sweep(): void
+    {
+        $db = self::$db;
+        $prefix = $db->getPrefix();
+
+        while (self::$removedFrom !== []) {
+            $removedFrom = self::$removedFrom;
+            self::$removedFrom = [];
+
+            foreach (self::$foreignKeys as $copy => $keys) {
+                if (!isset(self::$tables[$copy])) {
+                    continue;
+                }
+
+                foreach ($keys as [$table, $columns, $referred]) {
+                    if (!isset($removedFrom[$table])) {
+                        continue;
+                    }
+
+                    $on = [];
+                    $named = [];
+
+                    foreach ($columns as $i => $column) {
+                        $on[] = 'r.' . $db->quoteName($referred[$i]) . ' = c.' . $db->quoteName($column);
+                        $named[] = 'c.' . $db->quoteName($column) . ' IS NOT NULL';
+                    }
+
+                    $gone = self::raw(
+                        'DELETE c FROM ' . $db->quoteName($prefix . $copy) . ' AS c LEFT JOIN ' . $db->quoteName($table) . ' AS r ON ' . implode(' AND ', $on)
+                        . ' WHERE r.' . $db->quoteName($referred[0]) . ' IS NULL AND ' . implode(' AND ', $named),
+                        $copy,
+                    );
+
+                    if ($gone > 0) {
+                        self::$removedFrom[$prefix . $copy] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * One statement of the seam's own on the connection that holds the copies, past the driver: the statement the driver
+     * holds is the one about to run, and it stays so.
+     *
+     * @param string $sql  The statement.
+     * @param string $copy The copy it changes, for a failure's sentence.
+     *
+     * @return int The rows it changed.
+     *
+     * @since  2.3.0
+     */
+    private static function raw(string $sql, string $copy): int
+    {
+        $connection = self::$db->getConnection();
+        $failed = 'the seam could not delete the rows of the copy of ' . $copy . ' whose row was removed (server error ';
+
+        try {
+            if ($connection instanceof \mysqli) {
+                if ($connection->query($sql) === false) {
+                    throw new \RuntimeException($failed . $connection->errno . ')');
+                }
+
+                return (int) $connection->affected_rows;
+            }
+
+            if ($connection instanceof \PDO) {
+                return (int) $connection->exec($sql);
+            }
+        } catch (\mysqli_sql_exception | \PDOException $e) {
+            throw new \RuntimeException($failed . $e->getCode() . ')');
+        }
+
+        throw new \LogicException('the seam keeps the shop\'s foreign keys over a mysqli or PDO connection only');
+    }
+
+    /**
+     * The shop's foreign keys of a table, as its copy keeps them (the header): each as the table referred to (with the
+     * prefix), the table's columns and that table's columns, in order. A key whose ON DELETE is not CASCADE is refused.
+     *
+     * @param string $table The table, without the prefix.
+     *
+     * @return list<array{0: string, 1: list<string>, 2: list<string>}>
+     *
+     * @since  2.3.0
+     */
+    private static function foreignKeysOf(string $table): array
+    {
+        $real = self::real();
+        $keys = [];
+
+        foreach ($real->setQuery(
+            'SELECT k.CONSTRAINT_NAME AS name, k.COLUMN_NAME AS col, k.REFERENCED_TABLE_NAME AS referred, k.REFERENCED_COLUMN_NAME AS referredCol, r.DELETE_RULE AS onDelete'
+            . ' FROM information_schema.KEY_COLUMN_USAGE AS k INNER JOIN information_schema.REFERENTIAL_CONSTRAINTS AS r'
+            . ' ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME'
+            . ' WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ' . $real->quote($real->getPrefix() . $table)
+            . ' AND k.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION',
+        )->loadObjectList() ?: [] as $row) {
+            if ((string) $row->onDelete !== 'CASCADE') {
+                throw new \LogicException('the copy of ' . $table . ' cannot keep the shop\'s foreign key ' . $row->name . ': its ON DELETE is ' . $row->onDelete . ', and the seam carries CASCADE only');
+            }
+
+            $keys[(string) $row->name][0] = (string) $row->referred;
+            $keys[(string) $row->name][1][] = (string) $row->col;
+            $keys[(string) $row->name][2][] = (string) $row->referredCol;
+        }
+
+        return array_values($keys);
     }
 
     /**

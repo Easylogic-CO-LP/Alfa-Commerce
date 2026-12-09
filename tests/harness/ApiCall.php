@@ -14,9 +14,10 @@
  *   $api = ApiCall::open($db, $app->get('secret'));
  *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner']
  *
- * 'runner' is what the request wrote to the runner's tables (its queue, the work it owes, its bells, its slots and its
- * own rows), which the request's process holds copies of when the suite holds the seam (ProcessSeam::runnerWrites()):
- * the suite never reads them otherwise.
+ * 'runner' is what the request wrote to the tables read back (the runner's queue, the work it owes, its bells, its slots
+ * and its own rows, and every table the suite named with ProcessSeam::readBack()), which the request's process holds
+ * copies of when the suite holds the seam (ProcessSeam::runnerWrites()): the suite never reads them otherwise, and holds
+ * what the next request must begin from with ProcessSeam::carry().
  *   $api->close();
  *
  * A request whose process did not complete it is never read as an answer: one that ended without its answer, threw
@@ -115,7 +116,7 @@ final class ApiCall
      * @param array|null $body The JSON body, or null for none.
      * @param bool $raw Send the body exactly as given.
      *
-     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>>>}
+     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>|null>>}
      *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside), and
      *               each Throwable Joomla's exception handler caught when the answer is 500 or above.
      *
