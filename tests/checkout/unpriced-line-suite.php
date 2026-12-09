@@ -12,7 +12,7 @@
  *   [U1] ★ through the seam (a hydrated line whose price is gone when buildOrderDraft() freezes it): the placement is
  *        refused with the unavailable line's failure, naming the product, and the shopper is shown its sentence
  *   [U2] ★ nothing is written: no order, no order line, payment, shipment or history, no address; the cart and its
- *        line are as they were; no stock moved (every inventory table as it was)
+ *        line are as they were; no stock moved (every table of the site as it was, read on a second connection)
  *   [U3] the orders log names the line's product and combination, at error level
  *
  * THE SEAM. A placement whose three checks before the order pass (the line is priced when they run, so they would)
@@ -48,6 +48,8 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -144,7 +146,9 @@ echo "A checkout line with no price is a refusal\n", str_repeat('=', 70), "\n";
 // names. This one is refused and rolls back with what it owed; the teardown withdraws those owed since then all the
 // same (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
-$fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)));
+// The run's own Super User (OwnShop): the fixtures act as it, never as a person of the shop.
+$runSuperUser = OwnShop::superUser($db, 'unpriced-line');
+$fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)), superUserId: $runSuperUser);
 // In no category: the harness's own is unpublished, and a product all of whose categories are unpublished is hidden
 // (Products of an unpublished category), its line unavailable before the freeze is reached.
 $itemId = $fx->item(columns: [
@@ -178,22 +182,10 @@ register_shutdown_function(static function () use ($db, $p, $cartId, $since): vo
 });
 echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}\n";
 
-// What a placement writes, counted before and after: the order and its parts, the address, the cart, and every
-// inventory table the shop has (the stock), as its schema holds them.
-$inventoryTables = array_map(
-    static fn (string $table): string => substr($table, \strlen($p)),
-    $db->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "alfa\\_inventory\\_%'")->loadColumn() ?: [],
-);
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_cart', 'alfa_cart_items', ...$inventoryTables];
-$census = static function () use ($db, $p, $tables): array {
-    $out = [];
-
-    foreach ($tables as $table) {
-        $out[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+// What a placement writes, counted before and after: every table of the site (the order and its parts, the address,
+// the cart, the stock), on the second connection, without the rows of the run's own users (BackgroundTables::rows()).
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $logFile = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/') . '/com_alfa_orders.php';
 $logSize = is_file($logFile) ? (int) filesize($logFile) : 0;
 $before = $census();
@@ -206,7 +198,7 @@ $placed = $placement->place(new PlacementCommand(
     paymentMethodId: 0,
     shipmentMethodId: 0,
 ));
-$after = $census();
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $named = ($placement->stripped[0]['name'] ?? '') !== '' ? $placement->stripped[0]['name'] : '#' . $itemId;
 
 // [U1]
@@ -218,7 +210,8 @@ check('[U1] ★ the shopper is shown its sentence, as a warning', array_map(
 ), [[Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $named), 'warning']]);
 
 // [U2]
-check('[U2] ★ nothing is written: no order, line, payment, shipment, history or address; the cart and its line kept; no stock moved', $after, $before);
+BackgroundTables::say(judged: $counted, arm: 'U2');
+check('[U2] ★ nothing is written: no order, line, payment, shipment, history or address; the cart and its line kept; no stock moved (' . \count($before) . ' tables read on a second connection)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[U2] the cart\'s line is as it was', array_map('intval', (array) $db->setQuery("SELECT id_item, quantity FROM `{$p}alfa_cart_items` WHERE id = {$lineId}")->loadRow()), [$itemId, 2]);
 
 // [U3]

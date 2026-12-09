@@ -25,6 +25,9 @@
  *         its group link, a token and an action log row, leaves every count as it was, and so does its removal; a
  *         person's new row is counted; a row of a user the run removed, still there, is counted as a leak (build 74:
  *         checkout-field-delete made its user after its first count, and #__users and its groups were one row up)
+ *   [OS8] ★ the fixtures (InventoryFixtures) act as the run's own Super User: a person of the shop, a Super User, and
+ *         an id the run never made are refused as their operator; the run's own is the operator of their kernel
+ *         commands, and their Super Users group is the one OwnShop puts it in
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -60,6 +63,11 @@ require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require_once \dirname(__DIR__) . '/harness/InventoryFixtures.php';
+
+// The component's classes, from the repository or from an installed component.
+$component = \dirname(__DIR__, 2);
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($component . '/administrator/src') ? $component . '/administrator/src' : $component . '/src');
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
@@ -268,6 +276,28 @@ $check('[OS6] ★ the run\'s own user, made between two counts with its group li
 ], [true, 1, true, 1]);
 $db->setQuery("DELETE FROM `#__user_usergroup_map` WHERE `user_id` = {$made}")->execute();
 $check('[OS6] nothing of the run\'s users is left', OwnShop::cleanup($db), []);
+
+// ── OS8 ─────────────────────────────────────────────────────────────────────
+echo "OS8 the fixtures act as it\n";
+$db = $site();
+$fixturesFor = static function (int $userId) use ($db): array {
+    try {
+        $fx = new InventoryFixtures(db: $db, token: 'OwnShopEight', superUserId: $userId);
+    } catch (InvalidArgumentException $e) {
+        return [false, $e->getMessage()];
+    }
+
+    // They wrote nothing: their teardown has nothing to remove, and this database holds none of the shop's tables.
+    (new ReflectionProperty(InventoryFixtures::class, 'torn'))->setValue($fx, true);
+
+    return [true, $fx->operatorContext()->userId, $fx->superUserGroupId()];
+};
+$made = OwnShop::superUser($db, 'fixtures');
+$refused = [false, 'InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.'];
+$check('[OS8] ★ the fixtures act as the run\'s own Super User: the owner, a Super User of the shop, and an id the run never made are refused; the run\'s own is their operator, in the group OwnShop puts it in', [
+    $fixturesFor(7), $fixturesFor($made + 1000), $fixturesFor($made),
+], [$refused, $refused, [true, $made, 8]]);
+$check('[OS8] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

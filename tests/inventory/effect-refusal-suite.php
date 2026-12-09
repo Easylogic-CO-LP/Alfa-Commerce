@@ -280,7 +280,9 @@
  * E4 and E5 commit a trashed fixture order (and E5 a never-claimable refused
  * obligation); the helper's teardown removes them with their activity records
  * and notices, and the closing residue check reads what is left after every
- * transaction closed.
+ * transaction closed. The closing census counts every table of the site on a
+ * second connection, before the first fixture and after the teardown
+ * (BackgroundTables), and proves the run left no row.
  *
  * Run from the site root as the site user.
  *
@@ -309,6 +311,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -414,9 +417,15 @@ echo "A stock effect the inventory service refuses is said to be refused\n", str
 $superId = OwnShop::superUser($db, 'effect-refusal');
 $app->loadIdentity(new User($superId));
 
+// ── census: every table's row count before the first fixture, on the second connection, which never counts this
+// process's copies or the rows of the run's own users (BackgroundTables) ──
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$censusBefore = $census();
+
 // ── fixtures, teardown registered by the helper before any write ────────────
 $token = bin2hex(random_bytes(4));
-$fx = new InventoryFixtures(db: $db, token: $token);
+$fx = new InventoryFixtures(db: $db, token: $token, superUserId: $superId);
 
 // Every status an arm moves an order into is the run's own, one per stock claim: it asks no payment, grants no download,
 // issues nothing and notifies nobody (OwnStatuses), so a move that cannot be made silent sends no mail either. Every
@@ -6273,6 +6282,9 @@ try {
             . implode(',', array_map([$db, 'quote'], $raisedKeys)) . ')',
         ), 0);
     $check('[T-shop] no shop row was changed: the run\'s statuses, and the shop\'s unpublished, lived in this process only', ProcessSeam::untouched(), []);
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    BackgroundTables::say(judged: $counted, arm: 'T-census');
+    $check('[T-census] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 } catch (\Throwable $e) {
     $armFailed('T-residue', $e);
 }

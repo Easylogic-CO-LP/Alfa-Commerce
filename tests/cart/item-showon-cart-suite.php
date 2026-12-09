@@ -66,10 +66,10 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
@@ -97,11 +97,7 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -123,21 +119,11 @@ function check(string $what, $got, $want): void
 
 echo "A product's field that its visibility rule hides is no part of the cart line\n", str_repeat('=', 76), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
-
+// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
+$runSuperUser = OwnShop::superUser($db, 'item-showon-cart');
 $before = $census();
 // When the run began: a committed write of an order's facts owes the shop's checks a delayed run that no id of the run
 // names. Every write of the run is inside the fixture transaction and rolled back with what it owed; the teardown
@@ -146,7 +132,7 @@ $since = DelayedRuns::since(db: $db);
 // The run's orders, for the census: the fixture transaction rolls them back with the tasks they owed.
 $runOrders = [];
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'SC' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'SC' . $run, superUserId: $runSuperUser);
 // Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
 register_shutdown_function(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 $fx->begin();
@@ -390,22 +376,9 @@ try {
     DelayedRuns::withdraw(db: $db, since: $since);
 }
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 

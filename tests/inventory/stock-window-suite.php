@@ -80,7 +80,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -125,11 +124,7 @@ if ($installedTemplates !== []) {
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -151,20 +146,8 @@ function check(string $what, $got, $want): void
 
 echo "The products list's stock window changes the variants' stock through the stock ledger\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'stock-window');
 $before = $census();
@@ -191,7 +174,7 @@ $second = $othersEnabled === [] ? [$location('SW second', 0)] : $othersEnabled;
 $off = $location('SW off', 0);
 echo '  note enabled stock locations of the shop: ' . \count($shopEnabled) . '; SW2 to SW6 run on #' . $single . ' alone, SW9 to SW13 on it and #' . implode(', #', $second) . "\n";
 
-$fx = new InventoryFixtures(db: $db, token: 'SW' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'SW' . $run, superUserId: $runSuperUser);
 $fx->begin();
 
 $layouts = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
@@ -577,22 +560,9 @@ check('[SW8] the one window script sends the cells, and the list takes them only
     ],
     [true, true, true]);
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] no shop row changed: the locations the arms needed lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nstock window: {$pass} passed, {$fail} failed\n";

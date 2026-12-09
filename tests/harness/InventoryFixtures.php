@@ -50,6 +50,12 @@
  * or a location title, customerEmail() on an order, context() on a kernel
  * command) are this run's too, whether or not adopt() ran.
  *
+ * OPERATOR. The kernel commands that need an operator, and the teardown's
+ * delete of adopted products through the item model, act as the run's own
+ * Super User (OwnShop::superUser()), which the suite makes before its first
+ * count and hands to the constructor; never as a person of the shop. The
+ * Super Users group is OwnShop's too: the group that user is in.
+ *
  * TRANSACTIONS. The kernel nests in an outer transaction through savepoints.
  * A non-savepoint transaction started inside begin() commits it implicitly
  * and leaves the connection in autocommit. Every write that is safe only
@@ -75,7 +81,6 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\PluginHelper;
@@ -86,6 +91,7 @@ use Joomla\Database\DatabaseInterface;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ShopChanges.php';
+require_once __DIR__ . '/OwnShop.php';
 
 final class InventoryFixtures
 {
@@ -299,6 +305,9 @@ final class InventoryFixtures
     /** @var array<string, string[]> Column names per table. */
     private array $columns = [];
 
+    /** @var int The run's own Super User (OwnShop::superUser()): the operator of the kernel commands and of the teardown. */
+    private int $superUserId;
+
     private ?int $superUserGroup = null;
 
     /** @var array|null This process's list of published plugins as it was before its allocation providers were taken out. */
@@ -359,21 +368,29 @@ final class InventoryFixtures
     }
 
     /**
-     * @param DatabaseInterface $db    The site database driver the suite and the kernel share.
-     * @param string            $token This run's token (4-32 letters or digits); every marker carries it.
+     * @param DatabaseInterface $db          The site database driver the suite and the kernel share.
+     * @param string            $token       This run's token (4-32 letters or digits); every marker carries it.
+     * @param int               $superUserId The run's own Super User (OwnShop::superUser()), made before the suite's
+     *                                       first count: the operator of the kernel commands and of the teardown.
      *
-     * @throws \InvalidArgumentException When the token is not a plain alphanumeric string.
+     * @throws \InvalidArgumentException When the token is not a plain alphanumeric string, or the user is not one this
+     *                                   run made (OwnShop::users()).
      *
      * @since  1.10.0
      */
-    public function __construct(DatabaseInterface $db, string $token)
+    public function __construct(DatabaseInterface $db, string $token, int $superUserId)
     {
         if (!preg_match('/^[A-Za-z0-9]{4,32}$/', $token)) {
             throw new \InvalidArgumentException('InventoryFixtures: the run token must be 4 to 32 letters or digits.');
         }
 
+        if (!\in_array($superUserId, OwnShop::users(), true)) {
+            throw new \InvalidArgumentException('InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.');
+        }
+
         $this->db = $db;
         $this->token = $token;
+        $this->superUserId = $superUserId;
         $this->pid = self::processId();
 
         // Registered before anything can write, so every exit path cleans up.
@@ -463,18 +480,16 @@ final class InventoryFixtures
     }
 
     /**
-     * context() with a Super User as the acting user, for the kernel commands
-     * that require an operator (a line resolution, a write-off).
+     * context() with the run's own Super User as the acting user, for the
+     * kernel commands that require an operator (a line resolution, a write-off).
      *
      * @return InventoryContext
-     *
-     * @throws \RuntimeException When the site has no unblocked Super User.
      *
      * @since  1.10.0
      */
     public function operatorContext(): InventoryContext
     {
-        return new InventoryContext(userId: $this->superUserId(), correlationId: $this->runTag(), note: $this->token);
+        return new InventoryContext(userId: $this->superUserId, correlationId: $this->runTag(), note: $this->token);
     }
 
     /**
@@ -1046,27 +1061,18 @@ final class InventoryFixtures
     }
 
     /**
-     * The top-most user group that holds core.admin on the site root.
+     * The Super Users group: the one the site's root grants core.admin, which
+     * the run's own Super User is in (OwnShop::superUsersGroup()).
      *
      * @return int The group id.
      *
-     * @throws \RuntimeException When no group holds it.
+     * @throws \RuntimeException When the root grants it to no group.
      *
      * @since  1.10.0
      */
     public function superUserGroupId(): int
     {
-        if ($this->superUserGroup !== null) {
-            return $this->superUserGroup;
-        }
-
-        $groups = $this->superUserGroups();
-
-        if ($groups === []) {
-            throw new \RuntimeException('InventoryFixtures: no user group holds core.admin.');
-        }
-
-        return $this->superUserGroup = $groups[0];
+        return $this->superUserGroup ??= OwnShop::superUsersGroup(db: $this->db);
     }
 
     // =========================================================================
@@ -2816,7 +2822,7 @@ final class InventoryFixtures
     }
 
     /**
-     * Adopted items through the item model, as a Super User, so everything the
+     * Adopted items through the item model, as the run's own Super User, so everything the
      * model owns (cart lines, stored files, projections, translations, media,
      * field params, category caches) goes with them. Their projections are
      * first brought in line with the now empty ledger. A refusal or failure is
@@ -2852,8 +2858,8 @@ final class InventoryFixtures
             $previous = $app->getIdentity();
 
             try {
-                ShopChanges::actedAs($this->superUserId());
-                $app->loadIdentity(new User($this->superUserId()));
+                ShopChanges::actedAs($this->superUserId);
+                $app->loadIdentity(new User($this->superUserId));
                 $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Administrator', ['ignore_request' => true]);
                 $pks = $present;
 
@@ -5256,56 +5262,7 @@ final class InventoryFixtures
         echo '  NOTE [InventoryFixtures] ', $message, "\n";
     }
 
-    /**
-     * Groups holding core.admin, top-most first.
-     *
-     * @return int[]
-     *
-     * @since  1.10.0
-     */
-    private function superUserGroups(): array
-    {
-        $groups = [];
 
-        foreach ($this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__usergroups') . ' ORDER BY ' . $this->db->quoteName('lft'),
-        )->loadColumn() ?: [] as $groupId) {
-            if (Access::checkGroup((int) $groupId, 'core.admin')) {
-                $groups[] = (int) $groupId;
-            }
-        }
-
-        return $groups;
-    }
-
-    /**
-     * The lowest-id unblocked user in a core.admin group.
-     *
-     * @return int The user id.
-     *
-     * @throws \RuntimeException When there is none.
-     *
-     * @since  1.10.0
-     */
-    private function superUserId(): int
-    {
-        $groups = $this->inList(ids: $this->superUserGroups());
-
-        $userId = $groups === null ? 0 : (int) $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('m.user_id') . ' FROM ' . $this->db->quoteName('#__user_usergroup_map', 'm')
-            . ' JOIN ' . $this->db->quoteName('#__users', 'u') . ' ON ' . $this->db->quoteName('u.id') . ' = ' . $this->db->quoteName('m.user_id')
-            . ' WHERE ' . $this->db->quoteName('u.block') . ' = 0 AND ' . $this->db->quoteName('m.group_id') . ' IN (' . $groups . ')'
-            . ' ORDER BY ' . $this->db->quoteName('m.user_id'),
-            0,
-            1,
-        )->loadResult();
-
-        if ($userId <= 0) {
-            throw new \RuntimeException('InventoryFixtures: no unblocked Super User to delete adopted items as.');
-        }
-
-        return $userId;
-    }
 
     /**
      * The id of the running process, read from the system on every call (a

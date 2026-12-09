@@ -94,10 +94,10 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 CliSessionRow::watch();
@@ -116,11 +116,7 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -158,20 +154,8 @@ function failureAt(\Throwable $e): string
 
 echo "The countries and regions list keeps every id and everything the shop wrote\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $run = bin2hex(random_bytes(3));
 $tmp = rtrim(sys_get_temp_dir(), '/') . '/alfa-places-suite-' . $run;
@@ -220,8 +204,10 @@ $release = static function (string $version, array $countries, array $regions = 
 $country = static fn (string $key, string $since, string $name, string $code3 = ''): array => ['key' => $key, 'code2' => $key, 'code3' => $code3 !== '' ? $code3 : $key . 'A', 'numeric' => '999', 'currency' => '', 'since' => $since, 'name' => $name];
 $region = static fn (string $key, string $parent, int $level, string $code, string $since, string $name): array => ['key' => $key, 'parent' => $parent, 'level' => $level, 'code' => $code, 'since' => $since, 'name' => $name];
 
+// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
+$runSuperUser = OwnShop::superUser($db, 'places-import');
 $before = $census();
-$fx = new InventoryFixtures(db: $db, token: 'PI' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'PI' . $run, superUserId: $runSuperUser);
 $fx->begin();
 
 try {
@@ -681,22 +667,9 @@ try {
     is_dir($tmp) && rmdir($tmp);
 }
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] the suite\'s lists left the temporary directory', is_dir($tmp), false);
 
 echo "\nplaces import: {$pass} passed, {$fail} failed\n";
