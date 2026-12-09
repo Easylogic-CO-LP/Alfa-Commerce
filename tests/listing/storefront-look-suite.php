@@ -30,9 +30,10 @@
  *         draw them through the component's cart.stepper and cart.line_remove, with no copy of their own; drawn, each
  *         control is named with the product's name, escaped, its buttons are buttons (not a form's submit) and its icon
  *         is hidden from screen readers; no button of the module's drawer or the cart page's lines is left unnamed.
- * The measurements run where Chrome is (CHROME_BIN names one, else the usual places); where it is not, each says so
- * on a line of its own and the rest of the arm still runs. Nothing is written but the measured pages, in the system
- * temp folder, removed.
+ * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, the rest of each arm
+ * still runs, and the suite's last line says "skipped: environment" with the checks not measured, exit 2 (skipped,
+ * never passed), unless a check failed (exit 1). Nothing is written but the measured pages, in the system temp
+ * folder, removed.
  *   php tests/listing/storefront-look-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/storefront-look-suite.php
  *
@@ -125,8 +126,10 @@ $measured = static function (?string $dom): ?array {
     return \is_array($data) ? $data : null;
 };
 
-$noBrowser = static function (string $arm): void {
-    echo "  SKIP  {$arm} measured in headless Chrome: there is no Chrome here (CHROME_BIN names one)\n";
+/** The checks that need Chrome, where there is none: said once, on the suite's last line. */
+$unmeasured = [];
+$noBrowser = static function (string $arm) use (&$unmeasured): void {
+    $unmeasured[] = $arm;
 };
 
 $sheetLink = static fn (string $file): string => '<link rel="stylesheet" href="file://' . htmlspecialchars($file, ENT_QUOTES, 'UTF-8') . '">';
@@ -596,4 +599,4 @@ $check('[SL4] ★ no button of the cart module\'s drawer or the cart page\'s lin
 ], ['cart module' => ['unnamed' => 0, 'icons' => 0, 'buttons' => 1], 'cart page' => ['unnamed' => 0, 'icons' => 0]]);
 
 echo "\nstorefront look: {$pass} passed, {$fail} failed\n";
-exit($fail === 0 ? 0 : 1);
+exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

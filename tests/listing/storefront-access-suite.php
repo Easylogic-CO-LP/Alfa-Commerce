@@ -30,8 +30,9 @@
  *         focus back to the Add button; the lightbox is a modal dialog named in the page's language, takes the focus
  *         on its close button and gives it back to the image on Escape; the gallery's dots are buttons named with
  *         their image, the current one marked; the search box keeps the focus when Escape closes its results.
- * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, each says so on a line of
- * its own and the rest runs. Nothing is written but the measured pages, in the system temp folder, removed.
+ * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, the rest runs, and the
+ * suite's last line says "skipped: environment" with the checks not measured, exit 2 (skipped, never passed), unless a
+ * check failed (exit 1). Nothing is written but the measured pages, in the system temp folder, removed.
  *   php tests/listing/storefront-access-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/storefront-access-suite.php
  *
@@ -92,8 +93,10 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
     $fail++;
     echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
 };
-$noBrowser = static function (string $arm): void {
-    echo "  SKIP  {$arm} measured in headless Chrome: there is no Chrome here (CHROME_BIN names one)\n";
+/** The checks that need Chrome, where there is none: said once, on the suite's last line. */
+$unmeasured = [];
+$noBrowser = static function (string $arm) use (&$unmeasured): void {
+    $unmeasured[] = $arm;
 };
 $read = static fn (string $file): string => is_file($file) ? (string) file_get_contents($file) : '';
 $has = static fn (string $text, string $pattern): bool => preg_match($pattern, $text) === 1;
@@ -420,4 +423,4 @@ if ($browser === '') {
 }
 
 echo "\nstorefront access: {$pass} passed, {$fail} failed\n";
-exit($fail === 0 ? 0 : 1);
+exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));

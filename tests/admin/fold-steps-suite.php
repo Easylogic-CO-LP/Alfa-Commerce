@@ -34,10 +34,11 @@
  * (the audits' sections): a rule a fold's jump depends on names the fold's own class.
  *
  * Reads files only, then writes one page and a browser profile in a folder of the system's temporary folder, which it
- * removes. Without Chrome (chrome=<path>, or Google Chrome or Chromium where they install), FS2 and the browser half of
- * FS4 are skipped, check by check, and never pass.
+ * removes. The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, FS1, FS3 and the
+ * files' half of FS4 run, and the suite's last line says "skipped: environment" with FS2 and the browser half of FS4,
+ * exit 2 (skipped, never passed), unless a check failed (exit 1).
  *
- *   php tests/admin/fold-steps-suite.php joomla=/path/to/a/joomla/docroot [chrome=/path/to/chrome]
+ *   php tests/admin/fold-steps-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/fold-steps-suite.php
  *
  * @package    Alfa Commerce
@@ -120,7 +121,7 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
     $fail++;
     echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
 };
-/** A check this machine cannot run, said with its reason: never a pass. */
+/** A fold on the list of other jumps that still jumps, said with its reason: never a pass. */
 $skip = static function (string $label, string $reason) use (&$skipped): void {
     $skipped++;
     echo "  skip  {$label}: {$reason}\n";
@@ -325,22 +326,10 @@ $layoutRule = '.alfa-section-text, .subform-repeatable-group:has(> .alfa-section
 $check('[FS4] ★ one rule lays them out from the xl width: two columns, the panel a third, in either container', str_contains($panelCss, '@media (min-width: 1200px)') && $ruleOf($panelCss, $layoutRule) !== ''
     ? $ruleOf($panelCss, $layoutRule) : 'no such rule', 'display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); column-gap: 1.5rem; align-items: start;');
 
-// The browser: Chrome where it installs, or the one named.
-$chrome = (string) ($options['chrome'] ?? '');
-
-if ($chrome === '') {
-    foreach (['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'] as $candidate) {
-        if (is_file($candidate)) {
-            $chrome = $candidate;
-
-            break;
-        }
-    }
-}
-
-if ($chrome === '') {
-    $chrome = trim((string) shell_exec('command -v google-chrome chromium chromium-browser 2>/dev/null | head -1'));
-}
+// The browser: the suites' one helper for headless Chrome, and the checks it could not measure, where there is none.
+require_once __DIR__ . '/../harness/HeadlessChrome.php';
+$chrome = HeadlessChrome::binary();
+$unmeasured = [];
 
 // FS2
 echo "FS2 each fold measured in the steps of its close: no jump\n";
@@ -423,34 +412,14 @@ JS . '</script></body></html>';
 /**
  * A page drawn in headless Chrome at this window width: the text of its pre#$result, '' when Chrome gave none.
  */
-$inChrome = static function (string $html, string $result, int $width) use ($chrome): string {
-    $folder = sys_get_temp_dir() . '/fold-steps-' . bin2hex(random_bytes(6));
-    mkdir($folder . '/profile', 0700, true);
-    file_put_contents($folder . '/page.html', $html);
-    $process = proc_open([
-        $chrome, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
-        '--user-data-dir=' . $folder . '/profile', '--allow-file-access-from-files', '--window-size=' . $width . ',1000',
-        '--dump-dom', 'file://' . $folder . '/page.html',
-    ], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    $dom = '';
-
-    if (\is_resource($process)) {
-        $dom = (string) stream_get_contents($pipes[1]);
-        stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        proc_close($process);
-    }
-
-    exec('rm -rf ' . escapeshellarg($folder));
+$inChrome = static function (string $html, string $result, int $width): string {
+    $dom = (string) HeadlessChrome::dom($html, $width);
 
     return preg_match('~<pre id="' . $result . '">(.*?)</pre>~s', $dom, $found) === 1 ? html_entity_decode($found[1], ENT_QUOTES | ENT_HTML5) : '';
 };
 
 if ($chrome === '') {
-    foreach (FOLDS as $file => [$what, $count]) {
-        $skip('[FS2] ' . $file . ': ' . $what, 'no Chrome on this machine (chrome=<path>)');
-    }
+    $unmeasured[] = '[FS2]';
 } else {
     $measured = json_decode($inChrome($page, 'fold-result', 1400), true) ?: [];
     $byFile = [];
@@ -508,7 +477,7 @@ if ($chrome === '') {
 echo "FS4 in the browser: beside from the xl width, under below it\n";
 
 if ($chrome === '') {
-    $skip('[FS4] the editor and the panel side by side at 1400px, under one another at 1100px', 'no Chrome on this machine (chrome=<path>)');
+    $unmeasured[] = '[FS4] in the browser';
 } else {
     $group = static fn (string $class, string $height): string => '<div class="control-group ' . $class . '"><div class="control-label"><label>Text</label></div><div class="controls"><div style="block-size: ' . $height . '"></div></div></div>';
     $pair = $group($piece['editor'], '20rem') . '<div class="control-group ' . $piece['panel'] . '"><div class="visually-hidden"></div><div class="controls"><div style="block-size: 8rem"></div></div></div>';
@@ -526,4 +495,4 @@ if ($chrome === '') {
 }
 
 echo "\nFolds without a jump: {$pass} passed, {$fail} failed" . ($skipped > 0 ? ", {$skipped} skipped" : '') . "\n";
-exit($fail > 0 ? 1 : 0);
+exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));
