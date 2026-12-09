@@ -60,8 +60,9 @@ class ItemfieldsController extends ApiController
 
     /**
      * An item field's values, which the field's own write does not take: `values`, the list the Values tab's subform
-     * posts whole, whose save removes every stored value the list leaves out. They are written through their own
-     * routes, value by value.
+     * posts whole, whose save removes every stored value the list leaves out, and `deleted_value_ids`, the list of
+     * removed values the tab posted before it, which no save reads any more: a client that still sends it is told, so a
+     * deletion it meant to make is not lost in silence. Values are written through their own routes, value by value.
      *
      * @return string[]
      *
@@ -69,7 +70,7 @@ class ItemfieldsController extends ApiController
      */
     protected function unwrittenKeys(): array
     {
-        return ['values'];
+        return ['values', 'deleted_value_ids'];
     }
 
     /**
