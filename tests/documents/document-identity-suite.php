@@ -51,7 +51,9 @@
  *
  * NOTHING HERE TOUCHES THE SHOP. The product, its two variants, their stock,
  * the orders, their order status (OwnStatuses, in this process's copies), the
- * series and the documents are all this suite's own; the item is unpublished
+ * stock obligations (the seam's copy of the outbox, held empty and read on
+ * the suite's own connection), the series and the documents are all this
+ * suite's own; the item is unpublished
  * and in no category, so nothing lists it and nothing can buy it. Every row is
  * removed on every exit path, including a fatal, through
  * register_shutdown_function, and the closing census of every table of the site
@@ -1026,7 +1028,10 @@ try {
         payload:    DocumentHelper::TYPE_DELIVERY_NOTE,
     );
 
-    $obligation = $observer->setQuery(
+    // Read where it was written: the outbox is this process's copy, held empty from the first copy on
+    // (OwnStatuses engages the seam, tests/harness/ProcessSeam.php), so the shop's runner never drains the run's
+    // obligation. The observer's connection reads the shop's outbox, which holds none of the run's.
+    $obligation = $db->setQuery(
         "SELECT status, order_id, payload FROM `{$p}alfa_inventory_effect_outbox`"
         . " WHERE source_type = 'document' AND source_id = " . $documentB,
     )->loadObject();
