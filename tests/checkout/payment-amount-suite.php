@@ -2874,14 +2874,7 @@ if ($memberId > 0) {
                     {
                     }
                 };
-                $installed = $db->getMonitor();
-                $db->setMonitor($log);
-
-                try {
-                    $contractFor($order, 0.01);
-                } finally {
-                    $db->setMonitor($installed);
-                }
+                ProcessSeam::monitored($db, $log, static fn (): mixed => $contractFor($order, 0.01));
 
                 $reads = ['the notes' => 0, 'what the account holds for them' => 0, 'the refunds settled against them' => 0];
 

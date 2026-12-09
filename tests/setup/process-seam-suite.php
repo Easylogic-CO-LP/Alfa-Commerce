@@ -55,8 +55,26 @@
  *         run's user is counted, naming the table, the row, the column and why it is the run's; the one that names no
  *         one of the run is not counted and is shown as an ENV line naming the table, the row and the column
  *
- * PS3 and PS4 read the code and the map. PS1, PS2, PS5, PS6, PS7 and PS8 run only on a site (the installed copy), where
- * the seam has MySQL; SKIP in the repository.
+ * That a row gone from a table the run holds is another writer's rests on a proof: every process of the run holds the
+ * copies. A process the suite starts states what it holds (ProcessSeam::adoption()) and the suite checks it
+ * (adopted()); a process that is no Joomla process may name no table the run holds (plain()).
+ *   [PS9] ★ a run whose worker did not hold its copies (its ready line states nothing of them), and whose plain process
+ *         is handed a statement on a table it holds: the worker does not start and the plain process is refused, each
+ *         named with what it lacked, untouched() counts both, and the run ends failed; the run itself, a process of
+ *         this suite, held the copies and stated it
+ * A suite runs an operation under a monitor of its own with ProcessSeam::monitored(), which hands the seam's watch back
+ * however the operation ends (build 80: order-line-edit and order-currency set theirs by hand and put none back, and
+ * untouched() failed).
+ *   [PS11] ★ an operation that throws under a suite's monitor runs under it, throws on, and leaves the watch in place;
+ *          the same call without its finally loses the watch, and on the seam's own driver untouched() counts it
+ * The product opens a connection of its own in one place, which no copy reaches (ProcessSeam::OWN_CONNECTIONS).
+ *   [PS10] ★ the product's code opens a connection of its own in SchemaChange alone, which FormfieldModel alone uses,
+ *          for the customers' details, the one table OWN_CONNECTIONS names; engage() refuses to hold it, naming what
+ *          writes it there, and holds nothing; the code is read in the repository, the refusal anywhere
+ *
+ * PS3, PS4 and PS10 read the code and the map; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
+ * PS1, PS2, PS5, PS6, PS7, PS8 and PS9 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
+ * repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/process-seam-suite.php
@@ -110,6 +128,7 @@ require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
+require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
@@ -120,6 +139,7 @@ use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseDriver;
 use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
@@ -143,8 +163,40 @@ if ($installed) {
 if (($options['child'] ?? '') === 'notice') {
     ProcessSeam::adopt($db);
     NotificationHelper::push((string) $options['key'], (string) $options['title'], ['severity' => 'info']);
-    echo json_encode(['runner' => ProcessSeam::runnerWrites()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    echo json_encode(['runner' => ProcessSeam::runnerWrites(), 'seam' => ProcessSeam::adoption()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
+}
+
+// [PS9]'s run: it holds the copies its parent hands it, then starts a worker that states nothing of them and hands a
+// plain process a statement on a table it holds; it answers what each said, what untouched() showed and counted, and
+// ends as a suite that failed when anything is counted.
+if (($options['child'] ?? '') === 'stray') {
+    ProcessSeam::adopt($db);
+    $said = ['seam' => ProcessSeam::adoption()];
+    $script = (string) tempnam(sys_get_temp_dir(), 'alfa-seam-stray-');
+    file_put_contents($script, "<?php\necho json_encode(['ready' => true]), \"\\n\";\nfgets(STDIN);\n");
+
+    try {
+        SuiteWorker::start($script)->stop();
+        $said['worker'] = 'started';
+    } catch (\RuntimeException $e) {
+        $said['worker'] = $e->getMessage();
+    } finally {
+        unlink($script);
+    }
+
+    try {
+        ProcessSeam::plain('the plain process', 'SELECT id FROM `' . $db->getPrefix() . 'alfa_tasks` FOR UPDATE');
+        $said['plain'] = 'started';
+    } catch (\RuntimeException $e) {
+        $said['plain'] = $e->getMessage();
+    }
+
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    $said['shown'] = (string) ob_get_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit($said['counted'] === [] ? 0 : 1);
 }
 
 $pass = 0;
@@ -348,6 +400,121 @@ sort($want);
 $check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
 $check('[PS4] a table it does not read brings none: the runner\'s tables and the one named, once', $plain, $want);
 
+// ── PS10 ────────────────────────────────────────────────────────────────────
+echo "PS10 the product's connections of its own\n";
+
+if ($installed) {
+    echo "  SKIP [PS10] the product's code is read in the repository: run the repository's copy with joomla=<docroot>\n";
+} else {
+    /** The product's PHP files under the package's own folders, each with its code alone (no comments), by its path in the repository. */
+    $code = [];
+    $folders = array_map(static fn (string $folder): string => $repository . '/' . $folder, ['administrator', 'site', 'api', 'plugins', 'modules']);
+
+    foreach ($folders as $folder) {
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            $path = substr((string) $file, \strlen($repository) + 1);
+
+            if ($file->getExtension() !== 'php' || preg_match('#(^|/)(tests|vendor)/#', $path) === 1) {
+                continue;
+            }
+
+            $code[$path] = implode('', array_map(
+                static fn ($token): string => \is_array($token) ? (\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? ' ' : $token[1]) : $token,
+                token_get_all((string) file_get_contents((string) $file)),
+            ));
+        }
+    }
+
+    $code['script.php'] = (string) file_get_contents($repository . '/script.php');
+    $opening = array_keys(array_filter($code, static fn (string $text): bool => preg_match('/DatabaseFactory|->getDriver\(|\bnew\s+\\\\?(mysqli|PDO)\b|\bmysqli_(connect|init|real_connect)\(/', $text) === 1));
+    $using = array_keys(array_filter($code, static fn (string $text): bool => str_contains($text, 'SchemaChange::')));
+    sort($opening);
+    sort($using);
+    $writes = array_values(array_unique(array_map(
+        static fn (string $table): string => (string) preg_replace('/^#__/', '', $table),
+        [
+            (string) (new \ReflectionClass(\Alfa\Component\Alfa\Administrator\Model\FormfieldModel::class))->getDefaultProperties()['orderUserInfoTableName'],
+            \Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces::TABLE,
+        ],
+    )));
+    $check('[PS10] ★ the product opens a connection of its own in SchemaChange alone, which FormfieldModel alone uses, for the customers\' details, the one table ProcessSeam::OWN_CONNECTIONS names', [
+        $opening, $using, $writes,
+    ], [
+        ['administrator/src/Helper/SchemaChange.php'], ['administrator/src/Model/FormfieldModel.php'], array_keys(ProcessSeam::OWN_CONNECTIONS),
+    ]);
+}
+
+$heldBefore = ProcessSeam::adoption();
+
+try {
+    ProcessSeam::engage(new \Joomla\Database\Sqlite\SqliteDriver(['database' => ':memory:']), 'alfa_user_info');
+    $refusedOwn = 'held';
+} catch (\LogicException $e) {
+    $refusedOwn = $e->getMessage();
+}
+
+$check('[PS10] ★ engage() refuses to hold the customers\' details, naming what writes them on a connection of its own, and holds nothing', [$refusedOwn, ProcessSeam::adoption()], [
+    'the seam cannot hold alfa_user_info: the product writes it on a connection of its own (' . ProcessSeam::OWN_CONNECTIONS['alfa_user_info'] . '), which no copy reaches',
+    $heldBefore,
+]);
+
+// ── PS11 ────────────────────────────────────────────────────────────────────
+echo "PS11 an operation under a monitor of the suite's own hands the seam's watch back\n";
+
+/** A monitor that sees statements and does nothing with them: the seam's watch's stand-in, or a suite's own. */
+$quiet = static fn (): QueryMonitorInterface => new class () implements QueryMonitorInterface {
+    /**
+     * @param string     $sql         The statement.
+     * @param array|null $boundParams Its bound values.
+     */
+    public function startQuery(string $sql, ?array $boundParams = null): void
+    {
+    }
+
+    /**
+     * The statement ran.
+     */
+    public function stopQuery(): void
+    {
+    }
+};
+
+/** monitored() without its finally: the mutation the arm proves is caught. */
+$withoutFinally = static function (DatabaseDriver $db, QueryMonitorInterface $monitor, callable $work): mixed {
+    $found = $db->getMonitor();
+    $db->setMonitor($monitor);
+    $done = $work();
+    $db->setMonitor($found);
+
+    return $done;
+};
+$standIn = new \Joomla\Database\Sqlite\SqliteDriver(['database' => ':memory:']);
+$watch = $quiet();
+$theirs = $quiet();
+$during = null;
+$fails = static function () use ($standIn, &$during): never {
+    $during = $standIn->getMonitor();
+
+    throw new \RuntimeException('the operation failed');
+};
+$after = static function (callable $call) use ($standIn, $watch): array {
+    $standIn->setMonitor($watch);
+
+    try {
+        $call();
+        $said = 'returned';
+    } catch (\RuntimeException $e) {
+        $said = $e->getMessage();
+    }
+
+    return [$said, $standIn->getMonitor() === $watch];
+};
+$kept = $after(static fn (): mixed => ProcessSeam::monitored($standIn, $theirs, $fails));
+$ranUnder = $during === $theirs;
+$check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran under that monitor, what it threw is thrown on, and the watch is back; the same call without its finally loses the watch; no monitor runs the operation as it is', [
+    $kept, $ranUnder, $after(static fn (): mixed => $withoutFinally($standIn, $theirs, $fails)), $after(static fn (): int => ProcessSeam::monitored($standIn, null, static fn (): int => 7)),
+], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
+
 if (!$installed) {
     echo "  SKIP [PS1] a REST request's process and the suite's copies need a site: run the installed copy\n";
     echo "  SKIP [PS2] a notice a process of the suite raises needs a site: run the installed copy\n";
@@ -355,6 +522,8 @@ if (!$installed) {
     echo "  SKIP [PS6] a table read back needs a site: run the installed copy\n";
     echo "  SKIP [PS7] the shop's foreign keys in the copies need a site: run the installed copy\n";
     echo "  SKIP [PS8] a change of a real row needs a site: run the installed copy\n";
+    echo "  SKIP [PS9] a run's processes and the shop's tables need a site: run the installed copy\n";
+    echo "  SKIP [PS11] the seam's own watch needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -420,11 +589,19 @@ if (!$installed) {
             echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
         }
 
+        $adoptedThere = '';
+
+        try {
+            ProcessSeam::adopted(stated: $answer['seam'] ?? null, process: 'the [PS2] process');
+        } catch (\RuntimeException $e) {
+            $adoptedThere = $e->getMessage();
+        }
+
         $heldChild = ProcessSeam::carry((array) ($answer['runner'] ?? []), 'alfa_notifications');
         $counted = (int) $db->setQuery(
             "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote($key . '-child'),
         )->loadResult();
-        $check('[PS2] ★ the process raised its notice in its copy and said so; the suite holds it and counts it once', [$code, \count($raised), $heldChild >= 1, $counted], [0, 1, true, 1]);
+        $check('[PS2] ★ the process held the run\'s copies and stated it, raised its notice in its copy and said so; the suite holds it and counts it once', [$code, $adoptedThere, \count($raised), $heldChild >= 1, $counted], [0, '', 1, true, 1]);
         $check('[PS2] the shop\'s bells hold nothing of the run\'s', $inShop(), 0);
         $check('[PS2] no shop row changed: the run\'s rows were its processes\' copies alone', ProcessSeam::untouched(), []);
 
@@ -539,29 +716,7 @@ if (!$installed) {
         $again = $rules();
 
         // A monitor of the suite's own stands in the seam's place for the context's removal, then hands it back.
-        $found = $db->getMonitor();
-        $db->setMonitor(new class () implements QueryMonitorInterface {
-            /**
-             * @param string     $sql         The statement.
-             * @param array|null $boundParams Its bound values.
-             */
-            public function startQuery(string $sql, ?array $boundParams = null): void
-            {
-            }
-
-            /**
-             * The statement ran.
-             */
-            public function stopQuery(): void
-            {
-            }
-        });
-
-        try {
-            ProcessSeam::delete('alfa_price_contexts', ['id' => $context]);
-        } finally {
-            $db->setMonitor($found);
-        }
+        ProcessSeam::monitored($db, $quiet(), static fn (): int => ProcessSeam::delete('alfa_price_contexts', ['id' => $context]));
 
         $check('[PS7] ★ an index row removed takes its rule and leaves the other period\'s; written again with its rule, nothing breaks; the context removed unwatched takes its rows and their rules once the watch is back',
             [$afterRow, $again, $rows(), $rules()], [[$later], [$epoch, $later], 0, []]);
@@ -611,6 +766,52 @@ if (!$installed) {
             $census->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE id_user = {$user} AND key_hash = " . $census->quote($hash))->execute();
         }
     }
+
+    // [PS9] A run of this suite's own, in a process of its own: what it counts never reaches this run's verdict.
+    echo "PS9 a process of the run that did not hold the copies fails the run\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=stray'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $answer = json_decode((string) end($lines), true) ?: [];
+
+    if ($answer === []) {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
+    }
+
+    echo (string) ($answer['shown'] ?? '');
+    $heldThere = '';
+
+    try {
+        ProcessSeam::adopted(stated: $answer['seam'] ?? null, process: 'the [PS9] run');
+    } catch (\RuntimeException $e) {
+        $heldThere = $e->getMessage();
+    }
+
+    $counted = array_map('strval', (array) ($answer['counted'] ?? []));
+    $check('[PS9] ★ the worker that stated nothing of the copies does not start and the plain process naming a table the run holds is refused, each named with what it lacked; untouched() counts both, the run fails; the run itself held the copies', [
+        $heldThere,
+        preg_match('/^ProcessSeam: the worker alfa-seam-stray-\S+ did not hold the run\'s copies: it stated nothing of them; /', (string) ($answer['worker'] ?? '')),
+        (string) ($answer['plain'] ?? ''),
+        \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a process of the run: '))),
+        $code,
+    ], [
+        '', 1, 'ProcessSeam: the plain process holds no copy and names alfa_tasks, which the run holds; what it writes there reaches the shop\'s real rows', 2, 1,
+    ]);
+
+    // [PS11] on the seam's own driver: what untouched() says after each, the watch put back by hand after the mutation.
+    $seamWatch = $db->getMonitor();
+    $unwatched = static fn (): int => \count(array_filter(ProcessSeam::untouched(), static fn (string $line): bool => str_contains($line, 'no longer watched')));
+    $after(static fn (): mixed => $withoutFinally($db, $quiet(), $fails));
+    $lost = [$db->getMonitor() === $seamWatch, $unwatched()];
+    $db->setMonitor($seamWatch);
+    $after(static fn (): mixed => ProcessSeam::monitored($db, $quiet(), $fails));
+    $check('[PS11] ★ on the seam\'s own driver: the call without its finally leaves the watch lost and untouched() counts it; monitored() leaves it in place and untouched() counts nothing of it', [
+        $lost, [$db->getMonitor() === $seamWatch, $unwatched()],
+    ], [[false, 1], [true, 0]]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

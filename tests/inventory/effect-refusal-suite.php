@@ -437,9 +437,6 @@ OwnStatuses::alone($db);
 $reserving = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' => 1]);
 $deducting = OwnStatuses::make($db, 'Deducting ' . $token, ['stock_operation' => 0]);
 $cancelling = OwnStatuses::make($db, 'Cancelled ' . $token, ['is_cancelled' => 1]);
-// The monitor the seam watches this process's statements with (tests/harness/ProcessSeam.php): a monitor of the
-// suite's own stands in its place for one operation and hands it back.
-$seamWatch = $db->getMonitor();
 
 $check('fixture: the run\'s three statuses claim a reservation, a deduction and nothing, as the claim authority answers, and a new order may be created into each', [
     StockPolicy::claimFor($reserving),
@@ -4035,13 +4032,11 @@ try {
 
     // The order model's own step after it saved the order: it moves the order, the change's stock single runs
     // where the change's commit runs it, and the model says what is true afterwards.
-    $db->setMonitor($injector);
-
-    try {
-        ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $deducting);
-    } finally {
-        $db->setMonitor($seamWatch);
-    }
+    ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = ProcessSeam::monitored(
+        $db,
+        $injector,
+        static fn (): array => $adminStatusChange(orderId: $orderId, target: $deducting),
+    );
 
     $shown = Text::sprintf(
         'COM_ALFA_ORDER_STOCK_NOT_MOVED',
@@ -4077,7 +4072,6 @@ try {
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19j', e: $e);
 } finally {
-    $db->setMonitor($seamWatch);
     $unpinPolicy();
     $armClose();
 }
@@ -6212,13 +6206,7 @@ try {
             {
             }
         };
-        $db->setMonitor($injector);
-
-        try {
-            $firstDrain = $drainNote(documentId: $credit);
-        } finally {
-            $db->setMonitor($seamWatch);
-        }
+        $firstDrain = ProcessSeam::monitored($db, $injector, static fn (): array => $drainNote(documentId: $credit));
 
         $afterFirst = [$record(itemId: $item, combinationId: 0, locationId: $defaultLocation), $lineOut(lineId: $line), $obligation(sourceType: 'document', sourceId: $credit)['status'] ?? null];
         // The next drain comes once the wait of the failed try has passed.
@@ -6243,7 +6231,6 @@ try {
 } catch (\Throwable $e) {
     $armFailed(arm: 'E31', e: $e);
 } finally {
-    $db->setMonitor($seamWatch);
     $unpinPolicy();
     $armClose();
 }

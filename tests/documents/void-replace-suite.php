@@ -6101,14 +6101,7 @@ try {
         {
         }
     };
-    $monitorBeforeW = $db->getMonitor();
-    $db->setMonitor($failWriteW);
-
-    try {
-        $postedW4 = $replaceThroughScreen($w4, (string) $proposalW4->fingerprint, 'the account write fails');
-    } finally {
-        $db->setMonitor($monitorBeforeW);
-    }
+    $postedW4 = ProcessSeam::monitored($db, $failWriteW, static fn (): mixed => $replaceThroughScreen($w4, (string) $proposalW4->fingerprint, 'the account write fails'));
 
     $r4 = $replacementOfW($w4['note']);
 
@@ -7055,15 +7048,8 @@ try {
         {
         }
     };
-    $monitorBeforeW18 = $db->getMonitor();
     $creditMarkW18 = $logSize($creditLog);
-    $db->setMonitor($failWriteW18);
-
-    try {
-        $failedW18 = $postProfile('addCredit', '1', 'goodwill');
-    } finally {
-        $db->setMonitor($monitorBeforeW18);
-    }
+    $failedW18 = ProcessSeam::monitored($db, $failWriteW18, static fn (): mixed => $postProfile('addCredit', '1', 'goodwill'));
 
     $loggedW18 = $logSince($creditLog, $creditMarkW18);
     $afterW18 = $writtenW18();
@@ -8087,6 +8073,8 @@ CHILD;
 
     try {
         $seenBeforeRD14 = $snapshotRD14();
+        // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+        ProcessSeam::plain('the process that voids the note', $voidCode);
         $child = proc_open([PHP_BINARY, '-r', $voidCode], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 
         if (\is_resource($child)) {

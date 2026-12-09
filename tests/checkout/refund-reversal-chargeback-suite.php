@@ -821,6 +821,9 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
     $result = null;
     $waited = 0.0;
 
+    $statements = array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements);
+    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+    ProcessSeam::plain('the process that holds the order', $childCode, ...$statements);
     $child = proc_open(
         [PHP_BINARY, '-r', $childCode],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -836,7 +839,7 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
         'user'       => (string) $config->get('user'),
         'password'   => (string) $config->get('password'),
         'db'         => (string) $config->get('db'),
-        'statements' => array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements),
+        'statements' => $statements,
     ]));
     fclose($pipes[0]);
 
