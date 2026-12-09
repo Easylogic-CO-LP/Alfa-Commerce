@@ -21,7 +21,10 @@
  * and the table that would hold the feature's own work did not move; anything else of it is judged by its count.
  *
  * census() reads every table of the site but its sessions, row counts only, on the connection given (a second one, so
- * it reads what is committed); judge() compares two censuses this way.
+ * it reads what is committed); judge() compares two censuses this way. A table is counted by rows(), which leaves out
+ * the rows of the users the run made itself (OwnShop): its own by construction, taken away when the run ends, so a
+ * census taken before the user was made and one taken after it agree. A suite that counts a list of its own tables
+ * counts each by rows() too.
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
  *   $before = BackgroundTables::census(db: $oracle, prefix: $p);
@@ -162,7 +165,25 @@ final class BackgroundTables
     }
 
     /**
-     * Every table of the site but its sessions, with its rows: the census a suite takes before and after its run.
+     * A table's rows as a census counts them: all of them but those of the users this run made and has not removed,
+     * in the tables those users have rows in ({@see OwnShop::TABLES}). Without OwnShop loaded, or with no such user,
+     * every row.
+     *
+     * @param DatabaseInterface $db The connection to read on.
+     * @param string $table The table's name, with the site's prefix or #__.
+     * @param string $prefix The site's table prefix.
+     */
+    public static function rows(DatabaseInterface $db, string $table, string $prefix): int
+    {
+        $own = class_exists('OwnShop', false) ? OwnShop::users() : [];
+        $column = $own === [] ? null : (OwnShop::TABLES[self::bare(table: $table, prefix: $prefix)] ?? null);
+
+        return (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table)
+            . ($column === null ? '' : ' WHERE ' . $db->quoteName($column) . ' NOT IN (' . implode(',', $own) . ')'))->loadResult();
+    }
+
+    /**
+     * Every table of the site but its sessions, with its rows (rows()): the census a suite takes before and after its run.
      *
      * @param DatabaseInterface $db The connection to read on: a second one, which reads what is committed.
      * @param string $prefix The site's table prefix.
@@ -175,7 +196,7 @@ final class BackgroundTables
 
         foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: [] as $table) {
             if (!str_contains((string) $table, 'session')) {
-                $out[(string) $table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName((string) $table))->loadResult();
+                $out[(string) $table] = self::rows(db: $db, table: (string) $table, prefix: $prefix);
             }
         }
 

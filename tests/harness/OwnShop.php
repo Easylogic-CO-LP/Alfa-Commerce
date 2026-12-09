@@ -30,7 +30,11 @@
  *   ...
  *   check('...', OwnShop::cleanup($db), []);       // in the teardown, or left to the end of the run
  *
- * A suite that counts the rows of every table makes the user before its first count, or removes it before its last.
+ * A census of the site's tables (BackgroundTables::census() and ::rows()) does not count the rows of the users this run
+ * made and has not removed, in the tables of TABLES: they are the run's own by construction, and this class takes them
+ * away at the end of the process. So a suite makes its user wherever it needs it, before its first count or after it,
+ * and a row of a user it removed, still there, is counted as any other leak (build 74: checkout-field-delete made its
+ * user after its first count and found #__users and #__user_usergroup_map one row up).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -52,6 +56,14 @@ final class OwnShop
 {
     /** The domain of the run's users' addresses: reserved, so no mail can reach one (RFC 2606). */
     public const DOMAIN = 'alfa-test-run.invalid';
+
+    /**
+     * The tables a user of the run's has rows in, without the prefix, by the column that names the user: what remove()
+     * takes away, and what a census does not count of the run's users.
+     *
+     * @var array<string, string>
+     */
+    public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', 'users' => 'id'];
 
     /** @var array<int, true> The users this run made and has not removed. */
     private static array $users = [];
@@ -149,8 +161,8 @@ final class OwnShop
             return;
         }
 
-        foreach (['#__user_usergroup_map' => 'user_id', '#__user_profiles' => 'user_id', '#__action_logs' => 'user_id', '#__users' => 'id'] as $table => $column) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $userId)->execute();
+        foreach (self::TABLES as $table => $column) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $userId)->execute();
         }
 
         unset(self::$users[$userId]);
@@ -173,15 +185,25 @@ final class OwnShop
 
         $left = [];
 
-        foreach ($ids === [] ? [] : ['#__user_usergroup_map' => 'user_id', '#__user_profiles' => 'user_id', '#__action_logs' => 'user_id', '#__users' => 'id'] as $table => $column) {
-            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $ids) . ')')->loadResult();
+        foreach ($ids === [] ? [] : self::TABLES as $table => $column) {
+            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $ids) . ')')->loadResult();
 
             if ($count > 0) {
-                $left[$table] = $count;
+                $left['#__' . $table] = $count;
             }
         }
 
         return $left;
+    }
+
+    /**
+     * The users this run made and has not removed.
+     *
+     * @return list<int>
+     */
+    public static function users(): array
+    {
+        return array_keys(self::$users);
     }
 
     /**

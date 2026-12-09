@@ -16,6 +16,10 @@
  *         root grants core.admin to no group; nothing is written
  *   [OS5] ★ ApiCall acts as the run's own Super User: open() makes it with an enabled token of its own, the token the
  *         one the site's secret signs; close() removes the user and its token; no other user's row is read or written
+ *   [OS6] ★ a census does not count the run's own users (BackgroundTables::rows()): one made between two counts, with
+ *         its group link, a token and an action log row, leaves every count as it was, and so does its removal; a
+ *         person's new row is counted; a row of a user the run removed, still there, is counted as a leak (build 74:
+ *         checkout-field-delete made its user after its first count, and #__users and its groups were one row up)
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -50,6 +54,7 @@ require JPATH_LIBRARIES . '/bootstrap.php';
 require \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require \dirname(__DIR__) . '/harness/OwnShop.php';
 require \dirname(__DIR__) . '/harness/ApiCall.php';
+require \dirname(__DIR__) . '/harness/BackgroundTables.php';
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
@@ -184,6 +189,35 @@ $api->close();
 $check('[OS5] ★ close() removes the user and its token, once; the owner\'s rows as they were', [
     $rows($db, '#__users', 'id = ' . $api->userId), $rows($db, '#__user_profiles', 'user_id = ' . $api->userId), $rows($db, '#__user_usergroup_map', 'user_id = ' . $api->userId), $theOwner($db), OwnShop::cleanup($db),
 ], [[], [], [], $owner, []]);
+
+// ── OS6 ─────────────────────────────────────────────────────────────────────
+echo "OS6 the census\n";
+$db = $site();
+$census = static function () use ($db): array {
+    $counts = [];
+
+    foreach (array_keys(OwnShop::TABLES) as $table) {
+        $counts[$table] = BackgroundTables::rows(db: $db, table: 'os_' . $table, prefix: 'os_');
+    }
+
+    return $counts;
+};
+$first = $census();
+$made = OwnShop::superUser($db, 'census');
+$db->setQuery("INSERT INTO `#__user_profiles` VALUES ({$made}, 'joomlatoken.token', 'run', 1)")->execute();
+$db->setQuery("INSERT INTO `#__action_logs` (`user_id`, `message`) VALUES ({$made}, 'the run''s work')")->execute();
+$whileMade = $census();
+$db->setQuery("INSERT INTO `#__user_profiles` VALUES (7, 'profile.city', 'his', 3)")->execute();
+$personsRow = $census();
+$db->setQuery("DELETE FROM `#__user_profiles` WHERE `user_id` = 7 AND `profile_key` = 'profile.city'")->execute();
+OwnShop::remove($db, $made);
+$removed = $census();
+$db->setQuery("INSERT INTO `#__user_usergroup_map` VALUES ({$made}, 8)")->execute();
+$check('[OS6] ★ the run\'s own user, made between two counts with its group link, token and action log row, and its removal leave every count; a person\'s new row and a leftover of a removed user count', [
+    $whileMade === $first, $personsRow['user_profiles'] - $first['user_profiles'], $removed === $first, $census()['user_usergroup_map'] - $first['user_usergroup_map'],
+], [true, 1, true, 1]);
+$db->setQuery("DELETE FROM `#__user_usergroup_map` WHERE `user_id` = {$made}")->execute();
+$check('[OS6] nothing of the run\'s users is left', OwnShop::cleanup($db), []);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

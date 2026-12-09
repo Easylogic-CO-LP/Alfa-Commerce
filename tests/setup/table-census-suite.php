@@ -18,6 +18,9 @@
  *         a table the shop writes on its own is a note, not counted; the names with #__ or with the site's prefix
  *   [TC4] ★ the census reads every table of the site's prefix but its sessions, each by its rows, the prefix's
  *         underscore matched as itself
+ *   [TC5] ★ the census does not count the rows of the users the run made itself (OwnShop), in the tables those users
+ *         have rows in; every other row of those tables is counted (build 74: checkout-field-delete made its user
+ *         after its first count, and #__users and #__user_usergroup_map were one row up)
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -50,6 +53,7 @@ if (!is_file($docroot . '/administrator/includes/defines.php')) {
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require \dirname(__DIR__) . '/harness/OwnShop.php';
 
 use Joomla\Database\Mysqli\MysqliDriver;
 
@@ -114,13 +118,16 @@ $check('[TC3] names with #__ are judged alike', BackgroundTables::judge(
 // ── TC4 ─────────────────────────────────────────────────────────────────────
 echo "TC4 the census\n";
 
-/** Tables in memory: SHOW TABLES answers by the LIKE pattern as MySQL reads it, COUNT(*) by the rows. */
+/**
+ * Tables in memory: SHOW TABLES answers by the LIKE pattern as MySQL reads it, COUNT(*) by the rows. A table given as a
+ * list holds one row a user id, and answers a count of the rows whose user is not among those named too.
+ */
 final class CensusTables extends MysqliDriver
 {
     /** @var list<string> */
     public array $asked = [];
 
-    /** @param array<string, int> $tables Table => rows. */
+    /** @param array<string, int|list<int>> $tables Table => rows, or the user id of each row. */
     public function __construct(private array $tables)
     {
         parent::__construct(['prefix' => 'ab1_']);
@@ -165,14 +172,36 @@ final class CensusTables extends MysqliDriver
 
     public function loadResult()
     {
-        preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`$/', (string) $this->sql, $m);
+        if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`(?: WHERE `\w+` NOT IN \(([0-9,]+)\))?$/', (string) $this->sql, $m) !== 1 || !isset($this->tables[$m[1]])) {
+            return 'not a count of a table';
+        }
 
-        return (string) ($this->tables[$m[1] ?? ''] ?? 'no such table');
+        $rows = $this->tables[$m[1]];
+        $not = isset($m[2]) ? array_map('intval', explode(',', $m[2])) : [];
+
+        if (\is_int($rows)) {
+            return $not === [] ? (string) $rows : 'a count of a table of no users';
+        }
+
+        return (string) \count(array_diff($rows, $not));
     }
 }
 
 $db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_session' => 30, 'ab1_finder_types' => 5, 'abx_users' => 9, 'ab12_alfa_items' => 7, 'zz_alfa_items' => 1]);
 $check('[TC4] ★ every table of the prefix but its sessions, each by its rows; a prefix\'s underscore matches only itself', BackgroundTables::census(db: $db, prefix: 'ab1_'), ['ab1_alfa_items' => 4, 'ab1_finder_types' => 5]);
+
+// ── TC5 ─────────────────────────────────────────────────────────────────────
+echo "TC5 the run's own users\n";
+$runUsers = new ReflectionProperty(OwnShop::class, 'users');
+$db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_users' => [7, 501], 'ab1_user_usergroup_map' => [7, 7, 501], 'ab1_user_profiles' => [501], 'ab1_session' => 3]);
+$without = BackgroundTables::census(db: $db, prefix: 'ab1_');
+$runUsers->setValue(null, [501 => true]);
+$with = BackgroundTables::census(db: $db, prefix: 'ab1_');
+$runUsers->setValue(null, []);
+$check('[TC5] ★ the run\'s own user 501 is not counted in the users\' tables, a person\'s rows are; with no user of the run every row is', [$with, $without], [
+    ['ab1_alfa_items' => 4, 'ab1_users' => 1, 'ab1_user_usergroup_map' => 2, 'ab1_user_profiles' => 0],
+    ['ab1_alfa_items' => 4, 'ab1_users' => 2, 'ab1_user_usergroup_map' => 3, 'ab1_user_profiles' => 1],
+]);
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
