@@ -44,7 +44,8 @@ class ItemfieldsController extends ApiController
     protected $default_view = 'itemfields';
 
     /**
-     * Relations the admin model clears when the key is absent from a PATCH.
+     * Relations the admin model clears when the key is absent from a PATCH. The values are not among them: a save
+     * that leaves them out keeps them as they are.
      *
      * @return string[]
      *
@@ -54,15 +55,13 @@ class ItemfieldsController extends ApiController
     {
         return [
             'categories',
-            'values',
         ];
     }
 
     /**
-     * An item field's values, which the field's own write does not take: `values` and the edit form's
-     * `deleted_value_ids`. The field save reads both from the request as its Values tab posts them, and keeps a value
-     * row by its id whatever field it belongs to, so a write naming another field's value moved it under this field,
-     * with what products built on it, and a deletion reached the unused values of any field.
+     * An item field's values, which the field's own write does not take: `values`, the list the Values tab's subform
+     * posts whole, whose save removes every stored value the list leaves out. They are written through their own
+     * routes, value by value.
      *
      * @return string[]
      *
@@ -70,7 +69,7 @@ class ItemfieldsController extends ApiController
      */
     protected function unwrittenKeys(): array
     {
-        return ['values', 'deleted_value_ids'];
+        return ['values'];
     }
 
     /**
