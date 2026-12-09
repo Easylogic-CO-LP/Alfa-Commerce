@@ -28,7 +28,7 @@
 
 PHP_SAPI === 'cli' or exit;
 
-require \dirname(__DIR__) . '/harness/SuiteRun.php';
+require_once \dirname(__DIR__) . '/harness/SuiteRun.php';
 
 $pass = 0;
 $fail = 0;

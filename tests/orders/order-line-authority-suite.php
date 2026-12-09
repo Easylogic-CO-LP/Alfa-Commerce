@@ -41,7 +41,7 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-require __DIR__ . '/../disputes/DisputeKit.php';
+require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 
