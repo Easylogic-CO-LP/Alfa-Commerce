@@ -25,8 +25,10 @@
  * recorded ids (the product's prices, links, names, variants, index rows, its
  * whole stock ledger and its location; first its projections, last the search
  * dictionary terms its tag left that no posting names), and asFound() compares every inventory
- * table, read on a connection of its own, with what it held before the first
- * product was made.
+ * table and the catalogue's stock, read row by row on a connection of its own
+ * (ShopChanges), with what they held before the first product was made: a
+ * change a real user made in the admin while the run ran is printed as an ENV
+ * line naming the product, the user and the time; every other change counts.
  *
  * WHO CALLS IT. A suite that places an order or moves stock:
  *
@@ -55,11 +57,11 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/FixtureIds.php';
+require_once __DIR__ . '/ShopChanges.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Joomla\CMS\Factory;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 
 final class OwnProduct
@@ -80,8 +82,8 @@ final class OwnProduct
     /** @var int[] The locations this run made. */
     private static array $locations = [];
 
-    /** @var array<string, string>|null Every inventory table's checksum before the first product was made. */
-    private static ?array $before = null;
+    /** @var ShopChanges|null The inventory tables and the catalogue's stock, read before the first product was made. */
+    private static ?ShopChanges $before = null;
 
     /** @var bool Whether the shutdown cleanup is queued. */
     private static bool $queued = false;
@@ -111,7 +113,7 @@ final class OwnProduct
             throw new \InvalidArgumentException('a product of the run\'s own needs a shop product to copy and a run tag');
         }
 
-        self::$before ??= self::checksums();
+        self::$before ??= self::start();
         self::queue();
         self::$tags[strtolower($tag)] = true;
 
@@ -283,7 +285,7 @@ final class OwnProduct
             throw new \InvalidArgumentException('a location of the run\'s own needs a run tag');
         }
 
-        self::$before ??= self::checksums();
+        self::$before ??= self::start();
         self::queue();
 
         return self::makeLocation($db, 'OWNP-' . $tag . '-L' . (\count(self::$locations) + 1));
@@ -403,71 +405,51 @@ final class OwnProduct
     }
 
     /**
-     * What differs in the inventory tables from what they held before this run's first product.
+     * What differs in the inventory tables and the catalogue's stock from what they held before this run's first product.
      *
-     * Read on a connection of the helper's own, by the server's checksum of each
-     * whole table; meaningful on a quiet site, where no other process moves stock.
+     * Read row by row on a connection of the helper's own (ShopChanges): a change another person made in the admin
+     * while the run ran (a product's stock edited by a real user the run never acted as, inside the run's window, on
+     * no record of the run) is printed as an ENV line naming the product, the user and the time, and is not counted;
+     * every other change is, the run's own leak first among them.
      *
-     * @return string[] One line per table that differs; empty when the inventory is exactly as found.
+     * @return string[] One line per product or row that differs by the run; empty when the inventory is as found.
      *
      * @since  1.14.0
      */
     public static function asFound(): array
     {
-        if (self::$before === null) {
-            return [];
-        }
-
-        $differences = [];
-
-        foreach (self::checksums() as $table => $checksum) {
-            if ((self::$before[$table] ?? null) !== $checksum) {
-                $differences[] = $table . ': checksum ' . (self::$before[$table] ?? 'none') . ' before, ' . $checksum . ' now';
-            }
-        }
-
-        return $differences;
+        return self::$before?->failures() ?? [];
     }
 
     /**
-     * The server's checksum of every inventory table and of the catalogue's stock columns, on the helper's connection.
+     * The products, variants or locations this run made, by FixtureIds' table name ('alfa_items',
+     * 'alfa_item_combinations', 'alfa_inventory_locations').
      *
-     * @since  1.14.0
+     * @return int[]
+     *
+     * @since  2.3.0
      */
-    private static function checksums(): array
+    public static function made(string $table): array
     {
-        // A connection opened for this reading and closed after it: a long-lived one would be
-        // shared with any process the suite forks, and closed under the run when that one ends.
-        $config = Factory::getContainer()->get('config');
-        $db = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
-            'host'     => (string) $config->get('host'),
-            'user'     => (string) $config->get('user'),
-            'password' => (string) $config->get('password'),
-            'database' => (string) $config->get('db'),
-            'prefix'   => (string) $config->get('dbprefix'),
-        ]);
-        $out = [];
+        return match ($table) {
+            'alfa_items' => self::$items,
+            'alfa_item_combinations' => self::$combinations,
+            'alfa_inventory_locations' => self::$locations,
+            default => [],
+        };
+    }
 
-        foreach (self::INVENTORY as $table) {
-            $name = $db->replacePrefix('#__' . $table);
-
-            if ($db->setQuery('SHOW TABLES LIKE ' . $db->quote($name))->loadResult() === null) {
-                continue;
-            }
-
-            $out[$table] = (string) ($db->setQuery('CHECKSUM TABLE ' . $db->quoteName($name))->loadRow()[1] ?? '');
-        }
-
-        // The stock projections the kernel keeps on the catalogue rows.
-        $out['alfa_items.stock'] = (string) $db->setQuery(
-            'SELECT CONCAT(COUNT(*), ":", COALESCE(SUM(CRC32(CONCAT_WS(",", id, stock, available_quantity))), 0)) FROM ' . $db->quoteName('#__alfa_items'),
-        )->loadResult();
-        $out['alfa_item_combinations.stock'] = (string) $db->setQuery(
-            'SELECT CONCAT(COUNT(*), ":", COALESCE(SUM(CRC32(CONCAT_WS(",", id, stock, available_quantity))), 0)) FROM ' . $db->quoteName('#__alfa_item_combinations'),
-        )->loadResult();
-        $db->disconnect();
-
-        return $out;
+    /**
+     * Read every inventory table and the catalogue's stock columns, before the first product or location is made.
+     *
+     * @since  2.3.0
+     */
+    private static function start(): ShopChanges
+    {
+        return ShopChanges::start(array_merge(self::INVENTORY, [
+            'alfa_items' => ['stock', 'available_quantity'],
+            'alfa_item_combinations' => ['stock', 'available_quantity'],
+        ]));
     }
 
     /**

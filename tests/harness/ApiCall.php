@@ -25,6 +25,8 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/ShopChanges.php';
+
 use Joomla\Database\DatabaseInterface;
 
 final class ApiCall
@@ -94,6 +96,9 @@ final class ApiCall
         }
 
         $token = base64_encode('sha256:' . $userId . ':' . hash_hmac('sha256', base64_decode($rows['joomlatoken.token']), $secret));
+
+        // The requests act as this user: a change that names it is never taken for another person's.
+        ShopChanges::actedAs($userId);
 
         return new self(db: $db, userId: $userId, token: $token, minted: $minted);
     }

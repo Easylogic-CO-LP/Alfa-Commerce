@@ -85,6 +85,8 @@ use Joomla\Database\DatabaseInterface;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/ShopChanges.php';
+
 final class InventoryFixtures
 {
     /**
@@ -2850,6 +2852,7 @@ final class InventoryFixtures
             $previous = $app->getIdentity();
 
             try {
+                ShopChanges::actedAs($this->superUserId());
                 $app->loadIdentity(new User($this->superUserId()));
                 $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Administrator', ['ignore_request' => true]);
                 $pks = $present;

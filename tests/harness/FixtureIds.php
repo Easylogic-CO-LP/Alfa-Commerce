@@ -127,6 +127,18 @@ final class FixtureIds
     }
 
     /**
+     * The ids the run recorded for a table, as strings.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function of(string $table): array
+    {
+        return array_map('strval', array_keys(self::$ids[$table] ?? []));
+    }
+
+    /**
      * Everything recorded so far, on one line.
      *
      * @return string
