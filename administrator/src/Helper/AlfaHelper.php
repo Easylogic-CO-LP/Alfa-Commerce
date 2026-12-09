@@ -23,6 +23,7 @@ use Joomla\CMS\Date\Date;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\QueryInterface;
@@ -1459,8 +1460,9 @@ class AlfaHelper
 
     /**
      * Whether a request renders a record's own form: a record screen ({@see self::FORM_SCREENS})
-     * on its edit layout, read as {@see self::recordLayout()} reads it. The record's other layouts
-     * (an order's payment popup, an item's combination editor) are not its form.
+     * on its edit layout, or on its modal layout, the same form in a window opened from another
+     * screen, read as {@see self::recordLayout()} reads it. The record's other layouts (an order's
+     * payment popup, an item's combination editor) are not its form.
      *
      * @param string $view The view.
      * @param string $layout The requested layout.
@@ -1470,7 +1472,26 @@ class AlfaHelper
      */
     public static function isRecordForm(string $view, string $layout): bool
     {
-        return \in_array(strtolower(trim($view)), self::FORM_SCREENS, true) && self::recordLayout(layout: $layout) === 'edit';
+        return \in_array(strtolower(trim($view)), self::FORM_SCREENS, true) && \in_array(self::recordLayout(layout: $layout), ['edit', 'modal'], true);
+    }
+
+    /**
+     * The page a record's form in a window (its modal layout) ends on: Joomla's modalreturn layout,
+     * in the window's own page (tmpl=component). Saved or closed, the page tells the screen that
+     * opened the window; refused, it shows Joomla's message and tells nothing.
+     *
+     * @param string $view The record screen, e.g. 'itemfield'.
+     * @param int $id The record id, 0 for none.
+     * @param string $fromTask What ended the form: save, cancel or refused.
+     *
+     * @return string The address, routed.
+     *
+     * @since  2.3.0
+     */
+    public static function modalReturn(string $view, int $id, string $fromTask): string
+    {
+        return Route::_('index.php?option=com_alfa&view=' . strtolower(trim($view)) . '&layout=modalreturn&tmpl=component'
+            . ($id > 0 ? '&id=' . $id : '') . '&from-task=' . $fromTask, false);
     }
 
     /**

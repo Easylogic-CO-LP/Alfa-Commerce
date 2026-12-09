@@ -38,7 +38,8 @@ class HtmlView extends FormView
     protected string $alfaEntity = 'itemfield';
 
     /**
-     * Prepare the view: the form's control field for the task. The Values tab is the form's own subform.
+     * Prepare the view: the form's control field for the task. The Values tab is the form's own subform. The window's
+     * end page (modalreturn) draws no form.
      *
      * @return void
      *
@@ -48,13 +49,18 @@ class HtmlView extends FormView
     {
         parent::initializeView();
 
+        if ($this->getLayout() === 'modalreturn') {
+            return;
+        }
+
         // Add form control fields
         $this->form
             ->addControlField('task', '');
     }
 
     /**
-     * Build the edit toolbar according to the current user permissions.
+     * Build the edit toolbar according to the current user permissions. In a window (the modal layout) the form ends
+     * with Save or Close, which close the window: no Save & New. The window's end page has no toolbar.
      *
      * @return void
      *
@@ -62,6 +68,12 @@ class HtmlView extends FormView
      */
     protected function addToolbar()
     {
+        if ($this->getLayout() === 'modalreturn') {
+            return;
+        }
+
+        $inModal = $this->getLayout() === 'modal';
+
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
         $user = $this->getCurrentUser();
@@ -85,7 +97,7 @@ class HtmlView extends FormView
             ToolbarHelper::save('itemfield.save', 'JTOOLBAR_SAVE');
         }
 
-        if (!$checkedOut && $canCreate) {
+        if (!$inModal && !$checkedOut && $canCreate) {
             ToolbarHelper::custom('itemfield.save2new', 'save-new.png', 'save-new_f2.png', 'JTOOLBAR_SAVE_AND_NEW', false);
         }
 

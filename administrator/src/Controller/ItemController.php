@@ -1205,6 +1205,10 @@ class ItemController extends FormController
      * editors render NOTHING on item load; their HTML is fetched on first
      * open (same zero-page-weight idea as the Studio iframe).
      *
+     * With field_id, the generator, Options and Informational bodies hold that one field's place only, drawn as the
+     * whole body draws it: what a field's "New value" window asks for when it closes (layout itemfield.newvalue). A
+     * field that is no longer in that popup is not in the body.
+     *
      * @return void Emits JSON {html} and closes the application.
      *
      * @since  2.0.0
@@ -1219,11 +1223,19 @@ class ItemController extends FormController
 
         $itemId = RequestScalar::int($this->input, 'id');
         $type = RequestScalar::cmd($this->input, 'type', 'generator');
+        $fieldId = RequestScalar::int($this->input, 'field_id');
 
         $fields = ItemFieldsAdminHelper::getFieldsPopupData(
             itemId: $itemId,
             categoryIds: ItemFieldsAdminHelper::getItemCategoryIds(itemId: $itemId),
         );
+
+        // One field's place drawn again: the fields the popup lists, that one only. The visibility popup reads its own
+        // field_id below.
+        if ($fieldId > 0 && $type !== 'visibility') {
+            $fields = array_filter($fields, static fn (object $field): bool => (int) $field->id === $fieldId);
+        }
+
         $comboFieldIds = ItemFieldsAdminHelper::getCombinationFieldIds(itemId: $itemId);
 
         $choiceFields = array_values(array_filter(
@@ -1260,7 +1272,7 @@ class ItemController extends FormController
             ],
             'visibility' => ItemFieldsAdminHelper::getShowonPopupData(
                 itemId: $itemId,
-                fieldId: RequestScalar::int($this->input, 'field_id'),
+                fieldId: $fieldId,
             ) ?? ['field' => null, 'itemId' => $itemId, 'rule' => ''],
             default => [
                 'choiceFields' => $liveChoiceFields,
