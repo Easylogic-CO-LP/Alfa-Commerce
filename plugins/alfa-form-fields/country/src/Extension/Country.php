@@ -26,7 +26,7 @@ defined('_JEXEC') or die;
  * evaluated against.
  *
  * A place is offered when it and every parent place are published (the
- * market rule of CategoryPickerPolicy). A saved address that holds a place
+ * market rule of RecordPickerPolicy). A saved address that holds a place
  * no longer offered keeps its label, chooses nothing and asks the customer
  * to choose again (CountryField and its layout); validate="options" refuses
  * the old place when the form is sent.
@@ -112,7 +112,7 @@ final class Country extends FormFieldsPlugin
      * The published places in tree order (each country followed by the places inside it, each level by name in the
      * language of the page), read once per request from the published countries down, one read per level on the
      * parent and state key ({@see PlaceTree::offered()}). A place under a parent place that is not published is not
-     * reached, the market rule of CategoryPickerPolicy.
+     * reached, the market rule of RecordPickerPolicy.
      *
      * @return object[] Rows with id, name, parent_id and depth.
      *

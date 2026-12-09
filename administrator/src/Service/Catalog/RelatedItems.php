@@ -44,7 +44,8 @@ use Joomla\Database\ParameterType;
  *
  * The save asks {@see self::refusals()} before its transaction and writes {@see self::replace()} inside it. Refused,
  * each with its sentence and nothing saved: the product itself, a product named twice, a product that does not exist,
- * a combination that is not a current combination of the product, a value that is not of the field named, a value
+ * a product archived or in the trash that the product does not link to already (the one rule of the record pickers,
+ * RecordPickerPolicy), a combination that is not a current combination of the product, a value that is not of the field named, a value
  * the product does not take (a field neither a dimension of its combinations nor of an option it offers, a dimension
  * value none of its current combinations carries, an option value it does not offer), and dimension values no current
  * combination carries together. Values naming every dimension are stored as the combination they name, so one meaning
@@ -183,16 +184,11 @@ final class RelatedItems
 
         $refusals = [];
         $ids = array_values(array_unique(array_map(static fn (RelatedLink $link): int => $link->itemId, $links)));
-        $existing = [];
-
-        if (array_filter($ids, static fn (int $id): bool => $id > 0) !== []) {
-            $existing = array_map('intval', $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName('id'))
-                    ->from($db->quoteName('#__alfa_items'))
-                    ->whereIn($db->quoteName('id'), array_values(array_filter($ids, static fn (int $id): bool => $id > 0))),
-            )->loadColumn() ?: []);
-        }
+        // The linked products that exist, each with its reason by the one rule of the record pickers.
+        $reasons = RecordPickerPolicy::reasonsOf(db: $db, table: '#__alfa_items', ids: $ids);
+        $existing = array_keys($reasons);
+        // The products this one links to already: kept whatever their state.
+        $held = $itemId > 0 ? array_map(static fn (RelatedLink $link): int => $link->itemId, self::links(db: $db, itemId: $itemId)) : [];
 
         $judged = [];
         $seen = [];
@@ -214,6 +210,21 @@ final class RelatedItems
 
             if (isset($seen[$link->itemId])) {
                 $refusals[] = new Refusal(code: 'related_twice', sentence: Text::sprintf('COM_ALFA_ITEM_RELATED_TWICE', ItemModel::nameForStaff(itemId: $link->itemId)), pointer: $at);
+
+                continue;
+            }
+
+            // A product archived or in the trash is linked anew by no save; one the product links to already is kept.
+            if (!RecordPickerPolicy::choosable(reason: $reasons[$link->itemId], held: \in_array($link->itemId, $held, true))) {
+                $refusals[] = new Refusal(
+                    code: 'related_not_offered',
+                    sentence: RecordPickerPolicy::refusalOf(
+                        field: Text::_('COM_ALFA_FORM_LBL_ITEM_RELATED'),
+                        refused: [$link->itemId => (string) $reasons[$link->itemId]],
+                        names: [$link->itemId => ItemModel::nameForStaff(itemId: $link->itemId)],
+                    ),
+                    pointer: $at,
+                );
 
                 continue;
             }

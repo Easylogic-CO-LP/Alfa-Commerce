@@ -16,7 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -433,14 +433,14 @@ class CartruleGroupsField extends FormField
             );
 
             $labels = [];
-            $tree = $type === 'categories' ? CategoryPickerPolicy::tree(db: $db) : [];
+            $tree = $type === 'categories' ? RecordPickerPolicy::categoryTree(db: $db) : [];
 
             foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
                 $label = (string) ($row->name ?: ('#' . $row->id));
 
                 // A chosen category is kept whatever its state or its parents', and the reason is said.
                 $labels[(int) $row->id] = $type === 'categories'
-                    ? CategoryPickerPolicy::label(text: $label, reason: CategoryPickerPolicy::reason(id: (int) $row->id, tree: $tree))
+                    ? RecordPickerPolicy::label(text: $label, reason: RecordPickerPolicy::categoryReason(id: (int) $row->id, tree: $tree))
                     : $label;
             }
 
@@ -487,7 +487,7 @@ class CartruleGroupsField extends FormField
 
             // A new choice of category follows the picker rule: none archived or trashed, none inside an archived or
             // trashed category.
-            return $type === 'categories' ? CategoryPickerPolicy::offeredOptions(candidates: $rows) : $rows;
+            return $type === 'categories' ? RecordPickerPolicy::offeredCategories(candidates: $rows) : $rows;
         } catch (Throwable $e) {
             return [];
         }

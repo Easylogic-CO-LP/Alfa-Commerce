@@ -12,10 +12,13 @@ namespace Alfa\Component\Alfa\Administrator\Field\Modal;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ModalSelectField;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Database\DatabaseInterface;
 use SimpleXMLElement;
 
 /**
@@ -75,7 +78,8 @@ class ItemField extends ModalSelectField
     }
 
     /**
-     * The chosen product's name for the field.
+     * The chosen product's name for the field, followed by its state in words when it is not published within its dates,
+     * by the one rule of the record pickers (RecordPickerPolicy).
      *
      * @return string
      *
@@ -85,6 +89,15 @@ class ItemField extends ModalSelectField
     {
         $id = (int) $this->value;
 
-        return $id > 0 ? ItemModel::nameForStaff(itemId: $id) : '';
+        if ($id <= 0) {
+            return '';
+        }
+
+        $reasons = RecordPickerPolicy::reasonsOf(db: Factory::getContainer()->get(DatabaseInterface::class), table: '#__alfa_items', ids: [$id], dated: true);
+
+        return RecordPickerPolicy::label(
+            text: ItemModel::nameForStaff(itemId: $id),
+            reason: \array_key_exists($id, $reasons) ? $reasons[$id] : RecordPickerPolicy::MISSING,
+        );
     }
 }

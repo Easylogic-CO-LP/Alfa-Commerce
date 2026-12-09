@@ -69,9 +69,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTemplateCheck;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrial;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrialVisitor;
@@ -294,8 +294,8 @@ try {
 
     // [TL2] a section of category A, except in E.
     $reach = $posted('TL reach ' . $run, '<p>TL reach body</p>', ['categories' => [(string) $catA], 'excluded_categories' => [(string) $catE]]);
-    $nameA = (string) (CategoryPickerPolicy::names([$catA])[$catA] ?? '');
-    $nameE = (string) (CategoryPickerPolicy::names([$catE])[$catE] ?? '');
+    $nameA = (string) (RecordPickerPolicy::categoryNames([$catA])[$catA] ?? '');
+    $nameE = (string) (RecordPickerPolicy::categoryNames([$catE])[$catE] ?? '');
     check('fixture: the run\'s categories are named', [str_contains($nameA, $fx->token()), str_contains($nameE, $fx->token())], [true, true]);
     $reached = array_map(static fn (int $itemId): array => $try($reach, $itemId, 0), [$inA, $inB, $inAE]);
     check('[TL2] ★ shown on a product of the category; not on one outside it, nor on one also in Except in, each with its reason', array_map(
@@ -379,7 +379,7 @@ try {
     [$ownGroups, $inherits, $ownUsers] = [$product($catA), $product($catS), $product($catA)];
     $db->setQuery("INSERT INTO `{$p}alfa_items_usergroups` (item_id, usergroup_id) VALUES ({$ownGroups}, 8)")->execute();
     $db->setQuery("INSERT INTO `{$p}alfa_items_users` (item_id, user_id) VALUES ({$ownUsers}, {$superUser}), ({$ownUsers}, 2147483000)")->execute();
-    $nameS = (string) (CategoryPickerPolicy::names([$catS])[$catS] ?? '');
+    $nameS = (string) (RecordPickerPolicy::categoryNames([$catS])[$catS] ?? '');
     $customers = [$superName, '#2147483000'];
     sort($customers, SORT_NATURAL | SORT_FLAG_CASE);
     $plain = $posted('TL access ' . $run, '<p>TL access body</p>');

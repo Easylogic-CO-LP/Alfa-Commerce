@@ -10,21 +10,20 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
-// Get a database connection.
+// The Products list's batch of manufacturers: the manufacturers a new choice may take, by the one rule of the record
+// pickers (RecordPickerPolicy), an unpublished one marked; the batch keeps an archived or trashed one a product holds.
 $db = Factory::getContainer()->get('DatabaseDriver');
+$query = $db->getQuery(true)
+    ->select($db->quoteName(['a.id', 'a.state']))
+    ->from($db->quoteName('#__alfa_manufacturers', 'a'))
+    ->order($db->quoteName('name') . ' ASC');
 
-// Create a new query object.
-$query = $db->getQuery(true);
-
-// Select the id; the translatable name is resolved in the active language
-// from the per-language tables (name no longer lives in the main table).
-$query->select($db->quoteName('a.id'))
-    ->from($db->quoteName('#__alfa_manufacturers', 'a'));
-
+// The name in the active language, from the per-language tables.
 MultilingualHelper::addMultilingualJoinToQuery(
     query:             $query,
     mainAlias:         'a',
@@ -34,16 +33,14 @@ MultilingualHelper::addMultilingualJoinToQuery(
     fields:            ['name'],
 );
 
-// Set the query and load the result.
-$db->setQuery($query);
+$options = [];
 
-// Load the result as an associative array.
-$manufacturers = $db->loadAssocList();
+foreach ($db->setQuery($query)->loadAssocList() ?: [] as $manufacturer) {
+    $reason = RecordPickerPolicy::stateReason(state: (int) $manufacturer['state']);
 
-// Create options array for the select list
-$options = array();
-foreach ($manufacturers as $manufacturer) {
-    $options[] = HTMLHelper::_('select.option', $manufacturer['id'], $manufacturer['name']);
+    if (RecordPickerPolicy::offered($reason)) {
+        $options[] = HTMLHelper::_('select.option', $manufacturer['id'], RecordPickerPolicy::label(text: (string) $manufacturer['name'], reason: $reason));
+    }
 }
 
 Factory::getApplication()->getDocument()->getWebAssetManager()

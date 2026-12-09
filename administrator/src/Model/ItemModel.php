@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldParams;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -31,7 +32,6 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
@@ -41,10 +41,12 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteResult;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
@@ -253,6 +255,19 @@ class ItemModel extends AlfaAdminModel
     private array $batchLabelPlace = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
 
     /**
+     * The batch fields whose new choices the one rule of the record pickers judges (RecordPickerPolicy), besides the
+     * categories: the junction table that holds a product's choices, its record column, the dialog's label and the
+     * primary column of the records' language tables.
+     *
+     * @var array<string, array{0: string, 1: string, 2: string, 3: string}>
+     * @since  2.3.0
+     */
+    private const BATCH_NEW_CHOICES = [
+        'manufacturer_id' => ['#__alfa_items_manufacturers', 'manufacturer_id', 'COM_ALFA_BATCH_MANUFACTURER_LABEL', 'id_manufacturer'],
+        'label_add' => [ItemLabels::TABLE, 'label_id', 'COM_ALFA_BATCH_LABEL_ADD_LABEL', 'id_label'],
+    ];
+
+    /**
      * The tables of the batch fields that are lists of ids.
      *
      * @since  2.3.0
@@ -281,9 +296,9 @@ class ItemModel extends AlfaAdminModel
 
     /**
      * The Products list's Batch values, judged before anything is written: each list of ids names rows of its table; a
-     * category newly given must be one the category picker offers (CategoryPickerPolicy), a category a product already
-     * holds is kept; label_place, an object of corner, list_slot and item_slot, each a corner or a place the dialog
-     * offers or empty for the label's own, and naming one only beside label_add.
+     * category, a manufacturer or a label newly given must be one its picker offers (RecordPickerPolicy), one a product
+     * already holds is kept; label_place, an object of corner, list_slot and item_slot, each a corner or a place the
+     * dialog offers or empty for the label's own, and naming one only beside label_add.
      *
      * @param array $commands The dialog's fields, as posted.
      * @param list<int> $pks The products.
@@ -306,16 +321,39 @@ class ItemModel extends AlfaAdminModel
 
             // A category newly given must be available, a category held is kept: judged for every product.
             if ($field === 'category_id' && $listRefusals === [] && $commands[$field] !== ['']) {
-                $tree = CategoryPickerPolicy::tree();
+                $tree = RecordPickerPolicy::categoryTree();
                 $refused = [];
 
                 foreach ($pks as $id) {
                     $held = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
-                    $refused += CategoryPickerPolicy::refusedNew(posted: $commands[$field], stored: (array) $held, tree: $tree);
+                    $refused += RecordPickerPolicy::refusedNewCategories(posted: $commands[$field], stored: (array) $held, tree: $tree);
                 }
 
                 if ($refused !== []) {
-                    $refusals[] = new Refusal(code: 'refused', sentence: CategoryPickerPolicy::refusal(refused: $refused), pointer: '/batch/category_id');
+                    $refusals[] = new Refusal(code: 'refused', sentence: RecordPickerPolicy::categoryRefusal(refused: $refused), pointer: '/batch/category_id');
+                }
+            }
+
+            // A manufacturer or a label newly given must be one its picker offers: never one archived or in the trash.
+            if (isset(self::BATCH_NEW_CHOICES[$field]) && $listRefusals === [] && $commands[$field] !== ['']) {
+                [$junction, $column, $label, $langPk] = self::BATCH_NEW_CHOICES[$field];
+                $reasons = RecordPickerPolicy::reasonsOf(db: $this->alfaDriver(), table: $table, ids: $commands[$field]);
+                $refused = [];
+
+                foreach ($pks as $id) {
+                    $refused += RecordPickerPolicy::refusedNew(
+                        posted: $commands[$field],
+                        stored: (array) AlfaHelper::getAssocsFromDb($id, $junction, 'item_id', $column),
+                        reasonOf: static fn (int $recordId): ?string => \array_key_exists($recordId, $reasons) ? $reasons[$recordId] : RecordPickerPolicy::MISSING,
+                    );
+                }
+
+                if ($refused !== []) {
+                    $refusals[] = new Refusal(
+                        code: 'refused',
+                        sentence: RecordPickerPolicy::refusalOf(field: rtrim(Text::_($label), ': '), refused: $refused, names: self::recordNames(table: $table, langPk: $langPk, ids: array_keys($refused))),
+                        pointer: '/batch/' . $field,
+                    );
                 }
             }
         }
@@ -488,8 +526,11 @@ class ItemModel extends AlfaAdminModel
                 WordIndex::owe(itemIds: $pks);
             }
 
+            // A manufacturer the dialog cannot offer (archived, in the trash) that a product holds stays with it.
+            $kept = self::heldNotOffered(itemIds: $pks, junction: '#__alfa_items_manufacturers', column: 'manufacturer_id', reasonsOf: static fn (array $ids): array => RecordPickerPolicy::reasonsOf(db: $db, table: '#__alfa_manufacturers', ids: $ids));
+
             foreach ($pks as $id) {
-                AlfaHelper::setAssocsToDb($id, $value, '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id');
+                AlfaHelper::setAssocsToDb($id, [...$value, ...($kept[(int) $id] ?? [])], '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id');
             }
 
             TransactionState::commitLevel(db: $db);
@@ -585,6 +626,96 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
+     * The records these products hold that a batch dialog cannot offer (RecordPickerPolicy::offered()): what a batch
+     * that sets the list keeps, as the product form keeps them until they are unticked. By product id.
+     *
+     * @param array $itemIds The products.
+     * @param string $junction The junction table of their choices.
+     * @param string $column Its record column.
+     * @param Closure(list<int>): array<int, string|null> $reasonsOf The reasons of records by id.
+     *
+     * @return array<int, list<int>>
+     *
+     * @since  2.3.0
+     */
+    private static function heldNotOffered(array $itemIds, string $junction, string $column, Closure $reasonsOf): array
+    {
+        $held = [];
+
+        foreach ($itemIds as $itemId) {
+            $held[(int) $itemId] = array_map('intval', (array) AlfaHelper::getAssocsFromDb((int) $itemId, $junction, 'item_id', $column));
+        }
+
+        $all = array_values(array_unique(array_merge([], ...array_values($held))));
+        $reasons = $all === [] ? [] : $reasonsOf($all);
+
+        return array_map(
+            static fn (array $ids): array => array_values(array_filter($ids, static fn (int $id): bool => \array_key_exists($id, $reasons) && !RecordPickerPolicy::offered($reasons[$id]))),
+            $held,
+        );
+    }
+
+    /**
+     * The refusal of a save that would newly choose records their picker does not offer (RecordPickerPolicy): one
+     * archived, in the trash or gone that the product does not hold; null when the save may go on.
+     *
+     * @param string $label The language key of the field's label.
+     * @param string $table The records' table.
+     * @param string $langPk The primary column of its language tables.
+     * @param array $posted The ids the save asks for.
+     * @param array $stored The ids the product holds now.
+     *
+     * @since  2.3.0
+     */
+    private static function newChoiceRefusal(string $label, string $table, string $langPk, array $posted, array $stored): ?string
+    {
+        $reasons = RecordPickerPolicy::reasonsOf(db: Factory::getContainer()->get('DatabaseDriver'), table: $table, ids: $posted);
+        $refused = RecordPickerPolicy::refusedNew(
+            posted: $posted,
+            stored: $stored,
+            reasonOf: static fn (int $id): ?string => \array_key_exists($id, $reasons) ? $reasons[$id] : RecordPickerPolicy::MISSING,
+        );
+
+        return $refused === [] ? null : RecordPickerPolicy::refusalOf(
+            field: Text::_($label),
+            refused: $refused,
+            names: self::recordNames(table: $table, langPk: $langPk, ids: array_keys($refused)),
+        );
+    }
+
+    /**
+     * The names of records in the default content language, by id: a record without one is left out.
+     *
+     * @param string $table The records' table (#__alfa_manufacturers, #__alfa_labels).
+     * @param string $langPk The primary column of its language tables (id_manufacturer, id_label).
+     * @param int[] $ids The records.
+     *
+     * @return array<int, string>
+     *
+     * @since  2.3.0
+     */
+    private static function recordNames(string $table, string $langPk, array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+
+        return array_map('strval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select($db->quoteName([$langPk, 'name']))
+                ->from($db->quoteName($table . '_' . MultilingualHelper::getDefaultLanguageTag()))
+                ->whereIn($db->quoteName($langPk), $ids),
+            key: $langPk,
+            column: 'name',
+        ));
+    }
+
+    /**
      * Batch command: set the categories for each selected item in the
      * #__alfa_items_categories join table, then clear the cache for every
      * category affected (both the previously assigned and the newly assigned ones).
@@ -622,10 +753,20 @@ class ItemModel extends AlfaAdminModel
                 WordIndex::owe(itemIds: $pks);
             }
 
+            // A category the dialog cannot offer (archived, in the trash, or inside such a category) that a product
+            // holds stays with it.
+            $tree = RecordPickerPolicy::categoryTree(db: $db);
+            $kept = self::heldNotOffered(
+                itemIds: $pks,
+                junction: '#__alfa_items_categories',
+                column: 'category_id',
+                reasonsOf: static fn (array $ids): array => array_combine($ids, array_map(static fn (int $id): ?string => RecordPickerPolicy::categoryReason(id: $id, tree: $tree), $ids)),
+            );
+
             foreach ($pks as $id) {
                 $oldCats = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
                 $affectedCategories = array_merge($affectedCategories, array_map('intval', $oldCats));
-                AlfaHelper::setAssocsToDb($id, $value, '#__alfa_items_categories', 'item_id', 'category_id');
+                AlfaHelper::setAssocsToDb($id, [...$value, ...($kept[(int) $id] ?? [])], '#__alfa_items_categories', 'item_id', 'category_id');
             }
 
             TransactionState::commitLevel(db: $db);
@@ -1379,7 +1520,7 @@ class ItemModel extends AlfaAdminModel
                 . ' WHERE ' . $db->quoteName('id') . ' = ' . $pk,
             )->loadResult()
             : 0;
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
             recordId:     $pk,
             posted:       array_merge((array) ($data['categories'] ?? []), [(int) ($data['id_category_default'] ?? 0)]),
             table:        '#__alfa_items_categories',
@@ -1389,6 +1530,41 @@ class ItemModel extends AlfaAdminModel
 
         if ($categoryRefusal !== null) {
             return $this->refuseSave(messages: [$categoryRefusal]);
+        }
+
+        // A NEW manufacturer of the product must be one its picker offers (RecordPickerPolicy): never one archived or
+        // in the trash; one the product holds is kept whatever its state.
+        $manufacturerRefusal = \array_key_exists('manufacturers', $data) ? self::newChoiceRefusal(
+            label: 'COM_ALFA_FORM_LBL_MANUFACTURERS',
+            table: '#__alfa_manufacturers',
+            langPk: 'id_manufacturer',
+            posted: (array) $data['manufacturers'],
+            stored: $pk > 0 ? (array) AlfaHelper::getAssocsFromDb($pk, '#__alfa_items_manufacturers', 'item_id', 'manufacturer_id') : [],
+        ) : null;
+
+        if ($manufacturerRefusal !== null) {
+            return $this->refuseSave(messages: [$manufacturerRefusal]);
+        }
+
+        // A row of the Sections tab may newly replace only a page section its Replaces picker offers: not one archived
+        // or in the trash, nor one whose categories do not reach the categories the product has after this save, where
+        // the row would not show. A section a stored row replaces is kept.
+        $sectionsRefused = ItemSections::refusedNewReplacing(
+            db: $db,
+            posted: $data['sections'] ?? [],
+            stored: ItemSections::rows(db: $db, itemId: $pk),
+            categoryIds: array_map('intval', [
+                (int) ($data['id_category_default'] ?? $storedDefault),
+                ...(\array_key_exists('categories', $data) ? (array) $data['categories'] : (array) ($pk > 0 ? AlfaHelper::getAssocsFromDb($pk, '#__alfa_items_categories', 'item_id', 'category_id') : [])),
+            ]),
+        );
+
+        if ($sectionsRefused !== []) {
+            return $this->refuseSave(messages: [RecordPickerPolicy::refusalOf(
+                field: Text::_('COM_ALFA_FORM_LBL_ITEM_SECTIONS'),
+                refused: $sectionsRefused,
+                names: PageSectionRecords::pickerNames(db: $db, ids: array_keys($sectionsRefused)),
+            )]);
         }
 
         // RELATED PRODUCTS, judged before the transaction: a link the product cannot take (itself, a product named
@@ -1423,6 +1599,20 @@ class ItemModel extends AlfaAdminModel
         // one that posts none of the settings' fields leaves the column as it is.
         $labelRows = \array_key_exists('labels', $data) ? ItemLabels::posted(labels: $data['labels']) : null;
         $labelSettingsKeys = ['new_label_corner', 'own_labels'];
+
+        // A label newly ticked must be one the Labels tab offers (RecordPickerPolicy): never one archived or in the
+        // trash. One the product ticks is kept, whatever its state, until it is unticked.
+        $labelRefusal = $labelRows !== null ? self::newChoiceRefusal(
+            label: 'COM_ALFA_FORM_LBL_ITEM_LABELS',
+            table: '#__alfa_labels',
+            langPk: 'id_label',
+            posted: array_keys($labelRows),
+            stored: $pk > 0 ? array_keys(ItemLabels::forItems(db: $this->alfaDriver(), itemIds: [$pk])[$pk] ?? []) : [],
+        ) : null;
+
+        if ($labelRefusal !== null) {
+            return $this->refuseSave(messages: [$labelRefusal]);
+        }
 
         if (array_intersect_key($data, array_flip($labelSettingsKeys)) !== []) {
             // A write that posts some of the fields (a REST PATCH, a New label corner not offered) keeps the stored

@@ -19,8 +19,8 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\LocksMethodTypeTrait;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -296,7 +296,7 @@ class PaymentModel extends AlfaAdminModel
 
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category);
         // one the record already holds is kept. Refused before anything is written.
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
             recordId:     (int) ($data['id'] ?? 0),
             posted:       (array) ($data['categories'] ?? []),
             table:        '#__alfa_payment_categories',

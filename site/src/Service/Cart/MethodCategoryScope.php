@@ -10,7 +10,7 @@
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -223,7 +223,7 @@ final class MethodCategoryScope
      */
     private static function withAncestors(array $categories): array
     {
-        self::$parents ??= array_map(static fn (array $node): int => $node['parent'], CategoryPickerPolicy::tree());
+        self::$parents ??= array_map(static fn (array $node): int => $node['parent'], RecordPickerPolicy::categoryTree());
         $within = [];
 
         foreach ($categories as $id) {

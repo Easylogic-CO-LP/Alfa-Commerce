@@ -17,7 +17,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
@@ -680,7 +680,7 @@ class AlfapricesField extends FormField
      * The select option lists, loaded once per request and shared by every
      * editor on the page: the published currencies, the places that are
      * published with every parent place (the market rule of
-     * CategoryPickerPolicy) and the user groups. The accounts are not listed:
+     * RecordPickerPolicy) and the user groups. The accounts are not listed:
      * a row's User searches them as typed (AccountSearch).
      *
      * @return array{currencies: array, places: array, usergroups: array, users: array}
@@ -765,9 +765,9 @@ class AlfapricesField extends FormField
 
         foreach ($notOffered as $id) {
             $deleted = !isset($tree[$id]);
-            $options['places'][$id] = CategoryPickerPolicy::placeLabel(
+            $options['places'][$id] = RecordPickerPolicy::placeLabel(
                 text: $deleted ? '#' . $id : ($names[$id] ?? '#' . $id),
-                reason: CategoryPickerPolicy::placeReason(id: $id, tree: $tree),
+                reason: RecordPickerPolicy::placeReason(id: $id, tree: $tree),
             );
             $options['placeNotes'][$id] = $deleted ? 'COM_ALFA_PRICE_PLACE_DELETED' : 'COM_ALFA_PRICE_PLACE_NOT_ELIGIBLE';
         }

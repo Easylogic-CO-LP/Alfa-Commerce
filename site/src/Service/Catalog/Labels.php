@@ -155,10 +155,11 @@ final class Labels
     }
 
     /**
-     * Every label of the Labels screen that is not trashed or archived, by id, in their order, with its state: what a
-     * product's Labels tab offers to tick, an unpublished one among them.
+     * Every label of the Labels screen, whatever its state, by id, in their order, with its state and its publishing
+     * dates (UTC, null for none): what the administrator's pickers of labels list by the one rule of the record pickers
+     * (RecordPickerPolicy), a product's Labels tab and the Products list's batch.
      *
-     * @return array<int, object{id: int, state: int, label: Label}>
+     * @return array<int, object{id: int, state: int, publish_up: string|null, publish_down: string|null, label: Label}>
      *
      * @since  2.3.0
      */
@@ -167,7 +168,13 @@ final class Labels
         $labels = [];
 
         foreach (self::records(publishedOnly: false) as $row) {
-            $labels[(int) $row->id] = (object) ['id' => (int) $row->id, 'state' => (int) $row->state, 'label' => self::fromRecord($row)];
+            $labels[(int) $row->id] = (object) [
+                'id' => (int) $row->id,
+                'state' => (int) $row->state,
+                'publish_up' => $row->publish_up,
+                'publish_down' => $row->publish_down,
+                'label' => self::fromRecord($row),
+            ];
         }
 
         return $labels;
@@ -409,7 +416,7 @@ final class Labels
 
     /**
      * The rows of the Labels screen, in their order, each with its name in the request's language: the published ones
-     * within their period, or every one that is not archived or trashed.
+     * within their period, or every one.
      *
      * @param bool $publishedOnly Only the labels a product may show now.
      *
@@ -421,7 +428,7 @@ final class Labels
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['a.id', 'a.state', 'a.bg', 'a.color', 'a.class', 'a.list_slot', 'a.item_slot', 'a.corner', 'a.filterable']))
+            ->select($db->quoteName(['a.id', 'a.state', 'a.publish_up', 'a.publish_down', 'a.bg', 'a.color', 'a.class', 'a.list_slot', 'a.item_slot', 'a.corner', 'a.filterable']))
             ->from($db->quoteName('#__alfa_labels', 'a'))
             ->order($db->quoteName('a.ordering') . ' ASC')
             ->order($db->quoteName('a.id') . ' ASC');
@@ -431,8 +438,6 @@ final class Labels
             $query->where($db->quoteName('a.state') . ' = 1')
                 ->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= ' . $now . ')')
                 ->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= ' . $now . ')');
-        } else {
-            $query->where($db->quoteName('a.state') . ' IN (0, 1)');
         }
 
         MultilingualHelper::addMultilingualJoinToQuery(

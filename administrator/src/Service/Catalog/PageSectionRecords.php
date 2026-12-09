@@ -543,23 +543,176 @@ final class PageSectionRecords
      */
     public static function storedReach(DatabaseInterface $db, int $id): array
     {
-        if ($id <= 0) {
-            return ['categories' => [], 'with_subcategories' => true, 'excluded' => []];
+        return self::storedReaches(db: $db, ids: [$id])[$id] ?? ['categories' => [], 'with_subcategories' => true, 'excluded' => []];
+    }
+
+    /**
+     * Every page section, whatever its state, in the order of the list: id, key, state, publishing dates, placement,
+     * and the categories it is stored with ({@see self::storedReaches()}). What the administrator's pickers of a page
+     * section weigh ({@see self::pickerReason()}). Three statements.
+     *
+     * @param DatabaseInterface $db The database.
+     *
+     * @return list<array{id: int, key: string, state: int, placement: string, publish_up: string|null, publish_down: string|null, categories: list<int>, with_subcategories: bool, excluded: list<int>}>
+     *
+     * @since  2.3.0
+     */
+    public static function every(DatabaseInterface $db): array
+    {
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'section_key', 'state', 'placement', 'publish_up', 'publish_down']))
+                ->from($db->quoteName(self::TABLE))
+                ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
+        )->loadObjectList() ?: [];
+        $reaches = self::storedReaches(db: $db, ids: array_map(static fn (object $row): int => (int) $row->id, $rows));
+        $out = [];
+
+        foreach ($rows as $row) {
+            $id = (int) $row->id;
+            $out[] = [
+                'id' => $id,
+                'key' => (string) $row->section_key,
+                'state' => (int) $row->state,
+                'placement' => (string) $row->placement,
+                'publish_up' => self::moment($row->publish_up),
+                'publish_down' => self::moment($row->publish_down),
+            ] + $reaches[$id];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The names the administrator's pickers give the page sections, by id: the title in the administrator's language
+     * and the key, "Delivery (delivery)". A section without a title is named by its one variable (Shipping methods for
+     * {ashipping}), else by its key. Of the sections asked, or of every one.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int>|null $ids The sections; null for every one.
+     *
+     * @return array<int, string>
+     *
+     * @since  2.3.0
+     */
+    public static function pickerNames(DatabaseInterface $db, ?array $ids = null): array
+    {
+        $query = $db->getQuery(true)
+            ->select($db->quoteName(['a.id', 'a.section_key']))
+            ->from($db->quoteName(self::TABLE, 'a'))
+            ->order($db->quoteName('a.ordering') . ' ASC, ' . $db->quoteName('a.id') . ' ASC');
+
+        if ($ids !== null) {
+            $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
+
+            if ($ids === []) {
+                return [];
+            }
+
+            $query->whereIn($db->quoteName('a.id'), $ids);
+        }
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $query,
+            mainAlias:         'a',
+            mainPrimaryColumn: 'id',
+            langTableBase:     self::TABLE,
+            langPrimaryColumn: self::LANG_PK,
+            fields:            ['title'],
+        );
+
+        $rows = $db->setQuery($query)->loadObjectList() ?: [];
+        $untitled = array_map(
+            static fn (object $row): int => (int) $row->id,
+            array_filter($rows, static fn (object $row): bool => trim((string) ($row->title ?? '')) === ''),
+        );
+        $texts = SectionTexts::of(db: $db, table: self::TABLE, langPk: self::LANG_PK, ids: $untitled);
+        $names = [];
+
+        foreach ($rows as $row) {
+            $title = trim((string) ($row->title ?? ''));
+            $body = (string) ($texts[(int) $row->id]['default_body'] ?? '');
+            $title = $title !== '' ? $title : ($body !== '' ? SectionVariables::untitled(db: $db, body: $body) : '');
+            $names[(int) $row->id] = ($title !== '' ? $title : (string) $row->section_key) . ' (' . $row->section_key . ')';
+        }
+
+        return $names;
+    }
+
+    /**
+     * Why a picker of the page section a product's row replaces marks a section, by the one rule of the record pickers
+     * ({@see RecordPickerPolicy}): archived or in the trash first; then, when the product's categories are known, a
+     * section whose categories do not reach them ({@see self::reaches()}), which a product's row cannot turn on and
+     * whose place it takes only once they do; then unpublished, then outside its dates. Null for a section the product
+     * shows by its categories, published within its dates.
+     *
+     * @param array $section The section, as {@see self::every()} reads one.
+     * @param list<int>|null $categoryIds The product's categories; null when they are not known.
+     * @param string|null $now The moment (UTC); the catalogue's clock when omitted.
+     *
+     * @return string|null One of RecordPickerPolicy's reasons, or null.
+     *
+     * @since  2.3.0
+     */
+    public static function pickerReason(array $section, ?array $categoryIds, ?string $now = null): ?string
+    {
+        $own = RecordPickerPolicy::stateReason(
+            state: (int) ($section['state'] ?? 1),
+            publishUp: $section['publish_up'] ?? null,
+            publishDown: $section['publish_down'] ?? null,
+            now: $now,
+        );
+
+        if ($own === RecordPickerPolicy::TRASHED || $own === RecordPickerPolicy::ARCHIVED) {
+            return $own;
+        }
+
+        if ($categoryIds !== null && !self::reaches(section: $section, categoryIds: $categoryIds)) {
+            return RecordPickerPolicy::NOT_APPLYING;
+        }
+
+        return $own;
+    }
+
+    /**
+     * The categories these sections are stored with, by id: those each applies to and those it is not shown in, and
+     * whether the first reach their subcategories. A section that does not exist is left out. Three statements.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param list<int> $ids The sections.
+     *
+     * @return array<int, array{categories: list<int>, with_subcategories: bool, excluded: list<int>}>
+     *
+     * @since  2.3.0
+     */
+    public static function storedReaches(DatabaseInterface $db, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return [];
         }
 
         $with = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName('with_subcategories'))
+                ->select($db->quoteName(['id', 'with_subcategories']))
                 ->from($db->quoteName(self::TABLE))
-                ->where($db->quoteName('id') . ' = :id')
-                ->bind(':id', $id, ParameterType::INTEGER),
-        )->loadResult();
+                ->whereIn($db->quoteName('id'), $ids),
+        )->loadObjectList() ?: [];
+        $categories = self::links(db: $db, table: self::CATEGORIES, ids: $ids);
+        $excluded = self::links(db: $db, table: self::EXCLUDED, ids: $ids);
+        $out = [];
 
-        return [
-            'categories' => self::links(db: $db, table: self::CATEGORIES, ids: [$id])[$id] ?? [],
-            'with_subcategories' => $with === null || (int) $with === 1,
-            'excluded' => self::links(db: $db, table: self::EXCLUDED, ids: [$id])[$id] ?? [],
-        ];
+        foreach ($with as $row) {
+            $id = (int) $row->id;
+            $out[$id] = [
+                'categories' => $categories[$id] ?? [],
+                'with_subcategories' => (int) $row->with_subcategories === 1,
+                'excluded' => $excluded[$id] ?? [],
+            ];
+        }
+
+        return $out;
     }
 
     /**
@@ -619,7 +772,7 @@ final class PageSectionRecords
     }
 
     /**
-     * Every category's parent, read once per request ({@see CategoryPickerPolicy::tree()}).
+     * Every category's parent, read once per request ({@see RecordPickerPolicy::categoryTree()}).
      *
      * @return array<int, int>
      *
@@ -627,7 +780,7 @@ final class PageSectionRecords
      */
     private static function parents(): array
     {
-        return self::$parents ??= array_map(static fn (array $node): int => $node['parent'], CategoryPickerPolicy::tree());
+        return self::$parents ??= array_map(static fn (array $node): int => $node['parent'], RecordPickerPolicy::categoryTree());
     }
 
     /**

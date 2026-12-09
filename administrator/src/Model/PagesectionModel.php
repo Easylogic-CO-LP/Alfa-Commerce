@@ -16,9 +16,9 @@ use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTemplateCheck;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionVariables;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
@@ -190,7 +190,7 @@ class PagesectionModel extends AlfaAdminModel
         // A NEW category, of either list, must be available (not archived or trashed, not inside an archived or trashed
         // category); one the section already names is kept. Refused before anything is written.
         foreach (['categories' => PageSectionRecords::CATEGORIES, 'excluded_categories' => PageSectionRecords::EXCLUDED] as $field => $table) {
-            $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+            $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
                 recordId:     $isNew ? 0 : $pk,
                 posted:       (array) ($data[$field] ?? []),
                 table:        $table,

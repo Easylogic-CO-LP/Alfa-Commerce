@@ -9,7 +9,6 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
-use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
@@ -273,10 +272,10 @@ final class ItemShipments
     }
 
     /**
-     * The shipping methods a unit's list holds that are not published now, by id, each with its name and its state:
-     * what the forms add to the published methods they offer, marked, so a save keeps a method the shop only
-     * unpublished and the operator sees it and may take it off. One statement; a method that no longer exists is
-     * not among them.
+     * The shipping methods a unit's form lists, by the one rule of the record pickers ({@see RecordPickerPolicy}): the
+     * published and unpublished methods, and the archived or trashed ones the unit's list holds, by id in the order of
+     * their names, each with its name followed by its state in words when it is not published, and its state. A save
+     * keeps what the list holds; the operator sees it and may take it off. One statement.
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $shipmentIds The methods the list holds.
@@ -285,19 +284,13 @@ final class ItemShipments
      *
      * @since  2.3.0
      */
-    public static function heldUnpublished(DatabaseInterface $db, array $shipmentIds): array
+    public static function listed(DatabaseInterface $db, array $shipmentIds): array
     {
-        $ids = self::methodIds($shipmentIds);
-
-        if ($ids === []) {
-            return [];
-        }
-
+        $held = array_fill_keys(self::methodIds($shipmentIds), true);
         $query = $db->getQuery(true)
             ->select($db->quoteName(['a.id', 'a.state']))
             ->from($db->quoteName('#__alfa_shipments', 'a'))
-            ->whereIn($db->quoteName('a.id'), $ids)
-            ->where($db->quoteName('a.state') . ' <> 1');
+            ->order($db->quoteName('name') . ' ASC');
 
         MultilingualHelper::addMultilingualJoinToQuery(
             query:             $query,
@@ -308,24 +301,29 @@ final class ItemShipments
             fields:            ['name'],
         );
 
-        $held = [];
+        $listed = [];
 
         foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $held[(int) $row->id] = (object) [
-                'id' => (int) $row->id,
-                'name' => Text::sprintf('COM_ALFA_ITEM_SHIPMENTS_HELD_NOT_PUBLISHED', (string) ($row->name ?? '') !== '' ? (string) $row->name : '#' . (int) $row->id),
-                'state' => (int) $row->state,
-            ];
+            $id = (int) $row->id;
+            $reason = RecordPickerPolicy::stateReason(state: (int) $row->state);
+
+            if (RecordPickerPolicy::lists(reason: $reason, held: isset($held[$id]))) {
+                $listed[$id] = (object) [
+                    'id' => $id,
+                    'name' => RecordPickerPolicy::label(text: (string) ($row->name ?? '') !== '' ? (string) $row->name : '#' . $id, reason: $reason),
+                    'state' => (int) $row->state,
+                ];
+            }
         }
 
-        return $held;
+        return $listed;
     }
 
     /**
-     * The methods of a list a write names that its form would not offer: an id that is no shipping method, or a method
-     * not published now that the unit's list does not hold already. The forms offer the published methods and keep the
-     * unpublished ones a list holds ({@see self::heldUnpublished()}); a write that names ids itself, the REST API's, is
-     * held to the same choice. One statement; none for an empty list.
+     * The methods of a list a write names that its form would not offer: an id that is no shipping method, or an
+     * archived or trashed method the unit's list does not hold already ({@see RecordPickerPolicy::offered()}). The
+     * forms list the same ({@see self::listed()}); a write that names ids itself, the REST API's, is held to the same
+     * choice. One statement; none for an empty list.
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $shipmentIds The methods the write names.
@@ -343,20 +341,13 @@ final class ItemShipments
             return [];
         }
 
-        $states = array_map('intval', KeyedColumn::read(
-            db: $db,
-            query: $db->getQuery(true)
-                ->select($db->quoteName(['id', 'state']))
-                ->from($db->quoteName('#__alfa_shipments'))
-                ->whereIn($db->quoteName('id'), $ids),
-            key: 'id',
-            column: 'state',
-        ));
+        $reasons = RecordPickerPolicy::reasonsOf(db: $db, table: '#__alfa_shipments', ids: $ids);
         $held = self::methodIds($held);
 
         return array_values(array_filter(
             $ids,
-            static fn (int $id): bool => !isset($states[$id]) || ($states[$id] !== 1 && !\in_array($id, $held, true)),
+            static fn (int $id): bool => !\array_key_exists($id, $reasons)
+                || !RecordPickerPolicy::choosable(reason: $reasons[$id], held: \in_array($id, $held, true)),
         ));
     }
 

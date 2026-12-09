@@ -566,7 +566,7 @@ namespace {
         substr_count($trialSource, "self::categoryNames(db: \$db, ids: \$refusal['"),
         str_contains($trialSource, 'self::categoryNames(db: $db, ids: [$category], language: $language)'),
         str_contains($trialSource, 'productClosed(db: $db, itemId: $itemId, groups: $groups, visitorName: $visitorName, now: ActiveDateCondition::now(), language: $language)'),
-        str_contains($trialSource, 'CategoryPickerPolicy::names'),
+        str_contains($trialSource, 'RecordPickerPolicy::categoryNames'),
     ], [2, true, true, false]);
 
     // The suite's site is taken away: only the files it wrote.

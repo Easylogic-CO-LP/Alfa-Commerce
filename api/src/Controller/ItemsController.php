@@ -741,8 +741,8 @@ class ItemsController extends ApiController
     /**
      * The product's shipping list the write sends, as the item form's Logistics tab posts it: shipments_scope, all (every
      * method) or only, and shipments, the methods of only; shipments alone is read as its scope ([] every method). Read
-     * with the form's checks ({@see ReadsCatalogBodies::shippingList()}), a method not published now taken only when
-     * the product's list holds it already. A variant's own list is written on its route, one variant at a time.
+     * with the form's checks ({@see ReadsCatalogBodies::shippingList()}), an archived or trashed method taken only
+     * when the product's list holds it already. A variant's own list is written on its route, one variant at a time.
      *
      * @param array $body The request body.
      * @param bool $update Whether the write is an update (PATCH).

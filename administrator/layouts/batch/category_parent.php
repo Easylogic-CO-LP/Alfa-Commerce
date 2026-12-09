@@ -27,7 +27,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -36,7 +36,7 @@ $db    = Factory::getContainer()->get('DatabaseDriver');
 $query = $db->getQuery(true)
     ->select($db->quoteName(['a.id', 'a.parent_id', 'a.state']))
     ->from($db->quoteName('#__alfa_categories', 'a'))
-    ->whereIn($db->quoteName('a.state'), CategoryPickerPolicy::OFFERED_STATES)
+    ->whereIn($db->quoteName('a.state'), RecordPickerPolicy::OFFERED_STATES)
     ->order($db->quoteName('a.ordering') . ' ASC');
 
 // Name in the active language; translatable columns live in the per-language tables.
@@ -61,19 +61,19 @@ $options[] = HTMLHelper::_('select.option', '', Text::_('JOPTION_SELECT_CATEGORY
 // and the string '0' is empty.
 $options[] = HTMLHelper::_('select.option', 'root', Text::_('COM_ALFA_CATEGORY_BATCH_PARENT_ROOT'));
 
-$tree = CategoryPickerPolicy::tree(db: $db);
+$tree = RecordPickerPolicy::categoryTree(db: $db);
 
 foreach ($categories as $category) {
-    $reason = CategoryPickerPolicy::reason(id: (int) $category->id, tree: $tree);
+    $reason = RecordPickerPolicy::categoryReason(id: (int) $category->id, tree: $tree);
 
-    if (!CategoryPickerPolicy::offered($reason)) {
+    if (!RecordPickerPolicy::offered($reason)) {
         continue;
     }
 
     $options[] = HTMLHelper::_(
         'select.option',
         (string) (int) $category->id,
-        CategoryPickerPolicy::label(text: str_repeat('- ', (int) $category->depth) . $category->name, reason: $reason),
+        RecordPickerPolicy::label(text: str_repeat('- ', (int) $category->depth) . $category->name, reason: $reason),
     );
 }
 
