@@ -1026,8 +1026,9 @@ try {
         payload:    DocumentHelper::TYPE_DELIVERY_NOTE,
     );
 
+    // Read on this connection: the outbox is this process's copy (ProcessSeam), and the shop's never holds it.
     $check('[G-enqueued] the obligation is the one the issuer would have written',
-        (string) ($observer->setQuery(
+        (string) ($db->setQuery(
             "SELECT status FROM `{$p}alfa_inventory_effect_outbox`"
             . " WHERE source_type = 'document' AND source_id = " . $documentG,
         )->loadResult() ?? ''), InventoryEffectOutbox::STATUS_PENDING);

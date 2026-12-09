@@ -1026,7 +1026,8 @@ try {
         payload:    DocumentHelper::TYPE_DELIVERY_NOTE,
     );
 
-    $obligation = $observer->setQuery(
+    // Read on this connection: the outbox is this process's copy (ProcessSeam), and the shop's never holds it.
+    $obligation = $db->setQuery(
         "SELECT status, order_id, payload FROM `{$p}alfa_inventory_effect_outbox`"
         . " WHERE source_type = 'document' AND source_id = " . $documentB,
     )->loadObject();

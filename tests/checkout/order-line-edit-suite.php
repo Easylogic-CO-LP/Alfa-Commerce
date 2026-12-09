@@ -92,7 +92,9 @@
  * nobody and the series is this run's, so no mail is sent and no real document
  * number is used. The census at the end reads through a SECOND connection: the
  * run's rows by id, and every table of the site counted before the first
- * fixture and after the teardown (harness/BackgroundTables.php).
+ * fixture and after the teardown (harness/BackgroundTables.php). The runner's
+ * tables are this process's copies, so the run's rows there are read on this
+ * connection, and a bell left in the copy on purpose is found ([T1]).
  *
  * Run from the docroot:
  *
@@ -6559,20 +6561,56 @@ foreach (['combos' => 'id_item_combination', 'items' => 'id_item', 'values' => '
     }
 }
 
-foreach ($named as [$table, $where]) {
-    $count = (int) $other->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
+// The runner's tables (its queue, the work it owes, its bells) are this process's
+// copies once the status is held (harness/ProcessSeam.php): the run's rows there
+// live in the copies, where the teardown removes them, so they are read on this
+// connection; the shop's own table is read on the second, for none of the run's.
+$residue = static function (array $named) use ($db, $other, $p): array {
+    $found = [];
 
-    if ($count !== 0) {
-        $left[$table] = ($left[$table] ?? 0) + $count;
+    foreach ($named as [$table, $where]) {
+        $readers = ProcessSeam::holds($table) ? ['copy of ' . $table => $db, $table => $other] : [$table => $other];
+
+        foreach ($readers as $key => $reader) {
+            $count = (int) $reader->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
+
+            if ($count !== 0) {
+                $found[$key] = ($found[$key] ?? 0) + $count;
+            }
+        }
     }
+
+    return $found;
+};
+
+foreach ($residue($named) as $table => $count) {
+    $left[$table] = ($left[$table] ?? 0) + $count;
 }
 
-$check('[T1] census through a second connection: no row of this run survives', $left, []);
+$check('[T1] census through a second connection, and of this process\'s copies: no row of this run survives', $left, []);
 $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
 $check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 $check('[T1] no shop row was changed: the run\'s status lived in this process only', ProcessSeam::untouched(), []);
+
+// The read of the copies finds what the teardown would leave there: one bell of
+// the run's first order, written to the copy of the bells, is counted, then removed.
+$firstOrder = (int) (array_values(array_filter(array_map('intval', $created['orders'])))[0] ?? 0);
+
+if (ProcessSeam::holds('alfa_notifications') && $firstOrder > 0) {
+    $leftBefore = $residue($named);
+    $probe = ProcessSeam::insert('alfa_notifications', ['dedup_key' => 'order:' . $firstOrder, 'created' => gmdate('Y-m-d H:i:s')]);
+    $leftWith = $residue($named);
+    ProcessSeam::delete('alfa_notifications', ['id' => $probe]);
+    $check(
+        '[T1] a bell of the run\'s order left in this process\'s copy turns the census red',
+        [$leftWith['copy of alfa_notifications'] ?? 0, $leftWith['alfa_notifications'] ?? 0, $residue($named)],
+        [($leftBefore['copy of alfa_notifications'] ?? 0) + 1, $leftBefore['alfa_notifications'] ?? 0, $leftBefore],
+    );
+} else {
+    $skipped('[T1] the read of the copies', 'the run made no order, or holds no copy of the bells');
+}
 
 // ══ [T2] a teardown that has nothing to remove writes nothing ════════════════
 // 2026-10-02 (HYGIENE-2 H9). The teardown is entered once more with every list
