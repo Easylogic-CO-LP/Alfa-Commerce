@@ -37,9 +37,10 @@
  * update(), its bookkeeping write, the builder, a gateway's compare-and-set) lets it through.
  *
  * Every arm that writes runs inside a transaction that is rolled back. The fixture orders
- * carry the leak census's mark (invfx-...@invalid); the two payment methods and the customer
- * are the run's own and removed on every exit path. The three order statuses are the run's
- * own in this process's copies of the status tables (harness/OwnStatuses.php), and the staff
+ * carry the leak census's mark (invfx-...@invalid); the customer is the run's own and removed
+ * on every exit path. The two payment methods are the run's own in this process's copies of
+ * the method tables (harness/OwnMethods.php), the three order statuses in its copies of the
+ * status tables (harness/OwnStatuses.php), and the staff
  * verbs act as the run's own Super User (harness/OwnShop.php), made before the first count.
  * [X1] counts every table of the site on a connection of its own
  * (harness/BackgroundTables.php). The Greek texts are read from the file the package ships: from the
@@ -75,6 +76,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
@@ -195,16 +197,14 @@ $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_
 // Teardown, registered before the first fixture row.
 $torn = false;
 $orders = [];
-$methods = [];
 $memberMade = 0;
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 $walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
-$nameTables = array_values(array_filter(['alfa_payments_en_gb', 'alfa_payments_el_gr'], static fn (string $t): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$t}'")->loadResult() !== ''));
 // When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
 // id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$methods, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $nameTables, $since): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $since): void {
     if ($torn) {
         return;
     }
@@ -254,14 +254,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$methods, &$memberMade
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
     }
 
-    foreach (array_values(array_unique(array_map('intval', $methods))) as $methodId) {
-        foreach ($nameTables as $t) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_payment = {$methodId}")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_payments` WHERE id = {$methodId}")->execute());
-    }
-
     if ($memberMade > 0) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade} AND id > {$walletMark}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
@@ -285,21 +277,6 @@ $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
-// The run's two payment methods (Standard, unpublished: no checkout offers them): one with
-// no status map, one that moves the order when a payment turns refunded or completed.
-$makeMethod = static function (string $tag, array $params) use ($db, $nameTables, $run, &$methods): int {
-    $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => json_encode($params), 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
-    $db->insertObject('#__alfa_payments', $method, 'id');
-    $methods[] = (int) $method->id;
-
-    foreach ($nameTables as $t) {
-        $name = (object) ['id_payment' => (int) $method->id, 'name' => 'Refund re-evaluation ' . $tag . ' ' . $run, 'description' => ''];
-        $db->insertObject('#__' . $t, $name);
-    }
-
-    return (int) $method->id;
-};
-
 // The run's three quiet statuses (OwnStatuses), in this process's copies, outside any transaction.
 $startStatus = OwnStatuses::make($db, 'Refund re-evaluation start ' . $run);
 $refundedStatus = OwnStatuses::make($db, 'Refund re-evaluation refunded ' . $run);
@@ -319,8 +296,18 @@ if (!$ready) {
     exit(1);
 }
 
-$plainMethod = $makeMethod('plain', []);
-$mappedMethod = $makeMethod('mapped', ['status_on_refunded' => (string) $refundedStatus, 'status_on_completed' => (string) $completedStatus]);
+// The run's two payment methods (Standard, unpublished: no checkout offers them), in this process's copies of the
+// method tables (OwnMethods), outside any transaction: one with no status map, one that moves the order when a payment
+// turns refunded or completed. The shipping method engage() asks for is never used.
+[$plainMethod] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'Refund re-evaluation plain ' . $run, 'params' => [], 'state' => 0],
+    shipment: ['type' => 'standard', 'name' => 'Refund re-evaluation carrier ' . $run, 'params' => []],
+);
+$mappedMethod = OwnMethods::payment([
+    'type' => 'standard', 'name' => 'Refund re-evaluation mapped ' . $run, 'state' => 0,
+    'params' => ['status_on_refunded' => (string) $refundedStatus, 'status_on_completed' => (string) $completedStatus],
+]);
 
 // The wallet customer: a registered user of this run alone, with no password.
 $member = (object) [
@@ -860,7 +847,7 @@ BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[SH] no shop row was changed: the run\'s three statuses lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH] no shop row was changed: the run\'s three statuses and its two payment methods lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 
