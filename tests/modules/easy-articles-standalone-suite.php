@@ -20,6 +20,9 @@
  *   [EA4] ★ its assets go to the document's web asset manager: its style and script, and the rule of a colour chosen.
  *   [EA5] its card look editor loads its own style and script the same way, and draws.
  *   [EA6] off a web request (a command-line application) the module stops with the error that says so.
+ *   [EA7] ★ its two error lines (articles and subcategories it could not read) land in its own log file,
+ *         mod_easy_articles.php: the module registers its own category before it writes, with nothing else registering
+ *         it.
  *
  * Joomla's site application, with a database that holds nothing: the module and com_content load from the docroot.
  *
@@ -153,10 +156,13 @@ use Joomla\CMS\Factory;
 use Joomla\Component\Content\Site\Model\ArticlesModel;
 
 /**
- * A site's database that holds nothing: every read answers no rows, every write is taken.
+ * A site's database that holds nothing: every read answers no rows, every write is taken; set to fail, every read of
+ * the articles and the categories fails.
  */
 final class EasyArticlesSuiteDatabase extends \Joomla\Database\Mysqli\MysqliDriver
 {
+    public static bool $fails = false;
+
     public function connect()
     {
     }
@@ -190,6 +196,8 @@ final class EasyArticlesSuiteDatabase extends \Joomla\Database\Mysqli\MysqliDriv
 
     public function loadObjectList($key = '', $class = \stdClass::class)
     {
+        self::$fails && preg_match('/#__(?:content|categories)\b/', (string) $this->sql) === 1 && throw new Error('The read failed.');
+
         return [];
     }
 
@@ -210,6 +218,8 @@ final class EasyArticlesSuiteDatabase extends \Joomla\Database\Mysqli\MysqliDriv
 
     public function loadColumn($offset = 0)
     {
+        self::$fails && preg_match('/#__(?:content|categories)\b/', (string) $this->sql) === 1 && throw new Error('The read failed.');
+
         return [];
     }
 
@@ -360,6 +370,42 @@ try {
 
 $check('[EA6] a command-line application: an error that says the module runs while a web request is served', $stopped, 'This runs while a web request is served; the application is ' . \Joomla\CMS\Application\ConsoleApplication::class . '.');
 $check('[EA6] the site\'s application is one', EasyArticlesHelper::webApplication($app) === $app, true);
+
+// EA7
+$askedAlfa = [];
+echo "EA7 its error lines land in its own log file\n";
+// The run's own log folder, a log with nothing registered, subcategories included, and the reads of the articles and
+// the categories failing. com_content
+// keeps a refusal of the database to itself (its list model takes a RuntimeException), so the module's line there is
+// for any other failure: the stand-in fails with an Error.
+$logs = sys_get_temp_dir() . '/easy-articles-logs-' . bin2hex(random_bytes(4));
+mkdir($logs);
+$app->set('log_path', $logs);
+\Joomla\CMS\Log\Log::setInstance(null);
+(new ReflectionProperty(ComponentHelper::class, 'components'))
+    ->setValue(null, ['com_content' => new ComponentRecord(['id' => 22, 'option' => 'com_content', 'enabled' => 1, 'params' => '{"show_subcategory_content":1}'])]);
+EasyArticlesSuiteDatabase::$fails = true;
+
+try {
+    $listed = EasyArticlesHelper::getItems([5], EasyArticlesHelper::SOURCE_ARTICLES, 3, 'latest');
+} catch (Throwable $e) {
+    $listed = $e::class . ': ' . $e->getMessage();
+}
+
+EasyArticlesSuiteDatabase::$fails = false;
+$written = is_file($logs . '/mod_easy_articles.php') ? (string) file_get_contents($logs . '/mod_easy_articles.php') : '';
+$check('[EA7] ★ both lines are in mod_easy_articles.php, and the tab lists nothing', [
+    str_contains($written, 'mod_easy_articles could not read subcategories: The read failed.'),
+    str_contains($written, 'mod_easy_articles could not read articles: The read failed.'),
+    $listed,
+], [true, true, []]);
+$check('[EA7] and no Alfa class was asked for', $askedAlfa, []);
+
+if (is_file($logs . '/mod_easy_articles.php')) {
+    unlink($logs . '/mod_easy_articles.php');
+}
+
+rmdir($logs);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 exit($fail ? 1 : 0);

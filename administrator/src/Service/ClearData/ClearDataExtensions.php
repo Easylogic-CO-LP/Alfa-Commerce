@@ -48,7 +48,8 @@ use Throwable;
  *
  * WHICH EXTENSIONS. One query of Joomla's extensions table ({@see self::installed()}, the list Options > About shows
  * too): Alfa Commerce, packages `pkg_alfa...`, plugins of a group `alfa...` or of an `Alfa\` namespace (the task
- * plugins), modules `mod_alfa...`. Tools > Extensions and Clear everything leave out Alfa Commerce and the extensions
+ * plugins), modules of an `Alfa\` namespace (a module is known by its namespace, never by its name). Tools >
+ * Extensions and Clear everything leave out Alfa Commerce and the extensions
  * its manifest bundles, and add every plugin of another group, whatever its namespace, that declares onClearData
  * ({@see self::declaredElsewhere()}): the contract invites a system, task, user or content plugin to declare it.
  *
@@ -184,7 +185,7 @@ final class ClearDataExtensions
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('component') . ' AND ' . $db->quoteName('element') . ' = ' . $db->quote('com_alfa') . ')',
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('plugin') . ' AND ' . $db->quoteName('folder') . ' LIKE ' . $db->quote('alfa%') . ')',
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('plugin') . ' AND ' . $db->quoteName('manifest_cache') . ' LIKE ' . $db->quote('%"namespace":"Alfa%') . ')',
-                    '(' . $db->quoteName('type') . ' = ' . $db->quote('module') . ' AND ' . $db->quoteName('element') . ' LIKE ' . $db->quote($db->escape('mod_alfa', true) . '%') . ')',
+                    '(' . $db->quoteName('type') . ' = ' . $db->quote('module') . ' AND ' . $db->quoteName('manifest_cache') . ' LIKE ' . $db->quote('%"namespace":"Alfa%') . ')',
                     '(' . $db->quoteName('type') . ' = ' . $db->quote('package') . ' AND ' . $db->quoteName('element') . ' LIKE ' . $db->quote($db->escape('pkg_alfa', true) . '%') . ')',
                 ], 'OR'),
         )->loadObjectList() ?: [];
@@ -197,8 +198,8 @@ final class ClearDataExtensions
             $cache = json_decode((string) $row->manifest_cache, true);
             $cache = \is_array($cache) ? $cache : [];
 
-            // A plugin outside the alfa groups is Alfa's only by its namespace.
-            if ($type === 'plugin' && !str_starts_with($folder, 'alfa') && !str_starts_with(ltrim((string) ($cache['namespace'] ?? ''), '\\'), 'Alfa\\')) {
+            // A module, and a plugin outside the alfa groups, is Alfa's only by its namespace.
+            if (($type === 'module' || ($type === 'plugin' && !str_starts_with($folder, 'alfa'))) && !str_starts_with(ltrim((string) ($cache['namespace'] ?? ''), '\\'), 'Alfa\\')) {
                 continue;
             }
 

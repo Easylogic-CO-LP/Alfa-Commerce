@@ -349,7 +349,7 @@ final class EasyArticlesHelper
         try {
             $items = $model->getItems();
         } catch (Throwable $e) {
-            Log::add('mod_easy_articles could not read articles: ' . $e->getMessage(), Log::ERROR, 'mod_easy_articles');
+            self::logError('mod_easy_articles could not read articles: ' . $e->getMessage());
 
             return [];
         }
@@ -540,7 +540,7 @@ final class EasyArticlesHelper
         try {
             $children = (array) $db->setQuery($query)->loadColumn();
         } catch (Throwable $e) {
-            Log::add('mod_easy_articles could not read subcategories: ' . $e->getMessage(), Log::ERROR, 'mod_easy_articles');
+            self::logError('mod_easy_articles could not read subcategories: ' . $e->getMessage());
             $children = [];
         }
 
@@ -1133,6 +1133,21 @@ final class EasyArticlesHelper
         }
 
         return $input->get($name, $default, $filter);
+    }
+
+    /**
+     * Write an error line to the module's own log file (administrator/logs/mod_easy_articles.php). The module registers
+     * its category itself, each time before it writes: no other extension knows it, and the page and the tab asked for
+     * on demand reach this line alike. Registering again with the same options is one registration.
+     *
+     * @param string $message The line.
+     *
+     * @since  2.3.0
+     */
+    private static function logError(string $message): void
+    {
+        Log::addLogger(['text_file' => 'mod_easy_articles.php'], Log::ALL, ['mod_easy_articles']);
+        Log::add($message, Log::ERROR, 'mod_easy_articles');
     }
 
     /**

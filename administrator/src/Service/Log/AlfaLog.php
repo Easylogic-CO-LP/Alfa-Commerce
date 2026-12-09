@@ -138,13 +138,11 @@ final class AlfaLog
         // com_ajax endpoint). Registered here as well so the same
         // categories still land when the request DOES boot com_alfa,and
         // with byte-identical options, so trap 2 cannot bite: same
-        // signature, same categories, idempotent. An optional plugin that is
-        // not listed here registers its own category when it boots.
+        // signature, same categories, idempotent. An optional plugin and a
+        // module are not listed here: each registers its own category, as
+        // it is the one that knows it, before it writes to it.
         'alfa_sync' => 'alfa_sync.php',             // EXISTING
         'plg_alfa_subscriptions' => 'plg_alfa_subscriptions.log.php',
-
-        // Other extensions in the family (an installed search engine registers its own category when it boots)
-        'mod_alfa_search' => 'mod_alfa_search.php',
     ];
 
     /**
