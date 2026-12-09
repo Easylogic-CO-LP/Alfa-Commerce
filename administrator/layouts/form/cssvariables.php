@@ -3,13 +3,14 @@
 /**
  * The CSS variables a style setting stands for, on a line of their own in small type under its description:
  * "CSS: --name", the names as code. They come from the field's XML, never from a language string, so no translation
- * touches them. Every extension of the package draws the line with this layout: a style field's row
- * (form.stylefield) and a field that draws its own rows (a module's card look). It takes the description's own
- * classes, so it shows and hides with Joomla's inline help as the description does.
+ * touches them. A setting's row draws it (cssline/joomla/form/renderfield.php, the row a field asks for with
+ * layoutIncludePath), and so may a field that draws its own rows. It takes the description's own classes, so it
+ * shows and hides with Joomla's inline help as the description does. Only CSS variables' names are shown: two
+ * hyphens, then lower case letters and digits in words joined by single hyphens.
  *
  * Display data:
- *   variables  list<string>  The variables' names.
- *   class      string        The description's classes (Joomla's inline help), '' for none.
+ *   variables  list<string>|string  The variables' names, a list or one text apart by commas.
+ *   class      string               The description's classes (Joomla's inline help), '' for none.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -21,7 +22,11 @@
 
 \defined('_JEXEC') or die;
 
-$variables = array_values(array_filter(array_map('strval', (array) ($displayData['variables'] ?? [])), static fn (string $name): bool => $name !== ''));
+$given = $displayData['variables'] ?? [];
+$variables = array_values(array_filter(
+    array_map(static fn (mixed $name): string => trim((string) $name), \is_array($given) ? $given : explode(',', (string) $given)),
+    static fn (string $name): bool => preg_match('/^--[a-z0-9]+(?:-[a-z0-9]+)*$/', $name) === 1,
+));
 
 if ($variables === []) {
     return;

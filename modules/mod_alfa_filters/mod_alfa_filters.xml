@@ -206,7 +206,7 @@
                         min="0"
                         max="500"
                         step="0.1"
-                        showon="fixed_btn:1"
+                        showon="fixed_btn:1[AND]fixed_pos!:top-center,bottom-center"
                 />
 
                 <!-- Horizontal Offset Unit -->
@@ -216,7 +216,7 @@
                         class="btn-group"
                         label="MOD_ALFAFILTERS_FIXED_POS_OFFSET_HORIZONTAL_UNIT_LABEL"
                         default="px"
-                        showon="fixed_btn:1"
+                        showon="fixed_btn:1[AND]fixed_pos!:top-center,bottom-center"
                 >
                     <option value="px">MOD_ALFAFILTERS_PX_UNIT</option>
                     <option value="%">MOD_ALFAFILTERS_PERCENTAGE_UNIT</option>
@@ -433,7 +433,7 @@
 
             </fieldset>
 
-            <fieldset name="styling" label="MOD_ALFAFILTERS_STYLING_LABEL" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+            <fieldset name="styling" label="MOD_ALFAFILTERS_STYLING_LABEL">
 
                 <field type="note" name="style_note"
                        label="MOD_ALFAFILTERS_STYLE_NOTE"
@@ -441,7 +441,7 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="Stylecolor" cssvariables="--alfa-filters-surface"
+                       type="color" cssvariables="--alfa-filters-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_SURFACE_LBL"
@@ -449,7 +449,7 @@
                 />
 
                 <field name="style_surface_dark"
-                       type="Stylecolor" cssvariables="--alfa-filters-surface"
+                       type="color" cssvariables="--alfa-filters-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_SURFACE_DARK_LBL"
@@ -457,7 +457,7 @@
                 />
 
                 <field name="style_muted"
-                       type="Stylecolor" cssvariables="--alfa-filters-text-secondary"
+                       type="color" cssvariables="--alfa-filters-text-secondary,--alfa-filters-text-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_MUTED_LBL"
@@ -465,7 +465,7 @@
                 />
 
                 <field name="style_muted_dark"
-                       type="Stylecolor" cssvariables="--alfa-filters-text-secondary"
+                       type="color" cssvariables="--alfa-filters-text-secondary,--alfa-filters-text-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_MUTED_DARK_LBL"
@@ -473,7 +473,7 @@
                 />
 
                 <field name="style_hairline"
-                       type="Stylecolor" cssvariables="--alfa-filters-border"
+                       type="color" cssvariables="--alfa-filters-border" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_HAIRLINE_LBL"
@@ -481,7 +481,7 @@
                 />
 
                 <field name="style_hairline_dark"
-                       type="Stylecolor" cssvariables="--alfa-filters-border"
+                       type="color" cssvariables="--alfa-filters-border" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_HAIRLINE_DARK_LBL"
@@ -489,7 +489,7 @@
                 />
 
                 <field name="style_radius"
-                       type="Stylenumber" cssvariables="--alfa-filters-radius-base"
+                       type="number" cssvariables="--alfa-filters-radius-base" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        min="0"
                        max="80"
                        step="1"
@@ -505,7 +505,7 @@
 
                 <field
                         name="panel_padding"
-                        type="Stylenumber" cssvariables="--alfa-filters-panel-padding,--alfa-filters-panel-padding-inline"
+                        type="number" cssvariables="--alfa-filters-panel-padding,--alfa-filters-panel-padding-inline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_PANEL_PADDING_LABEL"
                         description="MOD_ALFAFILTERS_PANEL_PADDING_DESC"
                         min="0"
@@ -525,7 +525,7 @@
 
                 <field
                         name="column_margin"
-                        type="Stylenumber" cssvariables="--alfa-filters-column-margin"
+                        type="number" cssvariables="--alfa-filters-column-margin" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_COLUMN_MARGIN_LABEL"
                         description="MOD_ALFAFILTERS_COLUMN_MARGIN_DESC"
                         min="0"
@@ -538,7 +538,7 @@
 
                 <field
                         name="column_padding"
-                        type="Stylenumber" cssvariables="--alfa-filters-column-padding"
+                        type="number" cssvariables="--alfa-filters-column-padding" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_COLUMN_PADDING_LABEL"
                         description="MOD_ALFAFILTERS_COLUMN_PADDING_DESC"
                         min="0"
@@ -555,14 +555,14 @@
 
                 <field
                         name="checkbox_color"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color"
+                        type="color" cssvariables="--mod-alfa-filters-checkbox-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_DESC"
                         default="#007bff"
                 />
 
                 <field name="checkbox_color_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color"
+                       type="color" cssvariables="--mod-alfa-filters-checkbox-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_CHECKBOX_COLOR_DARK_LBL"
@@ -571,14 +571,14 @@
 
                 <field
                         name="checkbox_color_before"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color-before"
+                        type="color" cssvariables="--mod-alfa-filters-checkbox-color-before" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_DESC"
                         default="#0056b3"
                 />
 
                 <field name="checkbox_color_before_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-checkbox-color-before"
+                       type="color" cssvariables="--mod-alfa-filters-checkbox-color-before" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_DARK_LBL"
@@ -587,14 +587,15 @@
 
                 <field
                         name="checkbox_color_disabled"
-                        type="color"
+                        type="color" cssvariables="--mod-alfa-filters-checkbox-color-disabled" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
+                        format="hex"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_DISABLED_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_DISABLED_DESC"
-                        default="#cccccc"
+                        default=""
                 />
 
                 <field name="checkbox_color_disabled_dark"
-                       type="color"
+                       type="color" cssvariables="--mod-alfa-filters-checkbox-color-disabled" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_CHECKBOX_COLOR_DISABLED_DARK_LBL"
@@ -607,14 +608,14 @@
 
                 <field
                         name="submit_color"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color"
+                        type="color" cssvariables="--mod-alfa-filters-submit-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_DESC"
                         default="#007bff"
                 />
 
                 <field name="submit_color_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color"
+                       type="color" cssvariables="--mod-alfa-filters-submit-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBMIT_COLOR_DARK_LBL"
@@ -623,14 +624,14 @@
 
                 <field
                         name="submit_color_hover"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-hover"
+                        type="color" cssvariables="--mod-alfa-filters-submit-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_DESC"
                         default="#0056b3"
                 />
 
                 <field name="submit_color_hover_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-hover"
+                       type="color" cssvariables="--mod-alfa-filters-submit-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_DARK_LBL"
@@ -639,14 +640,14 @@
 
                 <field
                         name="submit_color_text"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-text"
+                        type="color" cssvariables="--mod-alfa-filters-submit-color-text" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_DESC"
                         default="#FFFFFF"
                 />
 
                 <field name="submit_color_text_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-submit-color-text"
+                       type="color" cssvariables="--mod-alfa-filters-submit-color-text" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_DARK_LBL"
@@ -659,14 +660,14 @@
 
                 <field
                     name="filter_btn_color"
-                    type="Stylecolor" cssvariables="--mod-alfa-filters-toggler-color"
+                    type="color" cssvariables="--mod-alfa-filters-toggler-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                     label="MOD_ALFAFILTERS_FILTER_BTN_COLOR_LABEL"
                     description="MOD_ALFAFILTERS_FILTER_BTN_COLOR_DESC"
                     default="#0056b3"
                 />
 
                 <field name="filter_btn_color_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-toggler-color"
+                       type="color" cssvariables="--mod-alfa-filters-toggler-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_FILTER_BTN_COLOR_DARK_LBL"
@@ -679,14 +680,14 @@
 
                 <field
                         name="subcategory_toggle_color"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-subcategory-toggle-color"
+                        type="color" cssvariables="--mod-alfa-filters-subcategory-toggle-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_DESC"
                         default="#0056b3"
                 />
 
                 <field name="subcategory_toggle_color_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-subcategory-toggle-color"
+                       type="color" cssvariables="--mod-alfa-filters-subcategory-toggle-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_DARK_LBL"
@@ -695,14 +696,14 @@
 
                 <field
                         name="subcategory_hover_toggle_color"
-                        type="Stylecolor" cssvariables="--alfa-filters-toggle-color-hover"
+                        type="color" cssvariables="--alfa-filters-toggle-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_DESC"
                         default="#0056b3"
                 />
 
                 <field name="subcategory_hover_toggle_color_dark"
-                       type="Stylecolor" cssvariables="--alfa-filters-toggle-color-hover"
+                       type="color" cssvariables="--alfa-filters-toggle-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_DARK_LBL"
@@ -715,14 +716,14 @@
 
                 <field
                         name="filter_text_color"
-                        type="Stylecolor" cssvariables="--alfa-filters-text"
+                        type="color" cssvariables="--alfa-filters-text" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_DESC"
                         default=""
                 />
 
                 <field name="filter_text_color_dark"
-                       type="Stylecolor" cssvariables="--alfa-filters-text"
+                       type="color" cssvariables="--alfa-filters-text" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_DARK_LBL"
@@ -731,14 +732,14 @@
 
                 <field
                         name="filter_text_color_hover"
-                        type="Stylecolor" cssvariables="--mod-alfa-filters-filter-text-color-hover"
+                        type="color" cssvariables="--mod-alfa-filters-filter-text-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_HOVER_LABEL"
                         description="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_HOVER_DESC"
                         default=""
                 />
 
                 <field name="filter_text_color_hover_dark"
-                       type="Stylecolor" cssvariables="--mod-alfa-filters-filter-text-color-hover"
+                       type="color" cssvariables="--mod-alfa-filters-filter-text-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_FILTER_TEXT_COLOR_HOVER_DARK_LBL"
@@ -751,14 +752,14 @@
 
                 <field
                         name="slider_color"
-                        type="Stylecolor" cssvariables="--alfa-filters-track-active-color"
+                        type="color" cssvariables="--alfa-filters-track-active-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SLIDER_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SLIDER_COLOR_DESC"
                         default="#1a1a1a"
                 />
 
                 <field name="slider_color_dark"
-                       type="Stylecolor" cssvariables="--alfa-filters-track-active-color"
+                       type="color" cssvariables="--alfa-filters-track-active-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_SLIDER_COLOR_DARK_LBL"

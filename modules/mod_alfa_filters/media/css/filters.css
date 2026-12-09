@@ -1031,8 +1031,8 @@ html.filters-noscroll {
 }
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters input[type="checkbox"]:disabled {
-    border-color: var(--alfa-filters-border);
-    background: var(--alfa-filters-surface-hover);
+    border-color: var(--mod-alfa-filters-checkbox-color-disabled, var(--alfa-filters-border));
+    background: var(--mod-alfa-filters-checkbox-color-disabled, var(--alfa-filters-surface-hover));
     cursor: not-allowed;
 }
 
@@ -1544,6 +1544,9 @@ html.filters-noscroll {
     --alfa-filters-text-muted: var(--alfa-muted-color, #9ca3af);
     --alfa-filters-border: var(--alfa-hairline, #374151);
     --alfa-filters-surface: var(--alfa-surface, #1f2937);
+    /* A disabled checkbox's colour chosen for the light page stays there: the dark page shows its dark choice, or
+       the panel's own dark look. */
+    --mod-alfa-filters-checkbox-color-disabled: initial;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1558,5 +1561,6 @@ html.filters-noscroll {
         --alfa-filters-text-muted: var(--alfa-muted-color, #9ca3af);
         --alfa-filters-border: var(--alfa-hairline, #374151);
         --alfa-filters-surface: var(--alfa-surface, #1f2937);
+        --mod-alfa-filters-checkbox-color-disabled: initial;
     }
 }

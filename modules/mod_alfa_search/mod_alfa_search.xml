@@ -180,7 +180,7 @@
                 <!--                </field>-->
                 <!--   description length -->
             </fieldset>
-            <fieldset name="style" label="MOD_ALFA_SEARCH_STYLE_FIELDSET" addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+            <fieldset name="style" label="MOD_ALFA_SEARCH_STYLE_FIELDSET">
 
                 <field type="note" name="style_note"
                        label="MOD_ALFA_SEARCH_STYLE_NOTE"
@@ -188,7 +188,7 @@
                        class="alert alert-info" />
 
                 <field name="style_surface"
-                       type="Stylecolor" cssvariables="--alfa-search-surface"
+                       type="color" cssvariables="--alfa-search-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_SURFACE_LBL"
@@ -196,7 +196,7 @@
                 />
 
                 <field name="style_text"
-                       type="Stylecolor" cssvariables="--alfa-search-surface-color"
+                       type="color" cssvariables="--alfa-search-surface-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_TEXT_LBL"
@@ -204,7 +204,7 @@
                 />
 
                 <field name="style_muted"
-                       type="Stylecolor" cssvariables="--alfa-search-muted"
+                       type="color" cssvariables="--alfa-search-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_MUTED_LBL"
@@ -212,7 +212,7 @@
                 />
 
                 <field name="style_muted_dark"
-                       type="Stylecolor" cssvariables="--alfa-search-muted"
+                       type="color" cssvariables="--alfa-search-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_MUTED_DARK_LBL"
@@ -220,7 +220,7 @@
                 />
 
                 <field name="style_text_dark"
-                       type="Stylecolor" cssvariables="--alfa-search-surface-color"
+                       type="color" cssvariables="--alfa-search-surface-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_TEXT_DARK_LBL"
@@ -228,7 +228,7 @@
                 />
 
                 <field name="style_surface_dark"
-                       type="Stylecolor" cssvariables="--alfa-search-surface"
+                       type="color" cssvariables="--alfa-search-surface" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_SURFACE_DARK_LBL"
@@ -236,7 +236,7 @@
                 />
 
                 <field name="style_hairline"
-                       type="Stylecolor" cssvariables="--alfa-search-hairline"
+                       type="color" cssvariables="--alfa-search-hairline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_HAIRLINE_LBL"
@@ -244,7 +244,7 @@
                 />
 
                 <field name="style_hairline_dark"
-                       type="Stylecolor" cssvariables="--alfa-search-hairline"
+                       type="color" cssvariables="--alfa-search-hairline" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFA_SEARCH_STYLE_HAIRLINE_DARK_LBL"
@@ -252,7 +252,7 @@
                 />
 
                 <field name="style_radius"
-                       type="Stylenumber" cssvariables="--alfa-search-radius"
+                       type="number" cssvariables="--alfa-search-radius" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        min="0"
                        max="80"
                        step="1"

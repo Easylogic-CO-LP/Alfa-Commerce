@@ -590,6 +590,19 @@ class com_alfaInstallerScript extends InstallerScript
      */
     public const UNCACHED_MODULES = ['mod_alfa_filters', 'mod_alfa_search'];
 
+    /**
+     * Settings of the bundled modules that did nothing until 2.3.0 and whose manifest stored a default for them, by
+     * module, then setting, then that old default. Joomla wrote the default into every module saved since, though no
+     * one ever saw it: the filters module's Checkbox Disabled Color was never read by its stylesheet. From 2.3.0 the
+     * setting works and stores nothing by default, so an update empties the old default where it is stored and the
+     * panel keeps the look it has always had; any other value is the shop's own choice and stays
+     * ({@see self::dropUnseenDefaults()}).
+     *
+     * @var array<string, array<string, string>>
+     * @since 2.3.0
+     */
+    public const UNSEEN_DEFAULTS = ['mod_alfa_filters' => ['checkbox_color_disabled' => '#cccccc']];
+
     // Installer lifecycle hooks
 
     /**
@@ -2557,6 +2570,7 @@ class com_alfaInstallerScript extends InstallerScript
         if ($type === 'update')
         {
             $this->uncacheModules();
+            $this->dropUnseenDefaults();
         }
 
         // File integrity is verified online against the signed canonical checksums on the
@@ -3879,6 +3893,12 @@ class com_alfaInstallerScript extends InstallerScript
             'media/com_alfa/js/admin/price-window.js' => ['785a4c67070972da2edb73c7771c1cceee8d41380f1292ab3d8368789e7dd5c3'],
             'media/com_alfa/js/admin/price-window.min.js' => ['e90bf1bf63c21acf13aecfa1cbbd8db883d039eb2b0dce3c20a45ef91b45f4c8'],
             'media/com_alfa/js/admin/price-window.min.js.gz' => ['86abc1936b0f0cb99b7dd889d6bd10c204f1d974f522329410848c53bd657e67'],
+            // The style field types and their row: a style setting is Joomla's own field, and Joomla's
+            // layoutIncludePath gives it the row with its CSS variables (layouts/cssline).
+            'administrator/components/com_alfa/layouts/form/stylefield.php' => ['58171fcc3a9426f923f61486d511385d3b9eff3f1927a704f1e341ff4058793e'],
+            'administrator/components/com_alfa/src/Field/StylecolorField.php' => ['c297a094a655c7d71ddd671b089a521b6ad77168873f7b63c8ce375c05b9689d'],
+            'administrator/components/com_alfa/src/Field/StylenumberField.php' => ['54728684ce8821a2f3a32f551791270f2a41479c458837edc31cc1081be1bac8'],
+            'administrator/components/com_alfa/src/Field/Traits/HasCssVariablesTrait.php' => ['3c6eb49622a535c910f3b1a213768104f56645f1e96998e3efdbd116d1a0715c'],
         ],
     ];
 
@@ -4424,6 +4444,65 @@ class com_alfaInstallerScript extends InstallerScript
         {
             self::maintenanceLog(
                 line:     sprintf('Update to %s: the cache setting of the filters and search modules could not be dropped: %s', self::SCHEMA_VERSION, $e->getMessage()),
+                priority: \Joomla\CMS\Log\Log::WARNING,
+            );
+        }
+    }
+
+    /**
+     * Empty, in every module of {@see self::UNSEEN_DEFAULTS}, a setting that still holds the old default no one ever
+     * saw (compared without regard to case), so the module keeps its look. A failure is written to the maintenance log
+     * and the update goes on.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function dropUnseenDefaults(): void
+    {
+        try
+        {
+            $db   = Factory::getContainer()->get('DatabaseDriver');
+            $rows = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'module', 'params']))
+                    ->from($db->quoteName('#__modules'))
+                    ->whereIn($db->quoteName('module'), array_keys(self::UNSEEN_DEFAULTS), \Joomla\Database\ParameterType::STRING)
+            )->loadObjectList() ?: [];
+
+            foreach ($rows as $row)
+            {
+                $params  = json_decode((string) $row->params, true);
+                $changed = false;
+
+                if (!\is_array($params))
+                {
+                    continue;
+                }
+
+                foreach (self::UNSEEN_DEFAULTS[$row->module] ?? [] as $setting => $old)
+                {
+                    if (\is_string($params[$setting] ?? null) && strcasecmp(trim($params[$setting]), $old) === 0)
+                    {
+                        $params[$setting] = '';
+                        $changed          = true;
+                    }
+                }
+
+                if ($changed)
+                {
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->update($db->quoteName('#__modules'))
+                            ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params)))
+                            ->where($db->quoteName('id') . ' = ' . (int) $row->id)
+                    )->execute();
+                }
+            }
+        }
+        catch (\Throwable $e)
+        {
+            self::maintenanceLog(
+                line:     sprintf('Update to %s: the old defaults of the bundled modules could not be emptied: %s', self::SCHEMA_VERSION, $e->getMessage()),
                 priority: \Joomla\CMS\Log\Log::WARNING,
             );
         }

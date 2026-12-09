@@ -2464,8 +2464,8 @@ class ItemsModel extends UrlListModel
 
             // The labels the product carries (Labels::carried()), read for every consumer: one Not shown
             // automatically on cards is among them, drawn nowhere by itself, for an override of the card to print from
-            // $this->item->labels (the shop's listings) or $item->labels (the Alfa Catalog module); the REST list
-            // states the ones the card shows.
+            // $this->item->labels (the shop's listings) or $item->labels (a card another extension draws from these
+            // items); the REST list states the ones the card shows.
             $item->labels = Labels::carried(item: $item);
 
             // The labels and the sale tags onto the card slots: this is the only point where BOTH
