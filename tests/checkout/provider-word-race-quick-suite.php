@@ -27,7 +27,8 @@
  * available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), notifications first and
  * the orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
  * order of its marker, with what hangs off it, before it counts anything. Never run two copies of this suite at once on
- * one site. The suite censuses itself.
+ * one site. The suite censuses itself, row by row (harness/ShopChanges.php): a row another person adds or removes while
+ * it runs is printed as an ENV line naming the user and the time, a row of its own left behind is a failure.
  *
  * The quick harness: 286 rounds, the one run-gates runs and the mutants use. The full one (provider-word-race-suite.php,
  * 2,311 rounds, about 25 minutes) is the dedicated proof, run alone (it is not on the gate roster).
@@ -59,6 +60,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ShopChanges.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
@@ -282,6 +284,9 @@ foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id",
     }
 }
 
+// The staff words act as this user: a change that names it is the run's, never another person's.
+ShopChanges::actedAs($superId);
+
 $outcomeTable = $p . 'alfa_refund_report_outcomes';
 $torn = false;
 $orders = [];
@@ -445,17 +450,9 @@ if ($leftOrders !== []) {
     echo '  note  swept ', \count($leftOrders), ' orders of marker ', RACE_MARKER, '...@invalid an earlier stopped run left', $swept ? '' : ' (a statement failed)', "\n";
 }
 
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes'];
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $t) {
-        $counts[$t] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$t}`")->loadResult();
-    }
-
-    return $counts;
-};
-$before = $census();
+// The tables the run writes, read row by row (harness ShopChanges): a row another person adds or removes while the run
+// runs is an ENV line, a row of the run's left behind a failure.
+$changes = ShopChanges::start(['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes'], rows: true);
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'pwq' . $run) : 0;
@@ -1289,16 +1286,7 @@ P262StubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments']);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $teardown();
-$after = $census();
-$moved = [];
-
-foreach ($after as $t => $count) {
-    if ($count !== $before[$t]) {
-        $moved[$t] = $count - $before[$t];
-    }
-}
-
-$check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$check('[X2] the suite left every table it touched as it found it (no row of the run added or removed)', $changes->failures(), []);
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X2] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);

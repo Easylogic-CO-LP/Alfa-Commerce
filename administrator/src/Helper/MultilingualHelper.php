@@ -3122,6 +3122,140 @@ class MultilingualHelper
     }
 
     /**
+     * Give every language table of one entity the columns this release makes, as {@see self::ensureLangSchema()}
+     * makes them: each declared field with the definition {@see self::columnTypeForField()} gives it, and no column
+     * the release no longer has.
+     *
+     * A language table made by an earlier release, or written by the install SQL, can hold a column of another
+     * definition (a name NULL by default where the language tables make it '' and NOT NULL) or one the release dropped.
+     * This is what makes an updated shop's language tables the same as a new installation's. Every language table of
+     * the entity is read, whatever its language, so a table of a language no longer published is aligned too.
+     *
+     * A column becomes LONGTEXT NULL, which loses nothing. A column becomes VARCHAR(255) NOT NULL DEFAULT '' only when
+     * every value it holds fits: an empty value (NULL) becomes '', and a longer text of the shop's is never cut, the
+     * column is kept as it is and named in the result. A dropped column is one the release names in $removed and no
+     * other: a column of a plugin's in the same table stays.
+     *
+     * Run by the language sync ({@see SyncHelper::syncLanguageSchema()}): at the installation, an update, Clear
+     * everything, Resync languages and a content language saved, never on a record's save, as it reads the columns of
+     * every language table.
+     *
+     * @param string $tableName Base table with Joomla prefix (e.g. "#__alfa_orders_statuses").
+     * @param string[] $fields Translatable field names.
+     * @param string[] $removed The language columns the release no longer has for this entity.
+     *
+     * @return array{aligned: list<string>, dropped: list<string>, kept: list<string>} Each "table.column".
+     *
+     * @throws RuntimeException On any unrecoverable database error, or when a transaction is open.
+     *
+     * @since  2.3.0
+     */
+    public static function alignLangSchema(string $tableName, array $fields, array $removed = []): array
+    {
+        $db = self::getDb();
+        $summary = ['aligned' => [], 'dropped' => [], 'kept' => []];
+        $base = $db->replacePrefix($tableName);
+        $fields = array_values(array_filter($fields, static fn (string $f): bool => self::isSafeIdentifier(name: $f)));
+        $removed = array_values(array_filter($removed, static fn (string $f): bool => self::isSafeIdentifier(name: $f)));
+
+        foreach (self::fetchTableList(db: $db) as $langTableName) {
+            if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,4}$/', (string) $langTableName) !== 1) {
+                continue;
+            }
+
+            try {
+                $columns = [];
+
+                foreach ($db->setQuery(
+                    'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS'
+                    . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ' . $db->q($langTableName),
+                )->loadAssocList() ?: [] as $column) {
+                    $columns[(string) $column['COLUMN_NAME']] = $column;
+                }
+            } catch (Throwable $e) {
+                throw new RuntimeException('[MultilingualHelper::alignLangSchema] Could not read the columns of "' . $langTableName . '": ' . ErrorText::of($e), previous: $e);
+            }
+
+            $changes = [];
+
+            foreach ($removed as $fieldName) {
+                if (isset($columns[$fieldName]) && !\in_array($fieldName, $fields, true)) {
+                    $changes[] = ['DROP COLUMN ' . $db->qn($fieldName), 'dropped', $fieldName];
+                }
+            }
+
+            foreach ($fields as $fieldName) {
+                $column = $columns[$fieldName] ?? null;
+
+                if ($column === null) {
+                    continue;
+                }
+
+                $definition = self::columnTypeForField(fieldName: $fieldName);
+                $type = strtolower((string) $column['COLUMN_TYPE']);
+                $nullable = (string) $column['IS_NULLABLE'] === 'YES';
+                // MySQL says an empty default '', MariaDB '\'\''; MySQL says no default NULL, MariaDB 'NULL'.
+                $emptyDefault = \in_array($column['COLUMN_DEFAULT'], ['', "''"], true);
+
+                if ($definition === 'LONGTEXT NULL') {
+                    if ($type !== 'longtext' || !$nullable) {
+                        $changes[] = ['MODIFY ' . $db->qn($fieldName) . ' ' . $definition, 'aligned', $fieldName];
+                    }
+
+                    continue;
+                }
+
+                if ($type === 'varchar(' . self::VARCHAR_LENGTH . ')' && !$nullable && $emptyDefault) {
+                    continue;
+                }
+
+                $longest = (int) $db->setQuery('SELECT COALESCE(MAX(CHAR_LENGTH(' . $db->qn($fieldName) . ')), 0) FROM ' . $db->qn($langTableName))->loadResult();
+
+                if ($longest > self::VARCHAR_LENGTH) {
+                    $summary['kept'][] = $langTableName . '.' . $fieldName;
+                    self::log(
+                        callerMethod: __METHOD__,
+                        message:      'Kept "' . $fieldName . '" of "' . $langTableName . '" as it is: a text in it is longer than ' . self::VARCHAR_LENGTH . ' characters.',
+                        priority:     Log::WARNING,
+                    );
+
+                    continue;
+                }
+
+                $changes[] = ['UPDATE', 'aligned', $fieldName];
+                $changes[] = ['MODIFY ' . $db->qn($fieldName) . ' ' . $definition, 'aligned', $fieldName];
+            }
+
+            foreach ($changes as [$change, $kind, $fieldName]) {
+                self::refuseInsideTransaction(db: $db, langTableName: $langTableName, lacks: 'the column "' . $fieldName . '" as this release makes it');
+
+                try {
+                    $db->setQuery($change === 'UPDATE'
+                        ? 'UPDATE ' . $db->qn($langTableName) . ' SET ' . $db->qn($fieldName) . " = '' WHERE " . $db->qn($fieldName) . ' IS NULL'
+                        : 'ALTER TABLE ' . $db->qn($langTableName) . ' ' . $change)->execute();
+                } catch (Throwable $e) {
+                    throw new RuntimeException('[MultilingualHelper::alignLangSchema] Could not change "' . $fieldName . '" of "' . $langTableName . '": ' . ErrorText::of($e), previous: $e);
+                }
+
+                if ($change !== 'UPDATE') {
+                    $summary[$kind][] = $langTableName . '.' . $fieldName;
+                    self::log(
+                        callerMethod: __METHOD__,
+                        message:      ($kind === 'dropped' ? 'Dropped' : 'Aligned') . ' column "' . $fieldName . '" of "' . $langTableName . '".',
+                        priority:     Log::INFO,
+                    );
+                }
+            }
+
+            if ($changes !== []) {
+                unset(self::$columnList[$langTableName]);
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
      * Fill EMPTY per-language field values from the best available source, so a
      * record shows something in every language even when only one language was
      * filled in.

@@ -185,35 +185,35 @@ class AlfaCartHelper
     {
         $builder = PriceSettings::make();
 
-        if ($params->get('base_price_show')) {
+        if ($params->get('base_price_show', 0)) {
             $builder->show(
                 'base_price',
                 (bool) $params->get('base_price_show_label', 1),
             );
         }
 
-        if ($params->get('discount_amount_show')) {
+        if ($params->get('discount_amount_show', 0)) {
             $builder->show(
                 'discount_amount',
                 (bool) $params->get('discount_amount_show_label', 1),
             );
         }
 
-        if ($params->get('base_price_with_discounts_show')) {
+        if ($params->get('base_price_with_discounts_show', 0)) {
             $builder->show(
                 'base_price_with_discounts',
                 (bool) $params->get('base_price_with_discounts_show_label', 1),
             );
         }
 
-        if ($params->get('tax_amount_show')) {
+        if ($params->get('tax_amount_show', 0)) {
             $builder->show(
                 'tax_amount',
                 (bool) $params->get('tax_amount_show_label', 1),
             );
         }
 
-        if ($params->get('base_price_with_tax_show')) {
+        if ($params->get('base_price_with_tax_show', 0)) {
             $builder->show(
                 'base_price_with_tax',
                 (bool) $params->get('base_price_with_tax_show_label', 1),
@@ -227,7 +227,7 @@ class AlfaCartHelper
             );
         }
 
-        if ($params->get('price_breakdown_show')) {
+        if ($params->get('price_breakdown_show', 0)) {
             $builder->show('price_breakdown');
         }
 

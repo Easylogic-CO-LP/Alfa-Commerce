@@ -555,8 +555,10 @@ class com_alfaInstallerScript extends InstallerScript
      * completed order under the arrival address and serve it to the next guest, and every group the component writes
      * (the dashboard's cards, the setup checks, the storefront's category tree, the integrity verdict and the
      * throttles of the notices, the tasks and the stock effects), whose entries the version before computed, and the
-     * group of the bundled catalog module (mod_alfa_catalog: its best sellers rankings and its listings), and the group
-     * of the search module, whose cached copy could hold the search term of the visitor it was drawn for. A group added
+     * group of the bundled catalog module (mod_alfa_catalog: its best sellers rankings and its listings), the group of
+     * the filters module (its facet counts, and the copies Joomla kept of it while its manifest declared a cache
+     * setting), and the group of the search module, whose cached copy could hold the search term of the visitor it was
+     * drawn for. A group added
      * to the component or to a bundled mod_alfa_ module is added here; the release tests compare this list with the
      * source.
      *
@@ -574,21 +576,20 @@ class com_alfaInstallerScript extends InstallerScript
         'com_alfa.stockeffects',
         'com_alfa.tasks',
         'mod_alfa_catalog',
+        'mod_alfa_filters',
         'mod_alfa_search',
     ];
 
     /**
-     * The bundled modules Joomla never caches, as core never caches its own search module: what they draw depends on
-     * the request. The filters module draws the page's filters and the search module the visitor's search term in its
-     * box, and Joomla's module cache keys a copy by the module and its settings, not by the request, so one visitor's
-     * copy was served to the next. Their manifests declare no cache setting; a module saved while the manifest declared
-     * one keeps "cache" and "cache_time" among its parameters, which Joomla still reads, so an update drops them
-     * ({@see self::uncacheModules()}).
+     * The settings Joomla reads from a module's own parameters to cache what it draws: "cache", "cache_time" and
+     * "cachemode" where it draws the module (Document\Renderer\Html\ModuleRenderer), "owncache" and "cache_time"
+     * where a module caches through ModuleHelper::moduleCache(). Joomla reads them whatever the module's form shows, so
+     * a module keeps the one an earlier manifest gave it until an update drops it ({@see self::uncacheModules()}).
      *
      * @var string[]
      * @since 2.3.0
      */
-    public const UNCACHED_MODULES = ['mod_alfa_filters', 'mod_alfa_search'];
+    private const MODULE_CACHE_SETTINGS = ['cache', 'cache_time', 'cachemode', 'owncache'];
 
     /**
      * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
@@ -2579,11 +2580,12 @@ class com_alfaInstallerScript extends InstallerScript
             $this->clearRetiredNotices();
         }
 
-        // On update, a filters or search module saved with a cache setting loses it: neither is ever cached. A
-        // filters module's colours that still hold an old fixed default are emptied: they take the storefront's.
+        // On update, a module of the package saved with a cache setting its manifest no longer declares loses it, so
+        // what the release declares decides whether Joomla caches it. A filters module's colours that still hold an old
+        // fixed default are emptied: they take the storefront's.
         if ($type === 'update')
         {
-            $this->uncacheModules();
+            $this->uncacheModules($parent);
             $this->dropOldDefaults();
         }
 
@@ -4441,47 +4443,93 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Drop "cache" and "cache_time" from the parameters of every module of {@see self::UNCACHED_MODULES}, so Joomla
-     * never caches one saved while its manifest declared a cache setting. A failure is written to the maintenance log
-     * and the update goes on.
+     * Drop from every module of the package each setting of {@see self::MODULE_CACHE_SETTINGS} that its manifest in
+     * this release does not declare, so what the release declares decides whether Joomla caches the module, never a
+     * value stored before it. The filters and the search modules declared Joomla's cache setting until 2.3.0 (Use
+     * Global by default), and with the site's cache on Joomla kept one copy of each and showed it on every page: the
+     * filters of one category on every other, one visitor's search term to the next. Their manifests declare none
+     * now, as Joomla's own search and login modules, and a module saved before keeps "cache" and "cache_time", and the
+     * search module "cachemode", until this step drops them. The manifests are read from the package being installed;
+     * a module's other settings are not touched. A failure is written to the maintenance log and the update goes on.
+     *
+     * @param   mixed  $parent  The installer adapter providing the package manifest.
      *
      * @return  void
      * @since   2.3.0
      */
-    private function uncacheModules(): void
+    private function uncacheModules($parent): void
     {
         try
         {
-            $db   = Factory::getContainer()->get('DatabaseDriver');
-            $rows = $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'params']))
-                    ->from($db->quoteName('#__modules'))
-                    ->whereIn($db->quoteName('module'), self::UNCACHED_MODULES, \Joomla\Database\ParameterType::STRING)
-            )->loadObjectList() ?: [];
+            $source  = $parent->getParent()->getPath('source');
+            $modules = method_exists($parent, 'getManifest')
+                ? $parent->getManifest()->modules
+                : $parent->get('manifest')->modules;
+            $db      = Factory::getContainer()->get('DatabaseDriver');
 
-            foreach ($rows as $row)
+            foreach ($modules === null ? [] : $modules->children() as $module)
             {
-                $params = json_decode((string) $row->params, true);
+                $element  = (string) $module['module'];
+                $manifest = @simplexml_load_file($source . '/modules/' . $element . '/' . $element . '.xml');
 
-                if (!\is_array($params) || (!\array_key_exists('cache', $params) && !\array_key_exists('cache_time', $params)))
+                if ($manifest === false)
                 {
                     continue;
                 }
 
-                unset($params['cache'], $params['cache_time']);
-                $db->setQuery(
+                $declared = [];
+
+                foreach ($manifest->xpath('config/fields//fieldset/field[@name]') ?: [] as $field)
+                {
+                    $declared[] = (string) $field['name'];
+                }
+
+                $stale = array_values(array_diff(self::MODULE_CACHE_SETTINGS, $declared));
+
+                if ($stale === [])
+                {
+                    continue;
+                }
+
+                $rows = $db->setQuery(
                     $db->getQuery(true)
-                        ->update($db->quoteName('#__modules'))
-                        ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params)))
-                        ->where($db->quoteName('id') . ' = ' . (int) $row->id)
-                )->execute();
+                        ->select($db->quoteName(['id', 'params']))
+                        ->from($db->quoteName('#__modules'))
+                        ->where($db->quoteName('module') . ' = ' . $db->quote($element))
+                )->loadObjectList() ?: [];
+                $dropped = 0;
+
+                foreach ($rows as $row)
+                {
+                    $params = json_decode((string) $row->params, true);
+
+                    if (!\is_array($params) || array_intersect_key($params, array_flip($stale)) === [])
+                    {
+                        continue;
+                    }
+
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->update($db->quoteName('#__modules'))
+                            ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode(array_diff_key($params, array_flip($stale)))))
+                            ->where($db->quoteName('id') . ' = ' . (int) $row->id)
+                    )->execute();
+                    $dropped++;
+                }
+
+                if ($dropped > 0)
+                {
+                    self::maintenanceLog(
+                        line:     sprintf('Update to %s: the cache settings %s no longer declares were dropped from %d of its modules.', self::SCHEMA_VERSION, $element, $dropped),
+                        priority: \Joomla\CMS\Log\Log::INFO,
+                    );
+                }
             }
         }
         catch (\Throwable $e)
         {
             self::maintenanceLog(
-                line:     sprintf('Update to %s: the cache setting of the filters and search modules could not be dropped: %s', self::SCHEMA_VERSION, $e->getMessage()),
+                line:     sprintf('Update to %s: the cache settings the modules of the package no longer declare could not be dropped: %s', self::SCHEMA_VERSION, $e->getMessage()),
                 priority: \Joomla\CMS\Log\Log::WARNING,
             );
         }

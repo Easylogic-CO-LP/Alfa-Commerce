@@ -63,7 +63,8 @@ final class InstallCompare
         'the shop\'s records: products, categories, manufacturers, fields, prices, discounts, taxes, payment and shipping methods, pages and sections, orders, carts, customers, users, documents, stock, logs, journals, tasks, notifications, and the search and price indexes built from them',
         'the site\'s menu items, module instances and template',
         'the values of the settings: of the Options, of the plugins and of the seeded rows the shop edited, and a plugin\'s switch and access (an update keeps the ones a site gave it); each is named as the site\'s own, never as a failure, and no value is printed',
-        'the tables a language adds (named _xx_xx after a language one site has and the other has not) and the steps of the guided tours, which follow the site\'s languages',
+        'the settings a module\'s or a plugin\'s row holds: Joomla writes them at the first install only, so each site holds those of the release it was first installed from; named as notes. A setting a module or a plugin does not hold behaves as its default, which scripts/settings-defaults/settings-defaults-gate.php proves',
+        'the language tables of a language one site has and the other has not (named _xx_xx after it) and the steps of the guided tours, which follow the site\'s languages; a language table both sites have is compared as every other table',
         'the columns of the customers\' details (#__alfa_user_info) beside id and id_user: one for each checkout field of the shop',
         'tables no part of the package installs (another extension\'s, such as an Alfa plugin outside the package or its payment or shipment log table): named, not compared',
         'the previous price index (#__alfa_items_price_index_prev), kept on an updated site until its rebuild switches',
@@ -194,6 +195,7 @@ final class InstallCompare
             $out['schemaVersion'] = self::schemaVersion(db: $db);
             $out['seeded'] = self::seededRows(db: $db, schema: $out['schema'], seeded: $install['seeded']);
             $out['tours'] = self::tours(db: $db);
+            $out['languages'] = self::languageSuffixes(db: $db);
         } catch (\Throwable $e) {
             $out['error'] = 'a read of the database failed (' . self::errorName(e: $e) . ')';
         }
@@ -751,6 +753,29 @@ final class InstallCompare
     }
 
     /**
+     * The table suffix of every content language of the site, published or not, and of en-GB, whose language tables
+     * the install SQL makes: a table named after a base table of the package and one of them is that base's language
+     * table, the language tables' own mechanism makes it, and it is the package's.
+     *
+     * @param DatabaseInterface $db The site's database.
+     *
+     * @return string[]
+     */
+    private static function languageSuffixes(DatabaseInterface $db): array
+    {
+        $suffixes = ['en_gb'];
+
+        foreach ($db->setQuery('SELECT lang_code FROM #__languages')->loadColumn() ?: [] as $tag) {
+            $suffixes[] = strtolower(str_replace('-', '_', (string) $tag));
+        }
+
+        $suffixes = array_values(array_unique($suffixes));
+        sort($suffixes);
+
+        return $suffixes;
+    }
+
+    /**
      * The uids of the component's guided tours.
      *
      * @param DatabaseInterface $db The site's database.
@@ -819,7 +844,9 @@ final class InstallCompare
         }
 
         proc_close($process);
-        $lines = preg_split('~\R~', (string) file_get_contents($log)) ?: [];
+        // Split at the line ends only: \R without the u flag also takes the byte 0x85, which ends a star and many
+        // Greek letters in UTF-8 (υ).
+        $lines = preg_split('~\r\n|\r|\n~', (string) file_get_contents($log)) ?: [];
         @unlink($log);
         $fails = [];
         $last = '';
@@ -1047,6 +1074,7 @@ final class InstallCompare
         $c = (array) ($clean['schema'] ?? []);
         $u = (array) ($updated['schema'] ?? []);
         $installs = array_flip((array) ($updated['installTables'] ?? []));
+        $suffixes = array_flip(['en_gb', ...(array) ($clean['languages'] ?? []), ...(array) ($updated['languages'] ?? [])]);
         $removed = array_flip((array) ($updated['lists']['removedTables'] ?? []));
         $same = 0;
         $differ = [];
@@ -1069,7 +1097,10 @@ final class InstallCompare
                 continue;
             }
 
-            $language = preg_match('~^(.+)_([a-z]{2}_[a-z]{2})$~', $table, $match) === 1 && isset($installs[$match[1] . '_en_gb']) && $match[2] !== 'en_gb';
+            // A language table of a base table the package installs, the install SQL's en-GB ones aside: the language
+            // tables' own mechanism makes it, on both sites alike.
+            $language = !isset($installs[$table]) && preg_match('~^(.+)_([a-z]{2,3}_[a-z]{2,4})$~', $table, $match) === 1
+                && isset($installs[$match[1]], $suffixes[$match[2]]);
 
             if (!isset($installs[$table]) && !$language) {
                 $foreign[] = $table . (isset($c[$table], $u[$table]) ? '' : ' (only on the ' . (isset($c[$table]) ? 'clean' : 'updated') . ' site)');
@@ -1103,6 +1134,8 @@ final class InstallCompare
             }
         }
 
+        sort($languages);
+        sort($foreign);
         $add('database', $same === 0 ? 'fail' : 'ok', $same . ' tables of the package with the same structure on both sites');
         $missing === [] || $add('database', 'fail', 'tables the package installs that a site lacks', $missing);
         $differ === [] || $add('database', 'fail', 'structure that differs (clean, then updated)', $differ);
@@ -1186,6 +1219,14 @@ final class InstallCompare
     /**
      * The settings: the parameters' keys, the seeded rows, the tours.
      *
+     * The Options of the component are the update's to complete: it adds every default the shop's Options lack, so a
+     * default the updated site lacks, or a setting the release no longer has, fails. A module's or a plugin's row is
+     * not: Joomla writes its settings at its first install only and an update adds none, so the two sites hold the
+     * settings of the release each was first installed from. Joomla never reads a module's row (each copy of the module
+     * holds its own settings), and a setting a module or a plugin does not hold behaves as its default, which
+     * scripts/settings-defaults/settings-defaults-gate.php proves for every setting of the package; those differences
+     * are named, not failed. A plugin's value the site changed is the site's own.
+     *
      * @param array<string, mixed> $clean The clean site's snapshot.
      * @param array<string, mixed> $updated The updated site's snapshot.
      * @param \Closure $add The finding's writer.
@@ -1197,30 +1238,33 @@ final class InstallCompare
         $lacking = [];
         $extra = [];
         $own = [];
+        $kept = [];
         $same = 0;
 
         foreach (array_keys(array_intersect_key($c, $u)) as $key) {
             $cp = (array) $c[$key]['params'];
             $up = (array) $u[$key]['params'];
+            $component = $c[$key]['type'] === 'component';
             $same += \count(array_intersect_assoc($cp, $up));
 
             foreach (array_keys(array_diff_key($cp, $up)) as $name) {
-                $lacking[] = $key . ': ' . $name;
+                $component ? $lacking[] = $key . ': ' . $name : $kept[] = $key . ': ' . $name . ' (only on the clean site)';
             }
 
             foreach (array_keys(array_diff_key($up, $cp)) as $name) {
-                $extra[] = $key . ': ' . $name;
+                $component ? $extra[] = $key . ': ' . $name : $kept[] = $key . ': ' . $name . ' (only on the updated site)';
             }
 
             foreach (array_keys(array_diff_assoc(array_intersect_key($up, $cp), $cp)) as $name) {
-                $own[] = $key . ': ' . $name;
+                $c[$key]['type'] === 'module' ? $kept[] = $key . ': ' . $name . ' (another value)' : $own[] = $key . ': ' . $name;
             }
         }
 
         $add('settings', 'ok', $same . ' settings of the package\'s extensions with the same value on both sites');
-        $lacking === [] || $add('settings', 'fail', 'default settings the updated site lacks', $lacking);
-        $extra === [] || $add('settings', 'fail', 'settings the release no longer has, still stored on the updated site', $extra);
+        $lacking === [] || $add('settings', 'fail', 'default Options the updated site lacks', $lacking);
+        $extra === [] || $add('settings', 'fail', 'Options the release no longer has, still stored on the updated site', $extra);
         $own === [] || $add('settings', 'user', 'settings whose value the site changed (values not shown)', $own);
+        $kept === [] || $add('settings', 'note', 'settings of a module\'s or a plugin\'s row from the release each site was first installed from (Joomla writes them at the first install only; one a site does not hold behaves as its default, as the settings defaults gate proves)', $kept);
 
         $cRows = (array) ($clean['seeded'] ?? []);
         $uRows = (array) ($updated['seeded'] ?? []);

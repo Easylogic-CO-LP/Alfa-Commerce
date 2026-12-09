@@ -20,9 +20,12 @@
  *     LEFTOVER_COLUMNS and LEFTOVER_STATUS_TEXT_COLUMNS dropped, all read from script.php as it is; and the steps of
  *     its own code, each named in scriptSteps() below: a step added to script.php is named there too, or the gate
  *     reports its tables as a drift.
+ *   - the language sync of the update (languageSteps() below): the columns of REMOVED_LANGUAGE_COLUMNS dropped from
+ *     every language table, and each other column of it given the definition the language tables are made with.
  *
- *   SD0  the judge itself: a column the install SQL adds and no update does, a default the install SQL changes, and a
- *        key it drops are each found; the tree as it is is not judged by them
+ *   SD0  the judge itself: a column the install SQL adds and no update does, a default the install SQL changes, a key
+ *        it drops, and a language column it writes otherwise than the language sync are each found; the tree as it is
+ *        is not judged by them
  *   SD1  every table the install SQL makes is on the updated shop, and no other Alfa table
  *   SD2  every column has the install SQL's type, nullability, default, auto increment and on update
  *   SD3  every key has the install SQL's columns, order, uniqueness and prefix lengths
@@ -582,6 +585,45 @@ function scriptSteps(array $tables, array $fresh, string $script, string $before
     return $tables;
 }
 
+/**
+ * The language sync on an update (SyncHelper::syncLanguageSchema(), MultilingualHelper::alignLangSchema()): every
+ * language table loses the columns REMOVED_LANGUAGE_COLUMNS names for its base, and every other column but its key takes
+ * the definition MultilingualHelper::columnTypeForField() gives it (LONGTEXT NULL for a name holding one of
+ * LONGTEXT_HINTS, else VARCHAR(VARCHAR_LENGTH) NOT NULL DEFAULT ''). Each read from the two files as they are. The
+ * fresh install is compared as its install SQL makes it, so a language column the install SQL writes otherwise than
+ * the sync is a drift.
+ */
+function languageSteps(array $tables, string $sync, string $helper): array
+{
+    $removed = preg_match('/const REMOVED_LANGUAGE_COLUMNS = (\[.*?\n    \]);/s', $sync, $m) === 1 ? eval('return ' . $m[1] . ';') : [];
+    preg_match('/const LONGTEXT_HINTS = \[(.*?)\];/s', $helper, $h);
+    preg_match_all("/'([^']+)'/", $h[1] ?? '', $hints);
+    $length = preg_match('/const VARCHAR_LENGTH = (\d+);/', $helper, $v) === 1 ? $v[1] : '?';
+
+    foreach (array_keys($tables) as $name) {
+        if (preg_match('/^(#__alfa_\w+)_[a-z]{2,3}_[a-z]{2,4}$/', $name, $base) !== 1 || !isset($tables[$base[1]])) {
+            continue;
+        }
+
+        foreach ($removed[$base[1]] ?? [] as $column) {
+            apply($tables, "ALTER TABLE `{$name}` DROP COLUMN `{$column}`");
+        }
+
+        $key = trim(explode(',', trim(substr($tables[$name]['keys']['PRIMARY'] ?? 'UNIQUE ()', 7), '()'))[0]);
+
+        foreach (array_keys($tables[$name]['cols']) as $column) {
+            if ($column === $key) {
+                continue;
+            }
+
+            $long = array_filter($hints[1], static fn (string $hint): bool => str_contains(strtolower($column), $hint)) !== [];
+            apply($tables, "ALTER TABLE `{$name}` MODIFY `{$column}` " . ($long ? 'LONGTEXT NULL' : "VARCHAR({$length}) NOT NULL DEFAULT ''"));
+        }
+    }
+
+    return $tables;
+}
+
 /** What differs between the tables a fresh install makes and an updated shop's, each a line. */
 function drift(array $fresh, array $shop): array
 {
@@ -651,7 +693,11 @@ function updatedShop(string $root, string $release, ?string $install = null, ?ar
         $tables = addressStep($tables, $fresh);
     }
 
-    return scriptSteps($tables, $fresh, (string) readAt($root, null, 'script.php'), $built === null ? $lastRelease : $schema);
+    return languageSteps(
+        scriptSteps($tables, $fresh, (string) readAt($root, null, 'script.php'), $built === null ? $lastRelease : $schema),
+        (string) readAt($root, null, 'administrator/src/Helper/SyncHelper.php'),
+        (string) readAt($root, null, 'administrator/src/Helper/MultilingualHelper.php'),
+    );
 }
 
 $pass = 0;
@@ -692,6 +738,8 @@ $check('[SD0] a default the install SQL changes and no update does is found', dr
 $tree = updatesAt($root, null);
 $tree[(string) array_key_last($tree)] .= "\nALTER TABLE `#__alfa_item_combinations` MODIFY `quantity_step` decimal(24,8) DEFAULT 1;\n";
 $check('[SD0] an update that leaves a default other than the install SQL\'s is found', drift($fresh, updatedShop($root, '2.2.1', null, $tree) ?? []), ['#__alfa_item_combinations quantity_step: fresh decimal(24,8) NULL DEFAULT NULL, updated decimal(24,8) NULL DEFAULT \'1\'']);
+$planted = (string) preg_replace('/(`#__alfa_orders_statuses_en_gb` \(.*?`name_customer` varchar\(255\)) NOT NULL DEFAULT \'\'/s', '$1 DEFAULT NULL', $install, 1);
+$check('[SD0] a language column the install SQL writes otherwise than the language sync is found', drift(run([], $planted), updatedShop($root, $last, $planted) ?? []), ['#__alfa_orders_statuses_en_gb name_customer: fresh varchar(255) NULL DEFAULT NULL, updated varchar(255) NOT NULL DEFAULT \'\'']);
 $script = (string) readAt($root, null, 'script.php');
 $check('[SD0] the address step runs on an update from a release, not on one from this tree\'s version', [addressStepRuns($script, $last), addressStepRuns($script, (string) array_key_last(updatesAt($root, null)))], [true, false]);
 
