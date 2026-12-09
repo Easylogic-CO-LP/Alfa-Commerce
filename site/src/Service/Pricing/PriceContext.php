@@ -553,6 +553,19 @@ class PriceContext
     }
 
     /**
+     * The currency this context's prices are in: the one it names (by its #__alfa_currencies id), else the component's
+     * default.
+     *
+     * @return Currency The currency, with its symbol, decimals, separators and pattern as the shop writes amounts.
+     *
+     * @since  2.3.0
+     */
+    public function currency(): Currency
+    {
+        return $this->currencyId > 0 ? Currency::loadById($this->currencyId) : Currency::getDefault();
+    }
+
+    /**
      * Joomla user id, or null for guests.
      * @since  1.0.0
      */

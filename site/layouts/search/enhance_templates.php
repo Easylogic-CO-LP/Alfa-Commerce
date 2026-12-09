@@ -27,7 +27,9 @@ use Joomla\CMS\Language\Text;
  * simply does not render, and the plain input keeps working.
  *
  * Fragments and their slots:
- *   panel                 the dropdown container (script toggles `hidden`, appends parts)
+ *   panel                 the dropdown container (script toggles `hidden`); slot `options`, the list
+ *                         of results (`role="listbox"`), where the script appends the suggestions
+ *                         and the sections and which it hides while nothing matched
  *   suggestions           wrapper for completion chips
  *   suggestion            one chip; slot `text` (may be the root element itself)
  *   section-products,
@@ -39,17 +41,25 @@ use Joomla\CMS\Language\Text;
  *                         `data-active` on the keyboard-highlighted element, which
  *                         also gets an `id` (when it has none) and `aria-selected`
  *                         so the input can name it in `aria-activedescendant`.
- *   empty                 the no-results notice
+ *   empty                 the no-results notice, shown in the panel beside the list, never in it
+ *   status                the words a screen reader reads out: placed once beside the input,
+ *                         out of sight, before any search, and filled with
+ *                         `data-search-enhance-count` (%d, the results shown) or, when nothing
+ *                         matched, `data-search-enhance-none`
  *
- * A listbox may hold options only, so every wrapper and heading between the panel and
- * its options is `role="presentation"`. An override that adds one must do the same.
+ * A listbox may hold options only, so every wrapper and heading between the list and
+ * its options is `role="presentation"`. An override that adds one must do the same. An
+ * override made before the list had a slot of its own keeps its panel as the list, and the
+ * no-results notice inside it, until it is made again from this layout.
  *
  * @since  2.0.0
  */
 ?>
 <template data-search-enhance-template="panel">
-	<div class="alfa-app search-enhance" role="listbox"
-		aria-label="<?php echo htmlspecialchars(Text::_('COM_ALFA_SEARCH_RESULTS_LABEL'), ENT_QUOTES, 'UTF-8'); ?>" hidden></div>
+	<div class="alfa-app search-enhance" hidden>
+		<div class="search-options" role="listbox" data-search-enhance-slot="options"
+			aria-label="<?php echo htmlspecialchars(Text::_('COM_ALFA_SEARCH_RESULTS_LABEL'), ENT_QUOTES, 'UTF-8'); ?>"></div>
+	</div>
 </template>
 
 <template data-search-enhance-template="suggestions">
@@ -89,5 +99,11 @@ use Joomla\CMS\Language\Text;
 </template>
 
 <template data-search-enhance-template="empty">
-	<p class="search-empty" role="presentation"><?php echo Text::_('COM_ALFA_SEARCH_NO_RESULTS'); ?></p>
+	<p class="search-empty"><?php echo Text::_('COM_ALFA_SEARCH_NO_RESULTS'); ?></p>
+</template>
+
+<template data-search-enhance-template="status">
+	<p class="alfa-app search-enhance-status" role="status"
+		data-search-enhance-count="<?php echo htmlspecialchars(Text::_('COM_ALFA_SEARCH_RESULTS_COUNT'), ENT_QUOTES, 'UTF-8'); ?>"
+		data-search-enhance-none="<?php echo htmlspecialchars(Text::_('COM_ALFA_SEARCH_NO_RESULTS'), ENT_QUOTES, 'UTF-8'); ?>"></p>
 </template>

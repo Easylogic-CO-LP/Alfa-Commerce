@@ -28,12 +28,14 @@
  *       payment: ['type' => 'standard', 'name' => 'Standard', 'params' => [...]],
  *       shipment: ['type' => 'standard', 'name' => '...', 'params' => [...]]);
  *   $another = OwnMethods::shipment(['type' => 'standard', 'name' => '...', 'params' => [...], 'ordering' => 1]);
+ *   $other = OwnMethods::payment(['type' => 'standard', 'name' => '...', 'params' => [], 'state' => 0]);
  *   ...
  *
  * A run that needs more than one shipping method (one that charges carriage and
  * one that does not) adds each further one with shipment(), right after
  * engage() and before its first cart is priced: the published methods are read
- * once per process (ProcessSeam.php).
+ * once per process (ProcessSeam.php). A further payment method (one an order is
+ * moved to, published or not) comes from payment() the same way.
  *   ProcessSeam::untouched();   // [] when no shop row was changed
  *
  * @package    Alfa Commerce
@@ -86,7 +88,7 @@ final class OwnMethods
         // The name tables are listed before any copy exists: a listing never shows a copy.
         foreach (['payment', 'shipment'] as $kind) {
             $tables[] = 'alfa_' . $kind . 's';
-            $names[$kind] = self::nameTables($db, 'alfa_' . $kind . 's');
+            $names[$kind] = ProcessSeam::languageTables($db, 'alfa_' . $kind . 's');
             array_push($tables, ...array_keys($names[$kind]));
 
             foreach (array_keys(self::PIVOTS[$kind]) as $pivot) {
@@ -129,11 +131,33 @@ final class OwnMethods
     }
 
     /**
+     * One more payment method of the run's own, in this process's copies, open to everybody as engage()'s is.
+     *
+     * @param array $method 'type' (the plugin), 'name', 'params' (decoded settings), and optionally 'ordering' (0) and
+     *                      'state' (1, published; 0 writes a method the checkout does not offer, which an order may
+     *                      still name).
+     *
+     * @return int Its id, of this run's range.
+     *
+     * @throws \LogicException When engage() has not run in this process.
+     *
+     * @since  2.3.0
+     */
+    public static function payment(array $method): int
+    {
+        if (!isset(self::$names['payment'])) {
+            throw new \LogicException('OwnMethods::payment() adds to the methods engage() holds; engage() has not run');
+        }
+
+        return self::make(kind: 'payment', method: $method);
+    }
+
+    /**
      * Write one method of the run's own in this process's copies: its row, its name in every language table and the
      * 0 row of every scope.
      *
      * @param string $kind   'payment' or 'shipment'.
-     * @param array  $method 'type', 'name', 'params', and optionally 'ordering'.
+     * @param array  $method 'type', 'name', 'params', and optionally 'ordering' and 'state' (1 when not given).
      *
      * @return int Its id.
      *
@@ -154,7 +178,7 @@ final class OwnMethods
             'ordering'        => (int) ($method['ordering'] ?? 0),
             'created_by'      => 0,
             'modified_by'     => 0,
-            'state'           => 1,
+            'state'           => (int) ($method['state'] ?? 1),
         ];
 
         // The shipping method taxes its charge by its own rules (Fixed), so a record prices shipping as it always
@@ -181,33 +205,5 @@ final class OwnMethods
         }
 
         return $id;
-    }
-
-    /**
-     * The per-language name tables of a method table, with their columns.
-     *
-     * @return array<string, string[]> Table (without the prefix) => its columns.
-     *
-     * @since  1.14.0
-     */
-    private static function nameTables(DatabaseInterface $db, string $base): array
-    {
-        $prefix = $db->getPrefix();
-        $tables = [];
-        $like = str_replace('_', '\\_', $prefix . $base . '_') . '%';
-
-        foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote($like))->loadColumn() ?: [] as $table) {
-            $name = substr((string) $table, \strlen($prefix));
-
-            if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
-                $tables[$name] = array_column($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName((string) $table))->loadAssocList() ?: [], 'Field');
-            }
-        }
-
-        if ($tables === []) {
-            throw new \RuntimeException('no name table of ' . $base . ' was found');
-        }
-
-        return $tables;
     }
 }

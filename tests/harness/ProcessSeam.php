@@ -576,6 +576,41 @@ final class ProcessSeam
     }
 
     /**
+     * The per-language tables of a table (its names, one table a content language: alfa_payments_en_gb), with their
+     * columns. Read before the table's copies are made, as a suite engages them: a listing of tables never shows a
+     * copy.
+     *
+     * @param DatabaseInterface $db   The process's driver.
+     * @param string            $base The table, without the prefix ('alfa_payments').
+     *
+     * @return array<string, string[]> Table (without the prefix) => its columns.
+     *
+     * @throws \RuntimeException When the table has none.
+     *
+     * @since  2.3.0
+     */
+    public static function languageTables(DatabaseInterface $db, string $base): array
+    {
+        $prefix = $db->getPrefix();
+        $tables = [];
+        $like = str_replace('_', '\\_', $prefix . $base . '_') . '%';
+
+        foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote($like))->loadColumn() ?: [] as $table) {
+            $name = substr((string) $table, \strlen($prefix));
+
+            if (preg_match('/^' . preg_quote($base, '/') . '_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
+                $tables[$name] = array_column($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName((string) $table))->loadAssocList() ?: [], 'Field');
+            }
+        }
+
+        if ($tables === []) {
+            throw new \RuntimeException('no name table of ' . $base . ' was found');
+        }
+
+        return $tables;
+    }
+
+    /**
      * The shop's own definition of a table, read on the seam's own connection.
      *
      * SHOW CREATE TABLE of the real table, whatever this process holds, without

@@ -13,7 +13,7 @@
  * table of the site is the run's own empty copy of it (siteTables()).
  *
  * Required by a suite after Joomla's bootstrap.php and the component's namespaces, before anything reads Joomla's
- * configuration:
+ * configuration; it defines JDEBUG (off), which Joomla's framework.php would define from the site's configuration:
  *
  *   require \dirname(__DIR__) . '/harness/IsolatedRun.php';
  *   $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zvalue', settings: $settings);
@@ -31,6 +31,10 @@
 PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
+
+// Joomla's own framework.php defines JDEBUG from the site's configuration; a run reaches Joomla through bootstrap.php
+// alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
+\defined('JDEBUG') || \define('JDEBUG', false);
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Factory;

@@ -539,6 +539,14 @@
       }
     },
     {
+      "name": "com_alfa.site.money",
+      "type": "script",
+      "uri": "com_alfa/site/money.min.js",
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.item.addtocart",
       "type": "script",
       "uri": "com_alfa/site/cart/addtocart.min.js",

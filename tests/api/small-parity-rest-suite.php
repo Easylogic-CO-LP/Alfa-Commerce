@@ -12,8 +12,10 @@
  * in every section, its column in the customers' table made by its first save and dropped after), two order statuses
  * of the run's own (unpublished, no role, no e-mail on) and an order of the run's own in the second (a guest's, its
  * address test@easylogic.gr, one line of a product of the run's own that tracks no stock, placed without touching
- * stock). Everything is removed by id on every exit path, every table is counted again after, and every inventory table
- * must read as it did before.
+ * stock). Its payment and shipping methods are the run's own, in this process's copies of the method tables
+ * (harness/OwnMethods.php), which its requests adopt (ApiCallWorker). Everything is removed by id on every exit path,
+ * every table is counted again after on a connection of its own (harness/BackgroundTables.php), and every inventory
+ * table must read as it did before.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
@@ -37,7 +39,8 @@
  *          note on the order's history, a row in Joomla's User Actions Log; a note that is not text refused (422 /note),
  *          an order that does not exist 404; an order with no customer address asked all the same, with the card's
  *          warning (no_address)
- *   [SP7]  ★ gap 26, Send payment link: with a published method whose gateway opens a new payment, mail off, refused
+ *   [SP7]  ★ gap 26, Send payment link: with a published method of the run's own whose gateway (a payment plugin the
+ *          site has enabled) opens a new payment, mail off, refused
  *          by the mail-off rule (409, the screen's sentence), nothing logged, and with no customer address refused
  *          (409); with none, the gateway's refusal (409)
  *   [SP8]  ★ gap 30, a waiting credit note's Pay in: a document that is not such a note of the order refused (409, the
@@ -73,7 +76,7 @@
  *   [SP18] ★ gap 48, the setup checklist: read as the card shows it; Check again 202 with its job; a step that is not
  *          done ignored and shown again; refused: a step not on the checklist, none named, a fix no step has (422), a
  *          required step ignored (409). The stored list of ignored steps is put back after; no fix is run
- *   [SP19] ★ gap 50, a payment method's Check connection on a Standard method (offline, writes nothing): its steps
+ *   [SP19] ★ gap 50, a payment method's Check connection on the run's Standard method (offline, writes nothing): its steps
  *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
  *   [SP20] ★ gap 51, the API routes page: its report (counts, sources, endpoints with their permissions), its
  *          filters, a filter that is a list refused (400)
@@ -100,7 +103,8 @@
  *          sentence naming 64
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and the run's columns are gone from the customers' table
+ *          held, counted on a second connection, and the run's columns are gone from the customers' table; no shop
+ *          row changed (its methods were this process's copies alone)
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
  *
@@ -130,6 +134,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
@@ -206,20 +212,8 @@ function check(string $what, $got, $want): void
 
 echo "The administrator's small buttons and reads over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection (BackgroundTables::census()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 // When the run began: a committed write of the run's (its order's lines, a product save) can owe the shop's checks a
@@ -229,6 +223,16 @@ $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
 $logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
+// The run's payment and shipping methods, its own, in this process's copies of the method tables (OwnMethods), every
+// shop method unpublished there; its requests adopt the copies. Made before the first request, outside a transaction.
+[$ownPayment, $ownCarrier] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => $run . ' payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => $run . ' carrier', 'params' => []],
+);
+// The payment method is offered with the run's carrier alone, so its read carries a shipping method by its id ([SP2]).
+ProcessSeam::delete('alfa_payment_shipments', ['payment_id' => $ownPayment]);
+ProcessSeam::link('alfa_payment_shipments', ['payment_id' => $ownPayment, 'shipment_id' => $ownCarrier]);
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 $defaultTag = MultilingualHelper::getDefaultLanguageTag();
 
@@ -378,7 +382,6 @@ $errors = static fn (array $answer): array => array_map(
     (array) ($answer['json']['errors'] ?? []),
 );
 $count = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
-$column = static fn (string $sql): array => array_map('intval', $oracle->setQuery($sql)->loadColumn() ?: []);
 
 /**
  * A key's sentence in each language the site has the component's words in: a request answers in the language its own
@@ -434,31 +437,19 @@ try {
         $ruleOff['status'], $after['showon'] ?? 'absent', $after['display_layout'] ?? 'absent', $badLayout['status'], ApiCall::errorTitle($badLayout) !== '',
     ], [200, '', 'suite', 422, true]);
 
-    // [SP2] The first payment method and the first shipping method, read as they stand.
-    $payment = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_payments`")->loadResult();
-    $shipment = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_shipments`")->loadResult();
-
-    if ($payment > 0) {
-        $method = $attributes($ask('GET', 'v1/alfa/paymentmethods/' . $payment));
-        $shipments = array_map('intval', (array) ($method['shipments'] ?? []));
-        sort($shipments);
-        check('[SP2] ★ a payment method\'s read: its shipping methods as its pivot holds them, its description', [
-            $shipments, \is_string($method['description'] ?? null),
-        ], [$column("SELECT shipment_id FROM `{$p}alfa_payment_shipments` WHERE payment_id = {$payment} ORDER BY shipment_id"), true]);
-    } else {
-        echo "  note [SP2] the shop has no payment method; the payment arm is not run\n";
-    }
-
-    if ($shipment > 0) {
-        check('[SP2] ★ a shipping method\'s read: its description', \is_string($attributes($ask('GET', 'v1/alfa/shipmentmethods/' . $shipment))['description'] ?? null), true);
-    }
+    // [SP2] The run's own payment method and shipping method, read as they stand: the payment method's pivot holds the
+    // run's carrier alone.
+    $method = $attributes($ask('GET', 'v1/alfa/paymentmethods/' . $ownPayment));
+    $shipments = array_map('intval', (array) ($method['shipments'] ?? []));
+    check('[SP2] ★ a payment method\'s read: its shipping methods as its pivot holds them, its description', [
+        $shipments, \is_string($method['description'] ?? null),
+    ], [[$ownCarrier], true]);
+    check('[SP2] ★ a shipping method\'s read: its description', \is_string($attributes($ask('GET', 'v1/alfa/shipmentmethods/' . $ownCarrier))['description'] ?? null), true);
 
     // [SP3] An order status of the run's own: unpublished, no role, nothing e-mailed, named in every language.
-    $status = (object) ['color' => '#ffffff', 'bg_color' => '#123456', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
-        'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
-        'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
-        'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
-        'modified_by' => 0, 'ordering' => 0];
+    // A real row, committed, which the requests write (PATCH) and the second connection reads: the kit's quiet columns
+    // (OwnStatuses::QUIET), unpublished.
+    $status = (object) (['bg_color' => '#123456', 'issues_doc_rules' => '[]', 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s')] + OwnStatuses::QUIET);
     $db->insertObject('#__alfa_orders_statuses', $status, 'id');
     $owned['statuses'][] = $statusId = (int) $status->id;
 
@@ -504,11 +495,7 @@ try {
     // [SP5] An order of the run's own, placed without touching stock: a guest's (the address test@easylogic.gr, its
     // own), one line of a product of the run's own, in an order status of the run's own that does nothing (unpublished,
     // no role, nothing e-mailed, no document, no stock operation, no staff told).
-    $quiet = (object) ['color' => '#ffffff', 'bg_color' => '#654321', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
-        'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
-        'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
-        'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
-        'modified_by' => 0, 'ordering' => 0];
+    $quiet = (object) (['bg_color' => '#654321', 'issues_doc_rules' => '[]', 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s')] + OwnStatuses::QUIET);
     $db->insertObject('#__alfa_orders_statuses', $quiet, 'id');
     $owned['statuses'][] = $quietId = (int) $quiet->id;
 
@@ -524,14 +511,13 @@ try {
         1,
     )->loadResult();
     $product = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
-    $methods = $db->setQuery("SELECT id, type FROM `{$p}alfa_payments` WHERE state = 1 ORDER BY id")->loadObjectList() ?: [];
 
-    if ($product <= 0 || $methods === []) {
-        echo "  note [SP5] the shop has no priced product or no published payment method; the order screen's arms and Send test [SP4] are not run\n";
+    if ($product <= 0) {
+        echo "  note [SP5] the shop has no priced product; the order screen's arms and Send test [SP4] are not run\n";
     } else {
         $made = OrderCreator::create(draft: [
-            'id_payment_method' => (int) $methods[0]->id,
-            'payment_method_type' => (string) $methods[0]->type,
+            'id_payment_method' => $ownPayment,
+            'payment_method_type' => 'standard',
             'id_user' => 0,
             'customer_is_guest' => 1,
             'customer_name' => $run . ' guest',
@@ -585,12 +571,15 @@ try {
             $errors($badNote), (string) ($badNote['json']['errors'][0]['title'] ?? ''), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
         ], [['422 /note'], 'note: send text, or leave it out. Nothing was saved.', 404, 1]);
 
-        // [SP7] gap 26, Send payment link: the order pointed at the first published method whose gateway opens a new
-        // payment, if the shop has one; the verdict is the confirmation page's.
+        // [SP7] gap 26, Send payment link: the order pointed at a published method of the run's own of each payment
+        // plugin the site has enabled, until one whose gateway opens a new payment, if the site has one; the verdict is
+        // the confirmation page's. The plugins are only read.
         $open = false;
+        $gateways = $db->setQuery("SELECT element FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'alfa-payments' AND enabled = 1 ORDER BY element")->loadColumn() ?: [];
 
-        foreach ($methods as $method) {
-            $db->setQuery("UPDATE `{$p}alfa_orders` SET id_payment_method = " . (int) $method->id . ', payment_method_type = ' . $db->quote((string) $method->type) . " WHERE id = {$orderId}")->execute();
+        foreach ($gateways as $gateway) {
+            $gatewayMethod = OwnMethods::payment(['type' => (string) $gateway, 'name' => $run . ' ' . $gateway, 'params' => []]);
+            $db->setQuery("UPDATE `{$p}alfa_orders` SET id_payment_method = {$gatewayMethod}, payment_method_type = " . $db->quote((string) $gateway) . " WHERE id = {$orderId}")->execute();
 
             if (PayAgain::verdict(orderId: $orderId) === PayAgain::OPEN) {
                 $open = true;
@@ -607,7 +596,7 @@ try {
                 $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'), $linkLogged(),
             ], [['409 '], true, 0]);
         } else {
-            echo "  note [SP7] no published payment method of the shop opens a new payment; the order may not be paid again\n";
+            echo "  note [SP7] no payment plugin the site has enabled opens a new payment; the order may not be paid again\n";
             check('[SP7] ★ gap 26: an order its customer may not pay again (its gateway): refused 409 with the screen\'s sentence, nothing sent or logged', [
                 $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_GATEWAY'), $linkLogged(),
             ], [['409 '], true, 0]);
@@ -890,26 +879,20 @@ try {
 
     check('[SP18] the stored list of ignored steps is the shop\'s again', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
 
-    // [SP19] gap 50, a payment method's Check connection, on a method of the Standard plugin: offline, it asks no
-    // provider and writes nothing. A shop without one is judged by the refusals.
-    $standard = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_payments` WHERE type = 'standard'")->loadResult();
-
-    if ($standard > 0) {
-        $checkup = $ask('POST', 'v1/alfa/paymentmethods/' . $standard . '/checkup');
-        $card = $attributes($checkup);
-        $cardSteps = (array) ($card['steps'] ?? []);
-        check('[SP19] ★ gap 50: Check connection answers the card: its steps, each titled and judged, or the notice shown instead', [
-            $checkup['status'], $card['id'] ?? null, $card['variant'] ?? null,
-            $cardSteps === [] ? (string) ($card['notice'] ?? '') !== '' : $card['notice'] === null,
-            array_values(array_filter($cardSteps, static fn (array $step): bool => (string) ($step['title'] ?? '') === ''
-                || !\in_array($step['status'] ?? '', [PaymentCheckupEvent::DONE, PaymentCheckupEvent::TODO, PaymentCheckupEvent::FAILED, PaymentCheckupEvent::MANUAL, PaymentCheckupEvent::UNAVAILABLE], true)
-                || str_contains((string) ($step['help'] ?? ''), '<'))),
-        ], [200, $standard, 'general', true, []]);
-        $badVariant = $ask('POST', 'v1/alfa/paymentmethods/' . $standard . '/checkup', ['variant' => 'production']);
-        check('[SP19] a variant that is not one refused (422 /variant)', $errors($badVariant), ['422 /variant']);
-    } else {
-        echo "  note [SP19] the shop has no Standard payment method; Check connection is judged by its refusals\n";
-    }
+    // [SP19] gap 50, a payment method's Check connection, on the run's own method of the Standard plugin: offline, it
+    // asks no provider and writes nothing.
+    $checkup = $ask('POST', 'v1/alfa/paymentmethods/' . $ownPayment . '/checkup');
+    $card = $attributes($checkup);
+    $cardSteps = (array) ($card['steps'] ?? []);
+    check('[SP19] ★ gap 50: Check connection answers the card: its steps, each titled and judged, or the notice shown instead', [
+        $checkup['status'], $card['id'] ?? null, $card['variant'] ?? null,
+        $cardSteps === [] ? (string) ($card['notice'] ?? '') !== '' : $card['notice'] === null,
+        array_values(array_filter($cardSteps, static fn (array $step): bool => (string) ($step['title'] ?? '') === ''
+            || !\in_array($step['status'] ?? '', [PaymentCheckupEvent::DONE, PaymentCheckupEvent::TODO, PaymentCheckupEvent::FAILED, PaymentCheckupEvent::MANUAL, PaymentCheckupEvent::UNAVAILABLE], true)
+            || str_contains((string) ($step['help'] ?? ''), '<'))),
+    ], [200, $ownPayment, 'general', true, []]);
+    $badVariant = $ask('POST', 'v1/alfa/paymentmethods/' . $ownPayment . '/checkup', ['variant' => 'production']);
+    check('[SP19] a variant that is not one refused (422 /variant)', $errors($badVariant), ['422 /variant']);
 
     $noMethod = $ask('POST', 'v1/alfa/paymentmethods/' . ((int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_payments`")->loadResult() + 1000000) . '/checkup');
     check('[SP19] a method that does not exist 404', $noMethod['status'], 404);
@@ -1200,22 +1183,10 @@ try {
 
 // [SP9]
 check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$countBefore, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [SP9] {$busy}\n";
-}
-
-check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'SP9');
+check('[SP9] no shop row changed: the run\'s methods were this process\'s copies alone', ProcessSeam::untouched(), []);
 check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);

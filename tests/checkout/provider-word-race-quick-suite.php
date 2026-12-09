@@ -28,7 +28,10 @@
  * the orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
  * order of its marker, with what hangs off it, before it counts anything. Never run two copies of this suite at once on
  * one site. The suite censuses itself, row by row (harness/ShopChanges.php): a row another person adds or removes while
- * it runs is printed as an ENV line naming the user and the time, a row of its own left behind is a failure.
+ * it runs is printed as an ENV line naming the user and the time, a row of its own left behind is a failure. Its orders
+ * are paid with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
+ * harness/OwnStatuses.php, in this process's copies of their tables, which the workers adopt), and the staff words act
+ * as the run's own Super User (harness/OwnShop.php).
  *
  * The quick harness: 286 rounds, the one run-gates runs and the mutants use. The full one (provider-word-race-suite.php,
  * 2,311 rounds, about 25 minutes) is the dedicated proof, run alone (it is not on the gate roster).
@@ -63,10 +66,12 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ShopChanges.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
@@ -260,32 +265,18 @@ $shopItemId = (int) $db->setQuery(
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
 $itemId = 0;
-$quietStatus = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-)->loadResult();
-$methodId = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_completed')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
-$superId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id", 0, 50)->loadColumn() ?: [] as $candidate) {
-    if (AlfaHelper::can(section: 'orders', action: 'edit', user: new User((int) $candidate))) {
-        $superId = (int) $candidate;
-
-        break;
-    }
-}
-
-// The staff words act as this user: a change that names it is the run's, never another person's.
-ShopChanges::actedAs($superId);
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+$quietStatus = OwnStatuses::make($db, 'provider-word-race-quick quiet');
+// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
+// before the first fixture; the shipping method engage() asks for is never used.
+[$methodId] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'provider-word-race-quick payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'provider-word-race-quick carrier', 'params' => []],
+);
+// The staff words act as the run's own Super User, never as a person of the shop: OwnShop tells the row census so, and
+// a change that names it is the run's, never another person's.
+$superId = OwnShop::superUser($db, 'provider-word-race-quick');
 
 $outcomeTable = $p . 'alfa_refund_report_outcomes';
 $torn = false;
@@ -1290,7 +1281,7 @@ $check('[X2] the suite left every table it touched as it found it (no row of the
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X2] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[X3] no shop row changed: the stub gateway\'s #__extensions row was this process\'s copy alone', ProcessSeam::untouched(), []);
+$check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 

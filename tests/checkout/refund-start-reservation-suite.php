@@ -25,7 +25,10 @@
  * cache under 'p262stub') reports refunds on its own payments of fixture orders. Two-process arms start
  * harness/RefundStartWorker.php (a second actor with its own connection). Every single-process arm that writes runs
  * inside a transaction that is rolled back; the concurrent arms use this run's own orders. Fixture orders carry the leak
- * census's mark (invfx-...@invalid) and are removed on every exit path; the suite censuses itself.
+ * census's mark (invfx-...@invalid) and are removed on every exit path. They are paid with Standard methods and stand in
+ * statuses of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their tables,
+ * which the workers adopt), the staff verbs act as the run's own Super User (harness/OwnShop.php), and [X2] counts
+ * every table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * Run from the docroot:
  *
@@ -56,6 +59,10 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
@@ -63,7 +70,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCal
 // through it (the row the commit would write), and staff archiving one is a clear.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
@@ -267,29 +273,17 @@ $shopItemId = (int) $db->setQuery(
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
 $itemId = 0;
-$quietStatus = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-)->loadResult();
-$methodId = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_completed')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
-$superId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id", 0, 50)->loadColumn() ?: [] as $candidate) {
-    if (AlfaHelper::can(section: 'orders', action: 'edit', user: new User((int) $candidate))) {
-        $superId = (int) $candidate;
-
-        break;
-    }
-}
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+$quietStatus = OwnStatuses::make($db, 'refund-start-reservation quiet');
+// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
+// before the first fixture; the shipping method engage() asks for is never used.
+[$methodId] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'refund-start-reservation payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'refund-start-reservation carrier', 'params' => []],
+);
+// The staff verbs act as the run's own Super User, never as a person of the shop.
+$superId = OwnShop::superUser($db, 'refund-start-reservation');
 
 $outcomeTable = $p . 'alfa_refund_report_outcomes';
 $torn = false;
@@ -372,16 +366,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
 
 register_shutdown_function($teardown);
 
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes', 'alfa_order_disputes'];
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $t) {
-        $counts[$t] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$t}`")->loadResult();
-    }
-
-    return $counts;
-};
+// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
@@ -2342,38 +2329,10 @@ $check('[RQ38] (main\'s precision) inside a staff user\'s request, holdRefund() 
 // [RQ39] (X, the owner's rule of 19 October) a payment is refunded from the settled state, whatever path settled it.
 echo "\n[RQ39] a linked refund settled through update(), the payment form or the REST settle verb flips its covered payment, once (X)\n";
 
-$xStatus = static function (string $tag) use ($db, $run): int {
-    $row = (object) [
-        'color' => '#ffffff', 'bg_color' => '#6c757d', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0,
-        'is_completed' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
-        'email_layout_admin' => 'emails.order.default', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0,
-        'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0,
-        'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0, 'ordering' => 0,
-    ];
-    $db->insertObject('#__alfa_orders_statuses', $row, 'id');
-
-    foreach (['alfa_orders_statuses_en_gb', 'alfa_orders_statuses_el_gr'] as $t) {
-        if ((string) $db->setQuery("SHOW TABLES LIKE '" . $db->getPrefix() . $t . "'")->loadResult() !== '') {
-            $name = (object) ['id_orderstatus' => (int) $row->id, 'name' => 'Refund start X ' . $tag . ' ' . $run, 'name_customer' => 'Refund start X ' . $tag];
-            $db->insertObject('#__' . $t, $name);
-        }
-    }
-
-    return (int) $row->id;
-};
-$xMethod = static function (int $refundedStatus) use ($db, $run): int {
-    $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => json_encode(['status_on_refunded' => (string) $refundedStatus]), 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
-    $db->insertObject('#__alfa_payments', $method, 'id');
-
-    foreach (['alfa_payments_en_gb', 'alfa_payments_el_gr'] as $t) {
-        if ((string) $db->setQuery("SHOW TABLES LIKE '" . $db->getPrefix() . $t . "'")->loadResult() !== '') {
-            $name = (object) ['id_payment' => (int) $method->id, 'name' => 'Refund start X ' . $run, 'description' => ''];
-            $db->insertObject('#__' . $t, $name);
-        }
-    }
-
-    return (int) $method->id;
-};
+// A status of the run's own, and a Standard method of its own that maps a refunded payment to it, unpublished: written
+// inside the arm's transaction, in this process's copies (OwnStatuses, OwnMethods), and gone with it.
+$xStatus = static fn (string $tag): int => OwnStatuses::make($db, 'refund-start X ' . $tag);
+$xMethod = static fn (int $refundedStatus): int => OwnMethods::payment(['type' => 'standard', 'name' => 'refund-start X', 'params' => ['status_on_refunded' => (string) $refundedStatus], 'state' => 0]);
 $R = $isolated(static function () use ($xStatus, $xMethod, $makeOrder, $money, $run, $status, $form, $restSettle, $db, $p): array {
     $refundedStatus = $xStatus('refunded');
     $method = $xMethod($refundedStatus);
@@ -4081,20 +4040,13 @@ P262StubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments']);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $teardown();
-$after = $census();
-$moved = [];
-
-foreach ($after as $t => $count) {
-    if ($count !== $before[$t]) {
-        $moved[$t] = $count - $before[$t];
-    }
-}
-
-$check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X2] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X2');
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[X5] no shop row changed: the stub gateway\'s #__extensions row was this process\'s copy alone', ProcessSeam::untouched(), []);
+$check('[X5] no shop row changed: the stub gateway\'s #__extensions row, the run\'s methods and its statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-start-reservation: {$pass} passed, {$fail} failed\n";
 

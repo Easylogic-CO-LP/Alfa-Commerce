@@ -27,8 +27,24 @@
     text-align: start;
 }
 
-:where(.alfa-app.search-enhance)[hidden] {
+:where(.alfa-app.search-enhance)[hidden],
+:where(.alfa-app.search-enhance) .search-options[hidden] {
     display: none;
+}
+
+/* The words a screen reader reads out (how many results, or that nothing matched): out of
+   sight, as Joomla's visually-hidden class draws it. Placed beside the input, outside the
+   shop's wrapper, so its root carries the shop's class itself. */
+:where(.alfa-app.search-enhance-status) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 :where(.alfa-app.search-enhance) .search-empty {

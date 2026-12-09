@@ -13,7 +13,10 @@
  *
  * ONE table-driven arm set: every staff entry point (listed from the code) x every rule, each cell with its expected
  * answer and the stored row unchanged; then one cell per plugin write kind proving it is written. Every arm runs inside
- * a transaction that is rolled back; the suite censuses itself.
+ * a transaction that is rolled back. The orders are paid with Standard methods and placed in a quiet status of the
+ * run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their tables), the staff
+ * doors act as the run's own Super User (harness/OwnShop.php), and [X2] counts every table of the site on a connection
+ * of its own (harness/BackgroundTables.php).
  *
  * Run from the docroot:
  *
@@ -44,9 +47,12 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
@@ -226,29 +232,20 @@ $shopItemId = (int) $db->setQuery(
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
 $itemId = 0;
-$quietStatus = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-)->loadResult();
-$methodId = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_completed')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
-$superId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id", 0, 50)->loadColumn() ?: [] as $candidate) {
-    if (AlfaHelper::can(section: 'orders', action: 'edit', user: new User((int) $candidate))) {
-        $superId = (int) $candidate;
-
-        break;
-    }
-}
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+$quietStatus = OwnStatuses::make($db, 'staff-guard-matrix quiet');
+// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
+// before the first fixture; the shipping method engage() asks for is never used.
+[$methodId] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'staff-guard-matrix payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'staff-guard-matrix carrier', 'params' => []],
+);
+// A second payment method of the run's own, which the checkout does not offer: the method a staff write tries to move a
+// gateway payment to.
+$otherId = OwnMethods::payment(['type' => 'standard', 'name' => 'staff-guard-matrix other', 'params' => [], 'state' => 0]);
+// The staff verbs act as the run's own Super User, never as a person of the shop.
+$superId = OwnShop::superUser($db, 'staff-guard-matrix');
 
 $outcomeTable = $p . 'alfa_refund_report_outcomes';
 $torn = false;
@@ -320,16 +317,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
 
 register_shutdown_function($teardown);
 
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_notifications', 'alfa_refund_report_outcomes'];
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $t) {
-        $counts[$t] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$t}`")->loadResult();
-    }
-
-    return $counts;
-};
+// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
@@ -544,19 +534,7 @@ $asStaffUser = static function (callable $write) use ($app, $superId) {
 };
 $snap = static fn (int $id): array => $db->setQuery("SELECT amount, transaction_status, transaction_id, id_payment_method, payment_method_type, plugin_data, note FROM `{$p}alfa_order_payments` WHERE id = {$id}")->loadAssoc() ?: [];
 $protected = static fn (array $row): array => array_intersect_key($row, array_flip(['amount', 'transaction_status', 'transaction_id', 'id_payment_method', 'payment_method_type']));
-$otherMethod = static function () use ($db, $run): int {
-    $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
-    $db->insertObject('#__alfa_payments', $method, 'id');
-
-    foreach (['alfa_payments_en_gb', 'alfa_payments_el_gr'] as $t) {
-        if ((string) $db->setQuery("SHOW TABLES LIKE '" . $db->getPrefix() . $t . "'")->loadResult() !== '') {
-            $name = (object) ['id_payment' => (int) $method->id, 'name' => 'Staff guard other ' . $run, 'description' => ''];
-            $db->insertObject('#__' . $t, $name);
-        }
-    }
-
-    return (int) $method->id;
-};
+$otherMethod = static fn (): int => $otherId;
 // A gateway payment (the stub's, completed, carrying its provider id) with a refund of 60.00 held by its provider under
 // a provider refund id (pending); or (rule 1, R6-2) one with no refund.
 $fixture = static function (string $tag, bool $refund = true, float $price = 100.0) use ($makeOrder, $payStub, $stub, $money, $run, $db, $p): array {
@@ -814,20 +792,13 @@ P262StubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments']);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $teardown();
-$after = $census();
-$moved = [];
-
-foreach ($after as $t => $count) {
-    if ($count !== $before[$t]) {
-        $moved[$t] = $count - $before[$t];
-    }
-}
-
-$check('[X2] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X2] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X2');
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X4] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nstaff-guard-matrix: {$pass} passed, {$fail} failed\n";
 

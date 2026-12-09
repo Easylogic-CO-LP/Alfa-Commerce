@@ -57,9 +57,12 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
@@ -170,37 +173,14 @@ $activityCount = static fn (int $orderId): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId,
 )->loadResult();
 
-// The shipped standard plugin keeps its own log table, which the gate's census
-// does not count — so this suite counts it, because its partial-refund arm
-// writes there.
+// The shipped standard plugin keeps its own log table, which its partial-refund arm writes: the teardown removes the
+// run's rows there, and the census counts it with every other table.
 $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
 
-// ── census over the tables run-gates.php counts, PLUS the ones it does not ──
-$tables = [
-    'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons',
-    'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments',
-    'alfa_order_shipment_items', 'alfa_order_cart_rule', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_inventory_operations',
-    'alfa_notifications', 'alfa_customer_credit_accounts', 'alfa_customer_credit_transactions',
-    'alfa_items_prices', 'alfa_items_price_index',
-    'alfa_cart_rules', 'alfa_cart_rules_usergroups',
-    'alfa_shipments', 'alfa_shipment_usergroups', 'alfa_shipment_places',
-    'alfa_shipment_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_users',
-    'users', 'user_usergroup_map', 'usergroups',
-];
-
-if ($standardLogTable !== '') {
-    $tables[] = 'alfa_payments_standard_logs';
-}
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
-    }
-
-    return $counts;
-};
+// ── census: every table of the site, on a connection of the census's own ────
+// (it never counts this process's copies of the method and status tables in place of the shop's)
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 
@@ -219,23 +199,17 @@ $shopItemId   = (int) $db->setQuery(
        AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
 )->loadResult();
 $itemId       = 0;
-$quietStatus  = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-)->loadResult();
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+$quietStatus  = OwnStatuses::make($db, 'refund-amount quiet');
 
-// A published 'standard' method whose params carry NO status_on_refunded: that
-// absence is what makes "no order-wide automation fired" an observation rather
-// than luck, and it is asserted, not assumed.
-$methodId = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
+// The run's own 'standard' method whose params carry NO status_on_refunded, and its own standard shipping method, in
+// this process's copies of the method tables (OwnMethods), before the first fixture: that absence is what makes "no
+// order-wide automation fired" an observation rather than luck, and it is asserted, not assumed.
+[$methodId, $standardShipmentMethod] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'refund-amount payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'refund-amount carrier', 'params' => []],
+);
 
 $otherCurrencyId = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_currencies` WHERE state = 1 AND id <> " . (int) $shopCurrency->getId()
@@ -245,18 +219,9 @@ $threeDecimalId  = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_currencies` WHERE state = 1 AND decimal_place = 3 ORDER BY id ASC",
 )->loadResult();
 
-// The Super User the REST arms act as — the project grants component
-// permissions to Super Users only, so the guard is real and the arms are not
-// vacuous 403s.
-$superId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id", 0, 50)->loadColumn() ?: [] as $candidate) {
-    if (AlfaHelper::can(section: 'orders', action: 'edit', user: new User((int) $candidate))) {
-        $superId = (int) $candidate;
-
-        break;
-    }
-}
+// The Super User the REST arms act as, the run's own (OwnShop): the project grants component permissions to Super
+// Users only, so the guard is real and the arms are not vacuous 403s.
+$superId = OwnShop::superUser($db, 'refund-amount');
 
 // ── teardown, registered before the first fixture row ───────────────────────
 // PHP runs neither the rest of the script nor a `finally` on exit() or a fatal,
@@ -1147,40 +1112,31 @@ $check('[V2] ★ a replayed one-time key answers with the refusal notice and mov
     ]);
 
 // ── [V3] a stale click on a shipment that was already shipped ───────────────
-$standardShipmentMethod = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_shipments` WHERE state = 1 AND type = 'standard' ORDER BY id ASC",
-    0,
-    1,
-)->loadResult();
+// The run's own standard shipping method (OwnMethods::engage() above).
+$V = $isolated(static function () use ($actionPage, $readRefusal, $keyBurned, $db, $p, $creditOrderId, $shopCurrency, $standardShipmentMethod): array {
+    $shipment = (object) [
+        'id_order'             => $creditOrderId,
+        'id_shipment_method'   => $standardShipmentMethod,
+        'shipment_method_name' => 'Refund amount suite',
+        'shipment_method_type' => 'standard',
+        'id_currency'          => (int) $shopCurrency->getId(),
+        'added'                => gmdate('Y-m-d H:i:s'),
+        'shipped'              => gmdate('Y-m-d H:i:s'),
+        'status'               => 'shipped',
+    ];
+    $db->insertObject('#__alfa_order_shipments', $shipment, 'id');
 
-if ($standardShipmentMethod <= 0) {
-    $skipped('[V3] the shipment refusal', 'this install has no published standard shipment method');
-} else {
-    $V = $isolated(static function () use ($actionPage, $readRefusal, $keyBurned, $db, $p, $creditOrderId, $shopCurrency, $standardShipmentMethod): array {
-        $shipment = (object) [
-            'id_order'             => $creditOrderId,
-            'id_shipment_method'   => $standardShipmentMethod,
-            'shipment_method_name' => 'Refund amount suite',
-            'shipment_method_type' => 'standard',
-            'id_currency'          => (int) $shopCurrency->getId(),
-            'added'                => gmdate('Y-m-d H:i:s'),
-            'shipped'              => gmdate('Y-m-d H:i:s'),
-            'status'               => 'shipped',
-        ];
-        $db->insertObject('#__alfa_order_shipments', $shipment, 'id');
+    // Another tab already marked it shipped; this one still shows "Mark shipped".
+    $key  = 'once-v3-' . bin2hex(random_bytes(6));
+    $page = $actionPage(['group' => 'alfa-shipments', 'shipment_id' => (int) $shipment->id, 'action' => 'mark_shipped', 'once' => $key]);
 
-        // Another tab already marked it shipped; this one still shows "Mark shipped".
-        $key  = 'once-v3-' . bin2hex(random_bytes(6));
-        $page = $actionPage(['group' => 'alfa-shipments', 'shipment_id' => (int) $shipment->id, 'action' => 'mark_shipped', 'once' => $key]);
-
-        return $readRefusal($page, 'COM_ALFA_ACTION_REFUSED_STALE', 'mark_shipped') + [
-            'status' => (string) $db->setQuery("SELECT status FROM `{$p}alfa_order_shipments` WHERE id = " . (int) $shipment->id)->loadResult(),
-            'burned' => $keyBurned($key),
-        ];
-    });
-    $check('[V3] ★ a stale shipment button answers with the same refusal notice, and the key it carried is not spent',
-        $V, $refusalNotice + ['status' => 'shipped', 'burned' => false]);
-}
+    return $readRefusal($page, 'COM_ALFA_ACTION_REFUSED_STALE', 'mark_shipped') + [
+        'status' => (string) $db->setQuery("SELECT status FROM `{$p}alfa_order_shipments` WHERE id = " . (int) $shipment->id)->loadResult(),
+        'burned' => $keyBurned($key),
+    ];
+});
+$check('[V3] ★ a stale shipment button answers with the same refusal notice, and the key it carried is not spent',
+    $V, $refusalNotice + ['status' => 'shipped', 'burned' => false]);
 
 // ── [V4] OK on the notice reaches the order screen ──────────────────────────
 // The notice's button is data-action-reload; action-page.js turns that click into
@@ -1797,22 +1753,10 @@ $claimsBefore = [$runClaims(null), $runClaims($superId)];
 // it here is what lets the census below assert a clean table.
 $teardown();
 
-$after = $census();
-$destroyed = [];
-$leftBehind = [];
-
-foreach ($after as $table => $count) {
-    $delta = $count - $before[$table];
-
-    if ($delta < 0) {
-        $destroyed[$table] = $delta;
-    } elseif ($delta > 0) {
-        $leftBehind[$table] = $delta;
-    }
-}
-
-$check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
-$check('[X1] the suite left nothing behind', $leftBehind, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X1');
+$check('[X1] no shop row changed: the run\'s methods and status were this process\'s copies alone', ProcessSeam::untouched(), []);
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
