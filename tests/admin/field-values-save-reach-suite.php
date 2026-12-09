@@ -337,19 +337,24 @@ $app->getDispatcher()->addListener('onAlfaCombinationsChanged', static function 
 });
 
 /** Every product's marks cleared and its words written, the run's index emptied, nothing heard: what follows is the next save's. */
-$fresh = static function () use ($db, $recorder, $heard, $combinationsHeard): void {
-    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('projection_dirty_at') . ' = NULL, ' . $db->quoteName('search_build') . ' = 1')->execute();
+/** A build of the search words no rebuild of the run writes: a product's words owed (0) or written again leave it. */
+$untouched = 2147483647;
+$fresh = static function () use ($db, $recorder, $heard, $combinationsHeard, $untouched): void {
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('projection_dirty_at') . ' = NULL, ' . $db->quoteName('search_build') . ' = ' . $untouched)->execute();
     $recorder->rebuilt = [];
     $heard->exchangeArray([]);
     $combinationsHeard->exchangeArray([]);
 };
 
-/** What the last save reached: the products marked owed or rebuilt at once, and the products whose words are owed. */
-$reached = static function () use ($db, $recorder): array {
+/**
+ * What the last save reached: the products marked owed or rebuilt at once, and the products whose words are owed or
+ * written again at once (a change that rebuilds its products now writes their words in the same run).
+ */
+$reached = static function () use ($db, $recorder, $untouched): array {
     $marked = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . $db->quoteName('projection_dirty_at') . ' IS NOT NULL')->loadColumn() ?: []);
     $products = array_values(array_unique(array_merge($marked, $recorder->rebuilt)));
     sort($products);
-    $words = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . $db->quoteName('search_build') . ' = 0 ORDER BY ' . $db->quoteName('id'))->loadColumn() ?: []);
+    $words = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . $db->quoteName('search_build') . ' <> ' . $untouched . ' ORDER BY ' . $db->quoteName('id'))->loadColumn() ?: []);
 
     return ['products' => $products, 'words' => $words];
 };
