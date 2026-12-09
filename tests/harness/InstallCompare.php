@@ -1,0 +1,1362 @@
+<?php
+
+/**
+ * A CLEAN INSTALL AND AN UPDATE OF ALFA COMMERCE END IN THE SAME STATE.
+ *
+ * Two sites of the same Joomla on one server, one installed clean and one updated from an earlier release, are each
+ * read in a process of their own through their own configuration.php ({@see self::snapshot()}), and the two readings
+ * are judged side by side ({@see self::judge()}):
+ *
+ *   files       the files the package lays (the component's folders, its media, the modules, plugins and libraries
+ *               its manifest bundles, read as the integrity check reads them, PackageHelper::hashShippedFiles(), with
+ *               every other file in those folders), each by its content hash: the same set and content is ok; a file
+ *               the installer lists as obsolete (script.php OBSOLETE_FILES) left as a copy a release installed is a
+ *               failure; one whose content the site changed is kept by design and named; any other file in an app
+ *               folder is the site's own, named and kept. A listed folder left empty and a removed plugin's folder are
+ *               failures.
+ *   extensions  each extension of the package: its #__extensions row (type, element, folder, client, protected,
+ *               locked; enabled and access are the site's switches, named when they differ) and its manifest_cache
+ *               version, and com_alfa's #__schemas version.
+ *   database    every table the package installs, normalised for the prefix and without AUTO_INCREMENT counters:
+ *               engine, collation, columns (type, nullability, default, extra, character set, collation), keys and
+ *               foreign keys. A table the release drops (REMOVED_TABLES) still there is a failure.
+ *   settings    the parameters of the component, its plugins and modules (the key sets must match; a value that
+ *               differs is the site's own, named without its value), the rows the installer seeds (a seeded row
+ *               missing is a failure, a value the shop changed is its own) and the guided tours by their uid.
+ *   behaviour   a named set of suites that need nothing of the shop's records and make their own, run on both sites:
+ *               their results must match.
+ *
+ * What is never compared, by design, is listed in {@see self::NOT_COMPARED} and printed with every run. A snapshot
+ * holds hashes, names and structure, never a value of a setting or a row, and nothing of the configuration: the
+ * suites' lines are cleaned of the database's name, user, password and host, and of the site's root, before they
+ * leave the site's process.
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Database\DatabaseInterface;
+
+/**
+ * The snapshot of one site and the judgement of two.
+ *
+ * @since 2.3.0
+ */
+final class InstallCompare
+{
+    /**
+     * What is not compared, by design, with the reason: printed with every run.
+     *
+     * @var string[]
+     */
+    public const NOT_COMPARED = [
+        'ids: extension, module, menu and row ids, and every AUTO_INCREMENT counter',
+        'dates and authors: created, modified and checked out, and who wrote a row',
+        'the shop\'s records: products, categories, manufacturers, fields, prices, discounts, taxes, payment and shipping methods, pages and sections, orders, carts, customers, users, documents, stock, logs, journals, tasks, notifications, and the search and price indexes built from them',
+        'the site\'s menu items, module instances and template',
+        'the values of the settings: of the Options, of the plugins and of the seeded rows the shop edited, and a plugin\'s switch and access (an update keeps the ones a site gave it); each is named as the site\'s own, never as a failure, and no value is printed',
+        'the tables a language adds (named _xx_xx after a language one site has and the other has not) and the steps of the guided tours, which follow the site\'s languages',
+        'the columns of the customers\' details (#__alfa_user_info) beside id and id_user: one for each checkout field of the shop',
+        'tables no part of the package installs (another extension\'s, such as an Alfa plugin outside the package or its payment or shipment log table): named, not compared',
+        'the previous price index (#__alfa_items_price_index_prev), kept on an updated site until its rebuild switches',
+        'the values the installer\'s own rows take while the shop runs (#__alfa_meta, #__alfa_maintenance, #__alfa_task_slots): their keys are compared',
+        'the order of a table\'s columns and their comments: named as notes, not counted',
+        'the test tree (administrator/components/com_alfa/tests), laid on both sites by hand',
+        'template overrides and the files a site put in the app\'s folders: named; with before=<snapshot taken before the update>, each must be as it was, or it is a failure',
+    ];
+
+    /**
+     * The tables the installer's own code seeds, beside the INSERTs of the install SQL (PlaceImport::applyPackage()).
+     *
+     * @var string[]
+     */
+    public const SEEDED_ELSEWHERE = ['#__alfa_places'];
+
+    /**
+     * Seeded tables whose rows are the installer's working state: a missing key is a failure, the values are not
+     * compared (they change while the shop runs).
+     *
+     * @var string[]
+     */
+    public const APP_ROWS = ['#__alfa_meta', '#__alfa_maintenance', '#__alfa_task_slots'];
+
+    /**
+     * Seeded tables whose rows the shop may delete as part of its work (a checkout field, a location): a missing
+     * seeded row there is the site's own, named.
+     *
+     * @var string[]
+     */
+    public const SHOP_DELETES = ['#__alfa_form_fields', '#__alfa_form_fields_en_gb', '#__alfa_inventory_locations'];
+
+    /**
+     * The key a seeded table's rows are matched by when its ids are not the same on every site, and the columns left
+     * out of its comparison (ids that point at such rows, a record kept in the site's languages).
+     *
+     * @var array<string, array{key: string[], skip: string[]}>
+     */
+    public const SEEDED_MATCH = [
+        '#__alfa_places' => ['key' => ['source_key'], 'skip' => ['id', 'parent_id', 'source_record']],
+    ];
+
+    /**
+     * The columns of a seeded row that are the site's own: dates and the users who wrote it.
+     *
+     * @var string[]
+     */
+    public const SITE_COLUMNS = ['created', 'created_by', 'modified', 'modified_by', 'checked_out', 'checked_out_time'];
+
+    /**
+     * The suites run on both sites, relative to administrator/components/com_alfa/tests: each needs nothing of the
+     * shop's records and makes what it uses, so an empty shop and a used one give the same result.
+     *
+     * @var string[]
+     */
+    public const SUITES = [
+        // The installed tables against the install SQL's, made under a scratch prefix and removed.
+        'setup/schema-parity-suite.php',
+        // The package's own extensions and namespaces, from its manifest and the extension rows.
+        'setup/package-own-extensions-suite.php',
+        // The Place column of a product's own section, made by the install SQL and by the update; its writes in SQLite.
+        'item/own-section-place-suite.php',
+        // Places of the run's own (ISO's user codes) and a list of its own, all in a transaction rolled back.
+        'catalog/places-import-suite.php',
+        // Records of the run's own in a transaction rolled back.
+        'admin/plugin-type-save-suite.php',
+        // Checkout fields of the run's own and a stand-in for the customers' details.
+        'checkout/checkout-field-save-suite.php',
+        'checkout/checkout-field-delete-suite.php',
+        // The background registry, only read; the counts are the suite's own.
+        'background/pending-run-suite.php',
+    ];
+
+    /** The longest a suite may run, in seconds, as the build runs allow it. */
+    public const SUITE_TIMEOUT = 900;
+
+    // One site
+
+    /**
+     * Read one site: its package, its installer's lists, its files and, through its configuration.php, its database,
+     * then run the suites. Joomla's libraries of this site must be loaded and the component's namespace registered.
+     *
+     * @param string $root The site's root, no trailing slash.
+     * @param string[] $suites The suites to run, relative to the tests folder.
+     * @param string $php The PHP binary that runs a suite.
+     * @param string $configClass The class the site's configuration.php declares.
+     *
+     * @return array<string, mixed> The snapshot; 'error' says what could not be read, with no message of the database.
+     */
+    public static function snapshot(string $root, array $suites, string $php, string $configClass = 'JConfig'): array
+    {
+        if (!class_exists($configClass, false)) {
+            require_once $root . '/configuration.php';
+        }
+
+        // The site's own configuration, read as its values.
+        $config = array_map(static fn ($value): string => \is_scalar($value) ? (string) $value : '', get_object_vars(new $configClass()));
+        $prefix = $config['dbprefix'] ?? '';
+        $host = $config['host'] ?? '';
+        $scrub = self::scrubber(
+            secrets: [$config['password'] ?? '', $config['user'] ?? '', $config['db'] ?? '', $host, explode(':', $host)[0]],
+            prefix:  $prefix,
+            root:    $root,
+        );
+        $package = self::package(root: $root);
+        $lists = self::installerLists(root: $root);
+        $install = self::installSql(root: $root, package: $package);
+        $out = [
+            'package' => $package,
+            'lists' => $lists,
+            'installTables' => $install['tables'],
+            'seededTables' => $install['seeded'],
+            'files' => self::files(root: $root, package: $package, lists: $lists),
+        ];
+
+        try {
+            $db = self::connect(config: $config);
+        } catch (\Throwable $e) {
+            return $out + [
+                'error' => 'the database could not be reached (' . self::errorName(e: $e) . ')',
+                'suites' => array_fill_keys($suites, ['state' => 'not run (no database)']),
+            ];
+        }
+
+        try {
+            $out['schema'] = self::tables(db: $db, prefix: $prefix, named: $install['tables']);
+            $out['extensions'] = self::extensions(db: $db, package: $package, removedPlugins: $lists['removedPlugins']);
+            $out['schemaVersion'] = self::schemaVersion(db: $db);
+            $out['seeded'] = self::seededRows(db: $db, schema: $out['schema'], seeded: $install['seeded']);
+            $out['tours'] = self::tours(db: $db);
+        } catch (\Throwable $e) {
+            $out['error'] = 'a read of the database failed (' . self::errorName(e: $e) . ')';
+        }
+
+        $out['suites'] = [];
+
+        foreach ($suites as $suite) {
+            $out['suites'][$suite] = self::runSuite(root: $root, suite: $suite, php: $php, scrub: $scrub);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The package's version and the extensions its manifest bundles.
+     *
+     * @param string $root The site's root.
+     *
+     * @return array{version: string, plugins: list<array{string, string}>, modules: list<array{string, int}>, libraries: list<array{string, string}>}
+     */
+    public static function package(string $root): array
+    {
+        $xml = @simplexml_load_file($root . '/administrator/components/com_alfa/alfa.xml');
+
+        if ($xml === false) {
+            throw new \RuntimeException('The component\'s manifest is not where Joomla installs it (administrator/components/com_alfa/alfa.xml).');
+        }
+
+        $package = ['version' => trim((string) $xml->version), 'plugins' => [], 'modules' => [], 'libraries' => []];
+
+        foreach ($xml->plugins->plugin ?? [] as $plugin) {
+            $package['plugins'][] = [(string) $plugin['group'], (string) $plugin['plugin']];
+        }
+
+        foreach ($xml->modules->module ?? [] as $module) {
+            $package['modules'][] = [(string) $module['module'], (string) $module['client'] === 'administrator' ? 1 : 0];
+        }
+
+        foreach ($xml->libraries->library ?? [] as $library) {
+            $package['libraries'][] = [(string) $library['folder'], (string) $library['libraryname']];
+        }
+
+        return $package;
+    }
+
+    /**
+     * The installer's lists of what a release removes, read from the site's own installer script: the obsolete files
+     * of every release (path => the hashes of the copies releases installed), the obsolete folders, the dropped
+     * tables and the uninstalled plugins (group => elements).
+     *
+     * @param string $root The site's root.
+     *
+     * @return array{obsoleteFiles: array<string, string[]>, obsoleteFolders: string[], removedTables: string[], removedPlugins: array<string, string[]>}
+     */
+    public static function installerLists(string $root): array
+    {
+        $class = 'com_alfaInstallerScript';
+
+        if (!class_exists($class, false)) {
+            require_once $root . '/administrator/components/com_alfa/script.php';
+        }
+
+        if (!class_exists($class, false)) {
+            throw new \RuntimeException('The installer script (administrator/components/com_alfa/script.php) does not declare ' . $class . '.');
+        }
+
+        $constants = (new \ReflectionClass($class))->getConstants();
+        $files = [];
+        $folders = [];
+
+        foreach ((array) ($constants['OBSOLETE_FILES'] ?? []) as $release) {
+            foreach ((array) $release as $path => $hashes) {
+                $files[(string) $path] = array_values(array_unique(array_merge($files[(string) $path] ?? [], array_map('strval', (array) $hashes))));
+            }
+        }
+
+        foreach ((array) ($constants['OBSOLETE_FOLDERS'] ?? []) as $release) {
+            foreach ((array) $release as $path) {
+                $folders[] = (string) $path;
+            }
+        }
+
+        ksort($files);
+
+        return [
+            'obsoleteFiles' => $files,
+            'obsoleteFolders' => array_values(array_unique($folders)),
+            'removedTables' => array_values(array_map('strval', (array) ($constants['REMOVED_TABLES'] ?? []))),
+            'removedPlugins' => array_map(static fn ($elements): array => array_values(array_map('strval', (array) $elements)), (array) ($constants['REMOVED_PLUGINS'] ?? [])),
+        ];
+    }
+
+    /**
+     * The tables the package's install SQL files make, and the tables they and the installer seed.
+     *
+     * @param string $root The site's root.
+     * @param array{plugins: list<array{string, string}>, modules: list<array{string, int}>} $package The package.
+     *
+     * @return array{tables: string[], seeded: string[]}
+     */
+    public static function installSql(string $root, array $package): array
+    {
+        $files = [$root . '/administrator/components/com_alfa/sql/install.mysql.utf8.sql'];
+        $owners = [];
+
+        foreach ($package['plugins'] as [$group, $element]) {
+            $owners[] = $root . '/plugins/' . $group . '/' . $element . '/' . $element . '.xml';
+        }
+
+        foreach ($package['modules'] as [$element, $client]) {
+            $owners[] = $root . ($client === 1 ? '/administrator' : '') . '/modules/' . $element . '/' . $element . '.xml';
+        }
+
+        foreach ($owners as $manifest) {
+            $xml = is_file($manifest) ? @simplexml_load_file($manifest) : false;
+
+            foreach ($xml !== false ? ($xml->install->sql->file ?? []) : [] as $file) {
+                $files[] = \dirname($manifest) . '/' . trim((string) $file);
+            }
+        }
+
+        $tables = [];
+        $seeded = self::SEEDED_ELSEWHERE;
+
+        foreach ($files as $file) {
+            $sql = is_file($file) ? (string) file_get_contents($file) : '';
+            preg_match_all('~CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(#__\w+)`?~i', $sql, $made);
+            preg_match_all('~INSERT\s+(?:IGNORE\s+)?INTO\s+`?(#__\w+)`?~i', $sql, $filled);
+            $tables = array_merge($tables, $made[1]);
+            $seeded = array_merge($seeded, $filled[1]);
+        }
+
+        $tables = array_values(array_unique($tables));
+        $seeded = array_values(array_unique($seeded));
+        sort($tables);
+        sort($seeded);
+
+        return ['tables' => $tables, 'seeded' => $seeded];
+    }
+
+    /**
+     * The files of the app on a site, the template overrides of its parts, and what is left of what a release removes.
+     *
+     * @param string $root The site's root.
+     * @param array{plugins: list<array{string, string}>, modules: list<array{string, int}>, libraries: list<array{string, string}>} $package The package.
+     * @param array{obsoleteFolders: string[], removedPlugins: array<string, string[]>} $lists The installer's lists.
+     *
+     * @return array{app: array<string, string>, overrides: array<string, string>, obsoleteFolders: array<string, bool>, removedPluginFolders: string[]}
+     */
+    public static function files(string $root, array $package, array $lists): array
+    {
+        $app = [];
+
+        foreach (PackageHelper::hashShippedFiles(installRoot: $root) as $rel => $entry) {
+            $app[(string) $rel] = $entry['h'];
+        }
+
+        $roots = ['components/com_alfa', 'administrator/components/com_alfa', 'api/components/com_alfa', 'media/com_alfa'];
+        $overrideFolders = ['com_alfa', 'layouts/com_alfa'];
+
+        foreach ($package['modules'] as [$element, $client]) {
+            $roots[] = ($client === 1 ? 'administrator/' : '') . 'modules/' . $element;
+            $roots[] = 'media/' . $element;
+            $overrideFolders[] = $element;
+        }
+
+        foreach ($package['plugins'] as [$group, $element]) {
+            $roots[] = 'plugins/' . $group . '/' . $element;
+            $roots[] = 'media/plg_' . $group . '_' . $element;
+            $overrideFolders[] = 'plg_' . $group . '_' . $element;
+        }
+
+        foreach ($package['libraries'] as [, $name]) {
+            $roots[] = 'libraries/' . $name;
+        }
+
+        foreach ($roots as $folder) {
+            foreach (self::walk(root: $root, folder: $folder) as $rel) {
+                if (!isset($app[$rel]) && !str_starts_with($rel, 'administrator/components/com_alfa/tests/')) {
+                    $app[$rel] = (string) PackageHelper::contentHash(path: $root . '/' . $rel);
+                }
+            }
+        }
+
+        ksort($app);
+        $overrides = [];
+
+        foreach (['templates', 'administrator/templates'] as $templates) {
+            foreach (glob($root . '/' . $templates . '/*/html', GLOB_ONLYDIR) ?: [] as $html) {
+                foreach ($overrideFolders as $folder) {
+                    $base = substr($html, \strlen($root) + 1) . '/' . $folder;
+
+                    foreach (self::walk(root: $root, folder: $base) as $rel) {
+                        $overrides[$rel] = (string) PackageHelper::contentHash(path: $root . '/' . $rel);
+                    }
+                }
+            }
+        }
+
+        ksort($overrides);
+        $folders = [];
+
+        foreach ($lists['obsoleteFolders'] as $folder) {
+            if (is_dir($root . '/' . $folder) && !is_link($root . '/' . $folder)) {
+                $folders[$folder] = array_diff((array) scandir($root . '/' . $folder), ['.', '..']) === [];
+            }
+        }
+
+        $removed = [];
+
+        foreach ($lists['removedPlugins'] as $group => $elements) {
+            foreach ($elements as $element) {
+                if (is_dir($root . '/plugins/' . $group . '/' . $element)) {
+                    $removed[] = 'plugins/' . $group . '/' . $element;
+                }
+            }
+        }
+
+        return ['app' => $app, 'overrides' => $overrides, 'obsoleteFolders' => $folders, 'removedPluginFolders' => $removed];
+    }
+
+    /**
+     * Every file under a folder of a site, as paths relative to the site's root; a linked folder is not entered.
+     *
+     * @param string $root The site's root.
+     * @param string $folder The folder, relative to the root.
+     *
+     * @return string[]
+     */
+    private static function walk(string $root, string $folder): array
+    {
+        $files = [];
+
+        if (!is_dir($root . '/' . $folder)) {
+            return $files;
+        }
+
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root . '/' . $folder, \FilesystemIterator::SKIP_DOTS),
+        );
+
+        foreach ($iterator as $file) {
+            if ($file instanceof \SplFileInfo && $file->isFile()) {
+                $files[] = substr($file->getPathname(), \strlen($root) + 1);
+            }
+        }
+
+        sort($files);
+
+        return $files;
+    }
+
+    /**
+     * A connection to the site's database, made as Joomla makes it from the configuration.
+     *
+     * @param array<string, string> $config The site's configuration values.
+     */
+    private static function connect(array $config): DatabaseInterface
+    {
+        $type = strtolower($config['dbtype'] ?? 'mysqli');
+        $type = $type === 'pdomysql' ? 'mysql' : $type;
+        $options = [
+            'host' => $config['host'] ?? '',
+            'user' => $config['user'] ?? '',
+            'password' => $config['password'] ?? '',
+            'database' => $config['db'] ?? '',
+            'prefix' => $config['dbprefix'] ?? '',
+        ];
+
+        if ((int) ($config['dbencryption'] ?? 0) !== 0) {
+            $options['ssl'] = ['enable' => true, 'verify_server_cert' => (bool) ($config['dbsslverifyservercert'] ?? false)];
+
+            foreach (['cipher', 'ca', 'key', 'cert'] as $name) {
+                $value = trim($config['dbssl' . $name] ?? '');
+
+                if ($value !== '') {
+                    $options['ssl'][$name] = $value;
+                }
+            }
+        }
+
+        if ($type === 'mysqli') {
+            $options['utf8mb4'] = true;
+        } elseif ($type === 'mysql') {
+            $options['charset'] = 'utf8mb4';
+        }
+
+        $db = (new DatabaseFactory())->getDriver($type, $options);
+        $db->connect();
+
+        return $db;
+    }
+
+    /**
+     * An error by its class and code alone: a database's message can name the schema, the user or the host.
+     *
+     * @param \Throwable $e The error.
+     */
+    private static function errorName(\Throwable $e): string
+    {
+        return (new \ReflectionClass($e))->getShortName() . ' ' . $e->getCode();
+    }
+
+    /**
+     * A table name with the site's prefix as #__.
+     *
+     * @param string $name The table's name in the database.
+     * @param string $prefix The site's table prefix.
+     */
+    private static function unprefixed(string $name, string $prefix): string
+    {
+        return $prefix !== '' && str_starts_with($name, $prefix) ? '#__' . substr($name, \strlen($prefix)) : $name;
+    }
+
+    /**
+     * The structure of the site's Alfa tables (every table named <prefix>alfa_, and every table the package's install
+     * SQL names), keyed by name with #__ for the prefix. No AUTO_INCREMENT counter is read.
+     *
+     * @param DatabaseInterface $db The site's database.
+     * @param string $prefix The site's table prefix.
+     * @param string[] $named The tables the install SQL makes, with #__.
+     *
+     * @return array<string, array{engine: string, collation: string, columns: array<string, array<string, mixed>>, keys: array<string, array<string, mixed>>, foreign: array<string, string>}>
+     */
+    public static function tables(DatabaseInterface $db, string $prefix, array $named): array
+    {
+        $like = str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix . 'alfa_') . '%';
+        $names = array_map(static fn (string $table): string => $db->quote($prefix . substr($table, 3)), $named);
+        $where = 'TABLE_SCHEMA = DATABASE() AND (TABLE_NAME LIKE ' . $db->quote($like) . ($names !== [] ? ' OR TABLE_NAME IN (' . implode(', ', $names) . ')' : '') . ')';
+        $tables = [];
+
+        $rows = $db->setQuery('SELECT TABLE_NAME AS t_name, ENGINE AS t_engine, TABLE_COLLATION AS t_collation FROM information_schema.TABLES WHERE TABLE_TYPE = ' . $db->quote('BASE TABLE') . ' AND ' . $where)->loadAssocList();
+
+        foreach ($rows as $row) {
+            $tables[self::unprefixed((string) $row['t_name'], $prefix)] = ['engine' => (string) $row['t_engine'], 'collation' => (string) $row['t_collation'], 'columns' => [], 'keys' => [], 'foreign' => []];
+        }
+
+        $rows = $db->setQuery(
+            'SELECT TABLE_NAME AS t_name, COLUMN_NAME AS c_name, ORDINAL_POSITION AS c_position, COLUMN_TYPE AS c_type, IS_NULLABLE AS c_null, COLUMN_DEFAULT AS c_default,'
+            . ' EXTRA AS c_extra, CHARACTER_SET_NAME AS c_charset, COLLATION_NAME AS c_collation, COLUMN_COMMENT AS c_comment FROM information_schema.COLUMNS WHERE ' . $where
+            . ' ORDER BY TABLE_NAME, ORDINAL_POSITION',
+        )->loadAssocList();
+
+        foreach ($rows as $row) {
+            $table = self::unprefixed((string) $row['t_name'], $prefix);
+
+            if (isset($tables[$table])) {
+                $tables[$table]['columns'][(string) $row['c_name']] = [
+                    'position' => (int) $row['c_position'],
+                    'type' => (string) $row['c_type'],
+                    'nullable' => (string) $row['c_null'],
+                    'default' => $row['c_default'] === null ? null : (string) $row['c_default'],
+                    'extra' => (string) $row['c_extra'],
+                    'charset' => $row['c_charset'] === null ? null : (string) $row['c_charset'],
+                    'collation' => $row['c_collation'] === null ? null : (string) $row['c_collation'],
+                    'comment' => (string) $row['c_comment'],
+                ];
+            }
+        }
+
+        $rows = $db->setQuery(
+            'SELECT TABLE_NAME AS t_name, INDEX_NAME AS k_name, NON_UNIQUE AS k_non_unique, COLUMN_NAME AS k_column, SUB_PART AS k_part, INDEX_TYPE AS k_type'
+            . ' FROM information_schema.STATISTICS WHERE ' . $where . ' ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX',
+        )->loadAssocList();
+
+        foreach ($rows as $row) {
+            $table = self::unprefixed((string) $row['t_name'], $prefix);
+
+            if (!isset($tables[$table])) {
+                continue;
+            }
+
+            $key = (string) $row['k_name'];
+            $tables[$table]['keys'][$key] ??= ['unique' => (int) $row['k_non_unique'] === 0, 'type' => (string) $row['k_type'], 'columns' => []];
+            $tables[$table]['keys'][$key]['columns'][] = (string) $row['k_column'] . ($row['k_part'] === null ? '' : '(' . (int) $row['k_part'] . ')');
+        }
+
+        $rows = $db->setQuery(
+            'SELECT TABLE_NAME AS t_name, CONSTRAINT_NAME AS f_name, COLUMN_NAME AS f_column, REFERENCED_TABLE_NAME AS f_table, REFERENCED_COLUMN_NAME AS f_target'
+            . ' FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_NAME IS NOT NULL AND ' . $where . ' ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION',
+        )->loadAssocList();
+
+        foreach ($rows as $row) {
+            $table = self::unprefixed((string) $row['t_name'], $prefix);
+
+            if (isset($tables[$table])) {
+                $name = self::unprefixed((string) $row['f_name'], $prefix);
+                $tables[$table]['foreign'][$name] = trim(($tables[$table]['foreign'][$name] ?? '') . ' ' . $row['f_column'] . ' > ' . self::unprefixed((string) $row['f_table'], $prefix) . '.' . $row['f_target']);
+            }
+        }
+
+        ksort($tables);
+
+        return $tables;
+    }
+
+    /**
+     * The package's extension rows, keyed type|element|folder|client, and the rows of the plugins the release removes.
+     *
+     * @param DatabaseInterface $db The site's database.
+     * @param array{plugins: list<array{string, string}>, modules: list<array{string, int}>, libraries: list<array{string, string}>} $package The package.
+     * @param array<string, string[]> $removedPlugins The plugins the release uninstalls, group => elements.
+     *
+     * @return array{rows: array<string, array<string, mixed>>, removed: string[]}
+     */
+    public static function extensions(DatabaseInterface $db, array $package, array $removedPlugins): array
+    {
+        $wanted = ['component|com_alfa||0' => true];
+
+        foreach ($package['plugins'] as [$group, $element]) {
+            $wanted['plugin|' . $element . '|' . $group . '|0'] = true;
+        }
+
+        foreach ($package['modules'] as [$element, $client]) {
+            $wanted['module|' . $element . '||' . $client] = true;
+        }
+
+        foreach ($package['libraries'] as [, $name]) {
+            $wanted['library|' . $name . '||0'] = true;
+        }
+
+        $removed = [];
+
+        foreach ($removedPlugins as $group => $elements) {
+            foreach ($elements as $element) {
+                $removed['plugin|' . $element . '|' . $group . '|0'] = true;
+            }
+        }
+
+        $rows = $db->setQuery(
+            'SELECT ' . implode(', ', $db->quoteName(['type', 'element', 'folder', 'client_id', 'enabled', 'protected', 'locked', 'access', 'manifest_cache', 'params']))
+            . ' FROM ' . $db->quoteName('#__extensions') . ' WHERE ' . $db->quoteName('type') . ' IN (' . implode(', ', array_map([$db, 'quote'], ['component', 'plugin', 'module', 'library'])) . ')',
+        )->loadAssocList();
+        $out = ['rows' => [], 'removed' => []];
+
+        foreach ($rows as $row) {
+            $key = $row['type'] . '|' . $row['element'] . '|' . ($row['type'] === 'plugin' ? $row['folder'] : '') . '|' . (int) $row['client_id'];
+
+            if (isset($removed[$key])) {
+                $out['removed'][] = $key;
+            }
+
+            if (!isset($wanted[$key])) {
+                continue;
+            }
+
+            $manifest = json_decode((string) $row['manifest_cache'], true);
+            $out['rows'][$key] = [
+                'type' => (string) $row['type'],
+                'element' => (string) $row['element'],
+                'folder' => (string) $row['folder'],
+                'client_id' => (int) $row['client_id'],
+                'protected' => (int) $row['protected'],
+                'locked' => (int) $row['locked'],
+                'enabled' => (int) $row['enabled'],
+                'access' => (int) $row['access'],
+                'version' => \is_array($manifest) ? (string) ($manifest['version'] ?? '') : '',
+                'params' => self::hashedKeys(json: (string) $row['params']),
+            ];
+        }
+
+        ksort($out['rows']);
+        sort($out['removed']);
+
+        return $out;
+    }
+
+    /**
+     * The top-level keys of a stored JSON object, each with the hash of its value, so values are compared and never
+     * kept.
+     *
+     * @param string $json The stored parameters.
+     *
+     * @return array<string, string>
+     */
+    public static function hashedKeys(string $json): array
+    {
+        $values = json_decode($json === '' ? '{}' : $json, true);
+        $out = [];
+
+        foreach (\is_array($values) ? $values : [] as $key => $value) {
+            $out[(string) $key] = md5((string) json_encode($value));
+        }
+
+        ksort($out);
+
+        return $out;
+    }
+
+    /**
+     * Com_alfa's schema version as Joomla records it.
+     *
+     * @param DatabaseInterface $db The site's database.
+     */
+    private static function schemaVersion(DatabaseInterface $db): string
+    {
+        return (string) $db->setQuery(
+            'SELECT s.version_id FROM #__schemas AS s INNER JOIN #__extensions AS e ON e.extension_id = s.extension_id'
+            . ' WHERE e.type = ' . $db->quote('component') . ' AND e.element = ' . $db->quote('com_alfa'),
+        )->loadResult();
+    }
+
+    /**
+     * The rows of the seeded tables: each by its key, its columns but the key, the site's own columns and the ones
+     * left out of the table's comparison, each as the hash of its value.
+     *
+     * @param DatabaseInterface $db The site's database.
+     * @param array<string, array{columns: array<string, mixed>, keys: array<string, array<string, mixed>>}> $schema The site's tables.
+     * @param string[] $seeded The seeded tables, with #__.
+     *
+     * @return array<string, array<string, array<string, string>>>
+     */
+    private static function seededRows(DatabaseInterface $db, array $schema, array $seeded): array
+    {
+        $out = [];
+
+        foreach ($seeded as $table) {
+            if (!isset($schema[$table])) {
+                continue;
+            }
+
+            $key = self::SEEDED_MATCH[$table]['key'] ?? array_map(static fn (string $column): string => preg_replace('~\(\d+\)$~', '', $column) ?? $column, $schema[$table]['keys']['PRIMARY']['columns'] ?? []);
+
+            if ($key === []) {
+                continue;
+            }
+
+            $skip = array_merge($key, self::SITE_COLUMNS, self::SEEDED_MATCH[$table]['skip'] ?? []);
+            $rows = [];
+
+            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName($table))->loadAssocList() as $row) {
+                $values = array_map(static fn (string $column): string => (string) ($row[$column] ?? ''), $key);
+
+                if (\in_array('', $values, true)) {
+                    continue;
+                }
+
+                $hashed = [];
+
+                foreach ($row as $column => $value) {
+                    if (!\in_array((string) $column, $skip, true)) {
+                        $hashed[(string) $column] = $value === null ? 'NULL' : md5((string) $value);
+                    }
+                }
+
+                ksort($hashed);
+                $rows[implode('|', $values)] = $hashed;
+            }
+
+            ksort($rows);
+            $out[$table] = $rows;
+        }
+
+        return $out;
+    }
+
+    /**
+     * The uids of the component's guided tours.
+     *
+     * @param DatabaseInterface $db The site's database.
+     *
+     * @return string[]
+     */
+    private static function tours(DatabaseInterface $db): array
+    {
+        $uids = array_map('strval', $db->setQuery(
+            'SELECT uid FROM #__guidedtours WHERE uid LIKE ' . $db->quote('com\_alfa.%'),
+        )->loadColumn() ?: []);
+        sort($uids);
+
+        return $uids;
+    }
+
+    /**
+     * Run one suite from the site's root and keep what decides it: its exit code, its last line and the labels of its
+     * failures, cleaned of the site's secrets.
+     *
+     * @param string $root The site's root.
+     * @param string $suite The suite, relative to the tests folder.
+     * @param string $php The PHP binary.
+     * @param \Closure $scrub The site's cleaner ({@see self::scrubber()}).
+     *
+     * @return array{state: string, code?: int, last?: string, fails?: string[]}
+     */
+    public static function runSuite(string $root, string $suite, string $php, \Closure $scrub): array
+    {
+        $file = $root . '/administrator/components/com_alfa/tests/' . $suite;
+
+        if (!is_file($file)) {
+            return ['state' => 'absent'];
+        }
+
+        $log = (string) tempnam(sys_get_temp_dir(), 'alfa-compare-');
+        $process = proc_open([$php, $file], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $root);
+
+        if (!\is_resource($process)) {
+            @unlink($log);
+
+            return ['state' => 'not started'];
+        }
+
+        $started = time();
+        $code = -1;
+        $state = 'run';
+
+        while (true) {
+            $status = proc_get_status($process);
+
+            if (!$status['running']) {
+                $code = (int) $status['exitcode'];
+
+                break;
+            }
+
+            if (time() - $started > self::SUITE_TIMEOUT) {
+                proc_terminate($process, 9);
+                $state = 'timed out';
+
+                break;
+            }
+
+            usleep(200000);
+        }
+
+        proc_close($process);
+        $lines = preg_split('~\R~', (string) file_get_contents($log)) ?: [];
+        @unlink($log);
+        $fails = [];
+        $last = '';
+
+        foreach ($lines as $line) {
+            if (preg_match('~^\s*FAIL\s+(.+)$~', $line, $match) === 1) {
+                $fails[] = mb_substr($scrub(trim($match[1])), 0, 200);
+            }
+
+            if (trim($line) !== '' && !str_starts_with(trim($line), 'fixture ids:')) {
+                $last = $line;
+            }
+        }
+
+        return ['state' => $state, 'code' => $code, 'last' => mb_substr($scrub(trim($last)), 0, 200), 'fails' => $fails];
+    }
+
+    /**
+     * A cleaner of a site's text: its database's secrets and name become [hidden], its root <site> and its table
+     * prefix before a table's name #__.
+     *
+     * @param string[] $secrets The words never to print.
+     * @param string $prefix The table prefix.
+     * @param string $root The site's root.
+     */
+    public static function scrubber(array $secrets, string $prefix, string $root): \Closure
+    {
+        $pairs = [];
+
+        foreach ($secrets as $secret) {
+            if (\strlen($secret) >= 3) {
+                $pairs[$secret] = '[hidden]';
+            }
+        }
+
+        $pairs[$root] = '<site>';
+
+        return static function (string $text) use ($pairs, $prefix): string {
+            $text = strtr($text, $pairs);
+
+            return $prefix === '' ? $text : (preg_replace('~(?<![A-Za-z0-9_])' . preg_quote($prefix, '~') . '(?=[a-z])~', '#__', $text) ?? $text);
+        };
+    }
+
+    // Two sites
+
+    /**
+     * Judge the updated site against the clean one.
+     *
+     * @param array<string, mixed> $clean The clean site's snapshot.
+     * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param array<string, mixed>|null $before The updated site's snapshot taken before the update, if any.
+     *
+     * @return list<array{area: string, kind: string, label: string, items: string[]}> Each finding: ok, fail, user (the
+     *         site's own, named and kept) or note.
+     */
+    public static function judge(array $clean, array $updated, ?array $before = null): array
+    {
+        $found = [];
+        $add = static function (string $area, string $kind, string $label, array $items = []) use (&$found): void {
+            $found[] = ['area' => $area, 'kind' => $kind, 'label' => $label, 'items' => array_values(array_map('strval', $items))];
+        };
+
+        foreach (['clean' => $clean, 'updated' => $updated] as $site => $snapshot) {
+            if (isset($snapshot['error'])) {
+                $add('site', 'fail', 'the ' . $site . ' site could not be read in full: ' . $snapshot['error']);
+            }
+        }
+
+        if (($clean['package']['version'] ?? '') !== ($updated['package']['version'] ?? '')) {
+            $add('site', 'fail', 'the two sites hold different releases', ['clean ' . ($clean['package']['version'] ?? '?'), 'updated ' . ($updated['package']['version'] ?? '?')]);
+        }
+
+        self::judgeFiles(clean: $clean, updated: $updated, before: $before, add: $add);
+
+        if (isset($clean['schema'], $updated['schema'])) {
+            self::judgeExtensions(clean: $clean, updated: $updated, add: $add);
+            self::judgeTables(clean: $clean, updated: $updated, add: $add);
+            self::judgeSettings(clean: $clean, updated: $updated, add: $add);
+        } else {
+            foreach (['extensions', 'database', 'settings'] as $area) {
+                $add($area, 'fail', 'not compared: the database of ' . (isset($clean['schema']) ? 'the updated site' : (isset($updated['schema']) ? 'the clean site' : 'both sites')) . ' was not read');
+            }
+        }
+
+        self::judgeBehaviour(clean: $clean, updated: $updated, add: $add);
+
+        return $found;
+    }
+
+    /**
+     * The files: the same set and content, what a release removes gone, the site's own named and kept.
+     *
+     * @param array<string, mixed> $clean The clean site's snapshot.
+     * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param array<string, mixed>|null $before The updated site's snapshot before the update.
+     * @param \Closure $add The finding's writer.
+     */
+    private static function judgeFiles(array $clean, array $updated, ?array $before, \Closure $add): void
+    {
+        $c = (array) ($clean['files']['app'] ?? []);
+        $u = (array) ($updated['files']['app'] ?? []);
+        $obsolete = (array) ($updated['lists']['obsoleteFiles'] ?? []);
+        $same = array_intersect_assoc($c, $u);
+        $changed = array_keys(array_diff_assoc(array_intersect_key($u, $c), $c));
+        $missing = array_keys(array_diff_key($c, $u));
+        $leftover = [];
+        $keptChanged = [];
+        $own = [];
+
+        foreach (array_diff_key($u, $c) as $path => $hash) {
+            if (isset($obsolete[$path])) {
+                if (\in_array($hash, (array) $obsolete[$path], true)) {
+                    $leftover[] = $path;
+                } else {
+                    $keptChanged[] = $path;
+                }
+            } else {
+                $own[] = $path;
+            }
+        }
+
+        $add('files', $c === [] ? 'fail' : 'ok', \count($same) . ' app files the same on both sites, by content', []);
+        $changed === [] || $add('files', 'fail', 'app files whose content differs on the updated site', $changed);
+        $missing === [] || $add('files', 'fail', 'app files the clean install lays and the updated site lacks', $missing);
+        $leftover === [] ? $add('files', 'ok', 'no obsolete file is left as a copy a release installed (' . \count($obsolete) . ' listed)')
+            : $add('files', 'fail', 'obsolete files left as a copy a release installed: the update should have removed them', $leftover);
+        $onClean = array_keys(array_intersect_key($c, $obsolete));
+        $onClean === [] || $add('files', 'fail', 'obsolete files on the clean site: a clean install lays a file the installer lists as obsolete', $onClean);
+        $keptChanged === [] || $add('files', 'user', 'obsolete files whose content the site changed: kept by design', $keptChanged);
+        $own === [] || $add('files', 'user', 'files in the app\'s folders that no release installs: the site\'s own, kept', $own);
+
+        $onClean = array_keys((array) ($clean['files']['obsoleteFolders'] ?? []));
+        $onClean === [] || $add('files', 'fail', 'obsolete folders on the clean site: a clean install lays a folder the installer lists as obsolete', $onClean);
+        $empty = array_keys(array_filter((array) ($updated['files']['obsoleteFolders'] ?? [])));
+        $held = array_keys(array_diff_key((array) ($updated['files']['obsoleteFolders'] ?? []), array_flip($empty)));
+        $empty === [] || $add('files', 'fail', 'obsolete folders left empty on the updated site', $empty);
+        $held === [] || $add('files', 'user', 'obsolete folders on the updated site that still hold files of the site\'s own', $held);
+
+        foreach (['clean' => $clean, 'updated' => $updated] as $site => $snapshot) {
+            $plugins = (array) ($snapshot['files']['removedPluginFolders'] ?? []);
+            $plugins === [] || $add('files', 'fail', 'folders of plugins the release uninstalls, on the ' . $site . ' site', $plugins);
+        }
+
+        $overrides = \count((array) ($updated['files']['overrides'] ?? []));
+        $add('files', 'note', $overrides . ' template override files of the app\'s parts on the updated site, ' . \count((array) ($clean['files']['overrides'] ?? [])) . ' on the clean one');
+
+        if ($before === null) {
+            return;
+        }
+
+        // The site's own before the update: its overrides, and every file of the app's folders that this release does
+        // not lay and the installer does not remove (a copy a release installed of a listed file).
+        $kept = (array) ($before['files']['overrides'] ?? []);
+
+        foreach (array_diff_key((array) ($before['files']['app'] ?? []), $c) as $path => $hash) {
+            if (!isset($obsolete[$path]) || !\in_array($hash, (array) $obsolete[$path], true)) {
+                $kept[$path] = $hash;
+            }
+        }
+
+        $now = (array) ($updated['files']['overrides'] ?? []) + $u;
+        $touched = array_keys(array_diff_assoc($kept, array_intersect_key($now, $kept)) + array_diff_key($kept, $now));
+        sort($touched);
+        $touched === [] ? $add('files', 'ok', \count($kept) . ' files of the site\'s own (overrides and files in the app\'s folders) as they were before the update')
+            : $add('files', 'fail', 'files of the site\'s own the update changed or removed', $touched);
+    }
+
+    /**
+     * The extensions: each row and version, com_alfa's schema, no removed plugin left.
+     *
+     * @param array<string, mixed> $clean The clean site's snapshot.
+     * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param \Closure $add The finding's writer.
+     */
+    private static function judgeExtensions(array $clean, array $updated, \Closure $add): void
+    {
+        $c = (array) ($clean['extensions']['rows'] ?? []);
+        $u = (array) ($updated['extensions']['rows'] ?? []);
+        $differ = [];
+        $switches = [];
+
+        foreach (array_keys($c + $u) as $key) {
+            if (!isset($c[$key], $u[$key])) {
+                $differ[] = $key . ': only on the ' . (isset($c[$key]) ? 'clean' : 'updated') . ' site';
+
+                continue;
+            }
+
+            foreach (['type', 'element', 'folder', 'client_id', 'protected', 'locked', 'version'] as $field) {
+                if ($c[$key][$field] !== $u[$key][$field]) {
+                    $differ[] = $key . ': ' . $field . ' ' . json_encode($c[$key][$field]) . ' clean, ' . json_encode($u[$key][$field]) . ' updated';
+                }
+            }
+
+            foreach (['enabled', 'access'] as $field) {
+                if ($c[$key][$field] !== $u[$key][$field]) {
+                    $switches[] = $key . ': ' . $field . ' ' . $c[$key][$field] . ' clean, ' . $u[$key][$field] . ' updated';
+                }
+            }
+        }
+
+        $differ === [] ? $add('extensions', $c === [] ? 'fail' : 'ok', \count($c) . ' extensions of the package with the same row and version')
+            : $add('extensions', 'fail', 'extension rows that differ', $differ);
+        $switches === [] || $add('extensions', 'user', 'switches the site set (an update keeps a plugin\'s switch and access)', $switches);
+        $schema = [(string) ($clean['schemaVersion'] ?? ''), (string) ($updated['schemaVersion'] ?? '')];
+        $schema[0] !== '' && $schema[0] === $schema[1] ? $add('extensions', 'ok', 'com_alfa\'s schema version is ' . $schema[0] . ' on both sites')
+            : $add('extensions', 'fail', 'com_alfa\'s schema version differs', ['clean ' . $schema[0], 'updated ' . $schema[1]]);
+
+        foreach (['clean' => $clean, 'updated' => $updated] as $site => $snapshot) {
+            $removed = (array) ($snapshot['extensions']['removed'] ?? []);
+            $removed === [] || $add('extensions', 'fail', 'plugins the release uninstalls, still registered on the ' . $site . ' site', $removed);
+        }
+    }
+
+    /**
+     * The tables: every table the package installs with the same structure, none the release drops left.
+     *
+     * @param array<string, mixed> $clean The clean site's snapshot.
+     * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param \Closure $add The finding's writer.
+     */
+    private static function judgeTables(array $clean, array $updated, \Closure $add): void
+    {
+        $c = (array) ($clean['schema'] ?? []);
+        $u = (array) ($updated['schema'] ?? []);
+        $installs = array_flip((array) ($updated['installTables'] ?? []));
+        $removed = array_flip((array) ($updated['lists']['removedTables'] ?? []));
+        $same = 0;
+        $differ = [];
+        $notes = [];
+        $languages = [];
+        $foreign = [];
+        $left = [];
+        $missing = [];
+
+        foreach (array_keys($c + $u) as $table) {
+            if (isset($removed[$table])) {
+                $left[] = $table . (isset($u[$table]) ? ' (updated site)' : '') . (isset($c[$table]) ? ' (clean site)' : '');
+
+                continue;
+            }
+
+            if ($table === '#__alfa_items_price_index_prev' && !isset($c[$table])) {
+                $notes[] = $table . ': the previous price index, kept on the updated site until its rebuild switches';
+
+                continue;
+            }
+
+            $language = preg_match('~^(.+)_([a-z]{2}_[a-z]{2})$~', $table, $match) === 1 && isset($installs[$match[1] . '_en_gb']) && $match[2] !== 'en_gb';
+
+            if (!isset($installs[$table]) && !$language) {
+                $foreign[] = $table . (isset($c[$table], $u[$table]) ? '' : ' (only on the ' . (isset($c[$table]) ? 'clean' : 'updated') . ' site)');
+
+                continue;
+            }
+
+            if (!isset($c[$table], $u[$table])) {
+                if ($language) {
+                    $languages[] = $table . ' (only on the ' . (isset($c[$table]) ? 'clean' : 'updated') . ' site)';
+                } else {
+                    $missing[] = $table . ' (only on the ' . (isset($c[$table]) ? 'clean' : 'updated') . ' site)';
+                }
+
+                continue;
+            }
+
+            [$errors, $remarks] = self::tableDifferences(table: $table, clean: $c[$table], updated: $u[$table]);
+
+            if ($errors === []) {
+                $same++;
+            }
+
+            $differ = array_merge($differ, $errors);
+            $notes = array_merge($notes, $remarks);
+        }
+
+        foreach (array_keys($installs) as $table) {
+            if (!isset($c[$table]) && !isset($u[$table])) {
+                $missing[] = $table . ' (on neither site)';
+            }
+        }
+
+        $add('database', $same === 0 ? 'fail' : 'ok', $same . ' tables of the package with the same structure on both sites');
+        $missing === [] || $add('database', 'fail', 'tables the package installs that a site lacks', $missing);
+        $differ === [] || $add('database', 'fail', 'structure that differs (clean, then updated)', $differ);
+        $left === [] ? $add('database', 'ok', 'no table the release drops is left (' . \count($removed) . ' listed)')
+            : $add('database', 'fail', 'tables the release drops, still there', $left);
+        $languages === [] || $add('database', 'note', 'tables of a language one site has and the other has not', $languages);
+        $foreign === [] || $add('database', 'user', 'Alfa tables no part of the package installs: another extension\'s, not compared', $foreign);
+        $notes === [] || $add('database', 'note', 'column order and comments, and transitional tables (not counted)', $notes);
+    }
+
+    /**
+     * How one table differs: the failures (engine, collation, columns, keys, foreign keys) and the notes (the order
+     * of the columns, their comments). The customers' details compare only id and id_user.
+     *
+     * @param string $table The table, with #__.
+     * @param array<string, mixed> $clean The clean site's table.
+     * @param array<string, mixed> $updated The updated site's table.
+     *
+     * @return array{string[], string[]}
+     */
+    private static function tableDifferences(string $table, array $clean, array $updated): array
+    {
+        $errors = [];
+        $notes = [];
+
+        foreach (['engine', 'collation'] as $field) {
+            if ($clean[$field] !== $updated[$field]) {
+                $errors[] = $table . ': ' . $field . ' ' . $clean[$field] . ', ' . $updated[$field];
+            }
+        }
+
+        $cColumns = (array) $clean['columns'];
+        $uColumns = (array) $updated['columns'];
+
+        if ($table === '#__alfa_user_info') {
+            $cColumns = array_intersect_key($cColumns, ['id' => 1, 'id_user' => 1]);
+            $uColumns = array_intersect_key($uColumns, ['id' => 1, 'id_user' => 1]);
+        }
+
+        foreach (array_keys($cColumns + $uColumns) as $column) {
+            if (!isset($cColumns[$column], $uColumns[$column])) {
+                $errors[] = $table . '.' . $column . ': only on the ' . (isset($cColumns[$column]) ? 'clean' : 'updated') . ' site';
+
+                continue;
+            }
+
+            foreach (['type', 'nullable', 'default', 'extra', 'charset', 'collation'] as $field) {
+                if ($cColumns[$column][$field] !== $uColumns[$column][$field]) {
+                    $errors[] = $table . '.' . $column . ': ' . $field . ' ' . json_encode($cColumns[$column][$field]) . ', ' . json_encode($uColumns[$column][$field]);
+                }
+            }
+
+            if ($cColumns[$column]['comment'] !== $uColumns[$column]['comment']) {
+                $notes[] = $table . '.' . $column . ': its comment differs';
+            }
+        }
+
+        $order = static fn (array $columns, array $common): array => array_values(array_filter(array_keys($columns), static fn ($name): bool => isset($common[$name])));
+        $common = array_intersect_key($cColumns, $uColumns);
+
+        if ($order($cColumns, $common) !== $order($uColumns, $common)) {
+            $notes[] = $table . ': its columns stand in another order';
+        }
+
+        if ($table !== '#__alfa_user_info') {
+            foreach (['keys' => 'key', 'foreign' => 'foreign key'] as $part => $word) {
+                foreach (array_keys((array) $clean[$part] + (array) $updated[$part]) as $name) {
+                    $a = $clean[$part][$name] ?? null;
+                    $b = $updated[$part][$name] ?? null;
+
+                    if ($a !== $b) {
+                        $errors[] = $table . ' ' . $word . ' ' . $name . ': ' . json_encode($a) . ', ' . json_encode($b);
+                    }
+                }
+            }
+        }
+
+        return [$errors, $notes];
+    }
+
+    /**
+     * The settings: the parameters' keys, the seeded rows, the tours.
+     *
+     * @param array<string, mixed> $clean The clean site's snapshot.
+     * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param \Closure $add The finding's writer.
+     */
+    private static function judgeSettings(array $clean, array $updated, \Closure $add): void
+    {
+        $c = (array) ($clean['extensions']['rows'] ?? []);
+        $u = (array) ($updated['extensions']['rows'] ?? []);
+        $lacking = [];
+        $extra = [];
+        $own = [];
+        $same = 0;
+
+        foreach (array_keys(array_intersect_key($c, $u)) as $key) {
+            $cp = (array) $c[$key]['params'];
+            $up = (array) $u[$key]['params'];
+            $same += \count(array_intersect_assoc($cp, $up));
+
+            foreach (array_keys(array_diff_key($cp, $up)) as $name) {
+                $lacking[] = $key . ': ' . $name;
+            }
+
+            foreach (array_keys(array_diff_key($up, $cp)) as $name) {
+                $extra[] = $key . ': ' . $name;
+            }
+
+            foreach (array_keys(array_diff_assoc(array_intersect_key($up, $cp), $cp)) as $name) {
+                $own[] = $key . ': ' . $name;
+            }
+        }
+
+        $add('settings', 'ok', $same . ' settings of the package\'s extensions with the same value on both sites');
+        $lacking === [] || $add('settings', 'fail', 'default settings the updated site lacks', $lacking);
+        $extra === [] || $add('settings', 'fail', 'settings the release no longer has, still stored on the updated site', $extra);
+        $own === [] || $add('settings', 'user', 'settings whose value the site changed (values not shown)', $own);
+
+        $cRows = (array) ($clean['seeded'] ?? []);
+        $uRows = (array) ($updated['seeded'] ?? []);
+        $missing = [];
+        $removedByShop = [];
+        $edited = [];
+        $added = [];
+        $same = 0;
+
+        foreach ((array) ($updated['seededTables'] ?? []) as $table) {
+            if (!isset($cRows[$table], $uRows[$table])) {
+                continue;
+            }
+
+            foreach ($cRows[$table] as $key => $columns) {
+                if (!isset($uRows[$table][$key])) {
+                    if (\in_array($table, self::SHOP_DELETES, true)) {
+                        $removedByShop[] = $table . ' ' . $key;
+                    } else {
+                        $missing[] = $table . ' ' . $key;
+                    }
+
+                    continue;
+                }
+
+                if (\in_array($table, self::APP_ROWS, true)) {
+                    $same++;
+
+                    continue;
+                }
+
+                $changed = array_keys(array_diff_assoc((array) $columns, (array) $uRows[$table][$key]) + array_diff_key((array) $uRows[$table][$key], (array) $columns));
+                if ($changed === []) {
+                    $same++;
+                } else {
+                    $edited[] = $table . ' ' . $key . ': ' . implode(', ', $changed);
+                }
+            }
+
+            $more = \count(array_diff_key($uRows[$table], $cRows[$table]));
+
+            if ($more > 0) {
+                $added[] = $table . ': ' . $more . ' rows';
+            }
+        }
+
+        $add('settings', 'ok', $same . ' seeded rows the same on both sites');
+        $missing === [] || $add('settings', 'fail', 'rows the installer seeds that the updated site lacks: the update did not add them, or the shop deleted them', $missing);
+        $removedByShop === [] || $add('settings', 'user', 'seeded rows the shop deleted (its checkout fields, its locations)', $removedByShop);
+        $edited === [] || $add('settings', 'user', 'seeded rows the shop edited, by their columns (values not shown)', $edited);
+        $added === [] || $add('settings', 'user', 'rows the shop added to seeded tables', $added);
+
+        $cTours = (array) ($clean['tours'] ?? []);
+        $uTours = (array) ($updated['tours'] ?? []);
+        $tours = array_merge(
+            array_map(static fn (string $uid): string => $uid . ': only on the clean site', array_diff($cTours, $uTours)),
+            array_map(static fn (string $uid): string => $uid . ': only on the updated site', array_diff($uTours, $cTours)),
+        );
+        $tours === [] ? $add('settings', $cTours === [] ? 'fail' : 'ok', \count($cTours) . ' guided tours, the same on both sites')
+            : $add('settings', 'fail', 'guided tours that differ', $tours);
+    }
+
+    /**
+     * The behaviour: each suite's result the same on both sites.
+     *
+     * @param array<string, mixed> $clean The clean site's snapshot.
+     * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param \Closure $add The finding's writer.
+     */
+    private static function judgeBehaviour(array $clean, array $updated, \Closure $add): void
+    {
+        $c = (array) ($clean['suites'] ?? []);
+        $u = (array) ($updated['suites'] ?? []);
+
+        foreach (array_keys($c + $u) as $suite) {
+            $a = (array) ($c[$suite] ?? ['state' => 'absent']);
+            $b = (array) ($u[$suite] ?? ['state' => 'absent']);
+
+            if ($a['state'] !== 'run' || $b['state'] !== 'run') {
+                $add('behaviour', 'note', $suite . ': not compared (environment): ' . $a['state'] . ' on the clean site, ' . $b['state'] . ' on the updated site');
+
+                continue;
+            }
+
+            $describe = static fn (array $result): array => array_merge(['exit ' . $result['code'] . ', ' . $result['last']], array_map(static fn (string $label): string => 'FAIL ' . $label, (array) $result['fails']));
+
+            if ([$a['code'], $a['last'], $a['fails']] !== [$b['code'], $b['last'], $b['fails']]) {
+                $add('behaviour', 'fail', $suite . ': a different result', array_merge(
+                    array_map(static fn (string $line): string => 'clean:   ' . $line, $describe($a)),
+                    array_map(static fn (string $line): string => 'updated: ' . $line, $describe($b)),
+                ));
+            } elseif ($a['code'] === 0 && $a['fails'] === []) {
+                $add('behaviour', 'ok', $suite . ': the same result, ' . $a['last']);
+            } else {
+                $add('behaviour', 'note', $suite . ': fails alike on both sites, a failure of the code and not of the install or the update', $describe($a));
+            }
+        }
+    }
+
+    /**
+     * The report of a judgement, by area, then what is not compared, then the count line.
+     *
+     * @param list<array{area: string, kind: string, label: string, items: string[]}> $findings The judgement.
+     * @param int $shown The most items printed under one finding.
+     */
+    public static function report(array $findings, int $shown = 60): string
+    {
+        $marks = ['ok' => 'ok   ', 'fail' => 'FAIL ', 'user' => 'OWN  ', 'note' => 'NOTE '];
+        $out = '';
+        $area = '';
+        $count = ['ok' => 0, 'fail' => 0, 'user' => 0, 'note' => 0];
+
+        foreach ($findings as $finding) {
+            if ($finding['area'] !== $area) {
+                $area = $finding['area'];
+                $out .= strtoupper($area) . "\n";
+            }
+
+            $count[$finding['kind']]++;
+            $out .= '  ' . $marks[$finding['kind']] . ' ' . $finding['label'] . "\n";
+
+            foreach (\array_slice($finding['items'], 0, $shown) as $item) {
+                $out .= '          ' . $item . "\n";
+            }
+
+            if (\count($finding['items']) > $shown) {
+                $out .= '          and ' . (\count($finding['items']) - $shown) . " more\n";
+            }
+        }
+
+        $out .= "NOT COMPARED, BY DESIGN\n";
+
+        foreach (self::NOT_COMPARED as $line) {
+            $out .= '  - ' . $line . "\n";
+        }
+
+        return $out . "\nclean against update: {$count['ok']} passed, {$count['fail']} failed; {$count['user']} the site's own (named, kept); {$count['note']} notes\n";
+    }
+}
