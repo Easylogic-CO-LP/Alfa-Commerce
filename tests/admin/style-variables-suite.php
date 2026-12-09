@@ -1505,10 +1505,10 @@ foreach ($styleForms as $id => $form) {
 $check('[SV9] ★ a dark twin says the colour above applies to light mode only where the stylesheet has a dark value for its variable (the palette), else that it applies to dark mode too (the parts)', $darkWords, []);
 
 // SV10
-echo "SV10 an update empties the old default of the filters' Checkbox Disabled Color, which no one ever saw\n";
+echo "SV10 an update empties the old fixed defaults of the filters' colours, and keeps a colour of the shop's own\n";
 
 /** The modules' table, in memory: its rows, and each update run on it. Joomla's own query builder writes them. */
-final class UnseenDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
+final class OldDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
 {
     /** @var array<int, array{module: string, params: string}> */
     public array $rows = [];
@@ -1565,15 +1565,29 @@ final class UnseenDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
 
 require_once $component . '/script.php';
 $installerScript = new ReflectionClass('com_alfaInstallerScript');
-$table = new UnseenDefaultsDatabase();
+$oldDefaults = [
+    'checkbox_color' => '#007bff',
+    'checkbox_color_before' => '#0056b3',
+    'checkbox_color_disabled' => '#cccccc',
+    'submit_color' => '#007bff',
+    'submit_color_hover' => '#0056b3',
+    'submit_color_text' => '#ffffff',
+    'filter_btn_color' => '#0056b3',
+    'subcategory_toggle_color' => '#0056b3',
+    'subcategory_hover_toggle_color' => '#0056b3',
+    'slider_color' => '#1a1a1a',
+];
+// A module saved with every old default as Joomla stored it (the manifest's own spelling), and the other settings.
+$asStored = ['submit_color_text' => '#FFFFFF'] + $oldDefaults;
+$table = new OldDefaultsDatabase();
 $table->rows = [
-    1 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc', 'checkbox_color' => '#cccccc', 'fixed_btn' => '0'])],
-    2 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ' #CCCCCC '])],
-    3 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#aa1122'])],
-    4 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled_dark' => '#cccccc'])],
-    5 => ['module' => 'mod_alfa_search', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc'])],
+    1 => ['module' => 'mod_alfa_filters', 'params' => json_encode($asStored + ['style_surface' => '#007bff', 'fixed_btn' => '0'])],
+    2 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ' #CCCCCC ', 'slider_color' => '#1A1A1A', 'submit_color' => ' #007BFF'])],
+    3 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#aa1122', 'checkbox_color' => '#ff6600', 'slider_color' => '#1a1a1b', 'submit_color_text' => '#fff'])],
+    4 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled_dark' => '#cccccc', 'checkbox_color_dark' => '#007bff', 'slider_color_dark' => '#1a1a1a'])],
+    5 => ['module' => 'mod_alfa_search', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc', 'submit_color' => '#007bff'])],
     6 => ['module' => 'mod_alfa_filters', 'params' => 'not json'],
-    7 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ''])],
+    7 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '', 'checkbox_color' => ''])],
 ];
 $before = $table->rows;
 $joomlaContainer = Factory::$container;
@@ -1582,22 +1596,28 @@ $updateContainer->share('DatabaseDriver', $table);
 Factory::$container = $updateContainer;
 
 try {
-    $installerScript->getMethod('dropUnseenDefaults')->invoke($installerScript->newInstanceWithoutConstructor());
+    $installerScript->getMethod('dropOldDefaults')->invoke($installerScript->newInstanceWithoutConstructor());
 } finally {
     Factory::$container = $joomlaContainer;
 }
 
 $after = array_map(static fn (array $row): mixed => json_decode($row['params'], true) ?? $row['params'], $table->rows);
-$check('[SV10] ★ the old default is emptied, written in any case and with spaces around it; every other setting of the module stays', [$after[1], $after[2]], [
-    ['checkbox_color_disabled' => '', 'checkbox_color' => '#cccccc', 'fixed_btn' => '0'],
-    ['checkbox_color_disabled' => ''],
+$check('[SV10] ★ each old default is emptied, written in any case and with spaces around it; every other setting of the module stays (a palette colour equal to an old blue included)', [$after[1], $after[2]], [
+    array_fill_keys(array_keys($asStored), '') + ['style_surface' => '#007bff', 'fixed_btn' => '0'],
+    ['checkbox_color_disabled' => '', 'slider_color' => '', 'submit_color' => ''],
 ]);
-$check('[SV10] ★ a colour of the shop\'s own stays, the dark twin is not touched, another module is not touched, a module whose settings are no JSON is skipped, an empty one stays empty', [$table->rows[3], $table->rows[4], $table->rows[5], $table->rows[6], $table->rows[7]], [$before[3], $before[4], $before[5], $before[6], $before[7]]);
-$check('[SV10] the old default is the manifest\'s no more: the setting stores nothing by default now', [
-    $installerScript->getConstant('UNSEEN_DEFAULTS'),
-    (string) (simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'))->xpath('//field[@name="checkbox_color_disabled"]')[0]['default'] ?? 'none'),
-], [['mod_alfa_filters' => ['checkbox_color_disabled' => '#cccccc']], '']);
-$check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\);\s*\$this->dropUnseenDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
+$check('[SV10] ★ a colour of the shop\'s own stays (one a digit away, a short white too), the dark twins are not touched, another module is not touched, a module whose settings are no JSON is skipped, an empty one stays empty', [$table->rows[3], $table->rows[4], $table->rows[5], $table->rows[6], $table->rows[7]], [$before[3], $before[4], $before[5], $before[6], $before[7]]);
+$manifestDefaults = [];
+
+foreach (array_keys($oldDefaults) as $setting) {
+    $manifestDefaults[$setting] = (string) (simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'))->xpath('//field[@name="' . $setting . '"]')[0]['default'] ?? 'none');
+}
+
+$check('[SV10] the old defaults are the manifest\'s no more: each of those settings stores nothing by default now', [
+    $installerScript->getConstant('OLD_DEFAULTS'),
+    $manifestDefaults,
+], [['mod_alfa_filters' => $oldDefaults], array_fill_keys(array_keys($oldDefaults), '')]);
+$check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\);\s*\$this->dropOldDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
 
 // SV11
 echo "SV11 the filters' Secondary text: each place its words name takes its colour, and those are all the places that do\n";
@@ -1609,11 +1629,11 @@ echo "SV11 the filters' Secondary text: each place its words name takes its colo
  */
 $mutedPlaces = [
     'the reset links' => ['/\.af-reset-all$/', '/\.af-fieldset-header \.af-reset$/', '/\.af-price-reset$/'],
-    'the price labels' => ['/\.af-price-label$/'],
     'the arrow buttons that apply a price or a discount' => ['/\.af-price-search button\[type=\'button\'\]$/', '/\.af-discount-amount button$/', '/\.af-discount-percent button$/'],
     'the results button while it cannot be pressed' => ['/\.af-show-results:disabled$/'],
-    'a group\'s message when it has no options' => ['/\.af-group-empty$/'],
+    'the message of a group\'s search that finds nothing' => ['/\.af-group-empty$/'],
     'the number beside a colour\'s swatch when it holds more colours than the swatch can show' => ['/\.af-chip-more$/'],
+    'the button that opens a category\'s subcategories while its own colour is empty' => ['/\.af-toggle$/'],
 ];
 $filtersStrings = parse_ini_file($moduleFile('mod_alfa_filters', 'language/en-GB/mod_alfa_filters.ini'), false, INI_SCANNER_RAW) ?: [];
 $mutedWords = (string) ($filtersStrings[(string) $element($styleForms['mod_alfa_filters'], 'style_muted')[0]['description']] ?? '');
@@ -1643,9 +1663,9 @@ while ($queue !== []) {
     }
 }
 
-// The subcategory toggle reads the setting only behind its own Subcategory Toggle colour, which is never empty (the
-// dispatcher's default stands for it), so the toggle never shows the Secondary text.
-$toggleOwn = preg_match("/get\\('subcategory_toggle_color', '#[0-9a-fA-F]{3,6}'\\)/", $filtersDispatcher) === 1
+// The subcategory toggle reads the setting behind its own Subcategory Toggle colour, which stores nothing by default:
+// empty, the toggle shows the Secondary text.
+$toggleOwn = preg_match("/'--mod-alfa-filters-subcategory-toggle-color' => trim\\(\\(string\\) \\\$params->get\\('subcategory_toggle_color', ''\\)\\)/", $filtersDispatcher) === 1
     && (bool) array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => \in_array(['--alfa-filters-toggle-color', 'var(--mod-alfa-filters-subcategory-toggle-color, var(--alfa-filters-text-secondary))'], $rule['declarations'], true));
 $coloured = [];
 
@@ -1656,9 +1676,7 @@ foreach ($sheets['mod_alfa_filters'] as $rule) {
         }
 
         foreach ($selectorsOf($rule['selector']) as $selector) {
-            if (!($reference[1] === '--alfa-filters-toggle-color' && $toggleOwn)) {
-                $coloured[] = $selector;
-            }
+            $coloured[] = $selector;
         }
     }
 }
@@ -1688,7 +1706,7 @@ foreach ($mutedPlaces as $words => $patterns) {
 }
 
 $check('[SV11] ★ the words name each place, and each place\'s rule takes its text colour from the setting (through the stylesheet\'s own variables)', [$unnamed, $uncoloured], [[], []]);
-$check('[SV11] ★ the places that take their text colour from the setting are all named in the words (the subcategory toggle aside: its own colour, never empty, stands before it)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
+$check('[SV11] ★ the places that take their text colour from the setting are all named in the words (the subcategory toggle while its own colour, written only when set, is empty; the price boxes\' labels, for screen readers only, take none)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
 $check('[SV11] each place is drawn: by the module, or the count by the colour field type\'s chip', [$undrawn, str_contains($chipLayout, 'class="af-chip-more"')], [[], true]);
 $moreRules = array_values(array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => preg_match('/\.af-more$/', $rule['selector']) === 1));
 $check('[SV11] ★ a list\'s Show more link keeps the text\'s colour, and the words say so and name no show-more link among the places', [
