@@ -433,9 +433,6 @@ $ownReserving = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' 
 OwnStatuses::make($db, 'Deducting ' . $token, ['stock_operation' => 0]);
 OwnStatuses::make($db, 'Cancelled ' . $token, ['is_cancelled' => 1]);
 
-(new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
-\Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
-
 // Where a reservation lands is asserted below: the arms run on the shipped default
 // allocation, whatever allocation providers the shop has enabled.
 $withheldProviders = InventoryFixtures::allocationProviders(active: false);
