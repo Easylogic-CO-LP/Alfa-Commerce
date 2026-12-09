@@ -30,13 +30,20 @@
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
  *
+ * The shop's queue keeps the singles and jobs of everyone. A run's own there are those its ids name (rowsOf()), and a
+ * suite judges them; every other row made while the run ran is printed as the environment (others()), never counted
+ * and never removed, so a follow-up job of the run's that its ids do not name is seen and not hidden.
+ *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
  *   $oracle = BackgroundTables::second();
+ *   $queueOpened = BackgroundTables::opens(db: $oracle);   // the queue's highest id, before the run's first write
  *   $before = BackgroundTables::census(db: $oracle, prefix: $p);
  *   ...
+ *   $runIds = ['user_id' => [$userId], 'created_by' => [$userId]];
  *   $census = BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $oracle, prefix: $p), prefix: $p);
  *   $check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $census['which'], [$census['moved'], $census['left']], [[], []]);
- *   BackgroundTables::say(judged: $census, arm: 'T1');   // Joomla's first-use registrations as ENV, the shop's writing a note
+ *   BackgroundTables::say(judged: $census, arm: 'T1', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
+ *   $check('[T1] nor in the tables the count leaves out', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds), []);
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -106,6 +113,9 @@ final class BackgroundTables
         'action_logs' => ['item_id'],
     ];
 
+    /** The shop's queue, without the site's prefix: its rows made while a run ran are each the run's or printed (others()). */
+    private const QUEUE = 'alfa_tasks';
+
     /**
      * Whether a census leaves a table out: one the shop writes on its own while a suite runs.
      *
@@ -147,28 +157,7 @@ final class BackgroundTables
      */
     public static function rowsOf(DatabaseInterface $db, string $prefix, array $ids): array
     {
-        $ids = array_filter(array_map(
-            static fn (array $list): array => array_values(array_unique(array_filter(array_map('intval', $list), static fn (int $id): bool => $id > 0))),
-            $ids,
-        ));
-
-        if ($ids === []) {
-            return [];
-        }
-
-        $columns = [];
-        $tables = array_map(static fn (string $name): string => $db->quote($prefix . $name), self::NAMES);
-
-        foreach ($db->setQuery(
-            'SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
-            . ' AND TABLE_NAME IN (' . implode(',', $tables) . ')'
-            . ' AND COLUMN_NAME IN (' . implode(',', array_map(static fn (string $column): string => $db->quote($column), array_keys($ids))) . ')',
-        )->loadRowList() ?: [] as [$table, $column]) {
-            if (!\in_array((string) $column, self::ANY_KIND[self::bare(table: (string) $table, prefix: $prefix)] ?? [], true)) {
-                $columns[(string) $table][] = (string) $column;
-            }
-        }
-
+        [$ids, $columns] = self::named(db: $db, prefix: $prefix, ids: $ids, tables: self::NAMES);
         $left = [];
 
         foreach ($columns as $table => $named) {
@@ -183,6 +172,96 @@ final class BackgroundTables
         ksort($left);
 
         return $left;
+    }
+
+    /**
+     * The run's ids as rowsOf() and others() read them, and the columns that hold them in each of the tables named: each
+     * list of ids made of positive ids without repeats, a column with no id left out, and a column of a table that
+     * names a row of any kind (ANY_KIND) not read there.
+     *
+     * @param DatabaseInterface $db The connection to read the tables' columns on.
+     * @param string $prefix The site's table prefix.
+     * @param array<string, list<int>> $ids The run's ids by the column that holds them.
+     * @param list<string> $tables The tables to read, without the prefix.
+     *
+     * @return array{0: array<string, list<int>>, 1: array<string, list<string>>} The ids by column, and the columns
+     *         each table has among them, by table name with the prefix.
+     */
+    private static function named(DatabaseInterface $db, string $prefix, array $ids, array $tables): array
+    {
+        $ids = array_filter(array_map(
+            static fn (array $list): array => array_values(array_unique(array_filter(array_map('intval', $list), static fn (int $id): bool => $id > 0))),
+            $ids,
+        ));
+
+        if ($ids === []) {
+            return [[], []];
+        }
+
+        $columns = [];
+        $names = array_map(static fn (string $name): string => $db->quote($prefix . $name), $tables);
+
+        foreach ($db->setQuery(
+            'SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
+            . ' AND TABLE_NAME IN (' . implode(',', $names) . ')'
+            . ' AND COLUMN_NAME IN (' . implode(',', array_map(static fn (string $column): string => $db->quote($column), array_keys($ids))) . ')',
+        )->loadRowList() ?: [] as [$table, $column]) {
+            if (!\in_array((string) $column, self::ANY_KIND[self::bare(table: (string) $table, prefix: $prefix)] ?? [], true)) {
+                $columns[(string) $table][] = (string) $column;
+            }
+        }
+
+        return [$ids, $columns];
+    }
+
+    /**
+     * Where the shop's queue stands as a run's window opens: its highest id, read on the connection given. Every row
+     * after it was made while the run ran (ids only grow). A suite reads it before its first write and gives it to
+     * others() at its end.
+     *
+     * @param DatabaseInterface $db A connection to the site's database.
+     */
+    public static function opens(DatabaseInterface $db): int
+    {
+        return (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) FROM ' . $db->quoteName('#__' . self::QUEUE))->loadResult();
+    }
+
+    /**
+     * The rows of the shop's queue made since the run's window opened that none of the run's ids names, one line each:
+     * the row's id, its kind (single or job, and its handler), its scope and the user that queued it. Nothing proves
+     * such a row the run's, so it is never counted and never removed: say() prints it as the environment, so a single
+     * or a job the run gave rise to, if one ever appears there, is seen and not hidden. The ids are read as rowsOf()
+     * reads them, so the same ids give each row made meanwhile either to the run's check or to these lines.
+     *
+     * @param DatabaseInterface $db A connection that reads what is committed (the census's second connection).
+     * @param string $prefix The site's table prefix.
+     * @param int $after The queue's highest id as the run's window opened (opens()).
+     * @param array<string, list<int>> $ids The run's ids by the column that holds them, as its check gives them to rowsOf().
+     *
+     * @return list<string>
+     */
+    public static function others(DatabaseInterface $db, string $prefix, int $after, array $ids): array
+    {
+        $queue = $prefix . self::QUEUE;
+        [$ids, $columns] = self::named(db: $db, prefix: $prefix, ids: $ids, tables: [self::QUEUE]);
+        $named = $columns[$queue] ?? [];
+        $lines = [];
+
+        foreach ($db->setQuery(
+            'SELECT ' . implode(', ', $db->quoteName(array_values(array_unique(['id', 'type', 'handler', 'scope_key', 'created_by', ...$named]))))
+            . ' FROM ' . $db->quoteName($queue) . ' WHERE ' . $db->quoteName('id') . ' > ' . $after . ' ORDER BY ' . $db->quoteName('id'),
+        )->loadAssocList() ?: [] as $row) {
+            foreach ($named as $column) {
+                if (\in_array((int) $row[$column], $ids[$column], true)) {
+                    continue 2;
+                }
+            }
+
+            $lines[] = '#__' . self::QUEUE . ' row ' . (int) $row['id'] . ': ' . $row['type'] . ' ' . $row['handler'] . ', scope_key ' . ($row['scope_key'] ?? 'none')
+                . ', created_by ' . (int) $row['created_by'] . ', made while the run ran and named by none of its ids: not counted, not removed';
+        }
+
+        return $lines;
     }
 
     /**
@@ -299,19 +378,21 @@ final class BackgroundTables
 
     /**
      * What a judged census says besides its count, under the arm that judged it: each first-use registration of
-     * Joomla's as an environment line (ENV, which a run reads as the site's, not the suite's), and the tables the shop
-     * wrote meanwhile as a note.
+     * Joomla's and each row of the queue no id of the run's names (others()) as an environment line (ENV, which a run
+     * reads as the site's, not the suite's), and the tables the shop wrote meanwhile as a note.
      *
-     * @param array{firstUse: list<string>, busy: string} $judged What judge() answered.
+     * @param array{firstUse?: list<string>, busy?: string} $judged What judge() answered; [] for a suite that judges
+     *                                                      no census of its own.
      * @param string $arm The arm's tag, without brackets ('T1').
+     * @param list<string> $others What others() answered.
      */
-    public static function say(array $judged, string $arm): void
+    public static function say(array $judged, string $arm, array $others = []): void
     {
-        foreach ($judged['firstUse'] as $line) {
+        foreach ([...$judged['firstUse'] ?? [], ...$others] as $line) {
             echo "  ENV   [{$arm}] {$line}\n";
         }
 
-        if ($judged['busy'] !== '') {
+        if (($judged['busy'] ?? '') !== '') {
             echo "  note [{$arm}] {$judged['busy']}\n";
         }
     }

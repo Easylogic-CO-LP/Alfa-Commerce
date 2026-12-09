@@ -22,6 +22,8 @@
  * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
  * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
  * that none is left, and a job of the run's user left behind for a moment turns it red.
+ * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
+ * (BackgroundTables::others()): nothing proves it the run's.
  *
  *   [IU0]  the fixtures were made
  *   [IU1]  ★ a product that tracks stock and holds none reads stock 0 and available_quantity 0, not null; one that
@@ -161,6 +163,8 @@ echo "A product's stock, prices and images over REST\n", str_repeat('=', 70), "\
 /** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
+// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
+$queueOpened = BackgroundTables::opens(db: $oracle);
 $before = $census();
 // When the run began: a committed write of the run's (a product's stock, its prices) can owe the shop's checks a
 // delayed run that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
@@ -578,17 +582,20 @@ try {
 
 // [IU10]
 check('[IU10] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
+// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'IU10');
+BackgroundTables::say(judged: $counted, arm: 'IU10', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 check('[IU10] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
 // log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
 // which none of its writes makes.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 check('[IU10] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
 // The search words the shop wrote for the run's products, which its saves owed: gone with the products.
-$runIds = implode(',', array_map('intval', array_filter($runItems)));
-check('[IU10] no search word of the run\'s products is left', $runIds === '' ? 0 : $count("SELECT COUNT(*) FROM `{$p}alfa_search_words` WHERE item_id IN ({$runIds})"), 0);
+$itemList = implode(',', array_map('intval', array_filter($runItems)));
+check('[IU10] no search word of the run\'s products is left', $itemList === '' ? 0 : $count("SELECT COUNT(*) FROM `{$p}alfa_search_words` WHERE item_id IN ({$itemList})"), 0);
 check('[IU10] no file the fetch stored is left in the save folder', array_values(array_diff($pictureFiles(), $picturesBefore)), []);
 check('[IU10] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[IU10] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
