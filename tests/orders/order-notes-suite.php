@@ -15,7 +15,7 @@
  *   [S1] ★ a status change saved with a note and the e-mail box ticked moves the order, records the move with the
  *        note and "the customer is e-mailed", and writes the e-mail single with the note and the ask; the History
  *        line says the note.
- *   [S2] ★ the e-mail single attempted the customer at host@easylogic.gr: sent when this run may send mail, else the
+ *   [S2] ★ the e-mail single attempted the customer at test@easylogic.gr: sent when this run may send mail, else the
  *        attempt is recorded with its reason (would send); its record on the history carries the note when sent.
  *        Each single's state, last error and attempted units are printed, so a run that ends elsewhere says where.
  *   [S3] a status change that says nothing about the e-mail (the inline list, the API) leaves the choice to the
@@ -36,12 +36,12 @@
  *        shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
  *
  * Fixtures: one disposable guest order of this run's own, with no lines, whose customer address is
- * host@easylogic.gr; it and every row written about it are removed before the census: its history, its singles, the
+ * test@easylogic.gr; it and every row written about it are removed before the census: its history, its singles, the
  * staff notice its failed singles raised when none stood before. A pending status e-mail single of an order that no
  * longer exists (what a run that ended before its teardown leaves) is removed before the opening census and named.
  * No shop stock is touched.
  * Mail is off for the run unless --mail is given AND the site sends mail: only then is the e-mail really sent, to
- * host@easylogic.gr alone.
+ * test@easylogic.gr alone.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-notes-suite.php [--mail]
  *
@@ -148,7 +148,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 echo "Order notes: three notes, one history\n", str_repeat('=', 70), "\n\n";
-echo $sendsMail ? "  mail: ON, the e-mail goes to host@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
+echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
 // The census, for the no-side-effect proof
 $tables = [
@@ -289,7 +289,7 @@ $settledEmailTask = static function (int $orderId) use ($db, $emailTasks): ?arra
     return $task;
 };
 
-$customerUnit = 'customer:host@easylogic.gr';
+$customerUnit = 'customer:test@easylogic.gr';
 $orderId = 0;
 
 try {
@@ -325,7 +325,7 @@ try {
     $created = OrderCreator::create(draft: [
         'id_user' => 0,
         'customer_name' => 'Order notes suite',
-        'customer_email' => 'host@easylogic.gr',
+        'customer_email' => 'test@easylogic.gr',
         'customer_is_guest' => 1,
         'id_order_status' => $initial,
         'id_address_delivery' => 0,
@@ -371,7 +371,7 @@ try {
     }
 
     $unit = $emailTask ? $unitOf($emailTask, $customerUnit) : null;
-    $check('[S2] the single attempted the customer at host@easylogic.gr', $unit !== null, true);
+    $check('[S2] the single attempted the customer at test@easylogic.gr', $unit !== null, true);
 
     if ($sendsMail && $withTexts) {
         $check('[S2] the customer was sent to', $unit['outcome'] ?? null, 'done');
@@ -430,7 +430,7 @@ try {
     $check('[A1] the single left its own record on the History', $ownRecord !== null, true);
     $check('[A1] the ask is recorded before the single\'s own record', $again && $ownRecord ? (int) $again->id < (int) $ownRecord->id : false, true);
     $againUnit = $againRow ? $unitOf($againRow, $customerUnit) : null;
-    $check('[A1] the single attempted the customer at host@easylogic.gr', $againUnit !== null, true);
+    $check('[A1] the single attempted the customer at test@easylogic.gr', $againUnit !== null, true);
 
     // I1: the internal note
     $internal = 'Internal: customer called twice, prefers afternoon delivery.';

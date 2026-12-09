@@ -28,16 +28,16 @@
  *        shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
  *
  * Fixtures: two disposable guest orders of this run's own, with no lines, whose customer address is
- * host@easylogic.gr, written as the placement writes them: in a transaction, the download access and the e-mail owed
+ * test@easylogic.gr, written as the placement writes them: in a transaction, the download access and the e-mail owed
  * with each, the commit's work held until the release. The first is released with this process's mail on (nothing is
  * sent by the release itself: its e-mail is left to the background), the second with it off. The e-mails are owed for a
- * status that e-mails no staff when the shop has one, so a recipient other than host@easylogic.gr is never written to:
+ * status that e-mails no staff when the shop has one, so a recipient other than test@easylogic.gr is never written to:
  * the first e-mail is due for any runner from its release until this run reserves it a moment later. Every row written
  * about the orders is removed before the census: their history, their singles, the staff notice their failed singles
  * raised when none stood before. A pending placement e-mail single of an order that no longer exists (what a run that
  * ended before its teardown leaves) is removed before the opening census and named. No shop stock is touched.
  * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
- * e-mail really sent, to host@easylogic.gr alone.
+ * e-mail really sent, to test@easylogic.gr alone.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/placement-email-suite.php [--mail]
  *
@@ -154,7 +154,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 echo "Placement e-mails: the background's\n", str_repeat('=', 70), "\n\n";
-echo $sendsMail ? "  mail: ON, the e-mail goes to host@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
+echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
 $tables = [
     'alfa_orders', 'alfa_order_activity_log', 'alfa_tasks', 'alfa_notifications', 'alfa_user_info',
@@ -282,7 +282,7 @@ $recover = static function (string $batch) use ($db): int {
 $hold = 'placement e-mail suite';
 $held = false;
 $orders = [];
-$customerUnit = 'customer:host@easylogic.gr';
+$customerUnit = 'customer:test@easylogic.gr';
 
 /**
  * A disposable order written as the placement writes it: in a transaction, its download access and its e-mail owed
@@ -295,7 +295,7 @@ $write = static function () use ($db, $initial, $statusId, $hold, &$held, &$orde
         $created = OrderCreator::create(draft: [
             'id_user' => 0,
             'customer_name' => 'Placement e-mail suite',
-            'customer_email' => 'host@easylogic.gr',
+            'customer_email' => 'test@easylogic.gr',
             'customer_is_guest' => 1,
             'id_order_status' => $initial,
             'id_address_delivery' => 0,

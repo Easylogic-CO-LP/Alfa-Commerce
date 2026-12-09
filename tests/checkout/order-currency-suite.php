@@ -80,6 +80,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
@@ -264,7 +265,9 @@ $census = static function () use ($oracle, $p, $tables): array {
     $counts = [];
 
     foreach ($tables as $table) {
-        $counts[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
+        // The run's own Super User is not counted (BackgroundTables::rows()): it is made after the first count and
+        // taken away when the run ends.
+        $counts[$table] = BackgroundTables::rows(db: $oracle, table: $p . $table, prefix: $p);
     }
 
     return $counts;

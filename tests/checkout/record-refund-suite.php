@@ -52,7 +52,10 @@
  * whole payment recorded in [RR4] commits on an order of its own, because the flip it
  * proves runs only after the staff verb's commit. The fixture orders carry the leak
  * census's mark (invfx-...@invalid) and are removed on every exit path, with the work
- * their commits owed; the suite censuses itself.
+ * their commits owed. The orders are paid with a Standard method of the run's own
+ * (harness/OwnMethods.php, in this process's copies of the method tables) and the
+ * staff verbs act as the run's own Super User (harness/OwnShop.php). [X1] counts
+ * every table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * The permissions and the CSRF token of the action page are proven over HTTP on a
  * throwaway site (recon/release-2.1.0/p251b/tools/u251b.sh, e2e); this suite proves
@@ -88,9 +91,10 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
@@ -277,21 +281,16 @@ $quietStatus = (int) $db->setQuery(
         AND grants_downloads = 0 AND requires_paid = 0
       ORDER BY id ASC",
 )->loadResult();
-$methodId = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
-$superId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id", 0, 50)->loadColumn() ?: [] as $candidate) {
-    if (AlfaHelper::can(section: 'orders', action: 'edit', user: new User((int) $candidate))) {
-        $superId = (int) $candidate;
-
-        break;
-    }
-}
+// The run's own Standard method that maps no order status to a refunded payment, in this process's copies of the
+// method tables (OwnMethods), before the first fixture; the shipping method engage() asks for is never used.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+[$methodId] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'record-refund payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'record-refund carrier', 'params' => []],
+);
+// The staff verbs act as the run's own Super User, never as a person of the shop.
+$superId = OwnShop::superUser($db, 'record-refund');
 
 $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
 
@@ -380,26 +379,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$onceClaims, &$superId
 
 register_shutdown_function($teardown);
 
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_documents', 'alfa_notifications', 'alfa_action_once'];
-
-if ($standardLogTable !== '') {
-    $tables[] = 'alfa_payments_standard_logs';
-}
-
-if ($hasTable) {
-    $tables[] = 'alfa_refund_report_outcomes';
-}
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $t) {
-        $counts[$t] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$t}`")->loadResult();
-    }
-
-    return $counts;
-};
+// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 
@@ -1498,20 +1480,13 @@ $check(
 P251bStubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p251bstub:alfa-payments']);
 $teardown();
-$after = $census();
-$moved = [];
-
-foreach ($after as $t => $count) {
-    if ($count !== $before[$t]) {
-        $moved[$t] = $count - $before[$t];
-    }
-}
-
-$check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[SH] no shop row was changed: the stub\'s plugin row lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH] no shop row was changed: the stub\'s plugin row and the run\'s method lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrecord-refund: {$pass} passed, {$fail} failed\n";
 

@@ -123,6 +123,9 @@ foreach ([
     $db->setQuery($statement)->execute();
 }
 
+// Every other table of the site (Joomla's own, what its code reads during a request), the run's own and empty.
+$run->siteTables();
+
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')

@@ -19,9 +19,13 @@
  *   [MC5] a database that refuses: said in the maintenance log, the update goes on
  *   [MC6] the update cleans the filters module's cache group once, the group its facet counts are kept in
  *
- * A database of its own in memory: nothing connects, nothing is written. The manifests are the package's own.
+ * A database of its own in memory: nothing connects, nothing is written. The manifests are the package's own: in the
+ * repository its modules folder, on a site the modules of the installed release, which Joomla keeps under the site's
+ * modules folder laid as the package lays them (build 73 gave the step the component's folder, where no module is, and
+ * the step found nothing to drop).
  *
  *   php tests/setup/module-cache-settings-suite.php joomla=<docroot>     (from the repository)
+ *   cd <docroot> && php administrator/components/com_alfa/tests/setup/module-cache-settings-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -42,7 +46,7 @@ $docroot = rtrim((string) ($options['joomla'] ?? getcwd()), '/');
 $repository = \dirname(__DIR__, 2);
 
 if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($repository . '/script.php') || !is_file($repository . '/alfa.xml')) {
-    fwrite(STDERR, "Run from the repository, with joomla=<docroot>: the package's script.php, alfa.xml and modules are read.\n");
+    fwrite(STDERR, "Run from the repository with joomla=<docroot>, or installed from the docroot: the package's script.php, alfa.xml and modules are read.\n");
     exit(2);
 }
 
@@ -51,6 +55,9 @@ if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($repo
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once $repository . '/script.php';
+
+// The package's modules: the repository's own, or on a site the installed release's.
+$moduleRoot = is_dir($repository . '/administrator/src') ? $repository : JPATH_SITE;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -160,9 +167,9 @@ final class LogLines extends Log
 $log = new LogLines();
 Log::setInstance($log);
 
-/** The installer as Joomla hands it to the script: the package's manifest and its source folder, the repository. */
-$parent = new class ($repository) {
-    public function __construct(private string $root)
+/** The installer as Joomla hands it to the script: the package's manifest, and its source folder, where its modules are. */
+$parent = new class ($repository, $moduleRoot) {
+    public function __construct(private string $root, private string $source)
     {
     }
 
@@ -173,7 +180,7 @@ $parent = new class ($repository) {
 
     public function getParent(): object
     {
-        return new class ($this->root) {
+        return new class ($this->source) {
             public function __construct(private string $root)
             {
             }
@@ -262,7 +269,7 @@ try {
 
 // ── MC6 ─────────────────────────────────────────────────────────────────────
 echo "MC6 the filters module's cache group\n";
-$store = (string) file_get_contents($repository . '/modules/mod_alfa_filters/src/Helper/FacetStore.php');
+$store = (string) file_get_contents($moduleRoot . '/modules/mod_alfa_filters/src/Helper/FacetStore.php');
 $group = preg_match("/public const GROUP = '([^']+)';/", $store, $m) === 1 ? $m[1] : '';
 $check('[MC6] the update cleans the group of the facet counts, mod_alfa_filters, once', [$group, \in_array($group, $script->getConstant('UPDATE_CACHE_GROUPS'), true)], ['mod_alfa_filters', true]);
 

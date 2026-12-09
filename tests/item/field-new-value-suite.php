@@ -195,6 +195,9 @@ foreach ([
     $db->setQuery($statement)->execute();
 }
 
+// Every other table of the site (Joomla's own, what its code reads during a request), the run's own and empty.
+$run->siteTables();
+
 // Joomla on that database, as the container makes the administrator, with its library's words and the component's.
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')

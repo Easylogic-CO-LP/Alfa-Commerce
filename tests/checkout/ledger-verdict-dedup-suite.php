@@ -38,8 +38,11 @@
  *
  * Every row it creates hangs off one disposable guest order or the product of
  * its own that order names (harness/OwnProduct.php, no stock), and is removed
- * on every exit path, including the order's inventory operations; it censuses
- * itself.
+ * on every exit path, including the order's inventory operations. Its payment
+ * method is of its own (harness/OwnMethods.php): a Standard method that maps no
+ * order status to a completed or a refunded payment, in this process's copies
+ * of the method tables, which no shop row of is changed. [X1] counts every
+ * table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * Run against a real install, as the site user:
  *
@@ -86,6 +89,8 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -184,23 +189,9 @@ $activityCount = static fn (int $orderId): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId,
 )->loadResult();
 
-// ── census over what the gate counts, plus what this suite writes ───────────
-$tables = [
-    'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments',
-    'alfa_order_shipment_items', 'alfa_order_cart_rule', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_inventory_operations', 'alfa_notifications', 'alfa_customer_credit_transactions',
-];
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
-    }
-
-    return $counts;
-};
-
+// ── census: every table of the site, on a connection of the census's own ────
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 // ── what the fixtures need ─────────────────────────────────────────────────
@@ -221,16 +212,14 @@ $quietStatus  = (int) $db->setQuery(
       ORDER BY id ASC",
 )->loadResult();
 
-// A published 'standard' method that maps NO order status to a completed or a
-// refunded payment: the unchanged ledger flips an original on the full-retry
-// arm, and that flip must not move the fixture order.
-$methodId = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_payments`
-      WHERE state = 1 AND type = 'standard'
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_refunded')), '') IN ('', '0', 'null')
-        AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(params, '$.status_on_completed')), '') IN ('', '0', 'null')
-      ORDER BY id ASC",
-)->loadResult();
+// The run's own 'standard' method that maps NO order status to a completed or a refunded payment, in this process's
+// copies of the method tables (OwnMethods), before the first fixture: the unchanged ledger flips an original on the
+// full-retry arm, and that flip must not move the fixture order. The shipping method engage() asks for is never used.
+[$methodId] = OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'ledger-verdict-dedup payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'ledger-verdict-dedup carrier', 'params' => []],
+);
 
 $config = Factory::getApplication()->getConfig();
 
@@ -331,8 +320,7 @@ $fixturesReady = $itemId > 0 && $quietStatus > 0 && $methodId > 0;
 if (!$fixturesReady) {
     echo "  FAIL [F0] fixtures: this install cannot host the suite\n";
     echo '    got  ', json_encode([
-        'item' => $itemId, 'quiet_status' => $quietStatus,
-        'standard_method_without_status_maps' => $methodId,
+        'item' => $itemId, 'quiet_status' => $quietStatus, 'own_method' => $methodId,
     ]), "\n";
     echo "    want every value above to be positive\n";
     $teardown();
@@ -1464,22 +1452,10 @@ $check('[X0] the run left no transaction open', $transactionDepth(), 0);
 // ═══ [X1] nothing left behind ═══════════════════════════════════════════════
 $teardown();
 
-$after      = $census();
-$destroyed  = [];
-$leftBehind = [];
-
-foreach ($after as $table => $count) {
-    $delta = $count - $before[$table];
-
-    if ($delta < 0) {
-        $destroyed[$table] = $delta;
-    } elseif ($delta > 0) {
-        $leftBehind[$table] = $delta;
-    }
-}
-
-$check('[X1] the suite destroyed nothing that was there before it', $destroyed, []);
-$check('[X1] the suite left nothing behind', $leftBehind, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X1');
+$check('[X1] no shop row changed: the run\'s method was this process\'s copies alone', ProcessSeam::untouched(), []);
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $ownedOrders), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X1] no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
