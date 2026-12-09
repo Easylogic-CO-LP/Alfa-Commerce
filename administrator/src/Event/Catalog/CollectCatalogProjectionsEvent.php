@@ -42,6 +42,13 @@ use Joomla\CMS\Event\AbstractEvent;
  * {@see VisibilityChangedEvent}, since nothing else will tell it that an allowlist
  * moved underneath the rows it stores.
  *
+ * A projection that copies what an item field's VALUES hold beyond what the shop's own
+ * rows hold of them (a value's code, its order, the type's settings such as a swatch's
+ * colour or image, the name of a value of a field the search leaves out) listens to
+ * {@see CatalogEntityChangedEvent} as well, entity `itemfieldvalue`: such a change
+ * rebuilds no item, so the items are not called for it, and the values written are
+ * announced there, whatever changed in them.
+ *
  * THE LIST IS WRITTEN ONLY THROUGH addProjection(). It is the event's own, not an
  * argument: setting the projections argument (setArgument(), or $event['projections'])
  * is refused with a BadMethodCallException, so no listener replaces or empties what the
