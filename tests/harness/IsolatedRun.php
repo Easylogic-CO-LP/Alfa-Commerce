@@ -1,0 +1,313 @@
+<?php
+
+/**
+ * TEST ONLY: a suite's run kept apart from the site it runs on, on tables of its own.
+ *
+ * On a site whose database is MySQL (an installed copy, under administrator/components/com_alfa), the run uses the
+ * site's own database server, connected as Joomla connects the site, under a table prefix of its own: the suite's word,
+ * six letters and digits of the run's own, and _. The tables it makes are dropped when it ends, however it ends, and the
+ * tables a stopped run of the same suite left are dropped first. No table of the shop is read or written and no stock
+ * moves. In this repository no site's database is reached: SQLite in memory, with the statements of MySQL the component
+ * speaks said in SQLite's words (IsolatedSqlite). Either way the component's own tables are made from its install SQL
+ * (componentTables()), and the run's log lines go to a folder of its own, removed when it ends.
+ *
+ * Required by a suite after Joomla's bootstrap.php and the component's namespaces, before anything reads Joomla's
+ * configuration:
+ *
+ *   require \dirname(__DIR__) . '/harness/IsolatedRun.php';
+ *   $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zvalue', settings: $settings);
+ *   $db = $run->db;
+ *   $run->componentTables(installSql: $installSql, tables: ['alfa_item_fields', 'alfa_item_field_values']);
+ *   $db->setQuery('CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `lang_code` VARCHAR(7))' . $run->options)->execute();
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\Sqlite\SqliteDriver;
+use Joomla\DI\Container;
+use Joomla\DI\ContainerResource;
+
+final class IsolatedRun
+{
+    /**
+     * The SQLite the words of IsolatedSqlite need: SHOW COLUMNS is said by pragma_table_info(), from 3.16 on, and
+     * ON DUPLICATE KEY UPDATE by ON CONFLICT ... DO UPDATE, from 3.24 on.
+     */
+    private const SQLITE = '3.24.0';
+
+    /**
+     * @param  bool               $onSite   Whether the run is on the site's own database server.
+     * @param  DatabaseInterface  $db       The run's database, Joomla's own for the run.
+     * @param  string             $options  The table options of a table the suite makes itself: MySQL's InnoDB in
+     *                                      utf8mb4, as Joomla makes its own, or none on SQLite.
+     */
+    private function __construct(
+        public readonly bool $onSite,
+        public readonly DatabaseInterface $db,
+        public readonly string $options,
+    ) {
+    }
+
+    /**
+     * The run's configuration and database, before anything reads them: the site's configuration (on a site) or one
+     * for SQLite in memory, the suite's settings over it, the run's log folder as Joomla's log path, and the database.
+     * A run that cannot start ends with 2 and says why.
+     *
+     * @param  string                $docroot    The Joomla docroot the suite runs on.
+     * @param  bool                  $installed  Whether the suite is the installed copy's (no administrator/src beside it).
+     * @param  string                $word       The suite's own word, z and lowercase letters, that starts its tables' prefix.
+     * @param  array<string, mixed>  $settings   The configuration values the suite sets over the site's.
+     */
+    public static function start(string $docroot, bool $installed, string $word, array $settings): self
+    {
+        if (preg_match('/^z[a-z]{2,10}$/', $word) !== 1) {
+            self::stop("The run's word {$word} is not z and two to ten lowercase letters.");
+        }
+
+        $siteConfig = $docroot . '/configuration.php';
+        $onSite = $installed && is_file($siteConfig)
+            && preg_match('/\\$dbtype\\s*=\\s*[\'"](mysqli|mysql|pdomysql)[\'"]/i', (string) file_get_contents($siteConfig)) === 1;
+
+        if ($onSite) {
+            require_once $siteConfig;
+        } else {
+            if (!class_exists(\PDO::class) || !\in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+                self::stop("PHP's pdo_sqlite is needed: the run's tables are made on SQLite in memory.");
+            }
+
+            if (version_compare((string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), self::SQLITE, '<')) {
+                self::stop('SQLite ' . self::SQLITE . " or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info() and ON DUPLICATE KEY UPDATE by its ON CONFLICT.");
+            }
+
+            // No site's database is reached: the configuration names SQLite in memory, and the run's database is made below.
+            class_alias((new class () {
+                public $dbtype = 'sqlite';
+                public $host = '';
+                public $user = '';
+                public $password = '';
+                public $db = ':memory:';
+                public $dbprefix = 'x_';
+            })::class, 'JConfig');
+        }
+
+        $container = Factory::getContainer();
+        $config = $container->get('config');
+
+        foreach (['log_path' => self::logFolder($word)] + $settings as $name => $value) {
+            $config->set($name, $value);
+        }
+
+        return $onSite ? self::onSite($container, $word) : self::inMemory($container);
+    }
+
+    /**
+     * The component's own tables, from its install SQL: the ones named, or every one it makes. On MySQL its own
+     * statements, split as Joomla's installer splits the file, comments left out. On SQLite in SQLite's words: no keys,
+     * comments, character sets or engine options, a column that numbers itself an INTEGER PRIMARY KEY, an enum a TEXT,
+     * MySQL's current_timestamp() SQLite's CURRENT_TIMESTAMP, and a column MySQL computes (GENERATED ALWAYS AS) a plain
+     * column, which SQLite leaves empty: a suite that reads one runs on MySQL. A table named that the install SQL does
+     * not make, or none made at all, ends the run with 2.
+     *
+     * @param  string             $installSql  The component's install.mysql.utf8.sql.
+     * @param  list<string>|null  $tables      The tables, without the prefix (alfa_items, alfa_item_fields); null for
+     *                                         every table the install SQL makes.
+     */
+    public function componentTables(string $installSql, ?array $tables = null): void
+    {
+        $sql = (string) file_get_contents($installSql);
+        preg_match_all('/CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)` \((.*?)\n\)[^;]*;/s', $sql, $found, PREG_SET_ORDER);
+        $unknown = array_diff($tables ?? [], array_column($found, 1));
+
+        if ($unknown !== []) {
+            self::stop('Not in the install SQL: ' . implode(', ', $unknown));
+        }
+
+        $wanted = static fn (string $table): bool => $tables === null || \in_array($table, $tables, true);
+        $made = [];
+
+        foreach ($this->onSite ? DatabaseDriver::splitSql($sql) : [] as $statement) {
+            if (preg_match('/^CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)`/', trim($statement), $named) === 1 && $wanted($named[1])) {
+                $this->db->setQuery(rtrim(trim($statement), ';'))->execute();
+                $made[] = $named[1];
+            }
+        }
+
+        foreach ($this->onSite ? [] : $found as [, $table, $body]) {
+            if (!$wanted($table)) {
+                continue;
+            }
+
+            $columns = [];
+            // A column that numbers itself is SQLite's INTEGER PRIMARY KEY; its PRIMARY KEY line then goes.
+            $numbered = preg_match('/^\s*`(\w+)`[^\n]*AUTO_INCREMENT/m', $body, $own) === 1 ? $own[1] : null;
+
+            foreach (explode("\n", $body) as $line) {
+                $line = trim($line);
+
+                // A key, and the lines a foreign key goes on with.
+                if ($line === '' || str_starts_with($line, '--') || preg_match('/^((UNIQUE |FULLTEXT |SPATIAL )?(KEY|INDEX|CONSTRAINT|FOREIGN KEY)|REFERENCES|ON (DELETE|UPDATE))\b/', $line) === 1
+                    || ($numbered !== null && str_starts_with($line, 'PRIMARY KEY'))) {
+                    continue;
+                }
+
+                if ($numbered !== null && str_starts_with($line, '`' . $numbered . '`')) {
+                    $columns[] = '`' . $numbered . '` INTEGER PRIMARY KEY';
+
+                    continue;
+                }
+
+                $line = (string) preg_replace(["/\\s+COMMENT\\s+'(?:[^']|'')*'/", '/\b(UNSIGNED|AUTO_INCREMENT)\b/i', "/\\benum\\((?:[^)']|'(?:[^']|'')*')*\\)/i",
+                    '/\s+(CHARACTER SET|COLLATE)\s+\w+/i', '/\s+ON UPDATE\s+\w+(\(\d*\))?/i', "/DEFAULT \\(('(?:[^']|'')*')\\)/",
+                    '/\bDEFAULT current_timestamp\(\d*\)/i', '/\s+GENERATED ALWAYS AS \(.*\)\s+(STORED|VIRTUAL)\b/i'],
+                    ['', '', 'TEXT', '', '', 'DEFAULT $1', 'DEFAULT CURRENT_TIMESTAMP', ''], $line);
+                $columns[] = rtrim($line, ',');
+            }
+
+            $this->db->setQuery('CREATE TABLE `#__' . $table . '` (' . implode(', ', $columns) . ')')->execute();
+            $made[] = $table;
+        }
+
+        if ($made === []) {
+            self::stop('The install SQL ' . $installSql . ' makes no table.');
+        }
+    }
+
+    /**
+     * The site's database server under the run's own prefix. The tables of a run of the same suite that was stopped
+     * before it ended are dropped first, then this run's when it ends, however it ends.
+     */
+    private static function onSite(Container $container, string $word): self
+    {
+        $prefix = $word . bin2hex(random_bytes(3)) . '_';
+        $container->get('config')->set('dbprefix', $prefix);
+        $db = $container->get(DatabaseInterface::class);
+        $runTables = static fn (string $pattern): array => array_values(array_filter(
+            $db->getTableList(),
+            static fn (string $table): bool => preg_match($pattern, $table) === 1,
+        ));
+        $drop = static function (array $names) use ($db): void {
+            foreach ($names as $name) {
+                $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
+            }
+        };
+
+        try {
+            $drop($runTables('/^' . $word . '[0-9a-f]{6}_/'));
+        } catch (\Throwable $e) {
+            self::stop("The site's database cannot be reached: " . ErrorText::of($e));
+        }
+
+        register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
+
+        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    }
+
+    /** SQLite in memory, in Joomla's container in place of the site's database. */
+    private static function inMemory(Container $container): self
+    {
+        $db = new IsolatedSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
+        $resources = new \ReflectionProperty(Container::class, 'resources');
+        $resources->setValue($container, [DatabaseInterface::class => new ContainerResource(
+            $container,
+            $db,
+            ContainerResource::SHARE | ContainerResource::PROTECT,
+        )] + $resources->getValue($container));
+
+        return new self(false, $db, '');
+    }
+
+    /** The run's log folder, of its own in the system's temporary folder, removed with its files when the run ends. */
+    private static function logFolder(string $word): string
+    {
+        $folder = sys_get_temp_dir() . '/' . $word . '-log-' . bin2hex(random_bytes(3));
+
+        if (!mkdir($folder, 0700)) {
+            self::stop("The run's log folder {$folder} cannot be made.");
+        }
+
+        register_shutdown_function(static function () use ($folder): void {
+            foreach (scandir($folder) ?: [] as $file) {
+                if ($file !== '.' && $file !== '..') {
+                    unlink($folder . '/' . $file);
+                }
+            }
+
+            rmdir($folder);
+        });
+
+        return $folder;
+    }
+
+    private static function stop(string $reason): never
+    {
+        fwrite(STDERR, $reason . "\n");
+        exit(2);
+    }
+}
+
+/**
+ * SQLite, with the statements of MySQL the component speaks said in its words: the list of tables, a table's columns,
+ * a table's columns as information_schema lists them (the language sync reads them before it adds one), a language table
+ * made with MySQL's column words and table options, a row written or updated in one statement, MySQL's UTC time in
+ * every form (it marks a product for its rebuild and dates the background work), a date some days on, and a read that
+ * locks its rows (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE), which SQLite has no need of: one writer holds the whole
+ * database for its transaction. A new record's key written as 0, as Joomla's Table writes it, takes the next number, as
+ * MySQL's AUTO_INCREMENT gives it; SQLite would keep the 0.
+ */
+final class IsolatedSqlite extends SqliteDriver
+{
+    public function insertObject($table, &$object, $key = null)
+    {
+        if (\is_string($key) && isset($object->$key) && (string) $object->$key === '0') {
+            unset($object->$key);
+        }
+
+        return parent::insertObject($table, $object, $key);
+    }
+
+    public function replacePrefix($sql, $prefix = '#__')
+    {
+        $sql = (string) preg_replace_callback(
+            '/DATE_ADD\((.+?), INTERVAL (.+?) DAY\)/',
+            static fn (array $m): string => 'datetime(' . $m[1] . ", '+' || (" . $m[2] . ") || ' days')",
+            (string) preg_replace(
+                ['/\bUTC_TIMESTAMP\b(\(\d*\))?/', '/\s+(FOR UPDATE|FOR SHARE|LOCK IN SHARE MODE)$/'],
+                ["strftime('%Y-%m-%d %H:%M:%f', 'now')", ''],
+                trim((string) parent::replacePrefix($sql, $prefix)),
+            ),
+        );
+
+        if ($sql === 'SHOW TABLES') {
+            return "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
+        }
+
+        if (preg_match('/^SHOW COLUMNS FROM `([a-z0-9_]+)`$/', $sql, $table) === 1) {
+            return "SELECT name FROM pragma_table_info('" . $table[1] . "')";
+        }
+
+        if (preg_match("/^SELECT COLUMN_NAME FROM information_schema\\.COLUMNS WHERE TABLE_SCHEMA = DATABASE\\(\\) AND TABLE_NAME = '([a-z0-9_]+)'$/", (string) preg_replace('/\s+/', ' ', $sql), $table) === 1) {
+            return "SELECT name FROM pragma_table_info('" . $table[1] . "')";
+        }
+
+        if (str_starts_with($sql, 'CREATE TABLE IF NOT EXISTS ')) {
+            return (string) preg_replace(['/\s+UNSIGNED\b/', '/\)\s*ENGINE=\w+ DEFAULT CHARSET=\w+ COLLATE=\w+$/'], ['', ')'], $sql);
+        }
+
+        if (preg_match('/^(INSERT INTO \S+ \((`\w+`).*?\) VALUES \(.*\)) ON DUPLICATE KEY UPDATE (.*)$/s', $sql, $upsert) === 1) {
+            return $upsert[1] . ' ON CONFLICT(' . $upsert[2] . ') DO UPDATE SET ' . preg_replace('/VALUES\((`\w+`)\)/', 'excluded.$1', $upsert[3]);
+        }
+
+        return $sql;
+    }
+}
