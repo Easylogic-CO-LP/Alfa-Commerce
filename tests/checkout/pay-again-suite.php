@@ -60,7 +60,8 @@
  * tables alone (harness ProcessSeam, OwnMethods and OwnStatuses), which every page process adopts; the shop's own rows are never written. Online sales are set in the same copy: sell online for [PA1] to
  * [PA10], catalogue only for [PA11], whatever the shop chose. Mail is off in every process. The order's language is a published
  * language other than the site's default when the language filter is on, the default otherwise. The account of
- * [PA7] is the first active user of the site, only read.
+ * [PA7] is a customer of the run's own (harness OwnShop), made before the first count and taken away at the run's end;
+ * no account of the shop is read.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/pay-again-suite.php
  *
@@ -376,6 +377,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
@@ -526,6 +528,10 @@ function pa_pay_now(string $body): ?array
 
 echo "Pay again: an order that owes money is paid at its own payment step, through a gateway that declares it\n", str_repeat('=', 70), "\n";
 
+// The account of [PA7]: a customer of the run's own (OwnShop), made before the first count and before this process
+// holds a copy of any table, so the page processes know it too.
+$customerId = OwnShop::customer($db, 'pay-again');
+
 // Every table's row count, on the second connection, before this process holds a copy of any table.
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
@@ -657,7 +663,6 @@ try {
         1,
     )->loadResult();
     $product = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
-    $customerId = (int) $db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 AND activation IN ('', '0') ORDER BY id", 0, 1)->loadResult();
 
     if ($product <= 0) {
         check('[PA0] fixtures: the shop has a published, priced product to copy', $shopProduct, 'a product');
@@ -810,30 +815,26 @@ try {
     // [PA7]
     echo "\nan account's order\n";
 
-    if ($customerId <= 0) {
-        echo "  note [PA7] the site has no active user: the account's order is not judged\n";
-    } else {
-        $db->setQuery("UPDATE `{$p}alfa_orders` SET id_user = {$customerId}, customer_is_guest = 0 WHERE id = {$orderId}")->execute();
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_user = {$customerId}, customer_is_guest = 0 WHERE id = {$orderId}")->execute();
 
-        try {
-            $refused = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
-            $loginAt = (string) ($refused['made']['loginAt'] ?? '');
-            $location = (string) ($refused['location'] ?? '');
-            parse_str((string) parse_url($location, PHP_URL_QUERY), $loginQuery);
-            $back = (string) base64_decode(strtr((string) ($loginQuery['return'] ?? ''), ' ', '+'));
-            check('[PA7] ★ (changelog: Pay again) Pay now of an account\'s order, followed by a visitor not logged in, answers 303 to the login page with the notice that asks to log in, coming back to the link; the session names no order and no gateway is asked', [
-                $refused['status'] ?? null, $loginAt !== '' && parse_url($location, PHP_URL_PATH) === parse_url($loginAt, PHP_URL_PATH),
-                $back !== '' && str_ends_with($back, $payTarget), \in_array((string) ($refused['made']['login'] ?? ''), (array) ($refused['messages'] ?? []), true),
-                $refused['session']['id'] ?? null, $refused['asked'] ?? null,
-            ], [303, true, true, true, 0, ['open' => [], 'plain' => []]]);
+    try {
+        $refused = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
+        $loginAt = (string) ($refused['made']['loginAt'] ?? '');
+        $location = (string) ($refused['location'] ?? '');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $loginQuery);
+        $back = (string) base64_decode(strtr((string) ($loginQuery['return'] ?? ''), ' ', '+'));
+        check('[PA7] ★ (changelog: Pay again) Pay now of an account\'s order, followed by a visitor not logged in, answers 303 to the login page with the notice that asks to log in, coming back to the link; the session names no order and no gateway is asked', [
+            $refused['status'] ?? null, $loginAt !== '' && parse_url($location, PHP_URL_PATH) === parse_url($loginAt, PHP_URL_PATH),
+            $back !== '' && str_ends_with($back, $payTarget), \in_array((string) ($refused['made']['login'] ?? ''), (array) ($refused['messages'] ?? []), true),
+            $refused['session']['id'] ?? null, $refused['asked'] ?? null,
+        ], [303, true, true, true, 0, ['open' => [], 'plain' => []]]);
 
-            $own = pa_page($site, $payTarget, $customerId, $run, $orderId, [], $problems);
-            check('[PA7] ★ (changelog: Pay again) followed by the account\'s customer logged in, it answers 303 to the payment step and the session names the order', [
-                $own['status'] ?? null, str_ends_with((string) ($own['location'] ?? ''), (string) ($own['made']['processAt'] ?? "\0")), $own['session'] ?? null,
-            ], [303, true, ['id' => $orderId, 'origin' => $orderId . ':' . SessionOrder::PAY_AGAIN]]);
-        } finally {
-            $db->setQuery("UPDATE `{$p}alfa_orders` SET id_user = 0, customer_is_guest = 1 WHERE id = {$orderId}")->execute();
-        }
+        $own = pa_page($site, $payTarget, $customerId, $run, $orderId, [], $problems);
+        check('[PA7] ★ (changelog: Pay again) followed by the account\'s customer logged in, it answers 303 to the payment step and the session names the order', [
+            $own['status'] ?? null, str_ends_with((string) ($own['location'] ?? ''), (string) ($own['made']['processAt'] ?? "\0")), $own['session'] ?? null,
+        ], [303, true, ['id' => $orderId, 'origin' => $orderId . ':' . SessionOrder::PAY_AGAIN]]);
+    } finally {
+        $db->setQuery("UPDATE `{$p}alfa_orders` SET id_user = 0, customer_is_guest = 1 WHERE id = {$orderId}")->execute();
     }
 
     // [PA8] and [PA9]: the order's gateway of record now the stand-in that keeps PaymentsPlugin's default.

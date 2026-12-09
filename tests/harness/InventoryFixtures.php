@@ -372,7 +372,7 @@ final class InventoryFixtures
      *                                       first count: the operator of the kernel commands and of the teardown.
      *
      * @throws \InvalidArgumentException When the token is not a plain alphanumeric string, or the user is not one this
-     *                                   run made (OwnShop::users()).
+     *                                   run made as its Super User (OwnShop::superUsers()).
      *
      * @since  1.10.0
      */
@@ -382,7 +382,7 @@ final class InventoryFixtures
             throw new \InvalidArgumentException('InventoryFixtures: the run token must be 4 to 32 letters or digits.');
         }
 
-        if (!\in_array($superUserId, OwnShop::users(), true)) {
+        if (!\in_array($superUserId, OwnShop::superUsers(), true)) {
             throw new \InvalidArgumentException('InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.');
         }
 
