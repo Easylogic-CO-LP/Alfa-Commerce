@@ -25,7 +25,7 @@ final class ItemFieldValueResult
      * @param bool $saved Whether the steps were written.
      * @param list<Refusal> $refusals Why nothing was written.
      * @param list<int> $created The values created, in the order of the steps.
-     * @param list<int> $changed The values changed.
+     * @param list<int> $changed The values changed: a change that changed nothing of a value is not among them.
      * @param list<int> $removed The values removed.
      *
      * @since  2.3.0

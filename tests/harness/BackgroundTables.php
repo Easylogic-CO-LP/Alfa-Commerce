@@ -1,0 +1,157 @@
+<?php
+
+/**
+ * The tables the shop writes on its own while a suite runs, which a suite's census of row counts does not judge.
+ *
+ * WHY THIS EXISTS. A suite counts the rows of the tables it can reach before and after its run, on a second
+ * connection, so a row it leaves behind turns it red. On a shop in use other writers share those tables meanwhile: the
+ * background runner (its queue and its gates, the rows it keeps of its own, the bells its jobs raise or withdraw, the
+ * price index its catalogue job rewrites with the rules beside each price, the price contexts it prepares), Joomla's
+ * scheduler and the staff working on the site (its action log). Their rows come and go whatever the suite does, so a
+ * count of those tables says nothing about the suite and turns a clean run red.
+ *
+ * WHAT A SUITE DOES WITH IT. Its census still reads these tables, but the comparison leaves them out (owns()) and says
+ * in one line which of them moved meanwhile (movedLine()). A suite that writes in one of them itself judges its own rows
+ * there by what names them: its products, rules or orders, through rowsOf() or its own reads, after its teardown or its
+ * rollback. Every other table of the census is still judged by its count.
+ *
+ *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+ *   if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) { ... }
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or die;
+
+use Joomla\Database\DatabaseInterface;
+
+final class BackgroundTables
+{
+    /**
+     * The tables, without the site's prefix.
+     *
+     * @var list<string>
+     */
+    public const NAMES = [
+        // The runner: its queue, its gates, and the rows it keeps of its own (its last tick, a pause, the stored
+        // results of its checks, the stamps of the catalogue).
+        'alfa_tasks',
+        'alfa_task_slots',
+        'alfa_meta',
+        // The bells the jobs raise and withdraw.
+        'alfa_notifications',
+        // The price index the catalogue job rewrites, the rules recorded beside each price, the generation it keeps
+        // while it rewrites, and the price contexts and their group sets the preparation job makes.
+        'alfa_items_price_index',
+        'alfa_items_price_index_discounts',
+        'alfa_items_price_index_prev',
+        'alfa_price_contexts',
+        'alfa_price_group_sets',
+        // Joomla's scheduler and the staff's own actions on the site.
+        'scheduler_logs',
+        'action_logs',
+    ];
+
+    /**
+     * Whether a census leaves a table out: one the shop writes on its own while a suite runs.
+     *
+     * @param string $table The table's name: in full, with Joomla's #__ placeholder, or without a prefix.
+     * @param string $prefix The site's table prefix.
+     */
+    public static function owns(string $table, string $prefix): bool
+    {
+        return \in_array(self::bare(table: $table, prefix: $prefix), self::NAMES, true);
+    }
+
+    /**
+     * A table's name without the site's prefix or Joomla's #__ placeholder.
+     *
+     * @param string $table The table's name.
+     * @param string $prefix The site's table prefix.
+     */
+    private static function bare(string $table, string $prefix): string
+    {
+        foreach (['#__', $prefix] as $lead) {
+            if ($lead !== '' && str_starts_with($table, $lead)) {
+                return substr($table, \strlen($lead));
+            }
+        }
+
+        return $table;
+    }
+
+    /**
+     * The rows of a run still in these tables, counted by the ids that name them: for each table that has one of the
+     * columns given, how many rows hold one of the run's ids there. A table with none of the run's rows is left out,
+     * so an empty answer is a clean run.
+     *
+     * @param DatabaseInterface $db A connection that reads what is committed (the census's second connection).
+     * @param string $prefix The site's table prefix.
+     * @param array<string, list<int>> $ids The run's ids by the column that holds them, e.g. ['item_id' => [12, 13]].
+     *
+     * @return array<string, int> By table name.
+     */
+    public static function rowsOf(DatabaseInterface $db, string $prefix, array $ids): array
+    {
+        $ids = array_filter(array_map(
+            static fn (array $list): array => array_values(array_unique(array_filter(array_map('intval', $list), static fn (int $id): bool => $id > 0))),
+            $ids,
+        ));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $columns = [];
+        $tables = array_map(static fn (string $name): string => $db->quote($prefix . $name), self::NAMES);
+
+        foreach ($db->setQuery(
+            'SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
+            . ' AND TABLE_NAME IN (' . implode(',', $tables) . ')'
+            . ' AND COLUMN_NAME IN (' . implode(',', array_map(static fn (string $column): string => $db->quote($column), array_keys($ids))) . ')',
+        )->loadRowList() ?: [] as [$table, $column]) {
+            $columns[(string) $table][] = (string) $column;
+        }
+
+        $left = [];
+
+        foreach ($columns as $table => $named) {
+            $where = array_map(static fn (string $column): string => $db->quoteName($column) . ' IN (' . implode(',', $ids[$column]) . ')', $named);
+            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE ' . implode(' OR ', $where))->loadResult();
+
+            if ($count > 0) {
+                $left[$table] = $count;
+            }
+        }
+
+        ksort($left);
+
+        return $left;
+    }
+
+    /**
+     * These tables as they moved while the suite ran, in one line a reader can use to tell a busy shop from a leak
+     * ('' when none moved). Keys of the counts without the prefix are read as they are.
+     *
+     * @param array<string, int> $before The census before the run, by table.
+     * @param array<string, int> $after The census after it.
+     * @param string $prefix The site's table prefix.
+     */
+    public static function movedLine(array $before, array $after, string $prefix): string
+    {
+        $moved = [];
+
+        foreach ($before as $table => $count) {
+            if (self::owns(table: (string) $table, prefix: $prefix) && ($after[$table] ?? null) !== $count) {
+                $moved[] = self::bare(table: (string) $table, prefix: $prefix) . ' ' . $count . ' to ' . ($after[$table] ?? 'none');
+            }
+        }
+
+        return $moved === [] ? '' : 'written by the shop meanwhile, not judged by their count: ' . implode(', ', $moved);
+    }
+}

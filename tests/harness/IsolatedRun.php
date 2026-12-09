@@ -113,7 +113,9 @@ final class IsolatedRun
 
     /**
      * The component's own tables, from its install SQL: the ones named, or every one it makes. On MySQL its own
-     * statements, split as Joomla's installer splits the file, comments left out. On SQLite in SQLite's words: no keys,
+     * statements, split as Joomla's installer splits the file, comments left out, each named constraint (a foreign key)
+     * named with the run's prefix: InnoDB keeps a constraint's name once per database, so a table keeping the name of
+     * the shop's own beside it is refused (errno 121). The keys are kept, with what they do on a delete. On SQLite in SQLite's words: no keys,
      * comments, character sets or engine options, a column that numbers itself an INTEGER PRIMARY KEY, an enum a TEXT,
      * MySQL's current_timestamp() SQLite's CURRENT_TIMESTAMP, and a column MySQL computes (GENERATED ALWAYS AS) a plain
      * column, which SQLite leaves empty: a suite that reads one runs on MySQL. A table named that the install SQL does
@@ -138,7 +140,7 @@ final class IsolatedRun
 
         foreach ($this->onSite ? DatabaseDriver::splitSql($sql) : [] as $statement) {
             if (preg_match('/^CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)`/', trim($statement), $named) === 1 && $wanted($named[1])) {
-                $this->db->setQuery(rtrim(trim($statement), ';'))->execute();
+                $this->db->setQuery(self::ownConstraints(statement: rtrim(trim($statement), ';'), prefix: $this->db->getPrefix()))->execute();
                 $made[] = $named[1];
             }
         }
@@ -181,6 +183,24 @@ final class IsolatedRun
         if ($made === []) {
             self::stop('The install SQL ' . $installSql . ' makes no table.');
         }
+    }
+
+    /**
+     * A CREATE TABLE statement with each named constraint named with the run's prefix (#__, which the database
+     * replaces), as its tables are. A name that would pass MySQL's 64 characters ends the run with 2.
+     *
+     * @param  string  $statement  The statement, as the install SQL writes it.
+     * @param  string  $prefix     The run's table prefix.
+     */
+    public static function ownConstraints(string $statement, string $prefix): string
+    {
+        return (string) preg_replace_callback('/\bCONSTRAINT\s+`(\w+)`/i', static function (array $named) use ($prefix): string {
+            if (\strlen($prefix . $named[1]) > 64) {
+                self::stop("The constraint {$named[1]} under the run's prefix {$prefix} passes MySQL's 64 characters.");
+            }
+
+            return 'CONSTRAINT `#__' . $named[1] . '`';
+        }, $statement);
     }
 
     /**

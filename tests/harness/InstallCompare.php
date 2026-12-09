@@ -63,7 +63,8 @@ final class InstallCompare
         'the shop\'s records: products, categories, manufacturers, fields, prices, discounts, taxes, payment and shipping methods, pages and sections, orders, carts, customers, users, documents, stock, logs, journals, tasks, notifications, and the search and price indexes built from them',
         'the site\'s menu items, module instances and template',
         'the values of the settings: of the Options, of the plugins and of the seeded rows the shop edited, and a plugin\'s switch and access (an update keeps the ones a site gave it); each is named as the site\'s own, never as a failure, and no value is printed',
-        'the tables a language adds (named _xx_xx after a language one site has and the other has not) and the steps of the guided tours, which follow the site\'s languages',
+        'the settings a module\'s or a plugin\'s row holds: Joomla writes them at the first install only, so each site holds those of the release it was first installed from; named as notes. A setting a module or a plugin does not hold behaves as its default, which scripts/settings-defaults/settings-defaults-gate.php proves',
+        'the language tables of a language one site has and the other has not (named _xx_xx after it) and the steps of the guided tours, which follow the site\'s languages; a language table both sites have is compared as every other table',
         'the columns of the customers\' details (#__alfa_user_info) beside id and id_user: one for each checkout field of the shop',
         'tables no part of the package installs (another extension\'s, such as an Alfa plugin outside the package or its payment or shipment log table): named, not compared',
         'the previous price index (#__alfa_items_price_index_prev), kept on an updated site until its rebuild switches',
@@ -176,6 +177,7 @@ final class InstallCompare
             'lists' => $lists,
             'installTables' => $install['tables'],
             'seededTables' => $install['seeded'],
+            'installSeeds' => $install['seeds'],
             'files' => self::files(root: $root, package: $package, lists: $lists),
         ];
 
@@ -194,6 +196,7 @@ final class InstallCompare
             $out['schemaVersion'] = self::schemaVersion(db: $db);
             $out['seeded'] = self::seededRows(db: $db, schema: $out['schema'], seeded: $install['seeded']);
             $out['tours'] = self::tours(db: $db);
+            $out['languages'] = self::languageSuffixes(db: $db);
         } catch (\Throwable $e) {
             $out['error'] = 'a read of the database failed (' . self::errorName(e: $e) . ')';
         }
@@ -287,12 +290,13 @@ final class InstallCompare
     }
 
     /**
-     * The tables the package's install SQL files make, and the tables they and the installer seed.
+     * The tables the package's install SQL files make, the tables they and the installer seed, and the keys of the
+     * rows they seed ({@see self::seedKeys()}).
      *
      * @param string $root The site's root.
      * @param array{plugins: list<array{string, string}>, modules: list<array{string, int}>} $package The package.
      *
-     * @return array{tables: string[], seeded: string[]}
+     * @return array{tables: string[], seeded: string[], seeds: array<string, list<string>>}
      */
     public static function installSql(string $root, array $package): array
     {
@@ -331,7 +335,253 @@ final class InstallCompare
         sort($tables);
         sort($seeded);
 
-        return ['tables' => $tables, 'seeded' => $seeded];
+        return ['tables' => $tables, 'seeded' => $seeded, 'seeds' => self::seedKeys(sql: implode(";\n", array_map(static fn (string $file): string => is_file($file) ? (string) file_get_contents($file) : '', $files)))];
+    }
+
+    /**
+     * The keys of the rows an install SQL seeds, by table: each row's primary key values joined by "|", as the seeded
+     * rows are keyed ({@see self::seededRows()}). A table whose INSERT does not give its whole primary key (an auto
+     * increment id) is left out: its rows cannot be told by their key.
+     *
+     * @param string $sql The install SQL.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function seedKeys(string $sql): array
+    {
+        $statements = self::statements(sql: $sql);
+        $primary = [];
+
+        foreach ($statements as $statement) {
+            if (preg_match('~^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(#__\w+)`?~i', $statement, $made) === 1
+                && preg_match('~PRIMARY\s+KEY\s*\(((?:[^()]|\(\d+\))*)\)~i', $statement, $key) === 1) {
+                $primary[$made[1]] = array_map(static fn (string $column): string => trim((string) preg_replace('~\(\d+\)$~', '', trim($column, " `\t\n")), '` '), explode(',', $key[1]));
+            }
+        }
+
+        $out = [];
+
+        foreach ($statements as $statement) {
+            if (preg_match('~^INSERT\s+(?:IGNORE\s+)?INTO\s+`?(#__\w+)`?\s*\(([^)]*)\)\s*(.*)$~is', $statement, $insert) !== 1 || !isset($primary[$insert[1]])) {
+                continue;
+            }
+
+            $table = $insert[1];
+            $columns = array_map(static fn (string $column): string => trim($column, " `\t\r\n"), explode(',', $insert[2]));
+            $rest = trim($insert[3]);
+            $rows = [];
+
+            if (preg_match('~^VALUES\s*(.*)$~is', $rest, $values) === 1) {
+                foreach (self::split(sql: $values[1], at: ',') as $tuple) {
+                    $rows[] = ['names' => $columns, 'values' => self::split(sql: substr(trim($tuple), 1, -1), at: ',')];
+                }
+            } else {
+                $select = self::split(sql: $rest, at: 'FROM');
+                $from = trim(substr($rest, \strlen($select[0]) + 4));
+
+                if (str_starts_with($from, '(')) {
+                    // SELECT ... FROM ( SELECT 1 AS `id`, ... UNION ALL SELECT 2, ... ) AS seed: the first SELECT names
+                    // the columns.
+                    $names = null;
+
+                    foreach (self::split(sql: substr($from, 1, self::closing(sql: $from) - 1), at: 'UNION ALL') as $part) {
+                        $expressions = self::split(sql: (string) preg_replace('~^\s*SELECT\s+~i', '', $part), at: ',');
+                        $names ??= array_map(static fn (string $expression): string => preg_match('~\sAS\s+`?(\w+)`?\s*$~i', $expression, $alias) === 1 ? $alias[1] : '', $expressions);
+                        $rows[] = ['names' => \in_array('', $names, true) ? $columns : $names, 'values' => array_map(static fn (string $expression): string => (string) preg_replace('~\sAS\s+`?\w+`?\s*$~i', '', $expression), $expressions)];
+                    }
+                } else {
+                    $rows[] = ['names' => $columns, 'values' => self::split(sql: (string) preg_replace('~^\s*SELECT\s+~i', '', $select[0]), at: ',')];
+                }
+            }
+
+            $keys = [];
+
+            foreach ($rows as $row) {
+                $values = [];
+
+                foreach ($primary[$table] as $column) {
+                    $at = array_search($column, $row['names'], true);
+                    $value = $at === false ? null : self::sqlLiteral(sql: (string) ($row['values'][$at] ?? ''));
+
+                    if ($value === null) {
+                        continue 3;
+                    }
+
+                    $values[] = $value;
+                }
+
+                $keys[] = implode('|', $values);
+            }
+
+            $out[$table] = array_values(array_unique([...($out[$table] ?? []), ...$keys]));
+        }
+
+        ksort($out);
+
+        return $out;
+    }
+
+    /**
+     * The statements of an SQL file, its comments left out: split at each semicolon outside a quote.
+     *
+     * @param string $sql The SQL.
+     *
+     * @return list<string>
+     */
+    private static function statements(string $sql): array
+    {
+        $out = [];
+        $current = '';
+        $quote = '';
+        $length = \strlen($sql);
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = $sql[$i];
+
+            if ($quote !== '') {
+                $current .= $char;
+
+                if ($char === '\\' && $quote !== '`') {
+                    $current .= $sql[++$i] ?? '';
+                } elseif ($char === $quote) {
+                    $quote = '';
+                }
+
+                continue;
+            }
+
+            if ($char === '-' && ($sql[$i + 1] ?? '') === '-' || $char === '#') {
+                $i = ($end = strpos($sql, "\n", $i)) === false ? $length : $end;
+                $current .= "\n";
+
+                continue;
+            }
+
+            if ($char === '/' && ($sql[$i + 1] ?? '') === '*') {
+                $i = ($end = strpos($sql, '*/', $i + 2)) === false ? $length : $end + 1;
+
+                continue;
+            }
+
+            if ($char === ';') {
+                trim($current) === '' || $out[] = trim($current);
+                $current = '';
+
+                continue;
+            }
+
+            if ($char === "'" || $char === '"' || $char === '`') {
+                $quote = $char;
+            }
+
+            $current .= $char;
+        }
+
+        trim($current) === '' || $out[] = trim($current);
+
+        return $out;
+    }
+
+    /**
+     * An SQL text split at each occurrence of a word or a comma outside a quote and outside parentheses, each part as
+     * written (so the first part's length places the word).
+     *
+     * @param string $sql The SQL.
+     * @param string $at A comma, or a word (matched whole, in any case).
+     *
+     * @return list<string>
+     */
+    private static function split(string $sql, string $at): array
+    {
+        $out = [];
+        $start = 0;
+        $depth = 0;
+        $quote = '';
+        $length = \strlen($sql);
+        $word = $at !== ',';
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = $sql[$i];
+
+            if ($quote !== '') {
+                if ($char === '\\' && $quote !== '`') {
+                    $i++;
+                } elseif ($char === $quote) {
+                    $quote = '';
+                }
+
+                continue;
+            }
+
+            if ($char === "'" || $char === '"' || $char === '`') {
+                $quote = $char;
+            } elseif ($char === '(') {
+                $depth++;
+            } elseif ($char === ')') {
+                $depth--;
+            } elseif ($depth === 0 && ($word
+                ? preg_match('~\G(?<![\w`])' . str_replace(' ', '\s+', preg_quote($at, '~')) . '(?![\w`])~i', $sql, $match, 0, $i) === 1
+                : $char === ',')) {
+                $out[] = substr($sql, $start, $i - $start);
+                $i += $word ? \strlen($match[0]) - 1 : 0;
+                $start = $i + 1;
+            }
+        }
+
+        $out[] = substr($sql, $start);
+
+        return $out;
+    }
+
+    /**
+     * Where the parenthesis that opens an SQL text closes, outside a quote.
+     *
+     * @param string $sql The SQL, opening with a parenthesis.
+     */
+    private static function closing(string $sql): int
+    {
+        $depth = 0;
+        $quote = '';
+
+        for ($i = 0, $length = \strlen($sql); $i < $length; $i++) {
+            $char = $sql[$i];
+
+            if ($quote !== '') {
+                if ($char === '\\' && $quote !== '`') {
+                    $i++;
+                } elseif ($char === $quote) {
+                    $quote = '';
+                }
+            } elseif ($char === "'" || $char === '"' || $char === '`') {
+                $quote = $char;
+            } elseif ($char === '(') {
+                $depth++;
+            } elseif ($char === ')' && --$depth === 0) {
+                return $i;
+            }
+        }
+
+        return \strlen($sql);
+    }
+
+    /**
+     * The value of an SQL literal, a quoted string or a number; null for anything else (NULL, a function).
+     *
+     * @param string $sql The literal.
+     */
+    private static function sqlLiteral(string $sql): ?string
+    {
+        $sql = trim($sql);
+
+        if (preg_match('~^-?\d+(?:\.\d+)?$~', $sql) === 1) {
+            return $sql;
+        }
+
+        if (\strlen($sql) >= 2 && $sql[0] === "'" && str_ends_with($sql, "'")) {
+            return strtr(substr($sql, 1, -1), ["''" => "'", "\\'" => "'", '\\\\' => '\\']);
+        }
+
+        return null;
     }
 
     /**
@@ -751,6 +1001,29 @@ final class InstallCompare
     }
 
     /**
+     * The table suffix of every content language of the site, published or not, and of en-GB, whose language tables
+     * the install SQL makes: a table named after a base table of the package and one of them is that base's language
+     * table, the language tables' own mechanism makes it, and it is the package's.
+     *
+     * @param DatabaseInterface $db The site's database.
+     *
+     * @return string[]
+     */
+    private static function languageSuffixes(DatabaseInterface $db): array
+    {
+        $suffixes = ['en_gb'];
+
+        foreach ($db->setQuery('SELECT lang_code FROM #__languages')->loadColumn() ?: [] as $tag) {
+            $suffixes[] = strtolower(str_replace('-', '_', (string) $tag));
+        }
+
+        $suffixes = array_values(array_unique($suffixes));
+        sort($suffixes);
+
+        return $suffixes;
+    }
+
+    /**
      * The uids of the component's guided tours.
      *
      * @param DatabaseInterface $db The site's database.
@@ -819,7 +1092,9 @@ final class InstallCompare
         }
 
         proc_close($process);
-        $lines = preg_split('~\R~', (string) file_get_contents($log)) ?: [];
+        // Split at the line ends only: \R without the u flag also takes the byte 0x85, which ends a star and many
+        // Greek letters in UTF-8 (υ).
+        $lines = preg_split('~\r\n|\r|\n~', (string) file_get_contents($log)) ?: [];
         @unlink($log);
         $fails = [];
         $last = '';
@@ -898,7 +1173,7 @@ final class InstallCompare
         if (isset($clean['schema'], $updated['schema'])) {
             self::judgeExtensions(clean: $clean, updated: $updated, add: $add);
             self::judgeTables(clean: $clean, updated: $updated, add: $add);
-            self::judgeSettings(clean: $clean, updated: $updated, add: $add);
+            self::judgeSettings(clean: $clean, updated: $updated, before: $before, add: $add);
         } else {
             foreach (['extensions', 'database', 'settings'] as $area) {
                 $add($area, 'fail', 'not compared: the database of ' . (isset($clean['schema']) ? 'the updated site' : (isset($updated['schema']) ? 'the clean site' : 'both sites')) . ' was not read');
@@ -1047,6 +1322,7 @@ final class InstallCompare
         $c = (array) ($clean['schema'] ?? []);
         $u = (array) ($updated['schema'] ?? []);
         $installs = array_flip((array) ($updated['installTables'] ?? []));
+        $suffixes = array_flip(['en_gb', ...(array) ($clean['languages'] ?? []), ...(array) ($updated['languages'] ?? [])]);
         $removed = array_flip((array) ($updated['lists']['removedTables'] ?? []));
         $same = 0;
         $differ = [];
@@ -1069,7 +1345,10 @@ final class InstallCompare
                 continue;
             }
 
-            $language = preg_match('~^(.+)_([a-z]{2}_[a-z]{2})$~', $table, $match) === 1 && isset($installs[$match[1] . '_en_gb']) && $match[2] !== 'en_gb';
+            // A language table of a base table the package installs, the install SQL's en-GB ones aside: the language
+            // tables' own mechanism makes it, on both sites alike.
+            $language = !isset($installs[$table]) && preg_match('~^(.+)_([a-z]{2,3}_[a-z]{2,4})$~', $table, $match) === 1
+                && isset($installs[$match[1]], $suffixes[$match[2]]);
 
             if (!isset($installs[$table]) && !$language) {
                 $foreign[] = $table . (isset($c[$table], $u[$table]) ? '' : ' (only on the ' . (isset($c[$table]) ? 'clean' : 'updated') . ' site)');
@@ -1103,6 +1382,8 @@ final class InstallCompare
             }
         }
 
+        sort($languages);
+        sort($foreign);
         $add('database', $same === 0 ? 'fail' : 'ok', $same . ' tables of the package with the same structure on both sites');
         $missing === [] || $add('database', 'fail', 'tables the package installs that a site lacks', $missing);
         $differ === [] || $add('database', 'fail', 'structure that differs (clean, then updated)', $differ);
@@ -1186,45 +1467,66 @@ final class InstallCompare
     /**
      * The settings: the parameters' keys, the seeded rows, the tours.
      *
+     * The Options of the component are the update's to complete: it adds every default the shop's Options lack, so a
+     * default the updated site lacks, or a setting the release no longer has, fails. A module's or a plugin's row is
+     * not: Joomla writes its settings at its first install only and an update adds none, so the two sites hold the
+     * settings of the release each was first installed from. Joomla never reads a module's row (each copy of the module
+     * holds its own settings), and a setting a module or a plugin does not hold behaves as its default, which
+     * scripts/settings-defaults/settings-defaults-gate.php proves for every setting of the package; those differences
+     * are named, not failed. A plugin's value the site changed is the site's own.
+     *
+     * A seeded row the updated site lacks is judged against the site before the update, where its snapshot is given:
+     * a row it held then, the update removed (a failure); a row it lacked then too, that the release it held then
+     * already seeded at install, is the site's own (the shop deleted it, or the site was made without it: an update
+     * neither removes nor recreates it); a row this release seeds new, the update did not add (a failure). Without the
+     * snapshot before, or for a table whose rows the install SQL does not give by their key, a missing row fails.
+     *
      * @param array<string, mixed> $clean The clean site's snapshot.
      * @param array<string, mixed> $updated The updated site's snapshot.
+     * @param array<string, mixed>|null $before The updated site's snapshot before the update.
      * @param \Closure $add The finding's writer.
      */
-    private static function judgeSettings(array $clean, array $updated, \Closure $add): void
+    private static function judgeSettings(array $clean, array $updated, ?array $before, \Closure $add): void
     {
         $c = (array) ($clean['extensions']['rows'] ?? []);
         $u = (array) ($updated['extensions']['rows'] ?? []);
         $lacking = [];
         $extra = [];
         $own = [];
+        $kept = [];
         $same = 0;
 
         foreach (array_keys(array_intersect_key($c, $u)) as $key) {
             $cp = (array) $c[$key]['params'];
             $up = (array) $u[$key]['params'];
+            $component = $c[$key]['type'] === 'component';
             $same += \count(array_intersect_assoc($cp, $up));
 
             foreach (array_keys(array_diff_key($cp, $up)) as $name) {
-                $lacking[] = $key . ': ' . $name;
+                $component ? $lacking[] = $key . ': ' . $name : $kept[] = $key . ': ' . $name . ' (only on the clean site)';
             }
 
             foreach (array_keys(array_diff_key($up, $cp)) as $name) {
-                $extra[] = $key . ': ' . $name;
+                $component ? $extra[] = $key . ': ' . $name : $kept[] = $key . ': ' . $name . ' (only on the updated site)';
             }
 
             foreach (array_keys(array_diff_assoc(array_intersect_key($up, $cp), $cp)) as $name) {
-                $own[] = $key . ': ' . $name;
+                $c[$key]['type'] === 'module' ? $kept[] = $key . ': ' . $name . ' (another value)' : $own[] = $key . ': ' . $name;
             }
         }
 
         $add('settings', 'ok', $same . ' settings of the package\'s extensions with the same value on both sites');
-        $lacking === [] || $add('settings', 'fail', 'default settings the updated site lacks', $lacking);
-        $extra === [] || $add('settings', 'fail', 'settings the release no longer has, still stored on the updated site', $extra);
+        $lacking === [] || $add('settings', 'fail', 'default Options the updated site lacks', $lacking);
+        $extra === [] || $add('settings', 'fail', 'Options the release no longer has, still stored on the updated site', $extra);
         $own === [] || $add('settings', 'user', 'settings whose value the site changed (values not shown)', $own);
+        $kept === [] || $add('settings', 'note', 'settings of a module\'s or a plugin\'s row from the release each site was first installed from (Joomla writes them at the first install only; one a site does not hold behaves as its default, as the settings defaults gate proves)', $kept);
 
         $cRows = (array) ($clean['seeded'] ?? []);
         $uRows = (array) ($updated['seeded'] ?? []);
         $missing = [];
+        $removed = [];
+        $notAdded = [];
+        $lackedBefore = [];
         $removedByShop = [];
         $edited = [];
         $added = [];
@@ -1237,10 +1539,18 @@ final class InstallCompare
 
             foreach ($cRows[$table] as $key => $columns) {
                 if (!isset($uRows[$table][$key])) {
+                    $earlier = isset($before['seeded'][$table]) && !isset(self::SEEDED_MATCH[$table]) ? ($before['installSeeds'][$table] ?? null) : null;
+
                     if (\in_array($table, self::SHOP_DELETES, true)) {
                         $removedByShop[] = $table . ' ' . $key;
-                    } else {
+                    } elseif (isset($before['seeded'][$table][$key])) {
+                        $removed[] = $table . ' ' . $key;
+                    } elseif ($earlier === null) {
                         $missing[] = $table . ' ' . $key;
+                    } elseif (\in_array((string) $key, $earlier, true)) {
+                        $lackedBefore[] = $table . ' ' . $key;
+                    } else {
+                        $notAdded[] = $table . ' ' . $key;
                     }
 
                     continue;
@@ -1269,6 +1579,9 @@ final class InstallCompare
 
         $add('settings', 'ok', $same . ' seeded rows the same on both sites');
         $missing === [] || $add('settings', 'fail', 'rows the installer seeds that the updated site lacks: the update did not add them, or the shop deleted them', $missing);
+        $removed === [] || $add('settings', 'fail', 'seeded rows the site held before the update and lacks after it: the update removed them', $removed);
+        $notAdded === [] || $add('settings', 'fail', 'rows this release seeds new that the updated site lacks: the update did not add them', $notAdded);
+        $lackedBefore === [] || $add('settings', 'user', 'seeded rows the site lacked before the update too, which the release it held then already seeded: the shop deleted them or the site was made without them, and an update neither removes nor recreates them', $lackedBefore);
         $removedByShop === [] || $add('settings', 'user', 'seeded rows the shop deleted (its checkout fields, its locations)', $removedByShop);
         $edited === [] || $add('settings', 'user', 'seeded rows the shop edited, by their columns (values not shown)', $edited);
         $added === [] || $add('settings', 'user', 'rows the shop added to seeded tables', $added);

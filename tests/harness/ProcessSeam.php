@@ -1,0 +1,997 @@
+<?php
+
+/**
+ * A suite changes no shop row it did not create, not even for a moment.
+ *
+ * WHY THIS EXISTS. Some arms need the shop configured otherwise than it is: a
+ * payment plugin switched off, a permission granted to a group, a component
+ * setting or a carrier's settings changed, a group placed in the tree, every
+ * shop tax unpublished. Written into the shop's own rows and put back
+ * afterwards, every such change is live for every visitor while the suite runs,
+ * and a run stopped in between leaves it there: groups nobody created by hand,
+ * grants to groups that no longer exist, a gateway switched off. And storing a
+ * Joomla group rebuilds the nested set of the whole group tree, so even a group
+ * removed again leaves the shop's own groups renumbered.
+ *
+ * WHAT IT DOES. It gives the shop's table a stand-in in THIS PROCESS'S database
+ * connection and nowhere else: a temporary copy under the table's own name,
+ * which the server shows to this connection in place of the real table. Every
+ * query of this process, the product's own included, reads and writes the
+ * copy; every other process, the shop's visitors included, reads the real
+ * table. The server drops the copy when the connection closes, so a run that
+ * is killed leaves nothing of it. The product's own queries are what read the
+ * changed configuration, so an arm still proves the product reads it.
+ *
+ *   - It is engaged outside a transaction only, so the statements that make a
+ *     copy can never commit a transaction the suite has open.
+ *   - Every row made in a copy takes an id from a range of this run's own, far
+ *     above any real id, so no statement keyed by such an id can ever reach a
+ *     real row.
+ *   - A column a suite needs is added to the copy, never to the shop's table:
+ *     the name must answer with this connection's copy, or nothing is altered.
+ *   - Its writes join the seam's own temporary marker table, so they cannot run
+ *     on a connection that does not hold the copies. A connection the driver
+ *     opens anew (Joomla reconnects on its own after a lost connection and runs
+ *     the statement again; a suite that forks disconnects on purpose) is given
+ *     the copies again, with every write replayed, before any statement runs on
+ *     it: the driver announces each connection it opens, and the seam answers
+ *     that announcement. A driver that announces nothing is left unable to
+ *     connect anew, so the run fails rather than reach a real table.
+ *   - Caching is off in this process, so no answer read from a copy is stored
+ *     where another process would read it.
+ *   - A method made in a copy after this process first read the published
+ *     methods is never offered in it: AlfaHelper::loadedMethods() reads them
+ *     once per request (payment and shipping alike), and a command-line run is
+ *     one request. A placement that names such a shipping method is refused
+ *     ("Invalid shipping method"). Make every method a placement will choose
+ *     before the first cart is priced or placed; the parcel ledger reads a
+ *     method by its id and sees a later one (checkout/shipping-vat-suite.php
+ *     [H37], [H38]).
+ *   - A write through the seam is a write, nothing more: what the process
+ *     remembers of the table (Access, PluginHelper, ...) is dropped by the suite
+ *     exactly as it was after its own UPDATE. A child, which booted before it
+ *     held the copies, drops it all once it has adopted them.
+ *   - When it makes a copy it reads every row of the real table on a connection
+ *     of its own; untouched() reads them again and names every row that is
+ *     missing or changed, and any real row that carries an id of this run's
+ *     range.
+ *
+ * A process the suite starts gets the same copies: every write is also kept in
+ * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
+ * child replays it with adopt(). The seam is never read from the database.
+ * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
+ * STDERR, so a probe that stops the run from outside knows a change is in force.
+ *
+ * WHO CALLS IT. A suite, once its container exists and before its first
+ * fixture, names the tables it needs to change:
+ *
+ *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ *   ProcessSeam::engage($db, 'assets', 'usergroups');
+ *
+ * then writes through it, never with its own statement: update(), insert(),
+ * link(), delete(), column() and group(). It asserts ProcessSeam::untouched() is
+ * empty; shopSchema() reads the shop's own definition of a table. A child
+ * bootstrap calls ProcessSeam::adopt($db) right after its container exists.
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or die;
+
+use Joomla\CMS\Access\Access;
+use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Helper\UserGroupsHelper;
+use Joomla\CMS\Plugin\PluginHelper;
+use Joomla\CMS\Table\Usergroup;
+use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Database\DatabaseEvents;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\Event\ConnectionEvent;
+
+final class ProcessSeam
+{
+    /** The environment variable a child reads the seam from. */
+    public const ENV = 'ALFA_TEST_SEAM';
+
+    /** How many ids of a run's range are kept for groups; rows a copy numbers itself start above them. */
+    private const GROUP_IDS = 5000;
+
+    /** @var DatabaseDriver|null The driver whose connection holds the copies. */
+    private static ?DatabaseDriver $db = null;
+
+    /** @var object|null The connection that holds them. */
+    private static ?object $connection = null;
+
+    /** @var DatabaseDriver|null A connection of the seam's own, on the real tables. */
+    private static ?DatabaseDriver $real = null;
+
+    /** @var array<string, true> The tables this process holds a copy of (without the prefix). */
+    private static array $tables = [];
+
+    /** @var int The first id of this run's range. */
+    private static int $base = 0;
+
+    /** @var int Groups made so far. */
+    private static int $groups = 0;
+
+    /** @var array[] Every write, in order, as a child replays it. */
+    private static array $writes = [];
+
+    /** @var array<string, array> Per table copied: its key columns and a digest of every real row when the copy was made. */
+    private static array $snapshots = [];
+
+    /** @var array<string, string> Per table copied that numbers its rows itself: its AUTO_INCREMENT column (id, extension_id). */
+    private static array $serials = [];
+
+    /** @var bool Whether the copies are being made again on a new connection. */
+    private static bool $restoring = false;
+
+    /**
+     * Give these tables a copy in this process's connection.
+     *
+     * @param DatabaseInterface $db     The process's driver.
+     * @param string            ...$tables Table names without the prefix ('assets', 'alfa_shipments').
+     *
+     * @return void
+     *
+     * @since  1.14.0
+     */
+    public static function engage(DatabaseInterface $db, string ...$tables): void
+    {
+        if (!$db instanceof DatabaseDriver) {
+            throw new \LogicException('the seam needs a database driver');
+        }
+
+        if (self::$db !== null && self::$db !== $db) {
+            throw new \LogicException('the seam holds one driver per process');
+        }
+
+        $db->connect();
+
+        if (self::$db === null) {
+            if ((int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
+                throw new \LogicException('the seam is engaged outside a transaction only');
+            }
+
+            $base = self::$base ?: 1_900_000_000 + random_int(0, 9_999) * 10_000;
+            $marker = $db->quoteName('#__alfa_process_seam');
+            $db->setQuery('CREATE TEMPORARY TABLE ' . $marker . ' (run INT NOT NULL)')->execute();
+            $db->setQuery('INSERT INTO ' . $marker . ' (run) VALUES (' . $base . ')')->execute();
+
+            self::$db = $db;
+            self::$connection = $db->getConnection();
+            self::$base = $base;
+
+            Factory::getContainer()->get('config')->set('caching', 0);
+
+            if (Factory::$application !== null) {
+                Factory::$application->set('caching', 0);
+            }
+
+            // A connection the driver opens anew holds no copy: it is given them again before any
+            // statement runs on it. Without the driver's announcement it cannot connect anew at all.
+            try {
+                $db->getDispatcher()->addListener(DatabaseEvents::POST_CONNECT, [self::class, 'reconnected']);
+            } catch (\UnexpectedValueException) {
+                $options = new \ReflectionProperty(DatabaseDriver::class, 'options');
+                $held = $options->getValue($db);
+                $held['host'] = 'localhost';
+                $held['port'] = null;
+                $held['socket'] = '/nonexistent/alfa-process-seam-holds-this-connection.sock';
+                $options->setValue($db, $held);
+            }
+        }
+
+        self::assertConnection();
+
+        foreach ($tables as $table) {
+            $table = self::name($table);
+
+            if (isset(self::$tables[$table])) {
+                continue;
+            }
+
+            self::refuseInTransaction();
+            self::copy($table);
+            self::$tables[$table] = true;
+            self::$writes[] = ['engage', $table];
+        }
+
+        self::release();
+        self::export();
+    }
+
+    /**
+     * In a process a suite started: hold the copies its parent holds, with the same writes.
+     *
+     * Does nothing when the parent engaged no seam.
+     *
+     * @param DatabaseInterface $db The child's driver.
+     *
+     * @return void
+     *
+     * @since  1.14.0
+     */
+    public static function adopt(DatabaseInterface $db): void
+    {
+        $raw = getenv(self::ENV);
+
+        if ($raw === false || $raw === '') {
+            return;
+        }
+
+        $spec = json_decode($raw, true);
+
+        if (!\is_array($spec) || (int) ($spec['base'] ?? 0) <= 0 || !\is_array($spec['writes'] ?? null)) {
+            throw new \RuntimeException('the seam handed down by the parent cannot be read');
+        }
+
+        self::$base = (int) $spec['base'];
+        $rebuild = false;
+
+        foreach ($spec['writes'] as $write) {
+            switch ($write[0]) {
+                case 'engage':
+                    self::engage($db, (string) $write[1]);
+                    break;
+                case 'update':
+                    self::write((string) $write[1], (array) $write[2], (array) $write[3], false);
+                    break;
+                case 'group':
+                    self::insertGroup((int) $write[1], (string) $write[2], (int) $write[3]);
+                    self::$groups = max(self::$groups, (int) $write[1] - self::$base);
+                    $rebuild = true;
+                    break;
+                case 'insert':
+                case 'delete':
+                case 'column':
+                    self::replay($write);
+                    break;
+                default:
+                    throw new \RuntimeException('the seam handed down holds an unknown write: ' . $write[0]);
+            }
+        }
+
+        if ($rebuild) {
+            self::rebuildGroups();
+        }
+
+        // The child booted before it held the copies: what it read of these tables so far is dropped,
+        // as if it had started after its parent's writes.
+        foreach (array_keys(self::$tables) as $table) {
+            self::refresh($table);
+        }
+
+        self::$writes = $spec['writes'];
+        self::export();
+    }
+
+    /**
+     * The driver opened a new connection: give it the copies again, with every write replayed.
+     *
+     * Runs inside the driver's connect(), before the statement that asked for
+     * the connection: Joomla's own retry after a lost connection, or the first
+     * statement after a deliberate disconnect, therefore runs on the copies. The
+     * real tables are copied again as they stand now and the run's writes
+     * applied in order; the statement the driver holds is prepared again on the
+     * new connection. A failure here fails that statement.
+     *
+     * @param ConnectionEvent $event The driver's announcement.
+     *
+     * @return void
+     *
+     * @since  1.14.0
+     */
+    public static function reconnected(ConnectionEvent $event): void
+    {
+        $db = self::$db;
+
+        if ($db === null || self::$restoring || $event->getDriver() !== $db || $db->getConnection() === self::$connection) {
+            return;
+        }
+
+        self::$restoring = true;
+
+        try {
+            $held = $db->getQuery();
+            self::$connection = $db->getConnection();
+            $db->setQuery('CREATE TEMPORARY TABLE ' . self::marker() . ' (run INT NOT NULL)')->execute();
+            $db->setQuery('INSERT INTO ' . self::marker() . ' (run) VALUES (' . self::$base . ')')->execute();
+            $rebuild = false;
+
+            foreach (array_keys(self::$tables) as $table) {
+                self::copy($table, false);
+            }
+
+            foreach (self::$writes as $write) {
+                if ($write[0] === 'update') {
+                    self::write((string) $write[1], (array) $write[2], (array) $write[3], false);
+                } elseif ($write[0] === 'group') {
+                    self::insertGroup((int) $write[1], (string) $write[2], (int) $write[3]);
+                    $rebuild = true;
+                } elseif (\in_array($write[0], ['insert', 'delete', 'column'], true)) {
+                    self::replay($write);
+                }
+            }
+
+            if ($rebuild) {
+                self::rebuildGroups();
+            }
+
+            if ($held !== null && (string) $held !== '') {
+                $db->setQuery($held);
+            }
+        } finally {
+            self::$restoring = false;
+        }
+    }
+
+    /**
+     * Change rows of a table this process holds a copy of.
+     *
+     * @param string $table The table, engaged before.
+     * @param array  $set   Column => value (null writes NULL).
+     * @param array  $where Column => value, or column => list of values; every row when empty.
+     *
+     * @return int The rows changed.
+     *
+     * @since  1.14.0
+     */
+    public static function update(string $table, array $set, array $where): int
+    {
+        return self::write(self::name($table), $set, $where, true);
+    }
+
+    /**
+     * A Joomla group in this process's group tree, under the given parent.
+     *
+     * The group is a row of the copy only, numbered from this run's range, and
+     * the copy's tree is rebuilt by Joomla's own table the way storing a group
+     * rebuilds it. The real tree is never written.
+     *
+     * @param string $title    The group's title.
+     * @param int    $parentId The group above it.
+     *
+     * @return int The group's id.
+     *
+     * @since  1.14.0
+     */
+    public static function group(string $title, int $parentId): int
+    {
+        if ($parentId <= 0) {
+            throw new \InvalidArgumentException('a group needs a parent');
+        }
+
+        if (self::$groups >= self::GROUP_IDS - 1) {
+            throw new \RuntimeException('this run made more groups than its range holds');
+        }
+
+        $id = self::$base + ++self::$groups;
+        self::insertGroup($id, $title, $parentId);
+        self::rebuildGroups();
+        self::$writes[] = ['group', $id, $title, $parentId];
+        self::export();
+
+        return $id;
+    }
+
+    /**
+     * One row in a copy, numbered from this run's range.
+     *
+     * The row is recorded under the column the table numbers it in (id, or extension_id for #__extensions), so a
+     * child or a new connection writes it again with the same number.
+     *
+     * @param string $table The table, engaged before; it numbers its rows itself (an AUTO_INCREMENT column).
+     * @param array  $row   Column => value (null writes NULL), without that column.
+     *
+     * @return int The row's number.
+     *
+     * @since  1.14.0
+     */
+    public static function insert(string $table, array $row): int
+    {
+        $table = self::name($table);
+        self::requireCopy($table);
+        $serial = self::$serials[$table] ?? '';
+
+        if ($serial === '') {
+            throw new \LogicException('the table ' . $table . ' numbers no row itself: write its rows with link()');
+        }
+
+        if ($row === [] || \array_key_exists($serial, $row)) {
+            throw new \InvalidArgumentException('a row of a copy names its columns and takes its ' . $serial . ' from the run\'s range');
+        }
+
+        $id = self::insertRow($table, $row);
+
+        if ($id <= self::$base) {
+            throw new \RuntimeException('the row written to the copy of ' . $table . ' was not numbered from this run\'s range');
+        }
+
+        self::$writes[] = ['insert', $table, [$serial => $id] + $row];
+        self::export();
+
+        return $id;
+    }
+
+    /**
+     * One row in a copy of a table that has no id of its own (a scope pivot, a per-language name row).
+     *
+     * The row must name a row of this run's range in one of its columns, so it can
+     * only ever belong to a row the copy numbered; it is replayed like insert().
+     *
+     * @param string $table The table, engaged before.
+     * @param array  $row   Column => value (null writes NULL), one value an id of this run's range.
+     *
+     * @return void
+     *
+     * @since  1.14.0
+     */
+    public static function link(string $table, array $row): void
+    {
+        $table = self::name($table);
+        $ours = array_filter(
+            $row,
+            static fn ($value): bool => \is_int($value) && self::$base > 0 && $value > self::$base && $value < self::$base + 10_000,
+        );
+
+        if ($row === [] || \array_key_exists(self::$serials[$table] ?? 'id', $row) || $ours === []) {
+            throw new \InvalidArgumentException('a linked row of a copy names a row of this run\'s range and takes no id of its own');
+        }
+
+        self::insertRow($table, $row);
+        self::$writes[] = ['insert', $table, $row];
+        self::export();
+    }
+
+    /**
+     * Remove rows of a table this process holds a copy of.
+     *
+     * @param string $table The table, engaged before.
+     * @param array  $where Column => value, or column => list of values; never empty.
+     *
+     * @return int The rows removed.
+     *
+     * @since  1.14.0
+     */
+    public static function delete(string $table, array $where): int
+    {
+        $table = self::name($table);
+
+        if ($where === []) {
+            throw new \InvalidArgumentException('a removal names the rows it removes');
+        }
+
+        $removed = self::removeRows($table, $where);
+        self::$writes[] = ['delete', $table, $where];
+        self::export();
+
+        return $removed;
+    }
+
+    /**
+     * Add a column to a copy, never to the shop's table.
+     *
+     * Refused unless this process holds a copy of the table and the name
+     * answers with it, and inside a transaction, which the server would commit.
+     *
+     * @param string $table      The table, engaged before.
+     * @param string $column     The new column's name.
+     * @param string $definition Its type and default, e.g. 'int(11) DEFAULT NULL'.
+     *
+     * @return void
+     *
+     * @since  1.14.0
+     */
+    public static function column(string $table, string $column, string $definition): void
+    {
+        $table = self::name($table);
+
+        if (!preg_match('/^[a-z0-9_]+$/', $column) || !preg_match('/^[A-Za-z0-9_(), ]+$/', $definition)) {
+            throw new \InvalidArgumentException('not a column definition: ' . $column . ' ' . $definition);
+        }
+
+        self::requireCopy($table);
+        self::refuseInTransaction();
+        self::addColumn($table, $column, $definition);
+        self::$writes[] = ['column', $table, $column, $definition];
+        self::export();
+    }
+
+    /**
+     * What differs, in the real tables, from what they held when this process copied them.
+     *
+     * Every real row that existed when the copy was made is read again on the
+     * seam's own connection and must be there unchanged; no real row may carry
+     * an id of this run's range. Rows other processes add meanwhile are not
+     * this run's and are not compared.
+     *
+     * @return string[] One line per difference; empty when nothing differs.
+     *
+     * @since  1.14.0
+     */
+    public static function untouched(): array
+    {
+        $differences = [];
+
+        foreach (self::$snapshots as $table => [$keys, $rows]) {
+            $now = self::digest($table, $keys);
+
+            foreach ($rows as $key => $digest) {
+                if (!isset($now[$key])) {
+                    $differences[] = $table . ' ' . $key . ': gone from the shop';
+                } elseif ($now[$key] !== $digest) {
+                    $differences[] = $table . ' ' . $key . ': changed in the shop';
+                }
+            }
+
+            if (\count($keys) === 1) {
+                $ours = (int) self::real()->setQuery(
+                    'SELECT COUNT(*) FROM ' . self::real()->quoteName('#__' . $table) . ' WHERE ' . self::real()->quoteName($keys[0])
+                    . ' BETWEEN ' . self::$base . ' AND ' . (self::$base + 9_999),
+                )->loadResult();
+
+                if ($ours > 0) {
+                    $differences[] = $table . ': ' . $ours . ' row(s) of this run\'s id range in the shop';
+                }
+            }
+        }
+
+        self::release();
+
+        return $differences;
+    }
+
+    /**
+     * The first id of this run's range: every row a copy numbers is above it.
+     *
+     * @return int
+     *
+     * @since  1.14.0
+     */
+    public static function base(): int
+    {
+        return self::$base;
+    }
+
+    /**
+     * The shop's own definition of a table, read on the seam's own connection.
+     *
+     * SHOW CREATE TABLE of the real table, whatever this process holds, without
+     * its AUTO_INCREMENT counter: other processes move that by adding rows, and
+     * it is not part of the definition.
+     *
+     * @param string $table The table, without the prefix.
+     *
+     * @return string
+     *
+     * @since  1.14.0
+     */
+    public static function shopSchema(string $table): string
+    {
+        $real = self::real();
+        $created = (string) ($real->setQuery('SHOW CREATE TABLE ' . $real->quoteName('#__' . self::name($table)))->loadRow()[1] ?? '');
+        self::release();
+
+        return (string) preg_replace('/\sAUTO_INCREMENT=\d+/', '', $created);
+    }
+
+    /**
+     * Change rows of a copy; a write of the suite's own is handed down to its children.
+     *
+     * @since  1.14.0
+     */
+    private static function write(string $table, array $set, array $where, bool $remember): int
+    {
+        if (!isset(self::$tables[$table])) {
+            throw new \LogicException('the table ' . $table . ' has no copy in this process: engage it first');
+        }
+
+        if ($set === []) {
+            throw new \InvalidArgumentException('nothing to write');
+        }
+
+        self::assertConnection();
+        $db = self::$db;
+
+        $assign = [];
+
+        foreach ($set as $column => $value) {
+            $assign[] = 't.' . $db->quoteName($column) . ' = ' . ($value === null ? 'NULL' : $db->quote((string) $value));
+        }
+
+        $sql = 'UPDATE ' . $db->quoteName('#__' . $table) . ' AS t, ' . self::marker() . ' AS m SET ' . implode(', ', $assign)
+            . self::conditions($db, $where, 't.');
+        $db->setQuery($sql)->execute();
+        $changed = (int) $db->getAffectedRows();
+
+        if ($remember) {
+            self::$writes[] = ['update', $table, $set, $where];
+            self::export();
+        }
+
+        return $changed;
+    }
+
+    /**
+     * One group row in the copy, written only where the copy is.
+     *
+     * @since  1.14.0
+     */
+    private static function insertGroup(int $id, string $title, int $parentId): void
+    {
+        if (!isset(self::$tables['usergroups'])) {
+            throw new \LogicException('the group tree has no copy in this process: engage usergroups first');
+        }
+
+        self::assertConnection();
+        $db = self::$db;
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName('#__usergroups') . ' (id, parent_id, lft, rgt, title) SELECT '
+            . $id . ', ' . $parentId . ', 0, 0, ' . $db->quote($title) . ' FROM ' . self::marker(),
+        )->execute();
+
+        if ((int) $db->getAffectedRows() !== 1) {
+            throw new \RuntimeException('the group "' . $title . '" was not written to the copy');
+        }
+    }
+
+    /**
+     * One row in a copy, written only where the copy is.
+     *
+     * @since  1.14.0
+     */
+    private static function insertRow(string $table, array $row): int
+    {
+        self::requireCopy($table);
+        $db = self::$db;
+        $values = array_map(static fn ($value): string => $value === null ? 'NULL' : $db->quote((string) $value), array_values($row));
+        $db->setQuery(
+            'INSERT INTO ' . $db->quoteName('#__' . $table) . ' (' . implode(', ', array_map([$db, 'quoteName'], array_keys($row))) . ')'
+            . ' SELECT ' . implode(', ', $values) . ' FROM ' . self::marker(),
+        )->execute();
+
+        if ((int) $db->getAffectedRows() !== 1) {
+            throw new \RuntimeException('the row was not written to the copy of ' . $table);
+        }
+
+        return (int) $db->insertid();
+    }
+
+    /**
+     * Rows of a copy removed, only where the copy is.
+     *
+     * @since  1.14.0
+     */
+    private static function removeRows(string $table, array $where): int
+    {
+        self::requireCopy($table);
+        $db = self::$db;
+        $db->setQuery(
+            'DELETE t FROM ' . $db->quoteName('#__' . $table) . ' AS t, ' . self::marker() . ' AS m' . self::conditions($db, $where, 't.'),
+        )->execute();
+
+        return (int) $db->getAffectedRows();
+    }
+
+    /**
+     * A column of a copy, added only when the name answers with the copy.
+     *
+     * @since  1.14.0
+     */
+    private static function addColumn(string $table, string $column, string $definition): void
+    {
+        self::requireCopy($table);
+        $db = self::$db;
+        $name = $db->quoteName('#__' . $table);
+        $created = (string) ($db->setQuery('SHOW CREATE TABLE ' . $name)->loadRow()[1] ?? '');
+
+        if (!preg_match('/^CREATE\s+TEMPORARY\s+TABLE\b/i', $created)) {
+            throw new \RuntimeException('the name ' . $table . ' does not answer with this process\'s copy: no column is added');
+        }
+
+        $db->setQuery('ALTER TABLE ' . $name . ' ADD COLUMN ' . $db->quoteName($column) . ' ' . $definition)->execute();
+    }
+
+    /**
+     * Apply a recorded row or column write again, on a new connection or in a child.
+     *
+     * @since  1.14.0
+     */
+    private static function replay(array $write): void
+    {
+        match ($write[0]) {
+            'insert' => self::insertRow((string) $write[1], (array) $write[2]),
+            'delete' => self::removeRows((string) $write[1], (array) $write[2]),
+            'column' => self::addColumn((string) $write[1], (string) $write[2], (string) $write[3]),
+        };
+    }
+
+    /**
+     * Refuse a table this process holds no copy of, or a connection that no longer holds them.
+     *
+     * @since  1.14.0
+     */
+    private static function requireCopy(string $table): void
+    {
+        if (!isset(self::$tables[$table])) {
+            throw new \LogicException('the table ' . $table . ' has no copy in this process: engage it first');
+        }
+
+        self::assertConnection();
+    }
+
+    /**
+     * Number the copy's tree again, as storing a group does.
+     *
+     * @since  1.14.0
+     */
+    private static function rebuildGroups(): void
+    {
+        self::assertConnection();
+
+        if ((new Usergroup(self::$db))->rebuild() === false) {
+            throw new \RuntimeException('the copy of the group tree could not be numbered');
+        }
+    }
+
+    /**
+     * Drop what this process remembers of a table it changed.
+     *
+     * @since  1.14.0
+     */
+    private static function refresh(string $table): void
+    {
+        switch ($table) {
+            case 'assets':
+                Access::clearStatics();
+                break;
+            case 'usergroups':
+                Access::clearStatics();
+                \Closure::bind(static function (): void {
+                    self::$instance = null;
+                }, null, UserGroupsHelper::class)();
+                break;
+            case 'extensions':
+                $plugins = new \ReflectionProperty(PluginHelper::class, 'plugins');
+                $plugins->setValue(null, null);
+
+                foreach (['Alfa\\Component\\Alfa\\Administrator\\Service\\Cart\\CommercialPlugins',
+                    'Alfa\\Component\\Alfa\\Administrator\\Service\\Cart\\OperatorPaymentPolicy'] as $memo) {
+                    if (class_exists($memo)) {
+                        $memo::forget();
+                    }
+                }
+
+                $components = new \ReflectionProperty(ComponentHelper::class, 'components');
+                $components->setValue(null, []);
+
+                break;
+        }
+    }
+
+    /**
+     * Copy one table under its own name, for this connection.
+     *
+     * @since  1.14.0
+     */
+    private static function copy(string $table, bool $snapshot = true): void
+    {
+        $db = self::$db;
+        $base = $db->quoteName('#__' . $table);
+        $stage = $db->quoteName('#__alfa_process_seam_stage');
+        $columns = [];
+        $serial = '';
+
+        foreach ($db->setQuery('SHOW COLUMNS FROM ' . $base)->loadAssocList() as $column) {
+            if (stripos((string) $column['Extra'], 'GENERATED') === false) {
+                $columns[] = $db->quoteName($column['Field']);
+            }
+
+            if (stripos((string) $column['Extra'], 'auto_increment') !== false) {
+                $serial = (string) $column['Field'];
+            }
+        }
+
+        $list = implode(', ', $columns);
+        $db->setQuery('CREATE TEMPORARY TABLE ' . $stage . ' LIKE ' . $base)->execute();
+        $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $base)->execute();
+        $copied = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $stage)->loadResult();
+        $db->setQuery('CREATE TEMPORARY TABLE ' . $base . ' LIKE ' . $stage)->execute();
+        $db->setQuery('INSERT INTO ' . $base . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $stage)->execute();
+        $db->setQuery('DROP TEMPORARY TABLE ' . $stage)->execute();
+
+        // From here on the name must answer with the copy, or nothing below may run.
+        $created = (string) ($db->setQuery('SHOW CREATE TABLE ' . $base)->loadRow()[1] ?? '');
+
+        if (!preg_match('/^CREATE\s+TEMPORARY\s+TABLE\b/i', $created)) {
+            throw new \RuntimeException('the name ' . $table . ' does not answer with this process\'s copy');
+        }
+
+        if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $base)->loadResult() !== $copied) {
+            throw new \RuntimeException('the copy of ' . $table . ' is not whole');
+        }
+
+        if ($serial !== '') {
+            $db->setQuery('ALTER TABLE ' . $base . ' AUTO_INCREMENT = ' . (self::$base + self::GROUP_IDS))->execute();
+            self::$serials[$table] = $serial;
+        }
+
+        if ($snapshot) {
+            self::$snapshots[$table] = [$keys = self::keys($table), self::digest($table, $keys)];
+        }
+    }
+
+    /**
+     * The primary key columns of a table; all its columns when it has none.
+     *
+     * @since  1.14.0
+     */
+    private static function keys(string $table): array
+    {
+        $real = self::real();
+        $keys = array_column($real->setQuery(
+            'SHOW KEYS FROM ' . $real->quoteName('#__' . $table) . " WHERE Key_name = 'PRIMARY'",
+        )->loadAssocList() ?: [], 'Column_name');
+
+        return $keys !== [] ? $keys : array_column($real->setQuery('SHOW COLUMNS FROM ' . $real->quoteName('#__' . $table))->loadAssocList(), 'Field');
+    }
+
+    /**
+     * Every real row of a table, read on the seam's own connection: key => digest of the row.
+     *
+     * @since  1.14.0
+     */
+    private static function digest(string $table, array $keys): array
+    {
+        $real = self::real();
+        $rows = [];
+
+        foreach ($real->setQuery('SELECT * FROM ' . $real->quoteName('#__' . $table))->loadAssocList() ?: [] as $row) {
+            $key = implode('/', array_map(static fn (string $column): string => (string) $row[$column], $keys));
+            $rows[$key] = md5(json_encode($row));
+        }
+
+        return $rows;
+    }
+
+    /**
+     * A WHERE built from column => value or column => list of values.
+     *
+     * @since  1.14.0
+     */
+    private static function conditions(DatabaseInterface $db, array $where, string $alias): string
+    {
+        if ($where === []) {
+            return '';
+        }
+
+        $parts = [];
+
+        foreach ($where as $column => $value) {
+            $name = $alias . $db->quoteName($column);
+
+            if (\is_array($value)) {
+                if ($value === []) {
+                    throw new \InvalidArgumentException('an empty list addresses no row: ' . $column);
+                }
+
+                $parts[] = $name . ' IN (' . implode(', ', array_map(static fn ($v): string => $db->quote((string) $v), $value)) . ')';
+            } else {
+                $parts[] = $name . ' = ' . $db->quote((string) $value);
+            }
+        }
+
+        return ' WHERE ' . implode(' AND ', $parts);
+    }
+
+    /**
+     * The seam's own connection, on the real tables.
+     *
+     * Opened for one reading and closed by release() after it: a long-lived one would be
+     * shared with any process the suite forks, and closed under the run when that one ends.
+     *
+     * @since  1.14.0
+     */
+    private static function real(): DatabaseDriver
+    {
+        if (self::$real === null) {
+            $config = Factory::getContainer()->get('config');
+            self::$real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+                'host'     => (string) $config->get('host'),
+                'user'     => (string) $config->get('user'),
+                'password' => (string) $config->get('password'),
+                'database' => (string) $config->get('db'),
+                'prefix'   => (string) $config->get('dbprefix'),
+            ]);
+        }
+
+        return self::$real;
+    }
+
+    /**
+     * Close the seam's own connection once a reading is done.
+     *
+     * @since  1.14.0
+     */
+    private static function release(): void
+    {
+        if (self::$real !== null) {
+            self::$real->disconnect();
+            self::$real = null;
+        }
+    }
+
+    /**
+     * The marker table, which exists only where the copies are.
+     *
+     * @since  1.14.0
+     */
+    private static function marker(): string
+    {
+        return self::$db->quoteName('#__alfa_process_seam');
+    }
+
+    /**
+     * The table name without its prefix, and nothing else.
+     *
+     * @since  1.14.0
+     */
+    private static function name(string $table): string
+    {
+        $table = preg_replace('/^#__/', '', $table);
+
+        if (!preg_match('/^[a-z0-9_]+$/', $table)) {
+            throw new \InvalidArgumentException('not a table name: ' . $table);
+        }
+
+        return $table;
+    }
+
+    /**
+     * Refuse while a transaction is open: making a copy must never commit it.
+     *
+     * @since  1.14.0
+     */
+    private static function refuseInTransaction(): void
+    {
+        if ((int) self::$db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
+            throw new \LogicException('the seam is engaged outside a transaction only');
+        }
+    }
+
+    /**
+     * Refuse to go on when the connection that holds the copies is gone.
+     *
+     * @since  1.14.0
+     */
+    private static function assertConnection(): void
+    {
+        if (self::$db === null || self::$db->getConnection() !== self::$connection) {
+            throw new \RuntimeException('the connection that holds this process\'s copies is gone: nothing more is run');
+        }
+    }
+
+    /**
+     * Hand the seam down to the processes this one starts.
+     *
+     * @since  1.14.0
+     */
+    private static function export(): void
+    {
+        putenv(self::ENV . '=' . json_encode(['base' => self::$base, 'writes' => self::$writes]));
+
+        // A stop probe watching this process from outside learns when a change is in force.
+        if (getenv('ALFA_SEAM_TRACE') === '1') {
+            $last = end(self::$writes);
+            fwrite(STDERR, '[seam] ' . getmypid() . ' ' . ($last[0] ?? 'none') . ' ' . ($last[1] ?? '') . "\n");
+        }
+    }
+}

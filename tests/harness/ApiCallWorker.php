@@ -1,0 +1,91 @@
+<?php
+
+/**
+ * TEST ONLY: the process of one REST request of harness/ApiCall.php. Started by ApiCall with proc_open() from
+ * the site root; never run by the gate runner. It sets the request a web server would hand PHP (the method, the
+ * address below api/index.php, the JSON body, the X-Joomla-Token header) and runs api/includes/app.php, what
+ * api/index.php runs once its PHP version check has passed: Joomla's own entry, nothing stubbed. After the answer it
+ * writes ApiCall::MARK and the headers the application set (the status among them), as JSON.
+ *
+ * The site's address is the one thing a web server gives that the command line cannot: with no live_site in
+ * configuration.php, Joomla run from the command line takes the request's own path as the API's base address
+ * (Uri::base()), and the API router, which reads the route as what follows that base, then reads every address as
+ * empty and answers 404. So the worker loads what app.php loads first (the API's paths and Joomla's framework, which
+ * app.php then finds loaded) and sets live_site, in this process's memory only, to the address the request is made to;
+ * the base is then /api, as a web server derives it from the script's folder. configuration.php is never touched.
+ *
+ * The request arrives in the environment: ALFA_API_CALL_METHOD, ALFA_API_CALL_PATH, ALFA_API_CALL_BODY,
+ * ALFA_API_CALL_TOKEN (never printed), and ALFA_API_CALL_MAIL_OFF (1 when the suite switched mail off).
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ * @since      2.2.1
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+// What api/index.php defines before it runs the application.
+\define('_JEXEC', 1);
+require_once __DIR__ . '/ApiCall.php';
+
+$method = (string) getenv('ALFA_API_CALL_METHOD');
+$target = (string) getenv('ALFA_API_CALL_PATH');
+$body = (string) getenv('ALFA_API_CALL_BODY');
+[$path, $query] = array_pad(explode('?', $target, 2), 2, '');
+$root = getcwd();
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['SERVER_NAME'] = 'localhost';
+$_SERVER['SERVER_PORT'] = '80';
+$_SERVER['REQUEST_METHOD'] = $method;
+$_SERVER['REQUEST_URI'] = '/api/index.php/' . $target;
+$_SERVER['SCRIPT_NAME'] = '/api/index.php';
+$_SERVER['SCRIPT_FILENAME'] = $root . '/api/index.php';
+$_SERVER['PHP_SELF'] = '/api/index.php/' . $path;
+$_SERVER['PATH_INFO'] = '/' . $path;
+$_SERVER['QUERY_STRING'] = $query;
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+$_SERVER['HTTP_ACCEPT'] = 'application/vnd.api+json';
+$_SERVER['CONTENT_TYPE'] = 'application/json';
+$_SERVER['HTTP_X_JOOMLA_TOKEN'] = (string) getenv('ALFA_API_CALL_TOKEN');
+
+// Request headers a suite sends besides the token (Idempotency-Key), as a JSON object of name to value.
+foreach ((array) json_decode((string) getenv('ALFA_API_CALL_HEADERS'), true) as $name => $value) {
+    $_SERVER['HTTP_' . strtoupper(str_replace('-', '_', (string) $name))] = (string) $value;
+}
+parse_str($query, $_GET);
+$_REQUEST = $_GET;
+
+// What the JSON input reads when php://input is empty, as it is from the command line.
+if ($body !== '') {
+    $GLOBALS['HTTP_RAW_POST_DATA'] = $body;
+}
+
+register_shutdown_function(static function (): void {
+    $app = \Joomla\CMS\Factory::$application;
+    $headers = $app instanceof \Joomla\Application\AbstractWebApplication ? $app->getHeaders() : [];
+
+    echo ApiCall::MARK, json_encode(['headers' => $headers], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+});
+
+// What app.php loads before it builds the application, in its order; app.php then finds each one loaded.
+if (file_exists($root . '/api/defines.php')) {
+    include_once $root . '/api/defines.php';
+}
+
+require_once $root . '/api/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+
+// The site's address, before anything reads the base address: the API's base is then /api, as on a web server.
+\Joomla\CMS\Factory::getContainer()->get('config')->set('live_site', 'http://' . $_SERVER['HTTP_HOST']);
+
+// Mail off when the suite that asks switched it off (ALFA_API_CALL_MAIL_OFF), as MailOff does in its own process: in this
+// process's memory only, before the application is built on that configuration. The product does everything up to the
+// hand-off, and Joomla's mailer refuses it.
+if (getenv('ALFA_API_CALL_MAIL_OFF') === '1') {
+    \Joomla\CMS\Factory::getContainer()->get('config')->set('mailonline', false);
+}
+
+require $root . '/api/includes/app.php';

@@ -86,6 +86,11 @@ jobs:
           git fetch --no-tags --depth=1 origin $(php scripts/schema-drift/schema-drift-gate.php --commits)
           php scripts/schema-drift/schema-drift-gate.php
 
+      # A module's or a plugin's setting a site does not hold behaves as the default its manifest gives it: every read
+      # of it gives that default, so nothing is stored to make sites alike (the rules are in the gate's docblock).
+      - name: Run the settings defaults gate
+        run: php scripts/settings-defaults/settings-defaults-gate.php
+
   phpstan:
     name: PHPStan
     runs-on: ubuntu-latest
