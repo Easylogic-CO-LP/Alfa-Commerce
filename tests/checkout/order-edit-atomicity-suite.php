@@ -101,6 +101,9 @@ $runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 // (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 ProcessSeam::engage($db, 'assets', 'usergroups');
+// The monitor the seam watches this process's statements with (tests/harness/ProcessSeam.php): a monitor of the
+// suite's own stands in its place for one operation and hands it back.
+$seamWatch = $db->getMonitor();
 
 // A CONCURRENT WRITER NEEDS ITS OWN CONNECTION. Writing through $db while
 // Transition holds a transaction on it does not simulate another process — the
@@ -566,7 +569,7 @@ try {
                 'email' => 'never.' . $run . '@example.test',
             ]);
         } finally {
-            $db->setMonitor(null);
+            $db->setMonitor($seamWatch);
         }
 
         $after = $snapshot($victim['order']);
@@ -627,7 +630,7 @@ try {
     try {
         $refusedLog = $save($logged['order'], ['note' => 'log failed ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $check('[history] a failing history write fired', $logMonitor->fired, true);
@@ -645,7 +648,7 @@ try {
     try {
         $refusedDead = $save($deadlocked['order'], ['note' => 'deadlocked ' . $run], ['name' => 'Deadlocked Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $check('[history-deadlock] a deadlock on the history write fired', $deadMonitor->fired, true);
@@ -670,7 +673,7 @@ try {
     try {
         $innerSaid = $save($inner['order'], ['note' => 'nested edit ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $innerState = [$innerSaid['ok'], TransactionState::level($db), $noteOf($inner['order'])];
@@ -693,7 +696,7 @@ try {
     } catch (\Throwable $e) {
         $heard = 'heard ' . MysqlError::number($e);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $outerLevel = TransactionState::level($db);
@@ -726,7 +729,7 @@ try {
     try {
         $noteOnly = $save($watched['order'], ['note' => 'recorded save ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $orderUpdates = array_values(array_filter(
@@ -800,7 +803,7 @@ try {
     try {
         $outcome = $save($refused['order'], ['id_order_status' => $issuing], ['name' => 'Refused Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
         $other->setQuery("UPDATE `{$p}alfa_orders_statuses` SET state = 1 WHERE id = " . $issuing)->execute();
     }
 
@@ -854,7 +857,7 @@ try {
     try {
         $second = $save($overtaken['order'], ['id_order_status' => $target], ['name' => 'Overtaken Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $check('the overtaking write fired', $moveFirst->fired, true);
@@ -893,7 +896,7 @@ try {
     try {
         $preOutcome = $save($preCommit['order'], ['id_order_status' => $issuing], ['name' => 'Pre Commit Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $check('[pre-commit] the injection fired', $preMonitor->fired, true);
@@ -936,7 +939,7 @@ try {
     try {
         $onceOutcome = $save($onceDeadlocked['order'], ['id_order_status' => $issuing], ['name' => 'Deadlock Once Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $check('[deadlock-once] one run of the window was failed with a deadlock', $onceMonitor->failed, 1);
@@ -972,7 +975,7 @@ try {
     try {
         $twiceOutcome = $save($twiceDeadlocked['order'], ['id_order_status' => $issuing], ['name' => 'Deadlock Twice Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $check('[deadlock-twice] both runs of the window were failed with a deadlock', $twiceMonitor->failed, 2);
@@ -1058,7 +1061,7 @@ try {
     try {
         $postOutcome = $save($postCommit['order'], ['id_order_status' => $issuing], ['name' => 'Post Commit Buyer ' . $run]);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     $appended = '';
@@ -1615,7 +1618,7 @@ try {
     $check('…and the order did not move', OrderModel::persistedStatus($fresh['order']), $plain);
 } finally {
     // ── teardown, fixture-owned only ────────────────────────────────────────
-    $db->setMonitor(null);
+    $db->setMonitor($seamWatch);
 
     foreach ($created['orders'] as $id) {
         foreach (['alfa_order_activity_log' => 'id_order', 'alfa_order_items' => 'id_order',

@@ -322,6 +322,9 @@ $taxNameTables = array_values(array_filter(
         && array_diff(['id_tax', 'name'], $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName('#__' . $table))->loadColumn()) === [],
 ));
 ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
+// The monitor the seam watches this process's statements with (tests/harness/ProcessSeam.php): a monitor of the
+// suite's own stands in its place for one operation and hands it back.
+$seamWatch = $db->getMonitor();
 
 // ── the census this run is measured against ─────────────────────────────────
 // The gate's own census covers the order, cart and catalogue tables. It does
@@ -670,7 +673,7 @@ try {
             shipmentMethodId: $shipment,
         ));
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     if ($placed !== true) {
@@ -729,7 +732,7 @@ try {
     try {
         $added = $orderModel->saveOrderItem($lineData);
     } finally {
-        $db->setMonitor(null);
+        $db->setMonitor($seamWatch);
     }
 
     check('9. a line added from the back office is saved', [$added, (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult()], [true, $linesBefore + 1]);

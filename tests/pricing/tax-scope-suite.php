@@ -15,6 +15,13 @@
  * taxes are unpublished in this process's copy of the tax table (harness ProcessSeam), so none reaches the run's
  * category; no shop row is written, and [T1] proves it.
  *
+ * A discount of the run's own reaches its category, first in the rules' order, so every write of the three products'
+ * index rows after it rewrites rows with the rules beside them. The index and its rules are this process's copies,
+ * which carry the shop's foreign keys through the seam: a rewrite deletes the rows, and their rules go with them, as
+ * in the shop's tables. Build 79: the copies did not, the old rules stayed, the rules written again broke on their
+ * key, and every rewrite was left to the catalogue job with a warning in the log and nothing thrown, so [TX6] read no
+ * rate. The suite catches every warning of the index writer in its own process: [TX8] wants none.
+ *
  *   [TX1] ★ the loader matches the tax naming one product to that product alone, and the category's tax to all three,
  *         in the rules' order.
  *   [TX2] ★ the engine prices the named product with the named tax alone (both "only this", the named one first) and
@@ -27,6 +34,9 @@
  *         others' at the category's.
  *   [TX7] ★ while only the tax naming one product exists, the price check's finding of products no tax reaches holds
  *         the other two and not the named one.
+ *   [TX8] ★ every write of the index was made: no warning of the index writer in this process (a rewrite it could not
+ *         make is left to the catalogue job and logged, never thrown); the run's discount stands beside each product's
+ *         live row once, and no rule stands without its row.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
@@ -63,6 +73,8 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\Log\LogEntry;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
@@ -190,6 +202,19 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
     return (int) $itemModel->getState('item.id');
 };
 
+$saveDiscount = static function (array $data) use ($app, $factory, $ruleNamed, $run): int {
+    $data += ['id' => 0, 'state' => 1, 'is_amount' => 0, 'behavior' => 1, 'apply_before_tax' => 1, 'manufacturers' => [0], 'places' => [0], 'usergroups' => [0], 'users' => [0]]
+        + $ruleNamed('TX disposable discount ' . $run);
+    $app->getInput()->post->set('jform', $data);
+    $model = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true]);
+
+    if (!$model->save($data)) {
+        throw new \RuntimeException('discount save refused: ' . $model->getError());
+    }
+
+    return (int) $model->getState('discount.id');
+};
+
 $saveTax = static function (array $data) use ($app, $factory, $ruleNamed, $run): int {
     $data += ['id' => 0, 'state' => 1, 'behavior' => 0, 'manufacturers' => [0], 'places' => [0], 'usergroups' => [0], 'users' => [0]]
         + $ruleNamed('TX disposable tax ' . ($data['tag'] ?? '') . ' ' . $run);
@@ -207,6 +232,14 @@ $saveTax = static function (array $data) use ($app, $factory, $ruleNamed, $run):
 // The shop's taxes stand aside: unpublished in this process's copy of the tax table, so no tax of the shop reaches the
 // run's category, and the run's taxes are the only ones this process prices with.
 ProcessSeam::engage($db, 'alfa_taxes');
+
+// [TX8] Every warning of the index writer in this process, the site's database names left out.
+$indexWarnings = [];
+Log::addLogger(['logger' => 'callback', 'callback' => static function (LogEntry $entry) use (&$indexWarnings, $conf): void {
+    if (str_starts_with((string) $entry->message, '[PriceIndexSyncService]')) {
+        $indexWarnings[] = str_replace(array_filter([(string) $conf->get('db'), (string) $conf->get('user'), (string) $conf->get('host')]), '(site)', (string) $entry->message);
+    }
+}], Log::ALL, ['com_alfa']);
 $shopTaxIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_taxes` WHERE state = 1")->loadColumn() ?: []);
 
 if ($shopTaxIds !== []) {
@@ -245,6 +278,11 @@ try {
     $pC = $product('c');
     $three = [$pA, $pB, $pC];
     sort($three);
+
+    // The run's discount over its category, first in the rules' order: every later write of the three products rewrites
+    // rows with this rule beside them.
+    $dRun = $saveDiscount(['value' => '10', 'categories' => [$category], 'items' => []]);
+    $db->setQuery("UPDATE `{$p}alfa_discounts` SET ordering = " . ((int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_discounts`")->loadResult() - 10) . " WHERE id = {$dRun}")->execute();
 
     // The tax naming one product, first in the rules' order: every tax of the shop comes after it.
     $first = (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_taxes`")->loadResult() - 10;
@@ -315,12 +353,14 @@ try {
     // [TX6] the index, for the anonymous visitor's prepared context.
     $read = PriceIndexSyncService::readContext(context: $context);
     $index = null;
+    $rules = null;
 
     if ($read !== null) {
         PriceDataLoader::forgetLoaded();
         (new PriceIndexSyncService())->syncItems($three);
         $at = $db->quote(ActiveDateCondition::now());
         $index = [];
+        $rules = ['beside' => [], 'alone' => 0];
 
         foreach (['a' => $pA, 'b' => $pB, 'c' => $pC] as $name => $id) {
             $rate = $db->setQuery(
@@ -328,11 +368,34 @@ try {
                 . " AND item_id = {$id} AND combination_id = 0 AND valid_from <= {$at} AND (valid_until IS NULL OR valid_until > {$at})",
             )->loadResult();
             $index[$name] = $rate === null ? null : (string) $rate;
+            // [TX8] the run's discount beside the product's live row.
+            $rules['beside'][$name] = (int) $db->setQuery(
+                "SELECT COUNT(*) FROM `{$p}alfa_items_price_index_discounts` AS d INNER JOIN `{$p}alfa_items_price_index` AS i"
+                . ' ON i.context_id = d.context_id AND i.item_id = d.item_id AND i.combination_id = d.combination_id AND i.valid_from = d.valid_from'
+                . ' WHERE d.context_id = ' . (int) $read['context'] . " AND d.item_id = {$id} AND d.combination_id = 0 AND d.discount_id = {$dRun}"
+                . " AND i.valid_from <= {$at} AND (i.valid_until IS NULL OR i.valid_until > {$at})",
+            )->loadResult();
+        }
+
+        // [TX8] no rule of the three without its row.
+        $rules['alone'] = (int) $db->setQuery(
+            "SELECT COUNT(*) FROM `{$p}alfa_items_price_index_discounts` AS d LEFT JOIN `{$p}alfa_items_price_index` AS i"
+            . ' ON i.context_id = d.context_id AND i.item_id = d.item_id AND i.combination_id = d.combination_id AND i.valid_from = d.valid_from'
+            . ' WHERE d.item_id IN (' . implode(',', $three) . ') AND i.item_id IS NULL',
+        )->loadResult();
+
+        // What the copy holds of the three, said when [TX6] reads no rate: their rows in the context read, and in all.
+        if (\in_array(null, $index, true)) {
+            echo '  note [TX6] context ', (int) $read['context'], ': ', (int) $db->setQuery(
+                "SELECT COUNT(*) FROM `{$p}alfa_items_price_index` WHERE context_id = " . (int) $read['context'] . ' AND item_id IN (' . implode(',', $three) . ')',
+            )->loadResult(), ' row(s) of the three, ', (int) $db->setQuery(
+                "SELECT COUNT(*) FROM `{$p}alfa_items_price_index` WHERE item_id IN (" . implode(',', $three) . ')',
+            )->loadResult(), " in every context\n";
         }
     }
 
     $result = ['three' => $three, 'ids' => ['a' => $pA, 'b' => $pB, 'c' => $pC, 'named' => $tNamed, 'category' => $tCategory], 'untaxed' => $untaxed, 'shopTaxes' => $shopTaxes,
-        'matched' => $matched, 'applied' => $applied, 'reach' => $reach, 'saved' => $saved, 'rest' => $rest, 'guard' => $guard, 'index' => $index];
+        'matched' => $matched, 'applied' => $applied, 'reach' => $reach, 'saved' => $saved, 'rest' => $rest, 'guard' => $guard, 'index' => $index, 'rules' => $rules];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -370,6 +433,13 @@ if (isset($result['error'])) {
     check('[TX7] no tax of the shop reaches the run\'s category in this process', $result['shopTaxes'], 0);
     check('[TX7] ★ with only the tax naming one product, the products no tax reaches are the other two and not the named one',
         $result['untaxed'], array_values(array_diff($result['three'], [$pB])));
+}
+
+echo "\nevery write of the index made\n";
+check('[TX8] ★ no warning of the index writer in this process: every rewrite of the products the run\'s discount reaches was made, none left to the catalogue job', $indexWarnings, []);
+
+if (($result['rules'] ?? null) !== null) {
+    check('[TX8] ★ the run\'s discount stands beside each product\'s live row once, and no rule of the three stands without its row', $result['rules'], ['beside' => ['a' => 1, 'b' => 1, 'c' => 1], 'alone' => 0]);
 }
 
 echo "\nthe tables as they were\n";
