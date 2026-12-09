@@ -34,16 +34,18 @@
  *
  * NOTHING HERE TOUCHES THE SHOP. The document type, the series, the order,
  * the product the order names and the document are all this suite's own, the
- * order lands in a status that notifies nobody and issues nothing by itself, and
- * every row is removed on every exit path, including a fatal, through
+ * order lands in a status of the run's own that notifies nobody and issues
+ * nothing by itself (OwnStatuses, in this process's copies), and every row is
+ * removed on every exit path, including a fatal, through
  * register_shutdown_function. The product is a copy of a shop product made by
  * the harness (OwnProduct) that manages no stock; the shop's product is only
- * read.
+ * read. The census counts every table of the site on a connection of its own
+ * (BackgroundTables).
  *
  * [V4-issue] drives DocumentIssuer::issue() directly, the one service the
  * order screen and auto-issue both call. issue() asks the one who issues for
- * the Sales Documents: Create permission, so the suite issues as the Super User
- * it saves the series as.
+ * the Sales Documents: Create permission, so the suite issues as the run's own
+ * Super User (OwnShop) it saves the series as.
  *
  * Run from the site root as the site user.
  *
@@ -74,7 +76,6 @@ use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Session\Session;
@@ -87,6 +88,9 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -176,25 +180,9 @@ $check('fixture: the alias literals are the lengths the contract names',
     [\strlen($alias20), \strlen($alias30), \strlen($alias60), \strlen($alias61)], [20, 30, 60, 61]);
 
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table this suite can write, including the three the gate's own census
-// cannot see (alfa_inventory_effect_outbox and every document table), so
-// "cleanup proven" is proven here rather than assumed.
-$touched = [
-    'alfa_document_types', 'alfa_document_series', 'alfa_documents',
-    'alfa_document_items', 'alfa_document_taxes',
-    'alfa_orders', 'alfa_order_items', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_inventory_operations', 'alfa_inventory_effect_outbox', 'alfa_notifications',
-];
-
-$census = static function () use ($db, $p, $touched): array {
-    $counts = [];
-
-    foreach ($touched as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
+// Every table of the site, on the other connection, which never counts this
+// process's copies, so "cleanup proven" is proven here rather than assumed.
+$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $p);
 
 $before = $census();
 
@@ -666,35 +654,17 @@ try {
     // The admin model write path below is Table bind/check/store under strict
     // mode, with the raw POST bucket seeded — the bucket SeriesModel::save()
     // merges from. Without it the suite drives a path the merchant never takes.
-    $superGroups = array_values(array_filter(
-        array_map('intval', $db->setQuery("SELECT id FROM `{$p}usergroups`")->loadColumn() ?: []),
-        static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
-    ));
-    $superId = $superGroups === [] ? 0 : (int) $db->setQuery(
-        "SELECT m.user_id FROM `{$p}user_usergroup_map` m JOIN `{$p}users` u ON u.id = m.user_id
-          WHERE u.block = 0 AND m.group_id IN (" . implode(',', $superGroups) . ') ORDER BY m.user_id',
-        0,
-        1,
-    )->loadResult();
-
+    $superId = OwnShop::superUser($db, 'doctype-alias-width');
     $check('fixture: an unblocked Super User exists to save the series as', $superId > 0, true);
 
     $app->loadIdentity(new User($superId));
 
     $mvc = $app->bootComponent('com_alfa')->getMVCFactory();
 
-    // A status that notifies nobody, issues nothing of its own and grants
-    // nothing: an issues_doc_rules status would auto-issue a SECOND document
-    // this suite does not account for.
-    $plain = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
+    // A status of the run's own that notifies nobody, issues nothing of its own
+    // and grants nothing (OwnStatuses): an issues_doc_rules status would
+    // auto-issue a SECOND document this suite does not account for.
+    $plain = OwnStatuses::make($db, 'doctype-alias-width quiet');
 
     $check('fixture: a quiet order status exists to place into', $plain > 0, true);
 
@@ -939,22 +909,10 @@ try {
 } finally {
     $teardown();
 
-    $after = $census();
-    $destroyed = [];
-    $leftBehind = [];
-
-    foreach ($after as $table => $count) {
-        $delta = $count - $before[$table];
-
-        if ($delta < 0) {
-            $destroyed[$table] = $delta;
-        } elseif ($delta > 0) {
-            $leftBehind[$table] = $delta;
-        }
-    }
-
-    $check('[T-destroyed] the suite destroyed nothing that was there before it', $destroyed, []);
-    $check('[T-clean] the suite left nothing of its own behind', $leftBehind, []);
+    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+    $check('[T-clean] the suite destroyed nothing that was there before it and left nothing of its own behind: every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    BackgroundTables::say(judged: $counted, arm: 'T-clean');
+    $check('[T-clean] no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
     $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
     $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
