@@ -37,12 +37,14 @@
  *         by its number or its key, whatever its placement, the codes in its text drawn as the page draws them; null
  *         when it does not apply, the product hides it or it has nothing to show; own-<id> too; its docblock shows the
  *         call.
- *   [SC6] ★ the screens: the box under the placement, for every placement, a field of its own with no showon, gives
- *         the section's ID with its code and the call, each selected whole by a click, that the key works in place of
- *         the ID but may change, and where the code shows it; placed manual, that it appears only where its code is
- *         put; before its first save, that the ID and the code come with it; the list shows every section's code beside
- *         its placement; a product's own row shows its code whatever its placement; Try on a product gives the code for
- *         every placement, and says whether a manual section applies; the box is redrawn with the section's number.
+ *   [SC6] ★ the screens: under the placement, Joomla's note that a section placed manual appears only where it is
+ *         printed (shown by the placement), then the section's note for every placement, the one the fields and the
+ *         labels have (RecordnoteField): three lines apart, the ID with the key that works in its place but may change,
+ *         the code for a product's text and where it shows, the call of a template override, each selected whole by a
+ *         click; before its first save one line that they come with it; the checks below hold only what the product
+ *         pages would leave out. A product's own row has the same note by own-<id>, and the manual note by its own
+ *         showon, no field or stylesheet rule of its own; the list shows every section's code beside its placement;
+ *         Try on a product gives the code for every placement, and says whether a manual section applies.
  *   [SC7] ★ Try on a product, the codes: each section's code that prints nothing says why (no such section, does not
  *         apply, hidden by the product, nothing to show), a code of a section placed elsewhere prints; a product's text
  *         that writes the code of the section tried is named, by number and by key, whatever its placement.
@@ -525,55 +527,71 @@ namespace {
     echo "SC6 the screens\n";
     $admin = static fn (string $layout, array $data): string => Layout::draw($path('administrator/layouts/' . $layout . '.php'), $data);
     $copyable = static fn (string $text): string => '<code class="user-select-all">' . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</code>';
-    $check('[SC6] ★ how a section is printed, with its own number', $try(static fn (): array => [PageSectionRecords::printedBy(id: 164), PageSectionRecords::printedBy(id: 0)]), [
+    $check('[SC6] ★ how a section is printed, with its own number; a product\'s own section by own-<id>', $try(static fn (): array => [PageSectionRecords::printedBy(id: 164), PageSectionRecords::printedBy(id: 5, own: true), PageSectionRecords::printedBy(id: 0)]), [
         ['id' => 164, 'code' => '{asection 164}', 'call' => 'PageSections::one($this->item, 164)'],
+        ['id' => 5, 'code' => '{asection own-5}', 'call' => "PageSections::one(\$this->item, 'own-5')"],
         ['id' => 0, 'code' => '', 'call' => ''],
     ]);
-    $box = static fn (int $id, bool $manual): mixed => $try(static fn (): string => $admin('pagesection/checks', ['warnings' => [], 'template' => [], 'code' => PageSectionRecords::printedBy(id: $id), 'manual' => $manual]));
     $said = static fn (string $key, mixed ...$args): string => vsprintf((string) ($words[$key] ?? $key . ' has no words'), $args);
-    $placedBox = $box(165, false);
-    $manualBox = $box(164, true);
-    $newBox = $box(0, true);
-    $check('[SC6] ★ the box under the placement, for a section placed elsewhere too: its ID, its code and the call, each selected whole by a click, the key, where it shows', [
-        \is_string($placedBox) && str_contains($placedBox, 'alert-info'),
-        \is_string($placedBox) && str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_ID', 165, $copyable('{asection 165}'), $copyable('PageSections::one($this->item, 165)'))),
-        \is_string($placedBox) && str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_KEY')),
-        \is_string($placedBox) && str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_APPLIES')),
-        \is_string($placedBox) && !str_contains($placedBox, $said('COM_ALFA_PAGESECTION_CODEBOX_MANUAL')),
-        \is_string($placedBox) && !str_contains($placedBox, 'alert-warning'),
-    ], [true, true, true, true, true, true]);
-    $check('[SC6] ★ placed Not shown automatically, the box says it appears only where its code is put; before the first save, that the ID and the code come with it', [
-        \is_string($manualBox) && str_contains($manualBox, $said('COM_ALFA_PAGESECTION_CODEBOX_MANUAL')),
-        \is_string($manualBox) && str_contains($manualBox, $copyable('{asection 164}')),
-        \is_string($newBox) && str_contains($newBox, $said('COM_ALFA_PAGESECTION_CODEBOX_NEW')),
-        \is_string($newBox) && str_contains($newBox, $said('COM_ALFA_PAGESECTION_CODEBOX_MANUAL')),
-        \is_string($newBox) && !str_contains($newBox, '<code'),
-    ], [true, true, true, true, true]);
+    $note = static fn (string $kind, int $id, string $key = ''): mixed => $try(static fn (): array => \Alfa\Component\Alfa\Administrator\Field\RecordnoteField::lines(kind: $kind, id: $id, key: $key));
+    $check('[SC6] ★ the section\'s note, for every placement: three lines apart, its ID with its key, its code for a product\'s text, the call of a template override, each selected whole by a click', [
+        $note('section', 165, 'delivery'),
+        $note('section', 165),
+    ], [
+        [$said('COM_ALFA_RECORD_NOTE_ID_KEY', $copyable('165'), $copyable('delivery')), $said('COM_ALFA_RECORD_NOTE_TEXT_SECTION', $copyable('{asection 165}')), $said('COM_ALFA_RECORD_NOTE_OVERRIDE_SECTION', $copyable('PageSections::one($this->item, 165)'))],
+        [$said('COM_ALFA_RECORD_NOTE_ID', $copyable('165')), $said('COM_ALFA_RECORD_NOTE_TEXT_SECTION', $copyable('{asection 165}')), $said('COM_ALFA_RECORD_NOTE_OVERRIDE_SECTION', $copyable('PageSections::one($this->item, 165)'))],
+    ]);
+    $check('[SC6] ★ a product\'s own section: its ID, its code in this product\'s texts, the call by own-<id>; before the first save, one line that they come with it', [
+        $note('ownsection', 5),
+        $note('section', 0),
+        $note('ownsection', 0),
+    ], [
+        [$said('COM_ALFA_RECORD_NOTE_ID', $copyable('5')), $said('COM_ALFA_RECORD_NOTE_TEXT_OWNSECTION', $copyable('{asection own-5}')), $said('COM_ALFA_RECORD_NOTE_OVERRIDE_SECTION', $copyable("PageSections::one(\$this->item, 'own-5')"))],
+        [$said('COM_ALFA_RECORD_NOTE_NEW')],
+        [$said('COM_ALFA_RECORD_NOTE_NEW_OWN')],
+    ]);
     $pageForm = simplexml_load_string($read('administrator/forms/pagesection.xml'));
-    $checksField = $pageForm?->xpath('//field[@name="checks"]')[0] ?? null;
-    $check('[SC6] ★ the box is a field of its own, shown for every placement with no showon, its data for every placement', [
-        (string) ($checksField['type'] ?? ''),
-        isset($checksField['showon']),
-        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'code' => PageSectionRecords::printedBy(id: \$id),"),
-        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'manual' => !\$placement->drawnByItself(),"),
-    ], ['sectionchecks', false, true, true]);
-    $check('[SC6] ★ the checks are redrawn with the section\'s number', [
-        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'code' => PageSectionRecords::printedBy(id: \$id),"),
-        str_contains($read('administrator/src/Field/SectionchecksField.php'), "id: (int) \$this->form->getValue('id')"),
-        str_contains($read('administrator/src/Controller/PagesectionController.php'), "id: RequestScalar::int(\$this->input->post, 'id')"),
-        str_contains($read('media/js/admin/section-variables.js') ?: "data.append('id'", "data.append('id'"),
-    ], [true, true, true, true]);
+    $rowOf = static fn (?\SimpleXMLElement $field): array => $field === null ? [] : array_filter([
+        'type' => (string) $field['type'], 'kind' => (string) $field['kind'], 'class' => (string) $field['class'],
+        'showon' => (string) $field['showon'], 'description' => (string) $field['description'],
+    ], static fn (string $value): bool => $value !== '');
+    $after = array_map(static fn (\SimpleXMLElement $field): string => (string) $field['name'], $pageForm?->xpath('//field[@name="placement"]/following-sibling::field') ?: []);
+    $check('[SC6] ★ under the placement, Joomla\'s note that a section Not shown automatically appears only where it is printed, shown by the placement, then the section\'s note for every placement, then the checks', [
+        $rowOf($pageForm?->xpath('//field[@name="manual_note"]')[0] ?? null),
+        $rowOf($pageForm?->xpath('//field[@name="record_note"]')[0] ?? null),
+        \array_slice($after, 0, 3),
+        str_contains($read('administrator/tmpl/pagesection/edit.php'), "renderField('placement'); ?>\n                <?php echo \$this->form->renderField('manual_note'); ?>\n                <?php echo \$this->form->renderField('record_note'); ?>\n                <?php echo \$this->form->getInput('checks'); ?>"),
+    ], [
+        ['type' => 'note', 'class' => 'alert alert-info', 'showon' => 'placement:manual', 'description' => 'COM_ALFA_PAGESECTION_MANUAL_NOTE'],
+        ['type' => 'recordnote', 'kind' => 'section', 'class' => 'alert alert-info'],
+        ['manual_note', 'record_note', 'checks'],
+        true,
+    ]);
+    $checksBox = $try(static fn (): string => trim($admin('pagesection/checks', ['warnings' => [], 'template' => []])));
+    $check('[SC6] ★ the checks hold only what the product pages would leave out: nothing when nothing is, no code or ID, redrawn with no number', [
+        $checksBox,
+        str_contains($read('administrator/src/Field/SectionchecksField.php'), 'printedBy'),
+        str_contains($read('administrator/src/Field/SectionchecksField.php'), "'manual'"),
+        str_contains($read('administrator/src/Controller/PagesectionController.php'), "SectionchecksField::checksData(\n                    placement: (string) (\$form['placement'] ?? ''),\n                    texts:"),
+    ], ['', false, false, true]);
     $list = $read('administrator/tmpl/pagesections/default.php');
     $check('[SC6] ★ the list shows the code beside the placement of every section', [
         !str_contains($list, '<?php if (!$placement->drawnByItself()) : ?>'),
         str_contains($list, '<code class="user-select-all"><?php echo $this->escape(TextTokens::sectionCode(section: (int) $item->id)); ?></code>'),
     ], [true, true]);
     $form = simplexml_load_string($read('administrator/forms/item.xml'));
-    $codeField = $form?->xpath('//field[@name="sections"]/form/field[@name="code"]')[0] ?? null;
-    $check('[SC6] ★ a product\'s own row shows its code whatever its placement, posting nothing', [
-        (string) ($codeField['type'] ?? ''), (string) ($codeField['filter'] ?? ''), (string) ($codeField['showon'] ?? ''),
-        str_contains($read('administrator/src/Field/SectioncodeField.php'), "TextTokens::sectionCode(section: 'own-' . \$id)"),
-    ], ['sectioncode', 'unset', 'page_section_id:0', true]);
+    $ownRow = static fn (string $name): array => $rowOf($form?->xpath('//field[@name="sections"]/form/field[@name="' . $name . '"]')[0] ?? null);
+    $check('[SC6] ★ a product\'s own row: its note whatever its placement, and Joomla\'s note that it shows only where it is printed while placed Not shown automatically, by the row\'s own showon; no code field or stylesheet rule of its own', [
+        $ownRow('record_note'),
+        $ownRow('manual_note'),
+        $ownRow('code'),
+        is_file($path('administrator/src/Field/SectioncodeField.php')),
+    ], [
+        ['type' => 'recordnote', 'kind' => 'ownsection', 'class' => 'alert alert-info', 'showon' => 'page_section_id:0'],
+        ['type' => 'note', 'class' => 'alert alert-info', 'showon' => 'page_section_id:0[AND]placement:manual', 'description' => 'COM_ALFA_ITEM_SECTION_MANUAL_NOTE'],
+        [],
+        false,
+    ]);
     $trial = static fn (bool $shown, array $printed, bool $manual = true): string => $admin('pagesection/trial', [
         'product' => 'Mug', 'visitor' => 'Guest', 'language' => 'English', 'opened' => true, 'shown' => $shown, 'reasons' => [],
         'title' => $shown ? 'Warranty' : '', 'body' => $shown ? '<p>Two years.</p>' : '', 'methods' => [], 'notes' => [], 'code' => $printed, 'manual' => $manual,
@@ -639,13 +657,13 @@ namespace {
     // ── SC8 ─────────────────────────────────────────────────────────────────
     echo "SC8 the words\n";
     $check('[SC8] the placement\'s name is the item fields\' own', [$words['COM_ALFA_PAGESECTION_PLACEMENT_MANUAL'] ?? null, $words['COM_ALFA_ITEMFIELD_PLACEMENT_MANUAL'] ?? null], ['Not shown automatically', 'Not shown automatically']);
-    $check('[SC8] ★ the placement\'s help: where the section shows, manual only where its code is put, as the box below says', [
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', 'Not shown automatically: the section appears only where its code is put, as the box below says.'),
-        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'Not shown automatically: it appears only where its code is written in a text of this product.'),
+    $check('[SC8] ★ the placement\'s help: where the section shows, manual only where its code or a template override prints it, as the note below says, in plain words', [
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', 'Not shown automatically: the section appears only where its code or a template override prints it, as the note below says.'),
+        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'Not shown automatically: it appears only where its code or a template override prints it, as the note below says.'),
         str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT'] ?? '', '{asection'),
         str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', '{asection'),
     ], [true, true, false, false]);
-    $check('[SC8] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID; codes and IDs are the box\'s', [
+    $check('[SC8] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID; codes and IDs are the note\'s', [
         str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'to find it by search in the Page sections list'),
         str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'Left empty, it is made from the title.'),
         str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'It cannot be a number alone, so that it never matches a section\'s ID.'),
@@ -659,19 +677,21 @@ namespace {
         static fn (string $text): bool => preg_match('/for example|e\.g\.|for instance|such as|Christmas|jumper|\bmug\b|Clothes|Gift wrapping|Gift cards|Shoes|loadmodule/i', $text) === 1,
     )), []);
     $used = [
-        'COM_ALFA_PAGESECTION_CODEBOX_MANUAL', 'COM_ALFA_PAGESECTION_CODEBOX_ID', 'COM_ALFA_PAGESECTION_CODEBOX_NEW', 'COM_ALFA_PAGESECTION_CODEBOX_KEY',
-        'COM_ALFA_PAGESECTION_CODEBOX_APPLIES', 'COM_ALFA_PAGESECTIONS_CODE', 'COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER',
+        'COM_ALFA_PAGESECTION_MANUAL_NOTE', 'COM_ALFA_ITEM_SECTION_MANUAL_NOTE', 'COM_ALFA_RECORD_NOTE_ID', 'COM_ALFA_RECORD_NOTE_ID_KEY', 'COM_ALFA_RECORD_NOTE_NEW',
+        'COM_ALFA_RECORD_NOTE_NEW_OWN', 'COM_ALFA_RECORD_NOTE_TEXT_SECTION', 'COM_ALFA_RECORD_NOTE_TEXT_OWNSECTION', 'COM_ALFA_RECORD_NOTE_OVERRIDE_SECTION',
+        'COM_ALFA_PAGESECTIONS_CODE', 'COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER',
         'COM_ALFA_PAGESECTION_TRIAL_APPLIES', 'COM_ALFA_PAGESECTION_TRIAL_NOT_APPLIES', 'COM_ALFA_PAGESECTION_TRIAL_MANUAL', 'COM_ALFA_PAGESECTION_TRIAL_MANUAL_NEW',
         'COM_ALFA_PAGESECTION_TRIAL_CODE', 'COM_ALFA_PAGESECTION_TRIAL_CODE_NEW', 'COM_ALFA_PAGESECTION_TRIAL_CODE_WRITTEN',
         'COM_ALFA_PAGESECTION_CODE_NESTED', 'COM_ALFA_PAGESECTION_CODE_UNKNOWN', 'COM_ALFA_PAGESECTION_CODE_NOT_HERE', 'COM_ALFA_PAGESECTION_CODE_HIDDEN', 'COM_ALFA_PAGESECTION_CODE_EMPTY',
-        'COM_ALFA_FORM_LBL_ITEM_SECTION_CODE', 'COM_ALFA_FORM_DESC_ITEM_SECTION_CODE', 'COM_ALFA_ITEM_SECTION_CODE_AFTER_SAVE',
     ];
     $check('[SC8] each sentence the screens use exists, none with a long dash or a double hyphen', array_values(array_filter(
         $used,
         static fn (string $key): bool => !isset($words[$key]) || str_contains($words[$key], "\u{2014}") || str_contains($words[$key], '--'),
     )), []);
-    $check('[SC8] ★ the sentences of the refusal and of the box for manual only are gone', array_values(array_filter([
+    $check('[SC8] ★ the sentences of the refusal, of the box for manual only, of the code box and of the own row\'s code are gone', array_values(array_filter([
         'COM_ALFA_PAGESECTION_CODE_PLACED', 'COM_ALFA_PAGESECTION_TRIAL_CODE_TWICE', 'COM_ALFA_PAGESECTION_MANUAL_HELP', 'COM_ALFA_PAGESECTION_MANUAL_HELP_NEW', 'COM_ALFA_PAGESECTION_MANUAL_APPLIES',
+        'COM_ALFA_PAGESECTION_CODEBOX_MANUAL', 'COM_ALFA_PAGESECTION_CODEBOX_ID', 'COM_ALFA_PAGESECTION_CODEBOX_NEW', 'COM_ALFA_PAGESECTION_CODEBOX_KEY', 'COM_ALFA_PAGESECTION_CODEBOX_APPLIES',
+        'COM_ALFA_FORM_LBL_ITEM_SECTION_CODE', 'COM_ALFA_FORM_DESC_ITEM_SECTION_CODE', 'COM_ALFA_ITEM_SECTION_CODE_AFTER_SAVE', 'COM_ALFA_ITEM_SECTION_CODE_MANUAL', 'COM_ALFA_ITEM_SECTION_CODE_MANUAL_NEW',
     ], static fn (string $key): bool => isset($words[$key]))), []);
     $changelog = $read('changelog.xml');
     $check('[SC8] the changelog tells the placement, the code and the helper', $changelog === '' ? 'not on a site' : [

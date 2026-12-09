@@ -84,7 +84,6 @@ class PagesectionController extends FormController
                 'checks' => LayoutHelper::render('pagesection.checks', SectionchecksField::checksData(
                     placement: (string) ($form['placement'] ?? ''),
                     texts: array_values(array_filter($form, static fn (mixed $value, mixed $name): bool => \is_string($value) && str_starts_with((string) $name, 'body_'), ARRAY_FILTER_USE_BOTH)),
-                    id: RequestScalar::int($this->input->post, 'id'),
                 ), null, $options),
             ]);
         } catch (Throwable $e) {

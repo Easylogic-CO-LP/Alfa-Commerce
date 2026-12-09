@@ -18,9 +18,11 @@
  *   [LN4] ★ the REST API states, as before, the labels the storefront shows in the context, and none Not shown
  *         automatically there.
  *   [LN5] ★ the words: Not shown automatically, the item fields' own name for it; the card and the page positions' help
- *         says where the label sits, that it is drawn nowhere by itself and the property an override reads, in general
- *         words, with no example, no text code and no other extension named; a discount's badge positions say the same
- *         of its badge, through the product's price.
+ *         says where the label sits and that it is drawn nowhere by itself, in plain words, pointing to the label's
+ *         note, the one the sections and the fields have, under the corner: its ID and the property an override reads,
+ *         with the label's name, colours and class, its key and how it says where it is drawn, and no code for a text;
+ *         no example, no text code and no other extension named; a discount's badge positions say Not shown
+ *         automatically and where an override finds its badge, through the product's price.
  *
  * Joomla is not booted and no database is read: the shop's labels, the product's ticks and the New label's look are
  * given to Labels' own memo of the request, a label's name in the shop's one language comes from a stand-in of
@@ -290,14 +292,31 @@ namespace {
 
         return array_values(array_filter($parts, static fn (string $part): bool => !str_contains($text, $part)));
     };
-    $check('[LN5] ★ the card position\'s help: where it sits, drawn nowhere by itself, $this->item->labels and the module\'s $item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
-        'Where the label sits on the product\'s card', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels', '$item->labels',
-        'in the modules that show the shop\'s cards', '$item->labels in a module that shows them', 'its name, colours (bg, color) and class', 'shownOn(true)',
-    ]), []);
-    $check('[LN5] ★ the page position\'s help: where it sits, drawn nowhere by itself, $this->item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
-        'Where the label sits on the product\'s own page', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels',
-        'its name, colours (bg, color) and class', 'shownOn(false)',
-    ]), []);
+    $check('[LN5] ★ the card position\'s help, in plain words: where it sits, drawn nowhere by itself, a template override of the card prints it, as the note below says', [
+        $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
+            'Where the label sits on the product\'s card', 'in the modules that show the shop\'s cards', 'Not shown automatically: the label is drawn nowhere by itself',
+            'only where a template override of the card prints it, as the note below says.',
+        ]),
+        str_contains((string) ($words['COM_ALFA_FORM_DESC_LABEL_LIST_SLOT'] ?? ''), '$'),
+    ], [[], false]);
+    $check('[LN5] ★ the page position\'s help, in plain words: where it sits, drawn nowhere by itself, a template override of the page prints it, as the note below says', [
+        $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
+            'Where the label sits on the product\'s own page', 'Not shown automatically: the label is drawn nowhere by itself',
+            'only where a template override of the page prints it, as the note below says.',
+        ]),
+        str_contains((string) ($words['COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT'] ?? ''), '$'),
+    ], [[], false]);
+    // The label's note (RecordnoteField), the one the sections and the fields have: its ID and a template override's
+    // way to it, the card's and the page's labels with their name, colours and class, which of them it is and how it
+    // says where it is drawn; a label has no code for a text, so no such line.
+    $note = $read('administrator/src/Field/RecordnoteField.php');
+    $check('[LN5] ★ the label\'s note: its ID, then the override\'s way to it, $this->item->labels and a module\'s $item->labels, its name, colours (bg, color) and class, its key, shownOn(true) and shownOn(false); no code for a text', [
+        $holds('COM_ALFA_RECORD_NOTE_OVERRIDE_LABEL', ['In a template override of a card or of the product page', 'each with its name, colours (bg, color) and class', 'the one whose key is %3$s', '%4$s says whether a card shows it by itself, %5$s the product page']),
+        str_contains($note, "'COM_ALFA_RECORD_NOTE_OVERRIDE_LABEL',\n                \$copyable('\$this->item->labels'),\n                \$copyable('\$item->labels'),\n                \$copyable((string) \$id),\n                \$copyable('\$label->shownOn(true)'),\n                \$copyable('\$label->shownOn(false)'),"),
+        preg_match('/\$kind === \'label\'|COM_ALFA_RECORD_NOTE_TEXT_LABEL/', $note),
+        (string) (simplexml_load_string($read('administrator/forms/label.xml'))?->xpath('//field[@name="record_note"]')[0]['kind'] ?? ''),
+        str_contains($read('administrator/tmpl/label/edit.php'), "renderField('corner'); ?>\n                <?php echo \$this->form->renderField('record_note'); ?>"),
+    ], [[], true, 0, 'label', true]);
     $check('[LN5] ★ a discount\'s badge positions say Not shown automatically and where an override finds its badge', [
         $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
         $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),

@@ -523,15 +523,22 @@
                         label="COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT"
                 />
-                <!-- A section of its own, whatever its placement: its code, {asection own-5}, for the product's text
-                     (SectioncodeField). -->
+                <!-- A section of its own: placed Not shown automatically, that it shows only where it is printed (Joomla's
+                     note, shown by the row's placement); then its note, its ID, its code for the product's text and the
+                     call of a template override (RecordnoteField). -->
                 <field
-                        name="code"
-                        type="sectioncode"
-                        filter="unset"
+                        name="manual_note"
+                        type="note"
+                        showon="page_section_id:0[AND]placement:manual"
+                        class="alert alert-info"
+                        description="COM_ALFA_ITEM_SECTION_MANUAL_NOTE"
+                />
+                <field
+                        name="record_note"
+                        type="recordnote"
+                        kind="ownsection"
                         showon="page_section_id:0"
-                        label="COM_ALFA_FORM_LBL_ITEM_SECTION_CODE"
-                        description="COM_ALFA_FORM_DESC_ITEM_SECTION_CODE"
+                        class="alert alert-info"
                 />
                 <field
                         name="replaced_place"

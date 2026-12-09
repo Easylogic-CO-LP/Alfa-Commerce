@@ -15,8 +15,8 @@
  *         installer script) contains spotlight, case ignored, nor a premium connector's names.
  *   [NP3] ★ no other file of the repository (build, scripts, the notes beside the code) contains them either; tests/
  *         and the bundled libraries are left out. In the repository only.
- *   [NP4] ★ the words: the item field's placement says to write the field's variable {afield 12} in a product's text
- *         or to add a section of it, and names no editor button; no language file holds a premium plugin's codes
+ *   [NP4] ★ the words: the item field's placement says to write its code in a product's text, the one its note gives,
+ *         or to add a section of it, and names no editor button and no example code; no language file holds a premium plugin's codes
  *         ({aitem}, {acategory}, {amanufacturer}, a field of another product) or its button and window.
  *   [NP5] ★ the 2.3.0 notes say what the core changed with no premium plugin's name or codes, and no code asks
  *         Joomla whether a premium plugin is installed or enabled: every plugin a check names is Joomla's or ours.
@@ -279,9 +279,9 @@ $word = static fn (string $key): string => preg_match('/^' . preg_quote($key, '/
 
 foreach (['COM_ALFA_FORM_DESC_ITEMFIELD_PLACEMENT', 'COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE'] as $key) {
     $text = $word($key);
-    $check("[NP4] ★ {$key}: write {afield 12} in a product's text or add a section of it, no editor button", [
-        str_contains($text, "write the field's variable {afield 12} in a product's text, or add a section of it in Product data > Sections"),
-        preg_match('/button|Fields tab|editor/i', $text),
+    $check("[NP4] ★ {$key}: write its code in a product's text, as the field's note says, or add a section of it; no editor button, no example code", [
+        (bool) preg_match("/write its code in a product's text(, as the note below says)?, or add a section of it in Product data > Sections/", $text),
+        preg_match('/button|Fields tab|editor|\\{afield/i', $text),
     ], [true, 0]);
 }
 

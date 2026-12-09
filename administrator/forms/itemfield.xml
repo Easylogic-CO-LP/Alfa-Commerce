@@ -92,6 +92,10 @@
         <field name="placement_note" type="note" showon="informational:0" class="alert alert-info"
                description="COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE"/>
 
+        <!-- The field's note: its ID, its code for a product's text and a template override's way to it
+             (RecordnoteField). -->
+        <field name="record_note" type="recordnote" kind="field" class="alert alert-info"/>
+
         <!-- Alfa CategoriesField (model-backed, language-resolved names).
              Empty selection = the field is available in ALL categories. -->
         <field name="categories" type="categories"

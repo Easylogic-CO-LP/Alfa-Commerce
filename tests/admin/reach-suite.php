@@ -22,8 +22,9 @@
  *   [RC4] ★ what is not shown automatically says so: a page section placed so applies to its products and shows only
  *         where its code {asection 9} or its call is put; a label with no card position, no page position or neither
  *         says where a template override prints it; on the section's form both sentences are drawn and the form's own
- *         stylesheet rule shows the one the Placement asks for; an own row of a product placed so names its code
- *         {asection own-5}, under the same kind of rule.
+ *         stylesheet rule shows the one the Placement asks for; an own row of a product placed so says it shows only
+ *         where it is printed, in Joomla's note on the row's own showon, and its note gives its ID, its code
+ *         {asection own-5} and the call, with no stylesheet rule of its own.
  *   [RC5] the words of the Reach and of the forms are in the administrator's language file, plain: no dash, no ano
  *         teleia, no example.
  *
@@ -517,19 +518,34 @@ $check('[RC4] ★ on the section\'s form both sentences are drawn, the form\'s o
 ]);
 $check('[RC4] the section\'s form no longer links to the products list: the toolbar\'s Reach lists them', $live->query('//a')->length, 0);
 
-// An own row of a product placed Not shown automatically names its code under the same kind of rule.
+// An own row of a product: Joomla's note that it shows only where it is printed, by the row's own showon, and its
+// note, drawn as Joomla draws a note, with no stylesheet rule of its own.
 $itemForm = new Form('com_alfa.item.reach', ['control' => 'jform']);
 $itemForm->loadFile($formsDir . '/item.xml');
 $itemForm->bind(['id' => 5, 'id_category_default' => 3, 'categories' => [3], 'sections' => [['id' => 5, 'page_section_id' => 0, 'placement' => 'manual', 'title' => [], 'body' => []]]]);
 $subform = $itemForm->getField('sections');
 $rows = (new ReflectionMethod($subform, 'loadSubFormData'))->invoke($subform, $subform->loadSubForm());
-$code = $dom((string) $rows[0]->getField('code')->input);
-$check('[RC4] ★ an own row placed Not shown automatically names its code, shown by the row\'s own rule', [
-    $text($code, '//*[@data-section-code-manual]'),
+$manualNote = $rows[0]->getField('manual_note');
+$recordNote = $rows[0]->getField('record_note');
+$lines = $dom((string) $recordNote->label);
+$check('[RC4] ★ an own row placed Not shown automatically says it shows only where it is printed, by Joomla\'s note on the row\'s own showon; its note gives its ID, its code {asection own-5} and the call', [
+    $manualNote instanceof \Joomla\CMS\Form\Field\NoteField ? trim(strip_tags((string) $manualNote->label)) : null,
+    $manualNote ? (string) $manualNote->showon : null,
+    array_map(static fn (DOMNode $line): string => trim((string) preg_replace('/\s+/', ' ', $line->textContent)), iterator_to_array($lines->query('//div[@class="alert alert-info"]/p'))),
+    $recordNote ? (string) $recordNote->showon : null,
+    $recordNote ? (string) $recordNote->input : null,
     $inline('com_alfa.inline.section-code'),
 ], [
-    'Not shown automatically: this section shows only where {asection own-5} is put in a text of this product.',
-    '.subform-repeatable-group:not(:has(select[name$="[placement]"] option[value="manual"]:checked)) [data-section-code-manual] { display: none; }',
+    'Not shown automatically: this section shows only where its code is put in a text of this product, or where a template override prints it.',
+    'page_section_id:0[AND]placement:manual',
+    [
+        'ID: 5',
+        'In this product\'s texts: {asection own-5} shows the section where it is written, whatever its placement.',
+        "In a template override of the product page: PageSections::one(\$this->item, 'own-5') gives the section, to print where the override wants, whatever its placement.",
+    ],
+    'page_section_id:0',
+    '',
+    '',
 ]);
 
 // [RC5]
@@ -538,7 +554,7 @@ $keys = [];
 
 foreach ([
     ($installed ? $component . '/tmpl' : $component . '/administrator/tmpl') . '/items/reach.php',
-    $adminSrc . '/Toolbar/ReachButton.php', $adminLayouts . '/pagesection/reach.php', $adminSrc . '/Field/SectioncodeField.php',
+    $adminSrc . '/Toolbar/ReachButton.php', $adminLayouts . '/pagesection/reach.php', $adminSrc . '/Field/RecordnoteField.php',
 ] as $file) {
     preg_match_all('/\'(COM_ALFA_[A-Z0-9_]+)\'/', (string) file_get_contents($file), $found);
     $keys = array_merge($keys, $found[1]);
@@ -547,7 +563,7 @@ foreach ([
 $plural = ['COM_ALFA_DISCOUNT_REACH_PRODUCTS', 'COM_ALFA_REACH_FILTERED', 'COM_ALFA_REACH_SECTION_PRODUCTS', 'COM_ALFA_REACH_SECTION_APPLIES', 'COM_ALFA_REACH_LABEL_PRODUCTS'];
 $missing = array_values(array_filter(array_unique($keys), static fn (string $key): bool => !isset($english[$key]) && !(\in_array($key, $plural, true) && isset($english[$key . '_MORE'], $english[$key . '_1'], $english[$key . '_0']))));
 $check('[RC5] every key of the Reach list, the button and the forms\' sentences is in the language file', $missing, []);
-$said = array_filter($english, static fn (string $text, string $key): bool => str_starts_with($key, 'COM_ALFA_REACH') || str_starts_with($key, 'COM_ALFA_PAGESECTION_REACH') || str_starts_with($key, 'COM_ALFA_ITEM_SECTION_CODE_MANUAL'), ARRAY_FILTER_USE_BOTH);
+$said = array_filter($english, static fn (string $text, string $key): bool => str_starts_with($key, 'COM_ALFA_REACH') || str_starts_with($key, 'COM_ALFA_PAGESECTION_REACH') || str_starts_with($key, 'COM_ALFA_RECORD_NOTE') || str_ends_with($key, '_MANUAL_NOTE'), ARRAY_FILTER_USE_BOTH);
 $check('[RC5] in plain words: no dash, no ano teleia, no example', array_keys(array_filter($said, static fn (string $text): bool => preg_match('/\x{2014}|\x{2013}| -- |\x{00B7}|\x{0387}|for example|e\.g\./u', $text) === 1)), []);
 
 echo "\nreach: {$pass} passed, {$fail} failed\n";
