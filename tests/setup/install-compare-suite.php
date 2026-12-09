@@ -301,6 +301,10 @@ $base = [
         'component|com_alfa||0' => ['type' => 'component', 'element' => 'com_alfa', 'folder' => '', 'client_id' => 1, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 0, 'version' => '2.3.0',
             'params' => ['list_limit' => md5('"20"'), 'shop_name' => md5('"Shop"')]],
         'plugin|standard|alfa-payments|0' => ['type' => 'plugin', 'element' => 'standard', 'folder' => 'alfa-payments', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0', 'params' => []],
+        'module|mod_alfa_cart||0' => ['type' => 'module', 'element' => 'mod_alfa_cart', 'folder' => '', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0',
+            'params' => ['animation' => md5('"zoomIn"'), 'togglerColor' => md5('""')]],
+        'plugin|alfasync|system|0' => ['type' => 'plugin', 'element' => 'alfasync', 'folder' => 'system', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0',
+            'params' => ['debug_log' => md5('"0"')]],
     ], 'removed' => []],
     'schemaVersion' => '2.3.0',
     'seeded' => [
@@ -379,20 +383,33 @@ $u = $base;
 unset($u['extensions']['rows']['component|com_alfa||0']['params']['list_limit']);
 $u['extensions']['rows']['component|com_alfa||0']['params']['old_setting'] = md5('"1"');
 $u['extensions']['rows']['component|com_alfa||0']['params']['shop_name'] = md5('"My shop"');
+// A module's row and a plugin's from the release the site was first installed from: a setting it never had, one the
+// release no longer has, a default of then; a plugin's value the site set.
+unset($u['extensions']['rows']['module|mod_alfa_cart||0']['params']['animation']);
+$u['extensions']['rows']['module|mod_alfa_cart||0']['params']['cache'] = md5('"1"');
+$u['extensions']['rows']['module|mod_alfa_cart||0']['params']['togglerColor'] = md5('"#ffffff"');
+$u['extensions']['rows']['plugin|alfasync|system|0']['params']['debug_log'] = md5('"1"');
+$u['extensions']['rows']['plugin|alfasync|system|0']['params']['old_key'] = md5('"1"');
 unset($u['seeded']['#__alfa_currencies']['4'], $u['seeded']['#__alfa_form_fields']['3']);
 $u['seeded']['#__alfa_currencies']['2']['name'] = md5('my dirham');
 $u['seeded']['#__alfa_currencies']['99'] = ['code' => md5('XXX'), 'name' => md5('mine')];
 $u['seeded']['#__alfa_meta']['prices.windows_announced_until']['value'] = md5('2026-12-10 08:00:00');
 $u['tours'] = ['com_alfa.orders'];
 $settings = InstallCompare::judge(clean: $base, updated: $u);
-$check('[IC3] ★ the settings: a default the update lacks and one the release no longer has fail, a changed value is the site\'s own; a seeded row missing fails, a checkout field the shop deleted, an edited row and rows the shop added are its own, the installer\'s own rows change freely; a guided tour missing fails', $lines($settings, 'settings', true), [
+$check('[IC3] ★ the settings: an Option the update lacks and one the release no longer has fail, a changed value is the site\'s own; a module\'s or a plugin\'s row from its first install is named, a plugin\'s value the site set is its own; a seeded row missing fails, a checkout field the shop deleted, an edited row and rows the shop added are its own, the installer\'s own rows change freely; a guided tour missing fails', $lines($settings, 'settings', true), [
     'ok 0 settings of the package\'s extensions with the same value on both sites',
-    'fail default settings the updated site lacks',
+    'fail default Options the updated site lacks',
     '    component|com_alfa||0: list_limit',
-    'fail settings the release no longer has, still stored on the updated site',
+    'fail Options the release no longer has, still stored on the updated site',
     '    component|com_alfa||0: old_setting',
     'user settings whose value the site changed (values not shown)',
     '    component|com_alfa||0: shop_name',
+    '    plugin|alfasync|system|0: debug_log',
+    'note settings of a module\'s or a plugin\'s row from the release each site was first installed from (Joomla writes them at the first install only; one a site does not hold behaves as its default, as the settings defaults gate proves)',
+    '    module|mod_alfa_cart||0: animation (only on the clean site)',
+    '    module|mod_alfa_cart||0: cache (only on the updated site)',
+    '    module|mod_alfa_cart||0: togglerColor (another value)',
+    '    plugin|alfasync|system|0: old_key (only on the updated site)',
     'ok 3 seeded rows the same on both sites',
     'fail rows the installer seeds that the updated site lacks: the update did not add them, or the shop deleted them',
     '    #__alfa_currencies 4',
@@ -410,7 +427,7 @@ $check('[IC3] ★ the report prints no value of a setting or a row, only their n
     str_contains($report, md5('"My shop"')) || str_contains($report, md5('my dirham')) || str_contains($report, 'My shop'),
     str_contains($report, "NOT COMPARED, BY DESIGN\n  - ids:"),
     (string) preg_replace('~^.*\n(clean against update: [^\n]+)\n$~s', '$1', $report),
-], [false, true, 'clean against update: 9 passed, 4 failed; 4 the site\'s own (named, kept); 1 notes']);
+], [false, true, 'clean against update: 9 passed, 4 failed; 4 the site\'s own (named, kept); 2 notes']);
 
 $u = $base;
 $c = $base;

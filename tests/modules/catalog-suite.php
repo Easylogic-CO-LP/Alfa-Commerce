@@ -239,6 +239,9 @@ namespace {
         /** @var string[] The cache ids asked for, in order. */
         public static array $cacheIds = [];
 
+        /** @var list<mixed> The cache time each entry was asked for with, in order. */
+        public static array $cacheTimes = [];
+
         /** @var list<array{0: int, 1: string}> The product and the slot of every surface drawn, in order. */
         public static array $surfaces = [];
 
@@ -260,6 +263,7 @@ namespace {
             self::$reads = [];
             self::$listings = [];
             self::$cacheIds = [];
+            self::$cacheTimes = [];
             self::$surfaces = [];
             self::$childReads = [];
             self::$childFeatured = [];
@@ -749,6 +753,7 @@ namespace Joomla\CMS\Helper {
         public static function moduleCache(object $module, object $params, object $cache): mixed
         {
             \Shop::$cacheIds[] = (string) $cache->modeparams;
+            \Shop::$cacheTimes[] = $params->get('cache_time');
 
             return \call_user_func_array([$cache->class, $cache->method], $cache->methodparams);
         }
@@ -1200,6 +1205,18 @@ namespace {
     Shop::reset();
     AlfaCatalogHelper::getGroups($cardsTab, 43);
     is_true('[CT7] another module is another entry', Shop::$cacheIds[0] !== $ids['cards'][0][0]);
+
+    $times = [];
+
+    foreach ([null, '', '300'] as $time) {
+        $timed = module_params(shown_as('grid', ['kind' => 'categories']));
+        $time === null || $timed->set('cache_time', $time);
+        Shop::reset();
+        AlfaCatalogHelper::getGroups($timed, 42);
+        $times[] = [Shop::$cacheTimes[0], $timed->toArray()['cache_time'] ?? 'none'];
+    }
+
+    is_same('[CT7] an entry is kept for the module\'s cache time, for the manifest\'s 900 seconds where the module holds none or an empty one, never the site\'s own; the module\'s settings are not written', $times, [[900, 'none'], [900, ''], ['300', '300']]);
 
     Shop::reset();
     Shop::$recentlyViewed = [12, 3, 44];

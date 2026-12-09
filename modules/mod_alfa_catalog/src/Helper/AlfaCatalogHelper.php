@@ -406,7 +406,11 @@ final class AlfaCatalogHelper
         $cache->methodparams = [$definition['kind'], $definition['query'], $params];
         $cache->modeparams = self::cacheId(moduleId: $moduleId, kind: $definition['kind'], query: $definition['query'], varies: $varies);
 
-        $records = ModuleHelper::moduleCache((object) ['id' => $moduleId, 'module' => 'mod_alfa_catalog'], $params, $cache);
+        // Joomla keeps the entry for the module's cache_time, and for the site's own cache time where the module holds
+        // none (the copy the installer makes holds no settings): such a module keeps it for the manifest's default.
+        $cacheParams = clone $params;
+        $cacheParams->def('cache_time', 900);
+        $records = ModuleHelper::moduleCache((object) ['id' => $moduleId, 'module' => 'mod_alfa_catalog'], $cacheParams, $cache);
 
         return \is_array($records) ? array_values($records) : [];
     }
