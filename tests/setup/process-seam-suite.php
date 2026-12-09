@@ -71,8 +71,11 @@
  *   [PS10] ★ the product's code opens a connection of its own in SchemaChange alone, which FormfieldModel alone uses,
  *          for the customers' details, the one table OWN_CONNECTIONS names; engage() refuses to hold it, naming what
  *          writes it there, and holds nothing; the code is read in the repository, the refusal anywhere
+ * An arm that changes that table runs only on a site the relay laid fresh for the run, marked by it (DisposableSite).
+ *   [PS12] ★ a site without the relay's mark, or with the mark of another database or prefix, is refused with the
+ *          reason; the mark of its own database and prefix is taken
  *
- * PS3, PS4 and PS10 read the code and the map; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
+ * PS3, PS4 and PS10 read the code and the map; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
  * PS1, PS2, PS5, PS6, PS7, PS8 and PS9 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
  * repository.
  *
@@ -129,6 +132,7 @@ require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
 require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
+require_once \dirname(__DIR__) . '/harness/DisposableSite.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
@@ -456,6 +460,30 @@ try {
 $check('[PS10] ★ engage() refuses to hold the customers\' details, naming what writes them on a connection of its own, and holds nothing', [$refusedOwn, ProcessSeam::adoption()], [
     'the seam cannot hold alfa_user_info: the product writes it on a connection of its own (' . ProcessSeam::OWN_CONNECTIONS['alfa_user_info'] . '), which no copy reaches',
     $heldBefore,
+]);
+
+// ── PS12 ────────────────────────────────────────────────────────────────────
+echo "PS12 a site laid fresh for the run, marked by the relay\n";
+
+$root = sys_get_temp_dir() . '/alfa-disposable-' . bin2hex(random_bytes(4));
+mkdir($root . '/tmp', 0700, true);
+$markFile = $root . '/' . DisposableSite::MARKER;
+$verdicts = ['none' => DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_')];
+file_put_contents($markFile, DisposableSite::mark('site_db', 'xyz_') . "\n");
+$verdicts['another prefix'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
+file_put_contents($markFile, DisposableSite::mark('other_db', 'abc_') . "\n");
+$verdicts['another database'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
+file_put_contents($markFile, DisposableSite::mark('site_db', 'abc_') . "\n");
+$verdicts['its own'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
+unlink($markFile);
+rmdir($root . '/tmp');
+rmdir($root);
+$other = 'the mark in ' . DisposableSite::MARKER . ' is for another database or table prefix, not this site\'s';
+$check('[PS12] ★ no mark, or the mark of another prefix or database: refused, saying why; the mark of the site\'s own database and prefix: taken', $verdicts, [
+    'none' => 'this site was not laid fresh for the run: the relay marks such a site with ' . DisposableSite::MARKER . ', and this site has no such file',
+    'another prefix' => $other,
+    'another database' => $other,
+    'its own' => null,
 ]);
 
 // ── PS11 ────────────────────────────────────────────────────────────────────

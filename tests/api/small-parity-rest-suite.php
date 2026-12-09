@@ -9,7 +9,8 @@
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: a checkout field of the run's own (unpublished, hidden
- * in every section, its column in the customers' table made by its first save and dropped after) and an order of the
+ * in every section, its column in the customers' table made by its first save and dropped after, on a site laid fresh
+ * for the run alone) and an order of the
  * run's own (a guest's, its address test@easylogic.gr, one line of a product of the run's own that tracks no stock,
  * placed without touching stock). Its payment and shipping methods are the run's own, in this process's copies of the
  * method tables (harness/OwnMethods.php), and so are its two order statuses (unpublished, no role, no e-mail on), in
@@ -30,7 +31,8 @@
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
  *          field's settings before); showon null removes the rule alone; a layout name that cannot be one refused
- *          (422), nothing saved
+ *          (422), nothing saved. On a site laid fresh for the run alone (harness/DisposableSite.php), SKIP elsewhere:
+ *          the field's first save adds its column to the customers' details
  *   [SP2]  ★ gap 16, a payment method's read carries its shipping methods (shipments, as its pivot holds them) and
  *          its description; a shipping method's read its description
  *   [SP3]  ★ gap 17, an order status's Documents and Emails tabs: written by PATCH (the rules, the switches, the
@@ -112,7 +114,7 @@
  *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
  *          columns are in the customers' table. ★ A field whose column name is left empty takes it from its name, cut
  *          to the column's 64 characters, never refused; the same long name typed as the column name is refused, the
- *          sentence naming 64
+ *          sentence naming 64. On a site laid fresh for the run alone, SKIP elsewhere, as SP1
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, no table of the run is left, and the run's columns are gone from the
@@ -150,6 +152,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DisposableSite.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
@@ -204,6 +207,8 @@ $oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
     'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
     'database' => $conf->get('db'), 'prefix' => $p,
 ]);
+// SP1 and SP24 add columns to the customers' details, which only a site laid fresh for the run may take.
+$notFresh = DisposableSite::refusal(root: JPATH_ROOT, database: (string) $conf->get('db'), prefix: $p);
 
 $pass = 0;
 $fail = 0;
@@ -405,38 +410,44 @@ $refusedWith = static fn (array $answer, string $key): bool => \in_array(preg_re
 $runItem = 0;
 
 try {
-    // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
-    // language, with a setting of its type's.
-    $field = (object) ['group_id' => 0, 'type' => 'text', 'params' => (string) json_encode(['maxlength' => '40', 'display_layout' => '', 'showon' => '']),
-        'field_name' => $fieldColumn, 'registration' => 0, 'billing' => 0, 'shipping' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => 0, 'state' => 0];
-    $db->insertObject('#__alfa_form_fields', $field, 'id');
-    $owned['fields'][] = $fieldId = (int) $field->id;
+    // SP1's field has no column yet: its first save adds one to the customers' details, on the product's own
+    // connection, in the request's own process.
+    if ($notFresh !== null) {
+        echo "  SKIP [SP1] the first save of a checkout field adds its column to the customers' details: {$notFresh}\n";
+    } else {
+        // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
+        // language, with a setting of its type's.
+        $field = (object) ['group_id' => 0, 'type' => 'text', 'params' => (string) json_encode(['maxlength' => '40', 'display_layout' => '', 'showon' => '']),
+            'field_name' => $fieldColumn, 'registration' => 0, 'billing' => 0, 'shipping' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => 0, 'state' => 0];
+        $db->insertObject('#__alfa_form_fields', $field, 'id');
+        $owned['fields'][] = $fieldId = (int) $field->id;
 
-    foreach ($fieldTexts as $table) {
-        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_formfield, name, field_label) VALUES (' . $fieldId . ', ' . $db->quote($run . ' note') . ', ' . $db->quote($run . ' note') . ')')->execute();
+        foreach ($fieldTexts as $table) {
+            $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_formfield, name, field_label) VALUES (' . $fieldId . ', ' . $db->quote($run . ' note') . ', ' . $db->quote($run . ' note') . ')')->execute();
+        }
+
+        $fieldRoute = 'v1/alfa/formfields/' . $fieldId;
+        $storedParams = static fn (): array => json_decode((string) $oracle->setQuery("SELECT params FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult(), true) ?: [];
+        $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => $fieldId . '.value', 'operator' => '=', 'value' => ['yes']]]];
+        $written = $ask('PATCH', $fieldRoute, ['display_layout' => 'suite', 'showon' => $rule]);
+        $read = $attributes($ask('GET', $fieldRoute));
+        check('[SP1] ★ the layout and the rule written by name and read back; the type\'s setting kept', [
+            $written['status'], $errors($written), $read['display_layout'] ?? 'absent', $read['showon'] ?? 'absent', (string) ($read['params']['maxlength'] ?? ''),
+        ], [200, [], 'suite', $rule, '40']);
+
+        $other = $ask('PATCH', $fieldRoute, ['ordering' => 3]);
+        $kept = $storedParams();
+        check('[SP1] ★ a PATCH of another key keeps the layout, the rule and the type\'s setting', [
+            $other['status'], $kept['display_layout'] ?? 'absent', json_decode((string) ($kept['showon'] ?? ''), true), $kept['maxlength'] ?? 'absent',
+        ], [200, 'suite', $rule, '40']);
+
+        $ruleOff = $ask('PATCH', $fieldRoute, ['showon' => null]);
+        $badLayout = $ask('PATCH', $fieldRoute, ['display_layout' => 'no such/layout']);
+        $after = $storedParams();
+        check('[SP1] showon null removes the rule alone; a layout name that cannot be one refused (422), nothing saved', [
+            $ruleOff['status'], $after['showon'] ?? 'absent', $after['display_layout'] ?? 'absent', $badLayout['status'], ApiCall::errorTitle($badLayout) !== '',
+        ], [200, '', 'suite', 422, true]);
     }
-
-    $fieldRoute = 'v1/alfa/formfields/' . $fieldId;
-    $storedParams = static fn (): array => json_decode((string) $oracle->setQuery("SELECT params FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult(), true) ?: [];
-    $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => $fieldId . '.value', 'operator' => '=', 'value' => ['yes']]]];
-    $written = $ask('PATCH', $fieldRoute, ['display_layout' => 'suite', 'showon' => $rule]);
-    $read = $attributes($ask('GET', $fieldRoute));
-    check('[SP1] ★ the layout and the rule written by name and read back; the type\'s setting kept', [
-        $written['status'], $errors($written), $read['display_layout'] ?? 'absent', $read['showon'] ?? 'absent', (string) ($read['params']['maxlength'] ?? ''),
-    ], [200, [], 'suite', $rule, '40']);
-
-    $other = $ask('PATCH', $fieldRoute, ['ordering' => 3]);
-    $kept = $storedParams();
-    check('[SP1] ★ a PATCH of another key keeps the layout, the rule and the type\'s setting', [
-        $other['status'], $kept['display_layout'] ?? 'absent', json_decode((string) ($kept['showon'] ?? ''), true), $kept['maxlength'] ?? 'absent',
-    ], [200, 'suite', $rule, '40']);
-
-    $ruleOff = $ask('PATCH', $fieldRoute, ['showon' => null]);
-    $badLayout = $ask('PATCH', $fieldRoute, ['display_layout' => 'no such/layout']);
-    $after = $storedParams();
-    check('[SP1] showon null removes the rule alone; a layout name that cannot be one refused (422), nothing saved', [
-        $ruleOff['status'], $after['showon'] ?? 'absent', $after['display_layout'] ?? 'absent', $badLayout['status'], ApiCall::errorTitle($badLayout) !== '',
-    ], [200, '', 'suite', 422, true]);
 
     // [SP2] The run's own payment method and shipping method, read as they stand: the payment method's pivot holds the
     // run's carrier alone.
@@ -1038,58 +1049,62 @@ try {
     sort($checkinWanted);
     check('[SP23] every list with a Check-in has POST <resource>/checkin, and no other resource (customers, customer groups, stock locations, webhooks)', $checkinRoutes, $checkinWanted);
 
-    // [SP24] Two checkout fields of one name that ends in a number, made by POST as the list's New makes them.
-    $numbered = 'Field ' . $run . ' 2026';
-    $numberedField = static function () use ($ask, $errors, $languages, $numbered, &$owned, $oracle, $p): array {
-        $made = $ask('POST', 'v1/alfa/formfields', [
-            'translations' => array_fill_keys($languages, ['name' => $numbered, 'field_label' => $numbered]),
-            'type' => 'text', 'field_name' => $numbered, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
-        ]);
-        $id = (int) ($made['json']['data']['id'] ?? 0);
+    if ($notFresh !== null) {
+        echo "  SKIP [SP24] a checkout field made by POST adds its column to the customers' details: {$notFresh}\n";
+    } else {
+        // [SP24] Two checkout fields of one name that ends in a number, made by POST as the list's New makes them.
+        $numbered = 'Field ' . $run . ' 2026';
+        $numberedField = static function () use ($ask, $errors, $languages, $numbered, &$owned, $oracle, $p): array {
+            $made = $ask('POST', 'v1/alfa/formfields', [
+                'translations' => array_fill_keys($languages, ['name' => $numbered, 'field_label' => $numbered]),
+                'type' => 'text', 'field_name' => $numbered, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+            ]);
+            $id = (int) ($made['json']['data']['id'] ?? 0);
 
-        if ($id > 0) {
-            $owned['fields'][] = $id;
+            if ($id > 0) {
+                $owned['fields'][] = $id;
+            }
+
+            return [$made['status'], $errors($made), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$id}")->loadResult()];
+        };
+        $firstNumbered = $numberedField();
+        $secondNumbered = $numberedField();
+        check('[SP24] ★ two checkout fields named "Field <run> 2026": the second\'s column takes -2 after the name, never the next year; both columns made', [
+            $firstNumbered, $secondNumbered, array_values(array_intersect([$numberedStem . '2026', $numberedStem . '2026-2', $numberedStem . '2027'], $userInfoColumns())),
+        ], [[201, [], $numberedStem . '2026'], [201, [], $numberedStem . '2026-2'], [$numberedStem . '2026', $numberedStem . '2026-2']]);
+
+        // [SP24] A field whose name box is left empty takes its column from its name: a long name is cut to the column's
+        // length, never refused; a long name typed in the box is refused, the sentence naming the length.
+        $longLabel = 'Field ' . $run . ' ' . trim(str_repeat('delivery note ', 8));
+        $longColumn = rtrim(substr($numberedStem . trim(str_repeat('delivery-note-', 8), '-'), 0, FormfieldModel::COLUMN_NAME_MAX), '-');
+        $fromLabel = $ask('POST', 'v1/alfa/formfields', [
+            'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
+            'type' => 'text', 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+        ]);
+        $fromLabelId = (int) ($fromLabel['json']['data']['id'] ?? 0);
+
+        if ($fromLabelId > 0) {
+            $owned['fields'][] = $fromLabelId;
         }
 
-        return [$made['status'], $errors($made), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$id}")->loadResult()];
-    };
-    $firstNumbered = $numberedField();
-    $secondNumbered = $numberedField();
-    check('[SP24] ★ two checkout fields named "Field <run> 2026": the second\'s column takes -2 after the name, never the next year; both columns made', [
-        $firstNumbered, $secondNumbered, array_values(array_intersect([$numberedStem . '2026', $numberedStem . '2026-2', $numberedStem . '2027'], $userInfoColumns())),
-    ], [[201, [], $numberedStem . '2026'], [201, [], $numberedStem . '2026-2'], [$numberedStem . '2026', $numberedStem . '2026-2']]);
+        $typedLong = $ask('POST', 'v1/alfa/formfields', [
+            'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
+            'type' => 'text', 'field_name' => $longLabel, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+        ]);
+        $typedLongId = (int) ($typedLong['json']['data']['id'] ?? 0);
 
-    // [SP24] A field whose name box is left empty takes its column from its name: a long name is cut to the column's
-    // length, never refused; a long name typed in the box is refused, the sentence naming the length.
-    $longLabel = 'Field ' . $run . ' ' . trim(str_repeat('delivery note ', 8));
-    $longColumn = rtrim(substr($numberedStem . trim(str_repeat('delivery-note-', 8), '-'), 0, FormfieldModel::COLUMN_NAME_MAX), '-');
-    $fromLabel = $ask('POST', 'v1/alfa/formfields', [
-        'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
-        'type' => 'text', 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
-    ]);
-    $fromLabelId = (int) ($fromLabel['json']['data']['id'] ?? 0);
+        if ($typedLongId > 0) {
+            $owned['fields'][] = $typedLongId;
+        }
 
-    if ($fromLabelId > 0) {
-        $owned['fields'][] = $fromLabelId;
-    }
+        check('[SP24] ★ a field of a ' . mb_strlen($longLabel) . '-character name and no column name: made, its column the name cut to ' . FormfieldModel::COLUMN_NAME_MAX . '; the same name typed as the column name is refused, the sentence naming ' . FormfieldModel::COLUMN_NAME_MAX, [
+            $fromLabel['status'], $errors($fromLabel), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fromLabelId}")->loadResult(),
+            \in_array($longColumn, $userInfoColumns(), true), $typedLongId, str_contains(ApiCall::errorTitle($typedLong), (string) FormfieldModel::COLUMN_NAME_MAX),
+        ], [201, [], $longColumn, true, 0, true]);
 
-    $typedLong = $ask('POST', 'v1/alfa/formfields', [
-        'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
-        'type' => 'text', 'field_name' => $longLabel, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
-    ]);
-    $typedLongId = (int) ($typedLong['json']['data']['id'] ?? 0);
-
-    if ($typedLongId > 0) {
-        $owned['fields'][] = $typedLongId;
-    }
-
-    check('[SP24] ★ a field of a ' . mb_strlen($longLabel) . '-character name and no column name: made, its column the name cut to ' . FormfieldModel::COLUMN_NAME_MAX . '; the same name typed as the column name is refused, the sentence naming ' . FormfieldModel::COLUMN_NAME_MAX, [
-        $fromLabel['status'], $errors($fromLabel), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fromLabelId}")->loadResult(),
-        \in_array($longColumn, $userInfoColumns(), true), $typedLongId, str_contains(ApiCall::errorTitle($typedLong), (string) FormfieldModel::COLUMN_NAME_MAX),
-    ], [201, [], $longColumn, true, 0, true]);
-
-    if ($typedLongId > 0 || $typedLong['status'] === 201) {
-        echo '  note [SP24] the typed long name: ' . $typedLong['status'] . ' ' . ApiCall::errorTitle($typedLong) . "\n";
+        if ($typedLongId > 0 || $typedLong['status'] === 201) {
+            echo '  note [SP24] the typed long name: ' . $typedLong['status'] . ' ' . ApiCall::errorTitle($typedLong) . "\n";
+        }
     }
 
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.

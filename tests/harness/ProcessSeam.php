@@ -174,7 +174,9 @@
  * copy cannot be reached from that connection, so engage() refuses to hold a
  * table the product writes there (OWN_CONNECTIONS);
  * tests/setup/process-seam-suite.php [PS10] reads the product's code and fails
- * when another place opens a connection of its own.
+ * when another place opens a connection of its own. An arm that changes such
+ * a table runs only on a site the relay laid fresh for the run
+ * (harness/DisposableSite.php), and prints SKIP everywhere else.
  * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
  * STDERR, so a probe that stops the run from outside knows a change is in force.
  *
