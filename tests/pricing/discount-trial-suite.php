@@ -118,6 +118,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrialVisitor;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountTrial;
@@ -396,7 +397,7 @@ echo "DT8 a language whose texts cannot be read\n";
 // that says them, while the table itself is read as any other: the trial is the first to ask for them.
 $publish([1]);
 $french = $db->replacePrefix('#__alfa_discounts_fr_fr');
-$db->setMonitor(new class ($french) implements \Joomla\Database\QueryMonitorInterface {
+$columnsRefused = new class ($french) implements \Joomla\Database\QueryMonitorInterface {
     public function __construct(private string $table)
     {
     }
@@ -411,15 +412,13 @@ $db->setMonitor(new class ($french) implements \Joomla\Database\QueryMonitorInte
     public function stopQuery(): void
     {
     }
-});
+};
 
 try {
-    $unread = DiscountTrial::run(db: $db, discountId: 1, itemId: 101, visitor: $visitorOf(0), visitorName: 'Not logged in', language: 'fr_fr');
+    $unread = ProcessSeam::monitored($db, $columnsRefused, static fn (): array => DiscountTrial::run(db: $db, discountId: 1, itemId: 101, visitor: $visitorOf(0), visitorName: 'Not logged in', language: 'fr_fr'));
     $stopped = ['answered', $unread['lowers'], $unread['named']];
 } catch (\RuntimeException $e) {
     $stopped = ['stopped', str_contains($e->getMessage(), 'Could not read the columns of "' . $french . '"')];
-} finally {
-    $db->setMonitor(null);
 }
 
 $check('[DT8] ★ the columns of its table cannot be read: the trial stops with an error that names the table, and does not answer as if the language had no texts', $stopped, ['stopped', true]);

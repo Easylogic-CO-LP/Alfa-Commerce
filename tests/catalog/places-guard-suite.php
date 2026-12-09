@@ -66,6 +66,7 @@ use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -245,25 +246,13 @@ try {
     [$free, ] = $place('free');
 
     $statements = new PlacesGuardStatements();
-    $db->setMonitor($statements);
-
-    try {
-        $held = AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered]);
-    } finally {
-        $db->setMonitor(null);
-    }
+    $held = ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered]));
 
     check('[PG1] ★ the counts: 2 orders and 2 addresses for the ordered place, no order and 1 address for the saved one, nothing for the free one',
         $held,
         [$ordered => ['addresses' => 2, 'orders' => 2], $saved => ['addresses' => 1, 'orders' => 0]]);
     $freeStatements = new PlacesGuardStatements();
-    $db->setMonitor($freeStatements);
-
-    try {
-        $none = AddressPlaces::holdersOf(db: $db, placeIds: [$free]);
-    } finally {
-        $db->setMonitor(null);
-    }
+    $none = ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free]));
 
     $reads = static fn (array $sent): array => array_values(array_filter($sent, static fn (string $sql): bool => (bool) preg_match('/^\s*SELECT\b/i', $sql) && str_contains($sql, $p . 'alfa_user_info')));
     $probes = $reads($freeStatements->sent);
@@ -409,7 +398,6 @@ try {
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
-    $db->setMonitor(null);
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
     $fx->rollback();

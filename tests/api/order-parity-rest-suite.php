@@ -21,6 +21,8 @@
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
  * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
  * it red.
+ * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
+ * (BackgroundTables::others()): nothing proves it the run's.
  *
  *   [OP1]  ★ the routes: each new route is routed to its task and asks what its button asks (Orders edit; Issue
  *          Document, the correction: Orders edit and Sales Documents create; Void & Replace: Replace; the customer's
@@ -92,6 +94,9 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 
+// The queue's highest id before the run's first write, the kit's included: every row after it was made while the run
+// ran (BackgroundTables::others()).
+$queueOpened = BackgroundTables::opens(db: Factory::getContainer()->get('DatabaseDriver'));
 $k = new DisputeKit('order-parity-rest');
 $db = $k->db;
 $p = $k->p;
@@ -823,7 +828,11 @@ $k->check('[OP11] the shop\'s default receipt series are its own again', array_m
 // wrote, is read on a connection of the census's own.
 $api->close();
 $oracle = BackgroundTables::second();
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
+// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
+BackgroundTables::say(judged: [], arm: 'OP11', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 $wordsLeft = static fn (): array => array_filter([$p . 'alfa_search_words' => (int) $oracle->setQuery(
     'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', array_map('intval', $runItems ?: [0])) . ')',
 )->loadResult()]);

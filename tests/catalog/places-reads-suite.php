@@ -71,6 +71,7 @@ use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -253,22 +254,22 @@ try {
 
     // [PR3] every statement on the places table narrows by a key it can use.
     $monitor = new PlacesReadStatements();
-    $db->setMonitor($monitor);
-    PlaceTree::forget();
-    Country::publishedPlaces();
-    Country::placeLabel($qxb);
-    PlaceTree::eligible($qxa);
-    PlaceTree::countryOf($qxb);
-    PlaceTree::prime([$qx, $qxa, $qxb]);
-    $counted = PlaceTree::countInside([$qx]);
-    $insideQx = PlaceTree::inside($qx);
-    $form = new Form('places-reads-' . $run);
-    $form->load('<form><field name="places" type="places" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field" multiple="true"/><field name="parent_id" type="places" allStates="true" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/><field name="id" type="hidden"/></form>');
-    $form->bind(['id' => $qx, 'places' => [$qxb], 'parent_id' => 0]);
-    $options = static fn (string $name): array => (fn (): array => $this->getOptions())->call($form->getField($name));
-    $picked = $options('places');
-    $parents = $options('parent_id');
-    $db->setMonitor(null);
+    [$counted, $insideQx, $picked, $parents] = ProcessSeam::monitored($db, $monitor, static function () use ($qx, $qxa, $qxb, $run): array {
+        PlaceTree::forget();
+        Country::publishedPlaces();
+        Country::placeLabel($qxb);
+        PlaceTree::eligible($qxa);
+        PlaceTree::countryOf($qxb);
+        PlaceTree::prime([$qx, $qxa, $qxb]);
+        $counted = PlaceTree::countInside([$qx]);
+        $insideQx = PlaceTree::inside($qx);
+        $form = new Form('places-reads-' . $run);
+        $form->load('<form><field name="places" type="places" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field" multiple="true"/><field name="parent_id" type="places" allStates="true" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field"/><field name="id" type="hidden"/></form>');
+        $form->bind(['id' => $qx, 'places' => [$qxb], 'parent_id' => 0]);
+        $options = static fn (string $name): array => (fn (): array => $this->getOptions())->call($form->getField($name));
+
+        return [$counted, $insideQx, $options('places'), $options('parent_id')];
+    });
 
     $placesTable = $p . 'alfa_places';
     $unkeyed = [];
@@ -449,11 +450,12 @@ try {
     MultilingualHelper::setContentLanguage((string) $english);
     PlaceTree::forget();
     $monitor = new PlacesReadStatements();
-    $db->setMonitor($monitor);
-    $started = hrtime(true);
-    $offered = Country::publishedPlaces();
-    $milliseconds = (hrtime(true) - $started) / 1e6;
-    $db->setMonitor(null);
+    [$offered, $milliseconds] = ProcessSeam::monitored($db, $monitor, static function (): array {
+        $started = hrtime(true);
+        $offered = Country::publishedPlaces();
+
+        return [$offered, (hrtime(true) - $started) / 1e6];
+    });
 
     $inside = array_values(array_filter($offered, static fn (object $row): bool => (int) $row->parent_id === $qy));
     $names = array_map(static fn (object $row): string => (string) $row->name, $inside);
@@ -480,7 +482,6 @@ try {
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
 } finally {
-    $db->setMonitor(null);
     MultilingualHelper::setContentLanguage(null);
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));

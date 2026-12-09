@@ -18,9 +18,10 @@
  * itself and the next request (ProcessSeam::readBack(), carry()). The run's webhook, made paused over REST, lives in
  * those copies only. Its save checks its address resolves to public addresses, so it is at https://example.com, a name
  * reserved for examples (RFC 2606): nothing but that lookup leaves the server, and the arm checks the copies owe it no
- * delivery and no delivery job; a save at a .invalid address is refused. No order and no checkout field is changed: an
- * order's routes are asked of one that does not exist, and a checkout field's chip is asked for the level the field
- * already has.
+ * delivery and no delivery job; a save at a .invalid address is refused. No order and no checkout field of the shop is
+ * changed: an order's routes are asked of one that does not exist, and a checkout field's chip is asked of a system
+ * field of the run's own, in the run's copy of the checkout fields, held and read back as the webhooks are; the copy's
+ * e-mail field gives the run's field its role there, a role being one field's.
  *
  *   [SP1] ★ the routes: every list with a Change status (read from its toolbar) has POST v1/alfa/<resource>/state, the
  *         states it takes the ones the list's buttons set (its model's listStates()), asking the permission the list
@@ -38,7 +39,8 @@
  *         made (422 at /url, naming the address); no delivery is owed the run's
  *   [SP5] ★ an order's state: a PATCH refused, naming the list's route; the route refuses a state the Orders list does not
  *         set (0) and an order that does not exist
- *   [SP6] ★ a checkout field's chip: a system field asked below what its role needs stored at that level (as it was),
+ *   [SP6] ★ a checkout field's chip: a system field of the run's own, in the run's copy, asked below what its role
+ *         needs, stored at that level (as it was),
  *         the field answered with meta.visibility and the list's sentence; refused at their pointers: a section and a
  *         level the chips do not offer, a level sent as text; a field that does not exist 404
  *   [SP9] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
@@ -160,8 +162,8 @@ $since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $api = ApiCall::open($db, (string) $app->get('secret'));
 register_shutdown_function(static fn () => $api->close());
 // The webhooks are this process's copy, read back from every request (the header).
-ProcessSeam::engage($db, 'alfa_outbound_consumers');
-ProcessSeam::readBack('alfa_outbound_consumers');
+ProcessSeam::engage($db, 'alfa_outbound_consumers', 'alfa_form_fields');
+ProcessSeam::readBack('alfa_outbound_consumers', 'alfa_form_fields');
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 $logs = [];
@@ -171,7 +173,7 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
 
-    foreach (['alfa_outbound_consumers', 'alfa_outbound_deliveries', 'alfa_notifications', 'alfa_tasks'] as $table) {
+    foreach (['alfa_outbound_consumers', 'alfa_form_fields', 'alfa_outbound_deliveries', 'alfa_notifications', 'alfa_tasks'] as $table) {
         ProcessSeam::carry($answer['runner'], $table);
     }
 
@@ -407,42 +409,25 @@ try {
         $errors($ask('POST', 'v1/alfa/orders/state', ['cid' => [$orderMissing], 'state' => 0])),
     ], [422, true, ['422 /state', '422 /cid/0']]);
 
-    // [SP6] A checkout field's chip, asked for the level the field keeps: a system field below what its role needs is
-    // stored at that level, which it already has; otherwise a field's own level in its first section.
-    $fields = $oracle->setQuery('SELECT id, role, is_system, registration, shipping, billing FROM ' . $oracle->quoteName('#__alfa_form_fields') . ' ORDER BY is_system DESC, id')->loadAssocList() ?: [];
-    $pick = null;
-
-    foreach ($fields as $row) {
-        foreach (FormfieldModel::VISIBILITY_SECTIONS as $section) {
-            $floor = (int) $row['is_system'] === 1 ? RoleRegistry::floor((string) $row['role'], $section) : 0;
-
-            if ($floor > 0 && (int) $row[$section] === $floor) {
-                $pick = [(int) $row['id'], $section, 0, $floor];
-
-                break 2;
-            }
-        }
-    }
-
-    if ($pick === null && $fields !== []) {
-        $pick = [(int) $fields[0]['id'], 'registration', (int) $fields[0]['registration'], (int) $fields[0]['registration']];
-        echo "  note [SP6] no system field sits at its role's level: the chip is asked for a field's own level\n";
-    }
-
-    if ($pick === null) {
-        echo "  note [SP6] the shop has no checkout field: the chip is asked only of one that does not exist\n";
-    } else {
-        [$fieldId, $section, $asked, $kept] = $pick;
-        $set = $ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => $section, 'level' => $asked]);
-        check('[SP6] ★ the chip: 200, the field answered, meta.visibility the level stored, the list\'s sentence; the field as it was', [
-            (int) $set['status'], (string) ($set['json']['data']['id'] ?? ''), $meta($set, 'visibility'), (string) $meta($set, 'message') !== '', $stored('#__alfa_form_fields', $fieldId, $section),
-        ], [200, (string) $fieldId, ['section' => $section, 'level' => $kept], true, $kept]);
-        check('[SP6] ★ refused at their pointers: a section and a level the chips do not offer, a level sent as text', [
-            $errors($ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => 'nosuch', 'level' => 3])),
-            $errors($ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => $section, 'level' => (string) $kept])),
-            $stored('#__alfa_form_fields', $fieldId, $section),
-        ], [['422 /section', '422 /level'], ['422 /level'], $kept]);
-    }
+    // [SP6] A checkout field's chip, on a system field of the run's own in the run's copy of the checkout fields. It
+    // takes the e-mail role, which the copy's e-mail field gives up in the copy alone (a role is one field's); asked
+    // below what the role needs in the delivery section, it is stored at that level, which it already has.
+    ProcessSeam::update('alfa_form_fields', ['role' => null], ['role' => RoleRegistry::EMAIL]);
+    $section = 'shipping';
+    $kept = RoleRegistry::floor(RoleRegistry::EMAIL, $section);
+    $fieldId = ProcessSeam::insert('alfa_form_fields', [
+        'group_id' => 0, 'type' => 'text', 'params' => '{}', 'field_name' => 'sp_' . strtolower($run) . '_mail', 'role' => RoleRegistry::EMAIL,
+        'is_system' => 1, 'registration' => $kept, 'shipping' => $kept, 'billing' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => $api->userId, 'state' => 0,
+    ]);
+    $set = $ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => $section, 'level' => 0]);
+    check('[SP6] ★ the chip: 200, the field answered, meta.visibility the level stored, the list\'s sentence; the field as it was', [
+        (int) $set['status'], (string) ($set['json']['data']['id'] ?? ''), $meta($set, 'visibility'), (string) $meta($set, 'message') !== '', $stored('#__alfa_form_fields', $fieldId, $section),
+    ], [200, (string) $fieldId, ['section' => $section, 'level' => $kept], true, $kept]);
+    check('[SP6] ★ refused at their pointers: a section and a level the chips do not offer, a level sent as text', [
+        $errors($ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => 'nosuch', 'level' => 3])),
+        $errors($ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => $section, 'level' => (string) $kept])),
+        $stored('#__alfa_form_fields', $fieldId, $section),
+    ], [['422 /section', '422 /level'], ['422 /level'], $kept]);
 
     check('[SP6] ★ a field that does not exist: 404', (int) $ask('POST', 'v1/alfa/formfields/' . $missing('#__alfa_form_fields') . '/visibility', ['section' => 'registration', 'level' => 1])['status'], 404);
 } catch (\Throwable $e) {

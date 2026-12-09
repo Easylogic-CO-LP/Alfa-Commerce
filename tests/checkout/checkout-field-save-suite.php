@@ -40,6 +40,11 @@
  * stand-in only. Both connections wait for a table at most 30 seconds, so a save
  * that waits longer fails here instead of holding the run. FS1 and FS3 each wait SchemaChange::LOCK_WAIT seconds.
  *
+ * WHERE IT RUNS. The run's fields are saved as the edit screen saves them, in the shop's real table of checkout fields:
+ * published, and shown in the delivery section to every visitor. For as long as the run lasts, every checkout of the
+ * site would show them. The suite therefore runs only on a site the relay laid fresh for the run
+ * (harness/DisposableSite.php). Everywhere else it ends with 2 (skipped) before its first fixture, saying why.
+ *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/checkout-field-save-suite.php
  *
  * @package    Alfa Commerce
@@ -81,6 +86,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DisposableSite.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -108,6 +114,15 @@ $oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
     'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
     'database' => $conf->get('db'), 'prefix' => $p,
 ]);
+
+// The run's fields are the edit screen's: published and shown in the delivery section to every visitor, from the
+// shop's real table of checkout fields. Only a site laid fresh for the run may show them (the header).
+$notFresh = DisposableSite::refusal(root: JPATH_ROOT, database: (string) $conf->get('db'), prefix: $p);
+
+if ($notFresh !== null) {
+    echo "skipped: the run's checkout fields would show in the delivery section of every checkout while it runs; {$notFresh}\n";
+    exit(2);
+}
 
 foreach ([$db, $oracle] as $connection) {
     $connection->setQuery('SET SESSION lock_wait_timeout = 30')->execute();

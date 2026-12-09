@@ -111,6 +111,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -193,13 +194,7 @@ $prepare = static function (string $text, string $context, bool $fresh = true): 
 /** The statements a call runs that read the products' specification values. */
 $reads = static function (callable $call) use ($db): array {
     $monitor = new DebugMonitor();
-    $db->setMonitor($monitor);
-
-    try {
-        $result = $call();
-    } finally {
-        $db->setMonitor(null);
-    }
+    $result = ProcessSeam::monitored($db, $monitor, $call);
 
     return [$result, \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'alfa_item_info_values')))];
 };

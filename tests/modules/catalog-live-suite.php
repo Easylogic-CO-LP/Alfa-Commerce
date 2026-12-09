@@ -63,6 +63,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -120,13 +121,7 @@ function is_same(string $what, mixed $got, mixed $want): void
 /** The statements a call runs, counted: every one of them, or the ones a pattern matches. */
 $reads = static function (callable $call, ?string $pattern = null) use ($db): array {
     $monitor = new DebugMonitor();
-    $db->setMonitor($monitor);
-
-    try {
-        $result = $call();
-    } finally {
-        $db->setMonitor(null);
-    }
+    $result = ProcessSeam::monitored($db, $monitor, $call);
 
     return [$result, \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => $pattern === null || preg_match($pattern, $sql) === 1))];
 };

@@ -10,6 +10,8 @@
  * are the run's, in any state: the shop's runner may run them on the run's rows, and the Super User's go with it
  * (ApiCall::close()). The end arm reads that none is left, and a job of the run's Super User left behind for a moment
  * turns it red.
+ * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
+ * (BackgroundTables::others()): nothing proves it the run's.
  *
  *   [AD1] ★ before: the credit account reads as the live account's, over the ledger and over REST
  *         (GET v1/alfa/credit-accounts/:id), its balance 25.00.
@@ -132,6 +134,8 @@ echo "A customer's account deleted: the addresses go, the credit stays and reads
 /** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
+// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
+$queueOpened = BackgroundTables::opens(db: $oracle);
 $before = $census();
 $run = 'AD' . strtoupper(bin2hex(random_bytes(3)));
 $since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
@@ -334,14 +338,17 @@ try {
 }
 
 // [AD9]
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
+// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+$runUsers = array_values(array_filter([$api->userId, $runAccount]));
+$runIds = ['user_id' => $runUsers, 'created_by' => $runUsers];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'AD9');
+BackgroundTables::say(judged: $counted, arm: 'AD9', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 check('[AD9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the lines of the run's Super User and
 // of the deleted account in the action log and the singles and jobs either queued, in any state (the Super User's go
 // with it, ApiCall::close()), and a price context of either, which nothing here makes.
-$runUsers = array_values(array_filter([$api->userId, $runAccount]));
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => $runUsers, 'created_by' => $runUsers]);
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log, and no single or job either queued, in any state, in the shop\'s queue', $runLeft(), []);
 check('[AD9] no task of the run\'s order is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log, a job it queued', [

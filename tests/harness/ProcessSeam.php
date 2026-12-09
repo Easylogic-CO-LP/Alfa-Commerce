@@ -62,19 +62,23 @@
  *     by this run's id range alone. In any other, a change is counted only
  *     when it is the run's (attribution(), the one rule of it): the row names
  *     an id of this run's range, in any column, as a number or inside a text;
- *     or it names a record the run made or a user the run acted as or made
- *     (ShopChanges::namesRun()), which is how a process of the run that did
- *     not adopt the copies writes a row. Every other change is printed as an
- *     ENV line naming the table, the row and the columns that changed, and
- *     with the person named on it when one is, and is not counted (the runner
- *     shows every ENV line under its suite): a change by the shop's own work,
- *     which names no one, a person's change, a row only renumbered in its tree
- *     (lft and rgt, which Joomla renumbers in a whole nested set when a row is
- *     added or removed anywhere in it), and a row gone, which names no one
- *     once it is gone. That a row gone is another writer's rests on the proof
- *     below that every process of the run held the copies; when one did not,
- *     every change and every row gone in these tables is counted as possibly
- *     its. Every row of this run's range in the shop is counted.
+ *     or it names a record the run made (a task by the record it is about)
+ *     or a user the run acted as or made (ShopChanges::namesRun()), which is
+ *     how a process of the run that did not adopt the copies writes a row. A
+ *     change of a shop product's stock (STOCK: a product's or a variant's
+ *     stock columns, a stock record, a reservation) is counted whoever made
+ *     it, saying who is named on it (stock()): tests never consume the shop's
+ *     stock. Every other change is printed as an ENV line naming the table,
+ *     the row and the columns that changed, and with the person named on it
+ *     when one is, and is not counted (the runner shows every ENV line under
+ *     its suite): a change by the shop's own work, which names no one, a
+ *     person's change, a row only renumbered in its tree (lft and rgt, which
+ *     Joomla renumbers in a whole nested set when a row is added or removed
+ *     anywhere in it), and a row gone, which names no one once it is gone.
+ *     That a row gone is another writer's rests on the proof below that every
+ *     process of the run held the copies; when one did not, every change and
+ *     every row gone in these tables is counted as possibly its. Every row of
+ *     this run's range in the shop is counted.
  *
  * The runner's tables are always held with the first copy, whatever the
  * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
@@ -174,7 +178,9 @@
  * copy cannot be reached from that connection, so engage() refuses to hold a
  * table the product writes there (OWN_CONNECTIONS);
  * tests/setup/process-seam-suite.php [PS10] reads the product's code and fails
- * when another place opens a connection of its own.
+ * when another place opens a connection of its own. An arm that changes such
+ * a table runs only on a site the relay laid fresh for the run
+ * (harness/DisposableSite.php), and prints SKIP everywhere else.
  * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
  * STDERR, so a probe that stops the run from outside knows a change is in force.
  *
@@ -921,7 +927,11 @@ final class ProcessSeam
 
                 foreach ($rows as $key => $digests) {
                     if (!isset($read[$key])) {
-                        if ($unproven !== null) {
+                        $stock = self::stock($table, 'removed');
+
+                        if ($stock !== null) {
+                            $differences[] = $table . ' ' . $key . ': gone from the shop while the run ran: ' . $stock;
+                        } elseif ($unproven !== null) {
                             $differences[] = $table . ' ' . $key . ': gone from the shop while the run ran, ' . $unproven;
                         } else {
                             $environment[] = $table . ' ' . $key . ': gone from the shop while the run ran, by another writer: every process of the run held the copies';
@@ -951,16 +961,24 @@ final class ProcessSeam
                         continue;
                     }
 
+                    $author = ShopChanges::authorOf(row: $read[$key], since: $since, known: $known);
+                    $named = \is_array($author) ? 'by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC' : null;
+                    $stock = self::stock($table, 'changed', $columns);
+
+                    if ($stock !== null) {
+                        $differences[] = $what . ' while the run ran: ' . $stock . '; ' . ($named ?? 'no one is named on it');
+
+                        continue;
+                    }
+
                     if ($unproven !== null) {
                         $differences[] = $what . ' while the run ran, ' . $unproven;
 
                         continue;
                     }
 
-                    $author = ShopChanges::authorOf(row: $read[$key], since: $since, known: $known);
-                    $environment[] = $what . ' while the run ran, not by the run: ' . (\is_array($author)
-                        ? 'by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC'
-                        : 'nothing on the row names the run (the shop\'s own work names no one)');
+                    $environment[] = $what . ' while the run ran, not by the run: '
+                        . ($named ?? 'nothing on the row names the run (the shop\'s own work names no one)');
                 }
 
                 if ($renumbered > 0) {
@@ -1593,6 +1611,49 @@ final class ProcessSeam
         self::$strays[] = $why;
 
         throw new \RuntimeException('ProcessSeam: ' . $why . '; what it writes there reaches the shop\'s real rows');
+    }
+
+    /**
+     * A shop product's stock: per table, the columns that hold it, or null when the whole row does (a stock record, a
+     * reservation). A change of it counts against a run whoever it names, though nothing on it names the run
+     * (attribution()): tests never consume the shop's stock, and there a false red is acceptable where a missed one is
+     * not. untouched() and ShopChanges judge by it alike (stock()).
+     */
+    public const STOCK = [
+        'alfa_items' => ['stock', 'available_quantity'],
+        'alfa_item_combinations' => ['stock', 'available_quantity'],
+        'alfa_inventory_stock' => null,
+        'alfa_inventory_reservations' => null,
+    ];
+
+    /**
+     * Why a row's change is a change of a shop product's stock (STOCK), which counts whoever made it; null when it is
+     * not. Every row added, changed or gone of a table whose whole row is stock; a changed row of another whose stock
+     * columns moved.
+     *
+     * @param string       $table The table, without the prefix.
+     * @param string       $kind  added, changed or removed.
+     * @param list<string> $moved The columns of a changed row that moved.
+     *
+     * @return string|null
+     *
+     * @since  2.3.0
+     */
+    public static function stock(string $table, string $kind, array $moved = []): ?string
+    {
+        if (!\array_key_exists($table, self::STOCK)) {
+            return null;
+        }
+
+        $columns = self::STOCK[$table];
+
+        if ($columns === null) {
+            return 'a shop product\'s stock (' . $table . '), which counts whoever changes it';
+        }
+
+        $stock = $kind === 'changed' ? array_values(array_intersect($columns, $moved)) : [];
+
+        return $stock === [] ? null : 'a shop product\'s stock (' . $table . ' ' . implode(', ', $stock) . '), which counts whoever changes it';
     }
 
     /**

@@ -28,6 +28,10 @@
  *   [TC7] ★ planted() proves a suite's check of what its run left: a row written for a moment must be named by the
  *         check while it is there and not once it is gone; a check that misses it, or names its table still, is
  *         answered by table; the row goes whatever the check does, a check that throws too
+ *   [TC8] ★ the queue's rows made while the run ran (after its highest id as the window opened, opens()) that none
+ *         of the run's ids names are each one ENV line (others(), say()): id, kind, scope_key, created_by; a row the
+ *         ids name, and a row made before the window, are not; an id 0 names nothing; an id column the queue does not
+ *         have is not read; with no ids every row made meanwhile is a line
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -229,7 +233,7 @@ echo "TC6 a run's rows in the tables the census leaves out\n";
  */
 final class LeftRows extends MysqliDriver
 {
-    /** @param array<string, array{columns: list<string>, rows: list<array<string, int|string>>}> $tables */
+    /** @param array<string, array{columns: list<string>, rows: list<array<string, int|string|null>>}> $tables */
     public function __construct(public array $tables)
     {
         parent::__construct(['prefix' => 'ab1_']);
@@ -269,6 +273,10 @@ final class LeftRows extends MysqliDriver
 
     public function loadResult()
     {
+        if (preg_match('/^SELECT COALESCE\(MAX\(`id`\), 0\) FROM `(\w+)`$/', (string) $this->sql, $max) === 1) {
+            return (string) max([0, ...array_map(static fn (array $row): int => (int) $row['id'], $this->tables[$max[1]]['rows'] ?? [])]);
+        }
+
         if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)` WHERE (.+)$/', (string) $this->sql, $m) !== 1) {
             return 'not a count by ids';
         }
@@ -284,6 +292,26 @@ final class LeftRows extends MysqliDriver
 
             return false;
         }));
+    }
+
+    /** The columns named of the rows after an id, by id; a column the table does not have is MySQL's error. */
+    public function loadAssocList($key = '', $column = '')
+    {
+        if (preg_match('/^SELECT (.+) FROM `(\w+)` WHERE `id` > (\d+) ORDER BY `id`$/', (string) $this->sql, $m) !== 1) {
+            throw new \RuntimeException('not a read of the rows after an id: ' . $this->sql);
+        }
+
+        $named = array_map(static fn (string $one): string => trim($one, ' `'), explode(',', $m[1]));
+        $unknown = array_diff($named, $this->tables[$m[2]]['columns'] ?? []);
+
+        if ($unknown !== []) {
+            throw new \RuntimeException('Unknown column ' . implode(', ', $unknown));
+        }
+
+        $rows = array_values(array_filter($this->tables[$m[2]]['rows'] ?? [], static fn (array $row): bool => (int) $row['id'] > (int) $m[3]));
+        usort($rows, static fn (array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
+
+        return array_map(static fn (array $row): array => array_intersect_key($row + array_fill_keys($named, null), array_flip($named)), $rows);
     }
 
     public function insertObject($table, &$object, $key = null)
@@ -363,6 +391,44 @@ $check('[TC7] ★ a check that names the table while the row is there and not af
     [['#__alfa_search_words' => 'not found'], true],
     [['#__alfa_search_words' => 'still named'], true],
     ['threw: the check failed', true],
+]);
+
+// ── TC8 ─────────────────────────────────────────────────────────────────────
+echo "TC8 the queue's rows made while the run ran that nothing of the run's names\n";
+// The run's user is 501. Rows 1 and 2 were there before the run; 3 to 6 were made while it ran: a job of the runner's
+// (no user), a single of the run's user, a single of a person (7) and a job of the run's user.
+$queue = static fn (): LeftRows => new LeftRows([
+    'ab1_alfa_tasks' => ['columns' => ['id', 'type', 'handler', 'subject_type', 'subject_id', 'scope_key', 'created_by', 'created_at'], 'rows' => [
+        ['id' => 2, 'type' => 'single', 'handler' => 'notice', 'subject_type' => 'order', 'subject_id' => 40, 'scope_key' => null, 'created_by' => 7, 'created_at' => '2026-12-10 08:00:00'],
+        ['id' => 1, 'type' => 'job', 'handler' => 'catalog.rebuild', 'subject_type' => '', 'subject_id' => 0, 'scope_key' => 'catalog.rebuild:all', 'created_by' => 0, 'created_at' => '2026-12-10 07:00:00'],
+        ['id' => 6, 'type' => 'job', 'handler' => 'price.set.prepare', 'subject_type' => '', 'subject_id' => 0, 'scope_key' => 'price.set.prepare:ab', 'created_by' => 501, 'created_at' => '2026-12-10 09:00:03'],
+        ['id' => 5, 'type' => 'single', 'handler' => 'notice', 'subject_type' => 'order', 'subject_id' => 41, 'scope_key' => null, 'created_by' => 7, 'created_at' => '2026-12-10 09:00:02'],
+        ['id' => 4, 'type' => 'single', 'handler' => 'order.status_email', 'subject_type' => 'order', 'subject_id' => 42, 'scope_key' => null, 'created_by' => 501, 'created_at' => '2026-12-10 09:00:01'],
+        ['id' => 3, 'type' => 'job', 'handler' => 'stock.effects.drain', 'subject_type' => '', 'subject_id' => 0, 'scope_key' => 'stock.effects.drain:all', 'created_by' => 0, 'created_at' => '2026-12-10 09:00:00'],
+    ]],
+]);
+$window = $queue();
+$window->tables['ab1_alfa_tasks']['rows'] = array_values(array_filter($window->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => (int) $row['id'] <= 2));
+$opened = BackgroundTables::opens(db: $window);
+$queued = static fn (int $id, string $kind, string $scope, int $user): string => "#__alfa_tasks row {$id}: {$kind}, scope_key {$scope}, created_by {$user}, made while the run ran and named by none of its ids: not counted, not removed";
+$runner = $queued(3, 'job stock.effects.drain', 'stock.effects.drain:all', 0);
+$person = $queued(5, 'single notice', 'none', 7);
+ob_start();
+BackgroundTables::say(judged: ['firstUse' => [], 'busy' => ''], arm: 'T9', others: BackgroundTables::others(db: $queue(), prefix: 'ab1_', after: $opened, ids: ['user_id' => [501], 'created_by' => [501]]));
+BackgroundTables::say(judged: [], arm: 'T9', others: []);
+$said = (string) ob_get_clean();
+$check('[TC8] ★ the window opens after the queue\'s highest id (2); made after it, the runner\'s job and a person\'s single are each an ENV line, the run\'s single and job are its own, the rows from before are not read; an id 0 (no user) never names a row; user_id, which the queue does not have, is not read; with no ids, every row made meanwhile; any column of the queue the ids name is read on each row (subject_id here only to prove the reading); say() prints each as ENV and nothing for none', [
+    $opened,
+    BackgroundTables::others(db: $queue(), prefix: 'ab1_', after: $opened, ids: ['user_id' => [501], 'created_by' => [0, 501]]),
+    BackgroundTables::others(db: $queue(), prefix: 'ab1_', after: $opened, ids: ['created_by' => [], 'user_id' => [501]]),
+    BackgroundTables::others(db: $queue(), prefix: 'ab1_', after: $opened, ids: ['subject_id' => [41]]),
+    $said,
+], [
+    2,
+    [$runner, $person],
+    [$runner, $queued(4, 'single order.status_email', 'none', 501), $person, $queued(6, 'job price.set.prepare', 'price.set.prepare:ab', 501)],
+    [$runner, $queued(4, 'single order.status_email', 'none', 501), $queued(6, 'job price.set.prepare', 'price.set.prepare:ab', 501)],
+    "  ENV   [T9] {$runner}\n  ENV   [T9] {$person}\n",
 ]);
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";

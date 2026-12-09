@@ -103,6 +103,7 @@ use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -508,10 +509,11 @@ try {
     Labels::forget();
     Labels::predefined();
     $monitor = new DebugMonitor();
-    $db->setMonitor($monitor);
-    Labels::warm([$pTicked, $pOver, $pHot]);
-    $three = [\count(Labels::of($asItem($pTicked), true, $now)), \count(Labels::of($asItem($pOver), true, $now)), \count(Labels::of($asItem($pHot), true, $now))];
-    $db->setMonitor(null);
+    $three = ProcessSeam::monitored($db, $monitor, static function () use ($pTicked, $pOver, $pHot, $asItem, $now): array {
+        Labels::warm([$pTicked, $pOver, $pHot]);
+
+        return [\count(Labels::of($asItem($pTicked), true, $now)), \count(Labels::of($asItem($pOver), true, $now)), \count(Labels::of($asItem($pHot), true, $now))];
+    });
     $labelQueries = \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'alfa_item_labels')));
 
     // The Products list's batch: Black Friday and Bestseller beside the title on both products, then Black Friday in
@@ -552,9 +554,7 @@ try {
     }
 
     $monitor = new DebugMonitor();
-    $db->setMonitor($monitor);
-    $chips = ItemLabels::chips(db: $db, settings: $chipSettings, now: $now);
-    $db->setMonitor(null);
+    $chips = ProcessSeam::monitored($db, $monitor, static fn (): array => ItemLabels::chips(db: $db, settings: $chipSettings, now: $now));
     $chipQueries = \count(array_filter($monitor->getLogs(), static fn (string $sql): bool => str_contains($sql, 'alfa_item_labels')));
     $chips = array_map(static fn (array $list): array => array_map(static fn (array $chip): array => [$chip['name'], $chip['now']], $list), $chips);
 
@@ -644,7 +644,6 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->setMonitor(null);
     $db->transactionRollback();
     $restore();
     $app->set('offset', $offsetKept);
