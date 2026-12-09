@@ -11,13 +11,15 @@
  * outside their labels, every group's Reset and every subcategory opener had the same name, the dropdown's remove
  * buttons spoke English, a refresh applied on submit was silent; the search box had no name, its Escape threw the
  * focus away and its count was never said; the sliders did not say which dot is current; the cart rules' goals drew
- * in fixed colours.
+ * in fixed colours. Found later (G99e): the customer's orders put Joomla's page navigation, a named region of its own,
+ * inside a second one of the same name.
  *   [SA1] ★ every control drawn as the shop's layouts draw it has a name and hides its icon: the cart module's
  *         button (its name with its count) and drawer, the card's name, the method lists and their images, the
  *         option templates (out of stock said), the filters (counts in labels, named resets and openers, icons
  *         hidden, the status line in both modes, the dropdown's remove buttons named), the search (box, results,
  *         status line, spinner, a maker's link, the suggestions a plain group), the sliders' current dot, the cart
- *         rules' goals from the palette; and each new word is in the language files.
+ *         rules' goals from the palette, the customer's orders' pages in Joomla's one navigation region; and each new
+ *         word is in the language files.
  *   [SA2] ★ measured in headless Chrome: Alfa.cartRedraw keeps the keyboard's focus on the control that had it
  *         (its line found again by its id, a removed line's place taken by the next, a control now off handing it
  *         to its line's first, a radio found by its value), leaves focus outside alone, and Alfa.cartRefill gives
@@ -198,6 +200,13 @@ $check('[SA1] ★ the search: the box named, its results a named region, a statu
     $has($searchScript, '~closeSearch\(\) \{[^}]*searchInput\.blur\(\)~'),
     isset($words['search']['MOD_ALFA_SEARCH_RESULTS_LABEL']),
 ], [true, true, true, true, true, 0, true, true, [false, true], false, true]);
+
+$orders = $read($site . '/tmpl/orders/default.php');
+$check('[SA1] ★ the customer\'s orders: its pages in the one navigation region Joomla\'s pagination prints, named, and none of ours around it', [
+    substr_count($orders, '<nav'),
+    substr_count($orders, '$this->pagination->getPagesLinks()'),
+    $has($read($docroot . '/layouts/joomla/pagination/links.php'), "~<nav class=\"pagination__wrapper\" aria-label=\"<\\?php echo Text::_\\('JLIB_HTML_PAGINATION'\\)~"),
+], [0, 1, true]);
 
 $sliders = [
     'catalog' => $read($module('mod_alfa_catalog', 'media/js/catalog.js')),
