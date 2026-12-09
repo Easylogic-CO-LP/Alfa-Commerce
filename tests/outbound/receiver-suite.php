@@ -138,6 +138,8 @@ $freePort = static function (): int {
 $dir = rtrim(sys_get_temp_dir(), '/') . '/alfa-receiver-suite-' . bin2hex(random_bytes(6));
 mkdir($dir, 0700);
 $port = $freePort();
+// The receiver is no Joomla process and holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+ProcessSeam::plain('the receiver', (string) file_get_contents(__DIR__ . '/receiver.php'));
 $server = proc_open(
     [PHP_BINARY, '-S', '127.0.0.1:' . $port, __DIR__ . '/receiver.php'],
     [0 => ['pipe', 'r'], 1 => ['file', $dir . '/server.log', 'a'], 2 => ['file', $dir . '/server.log', 'a']],

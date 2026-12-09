@@ -9,6 +9,9 @@
  * why (the error its ready line gives, or what it printed that is not an answer and what it logged, and how it ended),
  * and read() answers {error} naming the same (build 78: a request that stopped before its application was read as an
  * answer, and the checks after it failed far from their cause). The site's database names are never printed.
+ * Its ready line states the copies it holds ({ready: true, seam: ProcessSeam::adoption()}): a worker that does not hold
+ * the copies of every table its suite holds does not start (ProcessSeam::adopted()), as what it wrote there would reach
+ * the shop's real rows.
  *
  *   $worker = SuiteWorker::start(JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RefundStartWorker.php', ['42']);
  *   $worker->send(['op' => 'settle', 'row' => 12, 'amount' => '5.00']);
@@ -51,7 +54,7 @@ final class SuiteWorker
      *
      * @return self
      *
-     * @throws RuntimeException When it did not start, naming why.
+     * @throws RuntimeException When it did not start, naming why, or did not hold its suite's copies (ProcessSeam::adopted()).
      *
      * @since  2.3.0
      */
@@ -75,6 +78,16 @@ final class SuiteWorker
         $ready = $worker->read();
 
         if (($ready['ready'] ?? false) === true) {
+            try {
+                if (class_exists('ProcessSeam', false)) {
+                    ProcessSeam::adopted(stated: $ready['seam'] ?? null, process: 'the worker ' . basename($file));
+                }
+            } catch (RuntimeException $e) {
+                $worker->kill();
+
+                throw $e;
+            }
+
             return $worker;
         }
 

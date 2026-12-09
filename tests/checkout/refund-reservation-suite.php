@@ -39,8 +39,8 @@
  * mark (invfx-...@invalid) and are removed on every exit path. They are paid with a Standard method and placed in a
  * quiet status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their
  * tables; the children only lock an order and write its payment rows), the staff verbs act as the run's own Super User
- * (harness/OwnShop.php), and [X1] counts every table of the site on a connection of its own
- * (harness/BackgroundTables.php).
+ * and the credit customer is a customer of the run's own, both made before the first count (harness/OwnShop.php), and
+ * [X1] counts every table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * Run from the docroot:
  *
@@ -318,7 +318,8 @@ $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_
 // Teardown, registered before the first fixture row.
 $torn = false;
 $orders = [];
-$memberMade = 0;
+// The credit customer: a customer of the run's own (OwnShop), made before the first count, taken away with the run.
+$memberMade = OwnShop::customer($db, 'refund-reservation');
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
 $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInfoMark, &$standardLogTable, &$torn, $hasTable, $table): void {
@@ -372,14 +373,12 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInf
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
     }
 
-    // The credit customer is this run's alone: its credit rows and addresses go by its id, then its group link and the
-    // user.
+    // The credit customer is this run's alone: its credit rows and addresses go by its id; the account, its group link
+    // and what it queued go with the run's users (OwnShop).
     if ($memberMade > 0) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$memberMade}")->execute());
     }
 
     $torn = !$failed;
@@ -392,16 +391,6 @@ $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
-
-// The credit customer: a registered user of this run alone, with no password.
-$member = (object) [
-    'name' => 'Refund Reservation Probe', 'username' => 'alfa.refundreserve.' . $run,
-    'email' => 'invfx-rs-' . $run . '@invalid', 'password' => '', 'block' => 0, 'sendEmail' => 0,
-    'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'authProvider' => '',
-];
-$db->insertObject('#__users', $member, 'id');
-$memberMade = (int) ($member->id ?? 0);
-$db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rres' . bin2hex(random_bytes(4))) : 0;
@@ -864,6 +853,9 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
     $rest = '';
     $result = null;
     $waited = 0.0;
+    $statements = array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements);
+    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+    ProcessSeam::plain('the process that holds the order', $childCode, ...$statements);
     $child = proc_open([PHP_BINARY, '-r', $childCode], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 
     if (!\is_resource($child)) {
@@ -875,7 +867,7 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
         'user' => (string) $config->get('user'),
         'password' => (string) $config->get('password'),
         'db' => (string) $config->get('db'),
-        'statements' => array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements),
+        'statements' => $statements,
     ]));
     fclose($pipes[0]);
     stream_set_timeout($pipes[1], 15);

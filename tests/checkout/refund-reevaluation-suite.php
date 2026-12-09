@@ -37,8 +37,8 @@
  * update(), its bookkeeping write, the builder, a gateway's compare-and-set) lets it through.
  *
  * Every arm that writes runs inside a transaction that is rolled back. The fixture orders
- * carry the leak census's mark (invfx-...@invalid); the customer is the run's own and removed
- * on every exit path. The two payment methods are the run's own in this process's copies of
+ * carry the leak census's mark (invfx-...@invalid); the customer is the run's own (OwnShop::customer(), made before
+ * the first count) and removed on every exit path. The two payment methods are the run's own in this process's copies of
  * the method tables (harness/OwnMethods.php), the three order statuses in its copies of the
  * status tables (harness/OwnStatuses.php), and the staff
  * verbs act as the run's own Super User (harness/OwnShop.php), made before the first count.
@@ -197,7 +197,8 @@ $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_
 // Teardown, registered before the first fixture row.
 $torn = false;
 $orders = [];
-$memberMade = 0;
+// The wallet customer: a customer of the run's own (OwnShop), made before the first count, taken away with the run.
+$memberMade = OwnShop::customer($db, 'refund-reevaluation');
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 $walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
 // When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
@@ -260,8 +261,7 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInf
         // Its addresses by its id: the account is this run's alone, so every address it holds is the run's.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id_user = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$memberMade}")->execute());
+        // The account itself, its group link and what it queued go with the run's users (OwnShop).
     }
 
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
@@ -308,16 +308,6 @@ $mappedMethod = OwnMethods::payment([
     'type' => 'standard', 'name' => 'Refund re-evaluation mapped ' . $run, 'state' => 0,
     'params' => ['status_on_refunded' => (string) $refundedStatus, 'status_on_completed' => (string) $completedStatus],
 ]);
-
-// The wallet customer: a registered user of this run alone, with no password.
-$member = (object) [
-    'name' => 'Refund Reevaluation Probe', 'username' => 'alfa.refundreeval.' . $run,
-    'email' => 'invfx-re-' . $run . '@invalid', 'password' => '', 'block' => 0, 'sendEmail' => 0,
-    'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'authProvider' => '',
-];
-$db->insertObject('#__users', $member, 'id');
-$memberMade = (int) ($member->id ?? 0);
-$db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
 
 $makeOrder = static function (string $tag, int $methodId, int $userId = 0) use ($run, $itemId, $startStatus, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [

@@ -53,21 +53,28 @@
  *     held the copies, drops it all once it has adopted them.
  *   - When it makes a copy it reads every row of the real table on a connection
  *     of its own; untouched() reads them again and judges every row that is
- *     missing or changed, by whom, and names any real row that carries an id
- *     of this run's range. The run never writes a real table it holds a copy
- *     of, but the shop, the people working on it and a process of the run
- *     that did not adopt the copies do. A table the shop writes on its own
- *     (BackgroundTables: its queue, its bells, its index) and a table the seam
- *     holds empty (the runner's, above) are judged by this run's id range
- *     alone. In any other, a change is printed as an ENV line
- *     and not counted (as the runner reads ENV) when its row names another
- *     person who made it while the run ran (ShopChanges::authorOf(), the same
- *     rule as every census of changes), or when the row only moved in its
- *     tree (lft and rgt, which
- *     Joomla renumbers in a whole nested set when a row is added or removed
- *     anywhere in it). Anything else is counted: a row gone, a row that names
- *     no author dated inside the run (the command line, a user the run acted
- *     as), and every row of this run's range.
+ *     missing or changed, and names any real row that carries an id of this
+ *     run's range. The run never writes a real table it holds a copy of, but
+ *     the shop (its runner, its crons, its visitors), the people working on it
+ *     and a process of the run that did not adopt the copies do. A table the
+ *     shop writes on its own (BackgroundTables: its queue, its bells, its
+ *     index) and a table the seam holds empty (the runner's, above) are judged
+ *     by this run's id range alone. In any other, a change is counted only
+ *     when it is the run's (attribution(), the one rule of it): the row names
+ *     an id of this run's range, in any column, as a number or inside a text;
+ *     or it names a record the run made or a user the run acted as or made
+ *     (ShopChanges::namesRun()), which is how a process of the run that did
+ *     not adopt the copies writes a row. Every other change is printed as an
+ *     ENV line naming the table, the row and the columns that changed, and
+ *     with the person named on it when one is, and is not counted (the runner
+ *     shows every ENV line under its suite): a change by the shop's own work,
+ *     which names no one, a person's change, a row only renumbered in its tree
+ *     (lft and rgt, which Joomla renumbers in a whole nested set when a row is
+ *     added or removed anywhere in it), and a row gone, which names no one
+ *     once it is gone. That a row gone is another writer's rests on the proof
+ *     below that every process of the run held the copies; when one did not,
+ *     every change and every row gone in these tables is counted as possibly
+ *     its. Every row of this run's range in the shop is counted.
  *
  * The runner's tables are always held with the first copy, whatever the
  * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
@@ -135,14 +142,39 @@
  * was attached before it). After a statement that removes rows from a table
  * such a copy refers to, and before the next statement runs, it deletes the
  * copy's rows that no longer find the row they refer to, and on down, as the
- * server would. A suite that sets a monitor of its own for one operation hands
- * back the one it found. The statements run meanwhile were not watched, so the
- * seam then sweeps every copy that refers to another table: it counts the
- * driver's statements. untouched() fails when the watch was not handed back.
+ * server would. A suite runs an operation under a monitor of its own with
+ * monitored(), which hands back the monitor it found, the seam's watch, however
+ * the operation ends; a suite never sets a monitor itself (build 80: two suites
+ * set theirs by hand and put none back). The statements run meanwhile were not
+ * watched, so the seam then sweeps every copy that refers to another table: it
+ * counts the driver's statements. untouched() fails when the watch was not
+ * handed back.
  *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
  * child replays it with adopt(). The seam is never read from the database.
+ *
+ * Every process of the run holds the copies, and it is proven, not assumed: a
+ * process of the run that wrote a real table it should have held a copy of
+ * would leave a change or a gone row that names nothing of the run. A process
+ * the suite starts states in its answer what it holds (adoption(): the run's
+ * range and every table), and the suite checks it with adopted(), which fails
+ * naming the process and the tables it does not hold: a REST request's answer
+ * (ApiCall), a worker's ready line (SuiteWorker), a page process's answer. A
+ * process that is no Joomla process (a plain connection that holds a lock or
+ * writes as another writer would, a receiver of the shop's deliveries) cannot
+ * hold the copies: plain() refuses it when its code or the statements it is
+ * handed name a table the run holds. A fork keeps this process's driver, and
+ * the connection it opens is given the copies before its first statement
+ * (above). A process refused either way is counted by untouched().
+ *
+ * The product opens a connection of its own in one place: SchemaChange, which
+ * changes the columns and the keys of the customers' details for a checkout
+ * field, so that the change can stand apart from the transaction around it. A
+ * copy cannot be reached from that connection, so engage() refuses to hold a
+ * table the product writes there (OWN_CONNECTIONS);
+ * tests/setup/process-seam-suite.php [PS10] reads the product's code and fails
+ * when another place opens a connection of its own.
  * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
  * STDERR, so a probe that stops the run from outside knows a change is in force.
  *
@@ -153,7 +185,8 @@
  *   ProcessSeam::engage($db, 'assets', 'usergroups');
  *
  * then writes through it, never with its own statement: update(), insert(),
- * link(), delete(), column(), group() and carry(), and names with readBack()
+ * link(), delete(), column(), group() and carry(), runs an operation under a
+ * monitor of its own with monitored(), and names with readBack()
  * the tables beside the runner's whose rows its processes write and it reads.
  * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
@@ -227,6 +260,16 @@ final class ProcessSeam
         ],
     ];
 
+    /**
+     * The tables the product writes on a connection of its own, which no copy reaches (the header), and what writes
+     * them there: engage() refuses to hold them.
+     *
+     * @var array<string, string>
+     */
+    public const OWN_CONNECTIONS = [
+        'alfa_user_info' => 'SchemaChange, the columns and the keys of a checkout field',
+    ];
+
     /** The runner's slots, among them its gates. */
     private const SLOTS = 'alfa_task_slots';
 
@@ -254,7 +297,7 @@ final class ProcessSeam
     /** @var array[] Every write, in order, as a child replays it. */
     private static array $writes = [];
 
-    /** @var array<string, array> Per table copied: its key columns and a fingerprint of every real row when the copy was made. */
+    /** @var array<string, array> Per table copied: its key columns and a digest of each column of every real row when the copy was made. */
     private static array $snapshots = [];
 
     /** @var array{0: string, 1: array<int, true>}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
@@ -291,6 +334,9 @@ final class ProcessSeam
     /** @var int The driver's count of statements when the watch last saw one. */
     private static int $watched = 0;
 
+    /** @var list<string> Each process of the run that did not hold the copies (adopted(), plain()), and why. */
+    private static array $strays = [];
+
     /**
      * Give these tables a copy in this process's connection.
      *
@@ -309,6 +355,13 @@ final class ProcessSeam
 
         if (self::$db !== null && self::$db !== $db) {
             throw new \LogicException('the seam holds one driver per process');
+        }
+
+        $unreached = array_intersect_key(self::OWN_CONNECTIONS, array_flip(self::copies($tables)));
+
+        if ($unreached !== []) {
+            throw new \LogicException('the seam cannot hold ' . implode(', ', array_keys($unreached)) . ': the product writes it on a connection of its own ('
+                . implode('; ', $unreached) . '), which no copy reaches');
         }
 
         $db->connect();
@@ -473,6 +526,90 @@ final class ProcessSeam
         self::markReadStart();
         self::$writes = $spec['writes'];
         self::export();
+    }
+
+    /**
+     * What this process holds, as a process the suite started states it in its answer, for its parent's adopted(): the
+     * run's range and every table it holds a copy of.
+     *
+     * @return array{base: int, tables: list<string>} The range's first id (0 when it holds none) and the tables, sorted.
+     *
+     * @since  2.3.0
+     */
+    public static function adoption(): array
+    {
+        $tables = array_map('strval', array_keys(self::$tables));
+        sort($tables);
+
+        return ['base' => self::$base, 'tables' => $tables];
+    }
+
+    /**
+     * In the suite: a process it started holds the copies of every table this process holds, as its answer states
+     * (adoption()). Does nothing when this process holds none.
+     *
+     * @param mixed $stated What the process stated (its adoption()), or null when it stated nothing.
+     * @param string $process The process, as a failure names it ('the request GET v1/alfa/tasks').
+     *
+     * @return void
+     *
+     * @throws \RuntimeException When it did not hold them, naming the process and what it lacks; untouched() counts it.
+     *
+     * @since  2.3.0
+     */
+    public static function adopted(mixed $stated, string $process): void
+    {
+        if (self::$tables === []) {
+            return;
+        }
+
+        $held = self::adoption();
+        $said = \is_array($stated) ? $stated : [];
+        $lacking = array_values(array_diff($held['tables'], array_map('strval', (array) ($said['tables'] ?? []))));
+        $why = match (true) {
+            !\is_array($stated) => 'it stated nothing of them',
+            (int) ($said['base'] ?? 0) !== $held['base'] => 'it holds no copy of this run\'s',
+            $lacking !== [] => 'it holds no copy of ' . implode(', ', $lacking),
+            default => '',
+        };
+
+        if ($why !== '') {
+            self::stray($process . ' did not hold the run\'s copies: ' . $why);
+        }
+    }
+
+    /**
+     * In the suite: a process it starts that is no Joomla process (a plain connection, a receiver) holds no copy, so
+     * it may not name a table this process holds: what it ran there would run on the shop's real table. Does nothing
+     * when this process holds none.
+     *
+     * @param string $process The process, as a failure names it ('the lock holder').
+     * @param string ...$texts Its code and every statement or text it is handed.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException When one names such a table, naming the process and the tables; untouched() counts it.
+     *
+     * @since  2.3.0
+     */
+    public static function plain(string $process, string ...$texts): void
+    {
+        if (self::$tables === []) {
+            return;
+        }
+
+        $prefix = preg_quote((string) self::$db?->getPrefix(), '/');
+        $named = array_values(array_filter(
+            array_map('strval', array_keys(self::$tables)),
+            static fn (string $table): bool => array_filter(
+                $texts,
+                static fn (string $text): bool => preg_match('/(?<![A-Za-z0-9_])(?:' . $prefix . '|#__)?' . preg_quote($table, '/') . '(?![A-Za-z0-9_])/', $text) === 1,
+            ) !== [],
+        ));
+
+        if ($named !== []) {
+            self::stray($process . ' holds no copy and names ' . implode(', ', $named) . ', which the run holds');
+        }
     }
 
     /**
@@ -711,15 +848,48 @@ final class ProcessSeam
     }
 
     /**
-     * What differs, in the real tables, from what they held when this process copied them, and is not another writer's.
+     * Run one operation under a monitor of the suite's own (a statement made to fail, the statements recorded), in the
+     * place of the monitor the driver holds, and hand that one back however the operation ends: the seam's watch over
+     * this process's statements, where the seam holds copies (the header). A null monitor runs the operation as it is.
+     *
+     * @template T
+     *
+     * @param DatabaseDriver $db The process's driver.
+     * @param QueryMonitorInterface|null $monitor The suite's monitor.
+     * @param callable(): T $work The operation.
+     *
+     * @return T What the operation returned; what it threw is thrown on.
+     *
+     * @since  2.3.0
+     */
+    public static function monitored(DatabaseDriver $db, ?QueryMonitorInterface $monitor, callable $work): mixed
+    {
+        if ($monitor === null) {
+            return $work();
+        }
+
+        $found = $db->getMonitor();
+        $db->setMonitor($monitor);
+
+        try {
+            return $work();
+        } finally {
+            $db->setMonitor($found);
+        }
+    }
+
+    /**
+     * What differs, in the real tables, from what they held when this process copied them, and is the run's.
      *
      * Every real row that existed when the copy was made is read again on the
-     * seam's own connection. A row gone, or changed with no other writer to
-     * name, is counted; a change of another person named on the row, or of the
-     * row's place in its tree only, is printed as an ENV line and not counted
-     * (the rule in the header). A table the shop writes on its own is not read
-     * this way. No real row may carry an id of this run's range. Rows other
-     * processes add meanwhile are not this run's and are not compared.
+     * seam's own connection. A changed row is counted when the change is the
+     * run's (attribution()); every other change, and every row gone, is printed
+     * as an ENV line naming the table, the row and the columns, and is not
+     * counted (the rule in the header), unless a process of the run did not
+     * hold the copies (adopted(), plain()): that process is counted, and so is
+     * every such change and row gone. A table the shop writes on its own is
+     * not read this way. No real row may carry an id of this run's range. Rows
+     * other processes add meanwhile are not this run's and are not compared.
      *
      * @return string[] One line per difference counted; empty when none is.
      *
@@ -730,40 +900,67 @@ final class ProcessSeam
         $differences = [];
         $environment = [];
 
+        foreach (self::$strays as $stray) {
+            $differences[] = 'a process of the run: ' . $stray . '; what it wrote in those tables reached the shop';
+        }
+
+        // Without the proof that every process of the run held the copies, a change that names no one may be the run's.
+        $unproven = self::$strays === [] ? null : 'and a process of the run did not hold the copies, so it may be its';
+
         if (self::$watcher !== null && self::$db?->getMonitor() !== self::$watcher) {
             $differences[] = 'this process\'s statements are no longer watched: a monitor set over the seam\'s was not handed back, so the shop\'s foreign keys may not have held in its copies';
         }
+
         [$since, $known] = self::$window ?? ['', []];
         $prefix = self::real()->getPrefix();
 
         foreach (self::$snapshots as $table => [$keys, $rows]) {
             if (!self::rangeOnly($table, $prefix)) {
                 $read = self::rowsOn(self::real(), $table, $keys);
-                $changed = [];
-                $gone = [];
+                $renumbered = 0;
 
-                foreach ($rows as $key => $fingerprint) {
+                foreach ($rows as $key => $digests) {
                     if (!isset($read[$key])) {
-                        $gone[] = (string) $key;
-                    } elseif (($now = self::fingerprint($read[$key])) !== $fingerprint) {
-                        $changed[(string) $key] = $now[1] !== null && $now[1] === $fingerprint[1];
+                        if ($unproven !== null) {
+                            $differences[] = $table . ' ' . $key . ': gone from the shop while the run ran, ' . $unproven;
+                        } else {
+                            $environment[] = $table . ' ' . $key . ': gone from the shop while the run ran, by another writer: every process of the run held the copies';
+                        }
+
+                        continue;
                     }
-                }
 
-                foreach ($gone as $key) {
-                    $differences[] = $table . ' ' . $key . ': gone from the shop';
-                }
+                    $columns = array_keys(array_diff_assoc(self::columnDigests($read[$key]), $digests));
 
-                $renumbered = \count(array_filter($changed));
+                    if ($columns === []) {
+                        continue;
+                    }
 
-                foreach (array_keys(array_filter($changed, static fn (bool $placeOnly): bool => !$placeOnly)) as $key) {
+                    if (array_diff($columns, ['lft', 'rgt']) === []) {
+                        $renumbered++;
+
+                        continue;
+                    }
+
+                    $what = $table . ' ' . $key . ': ' . implode(', ', $columns) . ' changed in the shop';
+                    $why = self::attribution($read[$key]);
+
+                    if ($why !== null) {
+                        $differences[] = $what . ' by the run (' . $why . ')';
+
+                        continue;
+                    }
+
+                    if ($unproven !== null) {
+                        $differences[] = $what . ' while the run ran, ' . $unproven;
+
+                        continue;
+                    }
+
                     $author = ShopChanges::authorOf(row: $read[$key], since: $since, known: $known);
-
-                    if (\is_array($author)) {
-                        $environment[] = $table . ' ' . $key . ' was changed by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC while the run ran, not by the run';
-                    } else {
-                        $differences[] = $table . ' ' . $key . ': changed in the shop';
-                    }
+                    $environment[] = $what . ' while the run ran, not by the run: ' . (\is_array($author)
+                        ? 'by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC'
+                        : 'nothing on the row names the run (the shop\'s own work names no one)');
                 }
 
                 if ($renumbered > 0) {
@@ -1277,7 +1474,7 @@ final class ProcessSeam
             $keys = self::keys($table);
             // A table judged by this run's id range only (untouched()): its rows are not read.
             self::$snapshots[$table] = [$keys, self::rangeOnly($table, self::real()->getPrefix())
-                ? [] : array_map(self::fingerprint(...), self::rowsOn(self::real(), $table, $keys))];
+                ? [] : array_map(self::columnDigests(...), self::rowsOn(self::real(), $table, $keys))];
         }
     }
 
@@ -1366,21 +1563,65 @@ final class ProcessSeam
     }
 
     /**
-     * A row's fingerprint: a digest of the whole row, and for a row of a nested set (lft, rgt) a digest of the row
-     * without its place in the tree, so a row Joomla only renumbered reads apart from a row changed.
+     * A digest of each column of a row, so a change names the columns it changed (a row Joomla only renumbered in its
+     * tree changed lft and rgt alone).
      *
      * @param array<string, mixed> $row
      *
-     * @return array{0: string, 1: string|null}
+     * @return array<string, string> By column.
      *
      * @since  2.3.0
      */
-    private static function fingerprint(array $row): array
+    private static function columnDigests(array $row): array
     {
-        return [
-            md5((string) json_encode($row)),
-            \array_key_exists('lft', $row) && \array_key_exists('rgt', $row) ? md5((string) json_encode(array_diff_key($row, ['lft' => 0, 'rgt' => 0]))) : null,
-        ];
+        return array_map(static fn (mixed $value): string => hash('xxh64', serialize($value)), $row);
+    }
+
+    /**
+     * A process of the run that did not hold the copies: kept for untouched() and thrown.
+     *
+     * @param string $why The process and what it lacked.
+     *
+     * @return never
+     *
+     * @throws \RuntimeException Always.
+     *
+     * @since  2.3.0
+     */
+    private static function stray(string $why): never
+    {
+        self::$strays[] = $why;
+
+        throw new \RuntimeException('ProcessSeam: ' . $why . '; what it writes there reaches the shop\'s real rows');
+    }
+
+    /**
+     * Whether a change of a real row is this run's, and why: the one rule untouched() counts a change of a table this
+     * process holds by (the header), and ShopChanges a changed row by. The row names an id of this run's range in any
+     * column, as a number or inside a text (a setting that names a group of the copy), or it names a record the run
+     * made or a user the run acted as or made (ShopChanges::namesRun()). A process that holds no copy has no range.
+     *
+     * @param array<string, mixed> $row The real row as it is now.
+     *
+     * @return string|null Why the change is the run's; null when nothing on the row names the run.
+     *
+     * @since  2.3.0
+     */
+    public static function attribution(array $row): ?string
+    {
+        if (self::$base > 0) {
+            foreach ($row as $column => $value) {
+                if (\is_scalar($value) && preg_match_all('/(?<!\d)\d{10}(?!\d)/', (string) $value, $numbers) > 0) {
+                    foreach ($numbers[0] as $number) {
+                        if ((int) $number >= self::$base && (int) $number <= self::$base + 9_999) {
+                            return $column . ' names ' . $number . ', of this run\'s id range';
+                        }
+                    }
+                }
+            }
+        }
+
+        return ShopChanges::namesRun($row);
     }
 
     /**

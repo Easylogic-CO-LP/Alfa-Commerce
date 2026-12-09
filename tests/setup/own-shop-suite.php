@@ -9,8 +9,8 @@
  *   [OS1] ★ the user: in the group the site's root grants core.admin, not blocked, no system email, no activation and
  *         no password reset asked, a password no word given verifies, an address of a reserved domain, its name and
  *         username the run's; recorded on the run's fixture line and known to ShopChanges as a user the run acted as
- *   [OS2] ★ remove(): the user, its group links, its profile rows and its action log rows go; a person's rows stay;
- *         a user the run did not make is never touched
+ *   [OS2] ★ remove(): the user, its group links, its profile rows, its action log rows and the singles and jobs it
+ *         queued, in any state, go; a person's rows stay; a user the run did not make is never touched
  *   [OS3] cleanup(): every user the run made and has not removed goes, and nothing of them is left
  *   [OS4] ★ refused while the process holds a copy of the users or their groups (ProcessSeam), and on a site whose
  *         root grants core.admin to no group; nothing is written
@@ -114,11 +114,13 @@ $site = static function (string $rules = '{"core.login.site":{"6":1,"2":1},"core
         'CREATE TABLE `#__user_usergroup_map` (`user_id` INTEGER NOT NULL, `group_id` INTEGER NOT NULL, PRIMARY KEY (`user_id`, `group_id`))',
         'CREATE TABLE `#__user_profiles` (`user_id` INTEGER NOT NULL, `profile_key` TEXT NOT NULL, `profile_value` TEXT NOT NULL, `ordering` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__action_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `user_id` INTEGER NOT NULL, `message` TEXT NOT NULL)',
+        'CREATE TABLE `#__alfa_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `handler` TEXT NOT NULL, `state` TEXT NOT NULL, `created_by` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER NOT NULL, `rules` TEXT NOT NULL)',
         "INSERT INTO `#__users` (`id`, `name`, `username`, `email`, `password`, `registerDate`, `params`) VALUES (7, 'The owner', 'owner', 'owner@shop.example', 'x', '2024-01-01 00:00:00', '{}')",
         'INSERT INTO `#__user_usergroup_map` VALUES (7, 8)',
         "INSERT INTO `#__user_profiles` VALUES (7, 'joomlatoken.token', 'his own', 1), (7, 'joomlatoken.enabled', '1', 2)",
         "INSERT INTO `#__action_logs` (`user_id`, `message`) VALUES (7, 'his work')",
+        "INSERT INTO `#__alfa_tasks` (`handler`, `state`, `created_by`) VALUES ('setup.checklist', 'pending', 7)",
         'INSERT INTO `#__assets` VALUES (1, 0, ' . $db->quote($rules) . '), (2, 1, ' . $db->quote('{"core.admin":{"3":1}}') . ')',
     ] as $statement) {
         $db->setQuery($statement)->execute();
@@ -129,6 +131,7 @@ $site = static function (string $rules = '{"core.login.site":{"6":1,"2":1},"core
 $rows = static fn (SqliteDriver $db, string $table, string $where = '1 = 1'): array => $db->setQuery('SELECT * FROM ' . $db->quoteName($table) . ' WHERE ' . $where)->loadAssocList();
 $theOwner = static fn (SqliteDriver $db): array => [
     $rows($db, '#__users', 'id = 7'), $rows($db, '#__user_usergroup_map', 'user_id = 7'), $rows($db, '#__user_profiles', 'user_id = 7'), $rows($db, '#__action_logs', 'user_id = 7'),
+    $rows($db, '#__alfa_tasks', 'created_by = 7'),
 ];
 
 // ── OS1 ─────────────────────────────────────────────────────────────────────
@@ -154,11 +157,13 @@ $check('[OS1] recorded on the run\'s fixture line and known to ShopChanges as a 
 echo "OS2 remove()\n";
 $db->setQuery("INSERT INTO `#__user_profiles` VALUES ({$id}, 'joomlatoken.token', 'run', 1)")->execute();
 $db->setQuery("INSERT INTO `#__action_logs` (`user_id`, `message`) VALUES ({$id}, 'the run''s work')")->execute();
+$db->setQuery("INSERT INTO `#__alfa_tasks` (`handler`, `state`, `created_by`) VALUES ('notice', 'done', {$id}), ('discount.reach', 'running', {$id}), ('setup.checklist', 'pending', {$id})")->execute();
 OwnShop::remove($db, $id);
 OwnShop::remove($db, 7);
-$check('[OS2] ★ the user, its group links, its profile rows and its action log rows go; the owner\'s rows stay, though asked to remove him', [
-    $rows($db, '#__users', 'id = ' . $id), $rows($db, '#__user_usergroup_map', 'user_id = ' . $id), $rows($db, '#__user_profiles', 'user_id = ' . $id), $rows($db, '#__action_logs', 'user_id = ' . $id), $theOwner($db),
-], [[], [], [], [], $owner]);
+$check('[OS2] ★ the user, its group links, its profile rows, its action log rows and the jobs it queued in any state go; the owner\'s rows stay, though asked to remove him', [
+    $rows($db, '#__users', 'id = ' . $id), $rows($db, '#__user_usergroup_map', 'user_id = ' . $id), $rows($db, '#__user_profiles', 'user_id = ' . $id), $rows($db, '#__action_logs', 'user_id = ' . $id),
+    $rows($db, '#__alfa_tasks', 'created_by = ' . $id), $theOwner($db),
+], [[], [], [], [], [], $owner]);
 
 // ── OS3 ─────────────────────────────────────────────────────────────────────
 echo "OS3 cleanup()\n";

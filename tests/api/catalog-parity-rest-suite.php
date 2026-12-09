@@ -17,6 +17,10 @@
  * rows go with their delete, the delayed run of the shop's checks their saves owed is withdrawn (DelayedRuns), and the
  * lines the API's writes left in Joomla's action log go with the run's user (ApiCall::close()).
  *
+ * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
+ * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
+ * that none is left, and a job of the run's user left behind for a moment turns it red.
+ *
  *   [CP1]  ★ the one batch route: POST <resource>/batch is routed for the Products, Categories and Checkout fields lists
  *          alone, the three whose model declares batch commands, each asking its list's Edit; a resource without them
  *          (manufacturers) has no route, 404. ★ The Products list's Batch by it: {"cid": [...], "batch":
@@ -789,20 +793,24 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 BackgroundTables::say(judged: $counted, arm: 'CP14');
 check('[CP14] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
-// log (and a price context of it, which none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
-check('[CP14] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
+// which none of its writes makes.
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+check('[CP14] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
 check('[CP14] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $owedSince), []);
 check('[CP14] the run\'s checkout field made no column in the customers\' table: the batch moves it between groups only', array_values(array_filter(
     array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []),
     static fn (string $column): bool => str_contains(strtolower($column), strtolower($run)),
 )), []);
-check('[CP14] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+check('[CP14] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-], [[], []]);
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], [], []]);
 
 echo "\ncatalog parity rest: {$pass} passed, {$fail} failed\n";
 

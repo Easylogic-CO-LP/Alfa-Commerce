@@ -286,12 +286,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
         }
     };
 
-    try {
-        $db->setMonitor(null);
-    } catch (\Throwable $e) {
-        echo '  teardown: monitor — ', $e->getMessage(), "\n";
-    }
-
     $orders = array_values(array_unique(array_filter(array_map('intval', $owned['orders']))));
 
     // Every document of a fixture order, captured or not: an arm that failed

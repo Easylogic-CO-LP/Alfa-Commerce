@@ -35,7 +35,9 @@
  * Every row hangs off disposable orders, customers, dispute records and one credit note,
  * all removed by collected id on every exit path (fact rows by raw DELETE, as an
  * order delete removes them), and so are the one-time key claims its action pages
- * made (by user and key hash). Its payment methods and order statuses are the run's
+ * made (by user and key hash). The two customers are the run's own (harness/OwnShop.php,
+ * made before the fixtures): their accounts go with the run's users, their credit rows
+ * and the wallet customer's address in the teardown. Its payment methods and order statuses are the run's
  * own, in this process's copies of their tables (harness/OwnMethods.php,
  * harness/OwnStatuses.php), which go with its connection; [X1] counts every table of
  * the site on a connection of its own (harness/BackgroundTables.php). [RC6] runs a second PHP process
@@ -294,10 +296,12 @@ $before = $census();
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
-// The customer the fixture orders are placed for, and whose total [RC19] reads: an account of this run alone, made
-// once the teardown is registered (below), never an account of the shop's.
-$memberId     = 0;
 $superId      = OwnShop::superUser($db, 'refund-reversal-chargeback');
+// The customer the fixture orders are placed for, and whose total [RC19] reads, and the customer with a wallet whose
+// rows the verbs must refuse: customers of the run's own (OwnShop), never an account of the shop's. The accounts,
+// their group links and what they queued go with the run's users; their credit rows and addresses go in the teardown.
+$memberId     = OwnShop::customer($db, 'refund-reversal-chargeback member');
+$walletId     = OwnShop::customer($db, 'refund-reversal-chargeback wallet');
 $super  = new User($superId);
 // The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
 // the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
@@ -420,8 +424,6 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
     foreach ($owned['users'] as $userId) {
         $run("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . (int) $userId);
         $run("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = " . (int) $userId);
-        $run("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . (int) $userId);
-        $run("DELETE FROM `{$p}users` WHERE id = " . (int) $userId);
     }
 
     foreach ($owned['userinfo'] as $infoId) {
@@ -449,26 +451,9 @@ $teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, 
 
 register_shutdown_function($teardown);
 
-// The customer of the fixture orders: a registered account of this run alone, no password, so it cannot sign in.
-// Recorded with the run's users before anything is written for it, so the teardown removes its wallet rows, credit
-// account, group link and the account itself, by its id, after the orders that name it.
-$memberRow = (object) [
-    'name'         => 'Ledger RC Member ' . $run,
-    'username'     => 'ledger.rc.member.' . strtolower($run),
-    'email'        => 'ledger.rc.member.' . strtolower($run) . '@example.test',
-    'password'     => '',
-    'block'        => 0,
-    'sendEmail'    => 0,
-    'registerDate' => Factory::getDate()->toSql(),
-    'params'       => '{}',
-];
-$db->insertObject('#__users', $memberRow, 'id');
-$memberId = (int) ($memberRow->id ?? 0);
-
-if ($memberId > 0) {
-    $owned['users'][] = FixtureIds::id('users', $memberId);
-    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberId}, " . OwnShop::registeredGroup() . ")")->execute();
-}
+// The customer of the fixture orders: recorded before anything is written for it, so the teardown removes its wallet
+// rows and credit account by its id, after the orders that name it.
+$owned['users'][] = $memberId;
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rrc' . bin2hex(random_bytes(4))) : 0;
@@ -628,24 +613,14 @@ $orderModel = static function () use ($app, $super): object {
 };
 
 // A disposable customer with a wallet, for the wallet rows the verbs must refuse.
-$walletUser = (object) [
-    'name'         => 'Ledger RC Wallet ' . $run,
-    'username'     => 'ledger.rc.wallet.' . strtolower($run),
-    'email'        => 'ledger.rc.wallet.' . strtolower($run) . '@example.test',
-    'password'     => '',
-    'block'        => 0,
-    'sendEmail'    => 0,
-    'registerDate' => Factory::getDate()->toSql(),
-    'params'       => '{}',
-];
-$db->insertObject('#__users', $walletUser, 'id');
-$owned['users'][] = FixtureIds::id('users', (int) $walletUser->id);
-$walletInfo = (object) ['id_user' => (int) $walletUser->id, 'name' => $walletUser->name, 'email' => $walletUser->email];
+$walletUser = $db->setQuery('SELECT id, name, email FROM ' . $db->quoteName('#__users') . ' WHERE id = ' . $walletId)->loadObject();
+$owned['users'][] = $walletId;
+$walletInfo = (object) ['id_user' => $walletId, 'name' => (string) $walletUser->name, 'email' => (string) $walletUser->email];
 $db->insertObject('#__alfa_user_info', $walletInfo, 'id');
 $owned['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $walletInfo->id);
 
-CustomerCreditLedger::credit(userId: (int) $walletUser->id, amount: 30.00, note: 'refund-reversal-chargeback-suite: funds ' . $run);
-$orderW = $newOrder('W', 0, $statusQB, 100.0, (int) $walletUser->id);
+CustomerCreditLedger::credit(userId: $walletId, amount: 30.00, note: 'refund-reversal-chargeback-suite: funds ' . $run);
+$orderW = $newOrder('W', 0, $statusQB, 100.0, $walletId);
 CustomerCreditLedger::spendOnOrder($db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = {$orderW}")->loadObject(), 20.00);
 $spendW  = (int) $db->setQuery(
     "SELECT id FROM `{$p}alfa_order_payments` WHERE id_order = {$orderW} AND payment_method_type = 'credit' AND payment_type = 'payment' ORDER BY id DESC",
@@ -846,6 +821,9 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
     $result = null;
     $waited = 0.0;
 
+    $statements = array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements);
+    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+    ProcessSeam::plain('the process that holds the order', $childCode, ...$statements);
     $child = proc_open(
         [PHP_BINARY, '-r', $childCode],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -861,7 +839,7 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
         'user'       => (string) $config->get('user'),
         'password'   => (string) $config->get('password'),
         'db'         => (string) $config->get('db'),
-        'statements' => array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements),
+        'statements' => $statements,
     ]));
     fclose($pipes[0]);
 
