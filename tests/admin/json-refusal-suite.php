@@ -46,7 +46,7 @@ const JSON_ENDPOINTS = [
     'Cartrule::conditionValues',
     'Category::inlineLoad', 'Category::inlineSave',
     'Dashboard::follow',
-    'Discount::reach', 'Discount::variantCell',
+    'Discount::reach', 'Discount::trial', 'Discount::variantCell',
     'Item::addInfoValues', 'Item::addOptions', 'Item::bulkStock', 'Item::combinationDeleteCheck', 'Item::executeFieldAction',
     'Item::fieldsPopup', 'Item::generateCombinations', 'Item::inlineLoad', 'Item::inlineSave', 'Item::pricePreview',
     'Item::relatedVariant', 'Item::saveVisibility', 'Item::sectionVariables',

@@ -146,3 +146,18 @@ foreach ($this->form->getFieldsets() as $fieldset) {
 	<?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>
+<?php
+// Try on a product, opened by the Reach menu of a saved rule: drawn after the form, so the product's own picker opens
+// over it and nothing of it is posted with the rule.
+if ($this->tryOn) {
+    $wa->useScript('com_alfa.discount-trial');
+    Text::script('COM_ALFA_DISCOUNT_TRIAL_FAILED');
+    echo LayoutHelper::render('discount.try', [
+        'popup' => $this::TRIAL_POPUP,
+        'fields' => $this->form->renderField('trial_item') . $this->form->renderField('trial_visitor') . $this->form->renderField('trial_language'),
+        'id' => (int) $this->item->id,
+        'address' => Route::_('index.php?option=com_alfa&task=discount.trial', false),
+        'token' => Session::getFormToken(),
+    ], null, ['component' => 'com_alfa', 'client' => 1]);
+}
+?>

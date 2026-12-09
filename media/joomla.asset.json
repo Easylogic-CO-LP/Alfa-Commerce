@@ -113,6 +113,18 @@
       }
     },
     {
+      "name": "com_alfa.discount-trial",
+      "type": "script",
+      "uri": "com_alfa/admin/discount-trial.min.js",
+      "dependencies": [
+        "core",
+        "com_alfa.admin.refusal"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.section-trial",
       "type": "script",
       "uri": "com_alfa/admin/section-trial.min.js",

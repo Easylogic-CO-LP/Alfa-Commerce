@@ -15,7 +15,8 @@
  *   [B2] Reach is that dropdown, one for the three (ReachButton): its face Reach with the search icon, its first item
  *        Products it applies to opening the record's Reach list in the shared window under that title, with the
  *        window's scripts; the discount rule, the page section and the label forms add it for a saved record, the rule
- *        then Check again only for a user who may check; a user who may not gets the list alone, in the same dropdown.
+ *        then Check again and Try on a product (opening its popup, which the edit screen then draws) only for a user
+ *        who may check; a user who may not gets the list alone, in the same dropdown.
  *   [B3] the button's words are in the administrator's language file.
  *
  * Reads files only: nothing is written.
@@ -148,6 +149,11 @@ $check('[B2] no view draws a Reach dropdown of its own', array_values(array_filt
     static fn (SplFileInfo $file): bool => $file->getExtension() === 'php' && str_contains((string) file_get_contents($file->getPathname()), "dropdownButton('reach')"),
 )), []);
 $check('[B2] the rule\'s second item is Check again, only for a user who may check', str_contains($discount, "\$menu = ReachButton::add(toolbar: \$this->htmlDocument()->getToolbar(), kind: Reach::DISCOUNT, id: (int) \$this->item->id) ;\nif (\$canCheck) ;\n\$menu->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN') ->icon('icon-refresh') ->attributes(['data-discount-reach-ask' => '']) ;"), true);
+$check('[B2] the rule\'s third item is Try on a product, opening its popup, for the same user; the edit screen draws the popup then', [
+    str_contains($discount, "\$menu->basicButton('reach-trial', 'COM_ALFA_DISCOUNT_TRIAL') ->icon('icon-eye') ->attributes(['data-bs-toggle' => 'modal', 'data-bs-target' => '#' . self::TRIAL_POPUP]) ;\n\$this->tryOn = true ;"),
+    strpos($discount, "'reach-check'") < strpos($discount, "'reach-trial'"),
+    str_contains((string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/discount/edit.php'), "if (\$this->tryOn) {\n    \$wa->useScript('com_alfa.discount-trial');"),
+], [true, true, true]);
 $check('[B2] no split button is left on the rule\'s toolbar', str_contains($discount, 'toggleSplit(true)'), false);
 
 $english = (array) (@parse_ini_file(JPATH_ADMINISTRATOR . '/components/com_alfa/languages/en-GB/com_alfa.ini') ?: @parse_ini_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini') ?: []);

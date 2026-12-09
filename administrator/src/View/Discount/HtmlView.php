@@ -37,6 +37,13 @@ class HtmlView extends FormView
     protected string $alfaEntity = 'discount';
 
     /**
+     * The Try on a product popup's id, the Reach menu item's target.
+     *
+     * @since  2.3.0
+     */
+    public const TRIAL_POPUP = 'alfaDiscountTrial';
+
+    /**
      * The saved rule the form's Reach button lists and checks (DiscountReach); 0 for a new rule, which has nothing to
      * reach yet, no Reach button and no reach check card.
      *
@@ -51,6 +58,14 @@ class HtmlView extends FormView
      * @since  2.3.0
      */
     public ?array $reachStored = null;
+
+    /**
+     * Whether the screen draws the saved rule's Try on a product popup, which its Reach menu opens: for a user who may
+     * edit discounts, as the trial's task asks.
+     *
+     * @since  2.3.0
+     */
+    public bool $tryOn = false;
 
     /**
      * Render the edit form view.
@@ -141,8 +156,9 @@ class HtmlView extends FormView
      * Reach: the one Reach button of a saved discount rule, page section or label (ReachButton), its menu's first item
      * opening the published products the saved rule reaches in the shared window, under their count. Its second, Check
      * again, does the stored reach check the form's card shows (the comparison with the other rules, the products its
-     * scope leaves out), for a user who may edit discounts: the check's action asks that. A user who may not check gets
-     * the list alone, in the same one dropdown.
+     * scope leaves out), and its third, Try on a product, opens the popup (the layout discount.try) that asks whether
+     * the saved rule lowers one product's price now and why not; both for a user who may edit discounts, as their
+     * actions ask. A user who may not gets the list alone, in the same one dropdown.
      *
      * @param bool $canCheck Whether the user may ask for the check.
      *
@@ -156,6 +172,10 @@ class HtmlView extends FormView
             $menu->basicButton('reach-check', 'COM_ALFA_DISCOUNT_REACH_CHECK_AGAIN')
                 ->icon('icon-refresh')
                 ->attributes(['data-discount-reach-ask' => '']);
+            $menu->basicButton('reach-trial', 'COM_ALFA_DISCOUNT_TRIAL')
+                ->icon('icon-eye')
+                ->attributes(['data-bs-toggle' => 'modal', 'data-bs-target' => '#' . self::TRIAL_POPUP]);
+            $this->tryOn = true;
         }
     }
 }

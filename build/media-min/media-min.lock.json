@@ -48,6 +48,7 @@
     "media/js/admin/dashboard-follow.js": ["4d888ec23705e84f2a0011e97bccc47e62faba95af3254e0d7eadbf9803ecf29", "33a3b3999ea5fcbd2664b6b4b8a1200609f243bc0fc8e54a91ecf20e993c9464"],
     "media/js/admin/dialogs.js": ["1ad4ae9e959d5364292bb2ba63397cb203c6928a5969a8909e9238ae6b582226", "e01c14acf24ef60095f3a523801621ab18444c74ea26f849b3e49150f89806bd"],
     "media/js/admin/discount-reach.js": ["519911ad01c4323de5e5fd1032b599290b6d9d39fe8c4f769d7ae1f1e085f5e7", "ed81f7cf9c9f1154c3bff7d02f3e1a91ecf69952d598111a8cbd1c3baeb764e3"],
+    "media/js/admin/discount-trial.js": ["3d12b34b29bf94d37d57c61d4b9f4120b9a49efef7e40a816b1e85183def5af3", "0993878aa4142a125cd845d1f7cd396e7a41cce413e0fff7eee81638c981f788"],
     "media/js/admin/discount-variants.js": ["40d06b46666e73e1f68886f7e7892303f8f1e7c6b4dd7795dae291038ebf199f", "1a43dd5edb36301ff6c77601ffb2f848a2fe25acd9bef005874fa5222f686cfd"],
     "media/js/admin/document-issue.js": ["65c13ff9e2715605e0cb52230230f2554630a25074d50d6b521c0a048498b63e", "6e368369e84fd91de160737528c0ca1db82f2de9a7f4212d6ddc8b3889e4c539"],
     "media/js/admin/email-positions.js": ["cae6f8317bbebfff91fe2215881f1eb01be186eb33719ff553d0f9dd162a9917", "457e818b57e8424e83d78ef61c43d6ae5a6ca7318546281e7c47de09dcbee2af"],

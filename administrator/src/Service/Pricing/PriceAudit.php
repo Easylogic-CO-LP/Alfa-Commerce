@@ -26,6 +26,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 use Throwable;
 
 /**
@@ -461,8 +462,8 @@ final class PriceAudit
      * @param list<object> $rows Sale rows, from saleRows().
      *
      * @return array{sections: array<string, list<array>>, runs: int, unchecked: int} The findings by sale section, the
-     *                                                                                 engine runs, and the rows the
-     *                                                                                 engine could not price (logged).
+     *                                                                                engine runs, and the rows the
+     *                                                                                engine could not price (logged).
      *
      * @since  2.3.0
      */
@@ -1087,9 +1088,10 @@ final class PriceAudit
     }
 
     /**
-     * The rules' names in the reader's language, by id.
+     * The rules' names in the reader's language, by id, as stored (not escaped): the price check's and a discount
+     * rule's Try on a product.
      *
-     * @param DatabaseDriver $db The connection.
+     * @param DatabaseInterface $db The connection.
      * @param string $kind RuleReach::DISCOUNT or RuleReach::TAX.
      * @param int[] $ids The rules.
      *
@@ -1097,7 +1099,7 @@ final class PriceAudit
      *
      * @since  2.3.0
      */
-    private static function ruleNames(DatabaseDriver $db, string $kind, array $ids): array
+    public static function ruleNames(DatabaseInterface $db, string $kind, array $ids): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
 

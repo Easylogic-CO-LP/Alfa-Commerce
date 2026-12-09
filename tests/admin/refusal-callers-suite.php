@@ -64,6 +64,9 @@ const CALLERS = [
         ['Alfa.refusal.show(current, reply.message);'], []],
     ['Discount::reach', 'media/js/admin/discount-reach.js', "fetch(card.getAttribute('data-url')", 1,
         ['fail(reply && reply.message);'], ["body.textContent = text || card.getAttribute('data-failed') || '';"]],
+    // Where the trial's refusal is drawn (inside its popup) is tests/admin/popup-refusal-suite.php's.
+    ['Discount::trial', 'media/js/admin/discount-trial.js', "fetch(trial.getAttribute('data-address')", 1,
+        ['.then(Alfa.refusal.read)', 'failed(reply.message);'], ['answer.replaceChildren(said);']],
     ['Discount::variantCell', 'media/js/admin/discount-variants.js', 'fetch(address.toString()', 1,
         ['.then(Alfa.refusal.read)', 'Alfa.refusal.show(current, answer.message);'], []],
     ['Item::combinationDeleteCheck', 'media/js/admin/combinations.js', 'task=item.combinationDeleteCheck', 1,
