@@ -45,6 +45,8 @@ use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 
+require_once __DIR__ . '/SuiteRun.php';
+
 /**
  * The snapshot of one site and the judgement of two.
  *
@@ -137,9 +139,6 @@ final class InstallCompare
         // The background registry, only read; the counts are the suite's own.
         'background/pending-run-suite.php',
     ];
-
-    /** The longest a suite may run, in seconds, as the build runs allow it. */
-    public const SUITE_TIMEOUT = 900;
 
     // One site
 
@@ -1042,7 +1041,7 @@ final class InstallCompare
 
     /**
      * Run one suite from the site's root and keep what decides it: its exit code, its last line and the labels of its
-     * failures, cleaned of the site's secrets.
+     * failures, cleaned of the site's secrets. It runs and is read as every suite run is ({@see SuiteRun}).
      *
      * @param string $root The site's root.
      * @param string $suite The suite, relative to the tests folder.
@@ -1059,57 +1058,20 @@ final class InstallCompare
             return ['state' => 'absent'];
         }
 
-        $log = (string) tempnam(sys_get_temp_dir(), 'alfa-compare-');
-        $process = proc_open([$php, $file], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $root);
+        $run = SuiteRun::run(command: [$php, $file], cwd: $root);
 
-        if (!\is_resource($process)) {
-            @unlink($log);
-
+        if (!$run['started']) {
             return ['state' => 'not started'];
         }
 
-        $started = time();
-        $code = -1;
-        $state = 'run';
+        $verdict = SuiteRun::verdict(code: $run['code'], output: $run['output'], timedOut: $run['timedOut']);
 
-        while (true) {
-            $status = proc_get_status($process);
-
-            if (!$status['running']) {
-                $code = (int) $status['exitcode'];
-
-                break;
-            }
-
-            if (time() - $started > self::SUITE_TIMEOUT) {
-                proc_terminate($process, 9);
-                $state = 'timed out';
-
-                break;
-            }
-
-            usleep(200000);
-        }
-
-        proc_close($process);
-        // Split at the line ends only: \R without the u flag also takes the byte 0x85, which ends a star and many
-        // Greek letters in UTF-8 (υ).
-        $lines = preg_split('~\r\n|\r|\n~', (string) file_get_contents($log)) ?: [];
-        @unlink($log);
-        $fails = [];
-        $last = '';
-
-        foreach ($lines as $line) {
-            if (preg_match('~^\s*FAIL\s+(.+)$~', $line, $match) === 1) {
-                $fails[] = mb_substr($scrub(trim($match[1])), 0, 200);
-            }
-
-            if (trim($line) !== '' && !str_starts_with(trim($line), 'fixture ids:')) {
-                $last = $line;
-            }
-        }
-
-        return ['state' => $state, 'code' => $code, 'last' => mb_substr($scrub(trim($last)), 0, 200), 'fails' => $fails];
+        return [
+            'state' => $run['timedOut'] ? 'timed out' : 'run',
+            'code' => $run['code'],
+            'last' => mb_substr($scrub($verdict['last']), 0, 200),
+            'fails' => array_map(static fn (string $label): string => mb_substr($scrub($label), 0, 200), $verdict['fails']),
+        ];
     }
 
     /**
