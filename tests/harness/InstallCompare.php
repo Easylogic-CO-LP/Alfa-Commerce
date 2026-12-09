@@ -210,7 +210,7 @@ final class InstallCompare
     }
 
     /**
-     * The package's version and the extensions its manifest bundles.
+     * The package's version and the extensions its manifest bundles, read from the site's installed manifest.
      *
      * @param string $root The site's root.
      *
@@ -224,17 +224,30 @@ final class InstallCompare
             throw new \RuntimeException('The component\'s manifest is not where Joomla installs it (administrator/components/com_alfa/alfa.xml).');
         }
 
-        $package = ['version' => trim((string) $xml->version), 'plugins' => [], 'modules' => [], 'libraries' => []];
+        return self::bundled(manifest: $xml);
+    }
 
-        foreach ($xml->plugins->plugin ?? [] as $plugin) {
+    /**
+     * The package's version and the extensions a manifest of the component bundles: the installed one
+     * ({@see self::package()}) or the repository's own (alfa.xml at its root).
+     *
+     * @param \SimpleXMLElement $manifest The component's manifest.
+     *
+     * @return array{version: string, plugins: list<array{string, string}>, modules: list<array{string, int}>, libraries: list<array{string, string}>}
+     */
+    public static function bundled(\SimpleXMLElement $manifest): array
+    {
+        $package = ['version' => trim((string) $manifest->version), 'plugins' => [], 'modules' => [], 'libraries' => []];
+
+        foreach ($manifest->plugins->plugin ?? [] as $plugin) {
             $package['plugins'][] = [(string) $plugin['group'], (string) $plugin['plugin']];
         }
 
-        foreach ($xml->modules->module ?? [] as $module) {
+        foreach ($manifest->modules->module ?? [] as $module) {
             $package['modules'][] = [(string) $module['module'], (string) $module['client'] === 'administrator' ? 1 : 0];
         }
 
-        foreach ($xml->libraries->library ?? [] as $library) {
+        foreach ($manifest->libraries->library ?? [] as $library) {
             $package['libraries'][] = [(string) $library['folder'], (string) $library['libraryname']];
         }
 
