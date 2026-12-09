@@ -23,7 +23,7 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Layout\FileLayout;
 
 extract($displayData);
 
@@ -49,6 +49,8 @@ $icons = [
     'unlock' => $svg('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>'),
 ];
 $module = $level === 'module';
+// The CSS variables' line under a setting's description, the module's own layout, as its Style tab draws it.
+$line = new FileLayout('field.cssvariables', JPATH_ROOT . '/modules/mod_easy_articles/layouts');
 $small = $module ? '' : ' form-control-sm';
 $smallSelect = $module ? '' : ' form-select-sm';
 $lockOn = Text::_('MOD_EASY_ARTICLES_SIDES_LOCK');
@@ -160,7 +162,7 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
                                         <?php echo $esc($setting['description']); ?>
                                     </small>
                                 </div>
-                                <?php echo LayoutHelper::render('form.cssvariables', ['variables' => $setting['variables'], 'class' => 'hide-aware-inline-help d-none'], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                <?php echo $line->render(['variables' => $setting['variables'], 'class' => 'hide-aware-inline-help d-none']); ?>
                             </div>
                         </div>
                     <?php else : ?>

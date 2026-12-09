@@ -245,9 +245,9 @@ final class Labels
      * slot there) is among them: it is drawn nowhere by itself there, and a template override prints it where it wants
      * from the product's labels, which the storefront models fill from here: $this->item->labels on the product page
      * (tmpl/item/default.php) and on a card of the shop's listings (tmpl/items/default_item.php), and $item->labels on
-     * a card of the Alfa Catalog module (mod_alfa_catalog, tmpl/default_card_product.php). Each label has its name,
-     * colours (bg, color) and class, and {@see Label::shownOn()} says whether it is drawn by itself, on the product
-     * page (false) or on a card (true):
+     * a card drawn from the items model's products by any other extension. Each label has its name, colours (bg,
+     * color) and class, and {@see Label::shownOn()} says whether it is drawn by itself, on the product page (false) or
+     * on a card (true):
      *
      *   foreach ($this->item->labels as $label) { if (!$label->shownOn(false)) { echo $label->name; } }
      *

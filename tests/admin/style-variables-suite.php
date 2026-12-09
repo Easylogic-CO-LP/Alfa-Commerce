@@ -6,16 +6,20 @@
  * The owner's ruling of 4 Dec: the help of a colour or style setting is written for a plain user, and the CSS variable
  * behind it stays there for a developer. The description says what the setting does and what an empty value gives;
  * under it, on a line of its own in small type, "CSS: --name", the name as code. The name lives in the field's XML
- * (cssvariables="--name"), never in a language string, so no translation can touch it. One way in every module: the
- * Style tabs of the five, all drawn by the component's style field types (Stylecolor, Stylenumber) and its one line
- * layout (form.cssvariables), which the modules' card look editors draw too. A shop worker's form shows no CSS at all
- * (the owner's ruling for labels): a label's and a discount badge's colours say in plain words what an empty value
- * gives, and Joomla draws them as its own colour field.
+ * (cssvariables="--name"), never in a language string, so no translation can touch it. The owner's ruling of 9 Dec:
+ * the component knows no module, a module may use the component's shared pieces, and nothing is copied without need.
+ * So the fields stay Joomla's own types, and Joomla's own layoutIncludePath picks their row: the component's one row
+ * layout (cssline/joomla/form/renderfield.php, Joomla's row with the line added by form.cssvariables) for the Alfa
+ * modules, whose catalogue card look editor draws the same line layout; Easy Articles, an extension of its own that
+ * needs nothing of Alfa Commerce, has the same two small layouts in its own folder. A shop worker's form shows no CSS
+ * at all (the owner's ruling for labels): a label's and a discount badge's colours say in plain words what an empty
+ * value gives, and Joomla draws them as its own colour field.
  *
  *   [SV1] ★ no language string of the package names a CSS variable: every en-GB file it ships (the component's, the
  *         five modules', the plugins'), no "--name" in any string.
- *   [SV2] ★ each style setting names its variables in its XML, the ones in this suite's table, as a style type of the
- *         component; no other field of those forms is one.
+ *   [SV2] ★ each style setting names its variables in its XML, the ones in this suite's table, as Joomla's own colour
+ *         or number type whose row comes from the line's folder: the component's for the Alfa modules, the module's own
+ *         for Easy Articles; no other field of those forms is one.
  *   [SV3] ★ each setting's row in its admin form is Joomla's own row, the description in plain words, then the
  *         variables on a line of their own: <small class="form-text">CSS: <code>--name</code></small>, with the
  *         description's classes, after it; a name that is no CSS variable's is not shown, a field that names none
@@ -27,9 +31,13 @@
  *         new one cannot miss it; a setting whose variable nothing reads shows none, and is named here.
  *   [SV6] the card look editors of the catalogue and the articles draw their settings' variables through the same
  *         line, after the description and not inside it; their old "CSS variables:" words are gone.
- *   [SV7] ★ the component's own forms show no CSS line anywhere: none of its forms names a CSS variable or uses a
- *         style type, its label and discount badge colours draw as Joomla's own colour field, and none of its
+ *   [SV7] ★ the component's own forms show no CSS line anywhere: none of its forms names a CSS variable or asks for
+ *         the line's row, its label and discount badge colours draw as Joomla's own colour field, and none of its
  *         screens or layouts draws the line.
+ *   [SV8] ★ the component knows no module and Easy Articles needs nothing of Alfa Commerce for its line: the
+ *         component's line layouts name no module; Easy Articles' manifest and layouts name no Alfa Commerce class,
+ *         layout or folder, its rows and its card look editor draw its own layouts, and they draw the same markup as
+ *         the component's.
  *
  * Joomla's administrator application, with no database: the forms load from this copy's files and each field is
  * drawn as the module's and the component's edit screens draw it.
@@ -38,7 +46,8 @@
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/style-variables-suite.php
  *
  * In repository mode the docroot's administrator/components/com_alfa must be this copy (a link to its administrator
- * folder), since Joomla reads the component's layouts from there.
+ * folder), and its modules/mod_easy_articles too (a link to this copy's module), since Joomla reads the rows' layouts
+ * from there.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -79,6 +88,20 @@ if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpa
     fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: Joomla would draw its layouts, not these. Link it to this copy's administrator folder, or run the installed copy.\n");
     exit(2);
 }
+
+if (!$installed && realpath($docroot . '/modules/mod_easy_articles/layouts') !== realpath($component . '/modules/mod_easy_articles/layouts')) {
+    fwrite(STDERR, "The docroot's modules/mod_easy_articles is not this copy: Joomla would draw its rows from there. Link it to this copy's module, or run the installed copy.\n");
+    exit(2);
+}
+
+/** The folder each module's style rows come from, as its fields name it: the component's, or the module's own. */
+const ROW_FOLDERS = [
+    'mod_alfa_catalog' => 'administrator/components/com_alfa/layouts/cssline',
+    'mod_alfa_cart' => 'administrator/components/com_alfa/layouts/cssline',
+    'mod_alfa_filters' => 'administrator/components/com_alfa/layouts/cssline',
+    'mod_alfa_search' => 'administrator/components/com_alfa/layouts/cssline',
+    'mod_easy_articles' => 'modules/mod_easy_articles/layouts/cssline',
+];
 
 /** A file of one of the five modules: its own folder in the repository, the site's folders once installed. */
 $moduleFile = static function (string $module, string $relative) use ($installed, $component, $docroot): string {
@@ -217,8 +240,6 @@ require JPATH_LIBRARIES . '/bootstrap.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
-use Alfa\Component\Alfa\Administrator\Field\StylecolorField;
-use Alfa\Component\Alfa\Administrator\Field\StylenumberField;
 use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
@@ -564,12 +585,16 @@ $check('[SV1] ★ no string of them names a CSS variable (' . \count($languageFi
 echo "SV2 each style setting names its variables in its XML\n";
 $attributes = [];
 $types = [];
+$folders = [];
+$wantFolders = [];
 
 foreach ($styleForms as $id => $form) {
     foreach ($form['fields'] as $name => $variables) {
         [$field] = $element($form, $name);
         $attributes[$id . ' ' . $name] = $field === null ? null : array_map('trim', explode(',', (string) $field['cssvariables']));
         $types[$id . ' ' . $name] = $field === null ? null : (string) $field['type'];
+        $folders[$id . ' ' . $name] = $field === null ? null : (string) $field['layoutIncludePath'];
+        $wantFolders[$id . ' ' . $name] = ROW_FOLDERS[$id];
     }
 }
 
@@ -582,13 +607,15 @@ foreach ($styleForms as $id => $form) {
 }
 
 $check('[SV2] ★ each setting\'s XML names the variables it stands for (' . \count($want) . ' settings)', $attributes, $want);
-$check('[SV2] each is a style type of the component: a colour or a number', array_values(array_unique($types)), ['Stylecolor', 'Stylenumber']);
+sort($types);
+$check('[SV2] each is Joomla\'s own type: a colour or a number', array_values(array_unique($types)), ['color', 'number']);
+$check('[SV2] ★ each asks for its row from the line\'s folder: the component\'s for the Alfa modules, its own for Easy Articles', $folders, $wantFolders);
 $others = [];
 
 foreach ($styleForms as $id => $form) {
     $xml = simplexml_load_file($formFile($form));
 
-    foreach ($xml->xpath('//field[@cssvariables or @type="Stylecolor" or @type="Stylenumber"]') as $field) {
+    foreach ($xml->xpath('//field[@cssvariables or @layoutIncludePath]') as $field) {
         if (!isset($form['fields'][(string) $field['name']])) {
             $others[] = $id . ' ' . $field['name'];
         }
@@ -643,7 +670,7 @@ foreach ($want as $key => $variables) {
 
 $check('[SV3] ★ each setting\'s row shows "CSS: --name" on a line of its own after its description, with its classes, the names as code', $rows, $wantRows);
 ksort($classes);
-$check('[SV3] the forms reach the component\'s style types through their field prefix', array_keys($classes), [StylecolorField::class, StylenumberField::class]);
+$check('[SV3] the fields are Joomla\'s own colour and number fields, no type of the component\'s', array_keys($classes), [\Joomla\CMS\Form\Field\ColorField::class, \Joomla\CMS\Form\Field\NumberField::class]);
 $check('[SV3] each description is drawn, and in plain words: no variable in it', [
     array_keys(array_filter($descriptions, static fn (?string $text): bool => $text === null || $text === '')),
     array_keys(array_filter($descriptions, static fn (?string $text): bool => preg_match(VARIABLE_IN_TEXT, (string) $text) === 1)),
@@ -651,53 +678,72 @@ $check('[SV3] each description is drawn, and in plain words: no variable in it',
 $check('[SV3] with the inline help on, the line hides and shows with the description (Joomla\'s classes)', $read($loadForm($styleForms['mod_alfa_catalog'])->getField('style_accent', 'params')->renderField())['lineClass'], 'hide-aware-inline-help d-none');
 $check('[SV3] without it, the line shows as the description does, with no class', $read($loadForm($styleForms['mod_alfa_cart'], false)->getField('style_radius', 'params')->renderField())['lineClass'], '');
 
-/** The same field as Joomla's own type and as the component's style type: their rows, the variables' line taken out. */
-$pair = static function (string $joomlaType, string $styleType, string $variables) use ($read): array {
+/**
+ * The same Joomla field as Joomla draws it and with the line asked for from a folder: their rows, by folder ('' for
+ * Joomla's own).
+ */
+$pair = static function (string $type, string $variables) use ($read): array {
     $rows = [];
 
-    foreach ([$joomlaType => '', $styleType => ' cssvariables="' . $variables . '"'] as $type => $attribute) {
-        $form = new Form('style-variables-pair-' . $type, ['control' => 'jform']);
-        $form->load('<form><config><inlinehelp button="show"/></config><fieldset name="style" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field">'
+    foreach (['', ...array_values(array_unique(ROW_FOLDERS))] as $folder) {
+        $attribute = $folder === '' ? '' : ' cssvariables="' . $variables . '" layoutIncludePath="' . $folder . '"';
+        $form = new Form('style-variables-pair-' . $type . '-' . md5($folder), ['control' => 'jform']);
+        $form->load('<form><config><inlinehelp button="show"/></config><fieldset name="style">'
             . '<field name="look" type="' . $type . '" label="COM_ALFA_FORM_LBL_LABEL_BG" description="COM_ALFA_FORM_DESC_LABEL_BG"' . $attribute . ' showon="other:1"/>'
             . '<field name="other" type="text"/></fieldset></form>');
-        $rows[$type] = $form->getField('look')->renderField();
+        $rows[$folder] = $form->getField('look')->renderField();
     }
 
     return $rows;
 };
-$colours = $pair('color', 'Stylecolor', '--alfa-label-bg');
-$numbers = $pair('number', 'Stylenumber', '--alfa-cart-radius');
+$colourRows = $pair('color', '--alfa-label-bg');
+$numberRows = $pair('number', '--alfa-cart-radius');
+$core = ROW_FOLDERS['mod_alfa_catalog'];
+$own = ROW_FOLDERS['mod_easy_articles'];
 $withoutLine = static fn (string $html): string => (string) preg_replace('~\s*<div class="hide-aware-inline-help d-none">\s*<small class="form-text">CSS: .*?</small>\s*</div>~s', '', $html);
 $squash = static fn (string $html): string => trim((string) preg_replace('/>\s+</', '><', preg_replace('/\s+/', ' ', $html)));
 $check('[SV3] ★ the row is Joomla\'s own, markup and classes, a showon included: only the line is added (a colour and a number)', [
-    $squash($withoutLine($colours['Stylecolor'])) === $squash($colours['color']),
-    $squash($withoutLine($numbers['Stylenumber'])) === $squash($numbers['number']),
-    $colours['Stylecolor'] !== $colours['color'],
-], [true, true, true]);
+    $squash($withoutLine($colourRows[$core])) === $squash($colourRows['']),
+    $squash($withoutLine($numberRows[$core])) === $squash($numberRows['']),
+    $colourRows[$core] !== $colourRows[''],
+    str_contains($numberRows[$core], '<code>--alfa-cart-radius</code>'),
+], [true, true, true, true]);
 
 $plainForm = new Form('style-variables-plain', ['control' => 'jform']);
-$plainForm->load('<form><fieldset name="style" addfieldprefix="Alfa\\Component\\Alfa\\Administrator\\Field">'
-    . '<field name="plain" type="Stylecolor" description="COM_ALFA_FORM_DESC_LABEL_BG"/>'
+$plainForm->load('<form><fieldset name="style">'
+    . '<field name="plain" type="color" description="COM_ALFA_FORM_DESC_LABEL_BG" layoutIncludePath="' . $core . '"/>'
     . '<field name="joomla" type="color" description="COM_ALFA_FORM_DESC_LABEL_BG"/>'
-    . '<field name="odd" type="Stylecolor" description="COM_ALFA_FORM_DESC_LABEL_BG" cssvariables=" --good-name ,--Bad,color:red,--a--b,--x;},--, --two-2"/>'
+    . '<field name="odd" type="color" description="COM_ALFA_FORM_DESC_LABEL_BG" layoutIncludePath="' . $core . '" cssvariables=" --good-name ,--Bad,color:red,--a--b,--x;},--, --two-2"/>'
+    . '<field name="ownodd" type="color" description="COM_ALFA_FORM_DESC_LABEL_BG" layoutIncludePath="' . $own . '" cssvariables=" --good-name ,--Bad,color:red,--a--b,--x;},--, --two-2"/>'
     . '</fieldset></form>');
-$check('[SV3] a style field that names no variable draws as Joomla\'s own field', [
+$check('[SV3] a field that asks for the line\'s row and names no variable draws as Joomla\'s own field', [
     str_contains($plainForm->getField('plain')->renderField(), 'CSS:'),
     $squash(str_replace(['jform_plain', 'jform[plain]'], ['jform_joomla', 'jform[joomla]'], $plainForm->getField('plain')->renderField())) === $squash($plainForm->getField('joomla')->renderField()),
 ], [false, true]);
-$check('[SV3] a name that is no CSS variable\'s is not shown: two hyphens, then lower case letters, digits and single hyphens', $read($plainForm->getField('odd')->renderField())['codes'], ['--good-name', '--two-2']);
+$check('[SV3] a name that is no CSS variable\'s is not shown: two hyphens, then lower case letters, digits and single hyphens (both folders)', [
+    $read($plainForm->getField('odd')->renderField())['codes'],
+    $read($plainForm->getField('ownodd')->renderField())['codes'],
+], [['--good-name', '--two-2'], ['--good-name', '--two-2']]);
 
 $lineLayout = (string) file_get_contents($adminLayouts . '/form/cssvariables.php');
-$rowLayout = (string) file_get_contents($adminLayouts . '/form/stylefield.php');
+$rowLayout = (string) file_get_contents($adminLayouts . '/cssline/joomla/form/renderfield.php');
 $check('[SV3] the line\'s words are code: no language string in its layout, "CSS:" written there once', [
     preg_match('/Text::|Language|->_\(/', $lineLayout),
     substr_count($lineLayout, '<small class="form-text">CSS: '),
     preg_match('/Text::|->_\(/', $rowLayout),
 ], [0, 1, 0]);
-$check('[SV3] the layout escapes the names it is given and draws nothing for none', [
-    (new FileLayout('form.cssvariables', null, ['component' => 'com_alfa', 'client' => 1]))->render(['variables' => ['--a', '<b>'], 'class' => '']),
-    (new FileLayout('form.cssvariables', null, ['component' => 'com_alfa', 'client' => 1]))->render(['variables' => [], 'class' => 'x']),
-], ["<div>\n    <small class=\"form-text\">CSS: <code>--a</code>, <code>&lt;b&gt;</code></small>\n</div>\n", '']);
+$lineOf = static fn (array $data): string => (new FileLayout('form.cssvariables', null, ['component' => 'com_alfa', 'client' => 1]))->render($data);
+$check('[SV3] the layout draws the names it is given, a list or a text apart by commas, keeps only CSS variables\' names, and draws nothing for none', [
+    $lineOf(['variables' => ['--a', '<b>', '--c-2'], 'class' => '']),
+    $lineOf(['variables' => ' --a , x"y,--c-2', 'class' => 'one "two"']),
+    $lineOf(['variables' => [], 'class' => 'x']),
+    $lineOf(['variables' => '<b>', 'class' => 'x']),
+], [
+    "<div>\n    <small class=\"form-text\">CSS: <code>--a</code>, <code>--c-2</code></small>\n</div>\n",
+    "<div class=\"one &quot;two&quot;\">\n    <small class=\"form-text\">CSS: <code>--a</code>, <code>--c-2</code></small>\n</div>\n",
+    '',
+    '',
+]);
 
 // SV4
 echo "SV4 each setting's variable is the one its CSS reads\n";
@@ -832,15 +878,23 @@ $check('[SV5] the settings written to a variable nothing reads show no line (the
 echo "SV6 the card look editors draw the same line\n";
 $editors = [];
 
+// The catalogue's editor draws the component's line layout; Easy Articles' draws its own, made once for the layout.
+$editorLines = [
+    'mod_alfa_catalog' => "~^<\\?php echo LayoutHelper::render\\('form\\.cssvariables', \\['variables' => \\\$setting\\['variables'\\], 'class' => 'hide-aware-inline-help d-none'\\], null, \\['component' => 'com_alfa', 'client' => 1\\]\\); \\?>~",
+    'mod_easy_articles' => "~^<\\?php echo \\\$line->render\\(\\['variables' => \\\$setting\\['variables'\\], 'class' => 'hide-aware-inline-help d-none'\\]\\); \\?>~",
+];
+
 foreach (['mod_alfa_catalog' => 'MOD_ALFA_CATALOG_LOOK_VARIABLES', 'mod_easy_articles' => 'MOD_EASY_ARTICLES_LOOK_VARIABLES'] as $module => $oldKey) {
     $layout = (string) file_get_contents($moduleFile($module, 'layouts/field/cardlook.php'));
     $description = preg_match('~<small class="form-text">\s*<\?php echo \$esc\(\$setting\[\'description\'\]\); \?>\s*</small>\s*</div>\s*(.{0,300})~s', $layout, $found) === 1 ? $found[1] : '';
     $editors[$module] = [
         'descriptionAlone' => $description !== '',
-        'lineAfterIt' => (bool) preg_match("~^<\?php echo LayoutHelper::render\('form\.cssvariables', \['variables' => \\\$setting\['variables'\], 'class' => 'hide-aware-inline-help d-none'\], null, \['component' => 'com_alfa', 'client' => 1\]\); \?>~", $description),
+        'lineAfterIt' => (bool) preg_match($editorLines[$module], $description),
         'oldWordsGone' => !str_contains($layout, $oldKey) && !\array_key_exists($oldKey, parse_ini_file($moduleFile($module, 'language/en-GB/' . $module . '.ini'), false, INI_SCANNER_RAW) ?: []),
     ];
 }
+
+$check('[SV6] Easy Articles\' editor makes its line from its own layout folder', preg_match("~\\\$line = new FileLayout\\('field\\.cssvariables', JPATH_ROOT \\. '/modules/mod_easy_articles/layouts'\\);~", (string) file_get_contents($moduleFile('mod_easy_articles', 'layouts/field/cardlook.php'))), 1);
 
 $check('[SV6] ★ each card look setting: its description alone, then the variables\' line, the same layout and classes', $editors, [
     'mod_alfa_catalog' => ['descriptionAlone' => true, 'lineAfterIt' => true, 'oldWordsGone' => true],
@@ -854,13 +908,13 @@ $formFiles = array_merge(glob($formsDir . '/*.xml') ?: [], glob($siteForms . '/*
 
 foreach ($formFiles as $file) {
     foreach (simplexml_load_file($file)->xpath('//field') as $field) {
-        if (isset($field['cssvariables']) || \in_array(strtolower((string) $field['type']), ['stylecolor', 'stylenumber'], true)) {
+        if (isset($field['cssvariables']) || str_contains((string) $field['layoutIncludePath'], 'cssline')) {
             $styled[] = basename($file) . ' ' . $field['name'];
         }
     }
 }
 
-$check('[SV7] ★ no form of the component names a CSS variable or uses a style type (' . \count($formFiles) . ' forms)', $styled, []);
+$check('[SV7] ★ no form of the component names a CSS variable or asks for the line\'s row (' . \count($formFiles) . ' forms)', $styled, []);
 $colours = [];
 
 foreach (COMPONENT_COLOURS as $file => $names) {
@@ -883,7 +937,7 @@ foreach (COMPONENT_COLOURS as $file => $names) {
 $check('[SV7] ★ a label\'s and a discount badge\'s colours draw as Joomla\'s own colour field: plain words, no CSS line', $colours, array_fill_keys(array_keys($colours), ['type' => \Joomla\CMS\Form\Field\ColorField::class, 'cssLine' => false, 'plainWords' => true]));
 $check('[SV7] and they are all there: a label\'s, the new label\'s look, a product\'s own label\'s, a discount badge\'s', \count($colours), 8);
 $drawing = [];
-$ownLayouts = [realpath($adminLayouts . '/form/cssvariables.php'), realpath($adminLayouts . '/form/stylefield.php')];
+$ownLayouts = [realpath($adminLayouts . '/form/cssvariables.php'), realpath($adminLayouts . '/cssline/joomla/form/renderfield.php')];
 
 foreach ([$adminTmpl, $adminLayouts, $siteTmpl, $siteLayouts] as $folder) {
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -891,13 +945,74 @@ foreach ([$adminTmpl, $adminLayouts, $siteTmpl, $siteLayouts] as $folder) {
             continue;
         }
 
-        if (preg_match('/form\.cssvariables|form\.stylefield|CSS_VARIABLES_LAYOUT|STYLE_FIELD_LAYOUT/', (string) file_get_contents($file->getPathname())) === 1) {
+        if (preg_match('/form\.cssvariables|cssline/', (string) file_get_contents($file->getPathname())) === 1) {
             $drawing[] = substr($file->getPathname(), \strlen($component) + 1);
         }
     }
 }
 
 $check('[SV7] none of the component\'s screens or layouts draws the line (the two that are the line excepted)', $drawing, []);
+
+// SV8
+echo "SV8 the component knows no module, and Easy Articles needs nothing of Alfa Commerce for its line\n";
+/** A module's name, its folder's or its class's, in any spelling the package uses. */
+const MODULE_NAME = '/mod_(?:alfa_[a-z]+|easy_articles)|Alfa ?(?:Catalog|Cart|Filters|Search)\b|Easy ?Articles|easy-articles|alfa-(?:catalog|cart|filters|search)\b|card look/i';
+$coreLine = [
+    'form/cssvariables.php' => (string) file_get_contents($adminLayouts . '/form/cssvariables.php'),
+    'cssline/joomla/form/renderfield.php' => (string) file_get_contents($adminLayouts . '/cssline/joomla/form/renderfield.php'),
+];
+$check('[SV8] the judge finds a module named in a sentence, and nothing in the component\'s own words', [
+    preg_match(MODULE_NAME, 'drawn by the Alfa Catalog module'),
+    preg_match(MODULE_NAME, 'see mod_easy_articles/layouts'),
+    preg_match(MODULE_NAME, 'a field that draws its own rows, a component\'s line layout'),
+], [1, 1, 0]);
+$check('[SV8] ★ the component\'s line layouts name no module', array_keys(array_filter($coreLine, static fn (string $code): bool => preg_match(MODULE_NAME, $code) === 1)), []);
+
+$ownFiles = ['mod_easy_articles.xml' => (string) file_get_contents($moduleFile('mod_easy_articles', 'mod_easy_articles.xml'))];
+$ownLayoutsDir = $moduleFile('mod_easy_articles', 'layouts');
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ownLayoutsDir, FilesystemIterator::SKIP_DOTS)) as $file) {
+    if ($file->getExtension() === 'php') {
+        $ownFiles['layouts/' . substr($file->getPathname(), \strlen($ownLayoutsDir) + 1)] = (string) file_get_contents($file->getPathname());
+    }
+}
+
+ksort($ownFiles);
+$check('[SV8] ★ Easy Articles\' manifest and layouts name no Alfa Commerce class, layout or folder (' . \count($ownFiles) . ' files)', array_keys(array_filter($ownFiles, static fn (string $code): bool => preg_match('~com_alfa|Alfa\\\\Component|form\.cssvariables|addfieldprefix="Alfa~', $code) === 1)), []);
+$check('[SV8] its line\'s two layouts are there: the row and the line', [
+    isset($ownFiles['layouts/cssline/joomla/form/renderfield.php']),
+    isset($ownFiles['layouts/field/cssvariables.php']),
+], [true, true]);
+
+// The same row through each folder: the same markup, Easy Articles' line as the component's.
+$check('[SV8] ★ Easy Articles\' row draws the same markup as the component\'s (a colour and a number)', [
+    $colourRows[$own] === $colourRows[$core],
+    $numberRows[$own] === $numberRows[$core],
+    $read($colourRows[$own])['codes'],
+], [true, true, ['--alfa-label-bg']]);
+$check('[SV8] and its line layout draws what the component\'s draws, for a list and for a text', [
+    (new FileLayout('field.cssvariables', $ownLayoutsDir))->render(['variables' => ['--a', '<b>', '--c-2'], 'class' => '']) === $lineOf(['variables' => ['--a', '<b>', '--c-2'], 'class' => '']),
+    (new FileLayout('field.cssvariables', $ownLayoutsDir))->render(['variables' => ' --a , x"y,--c-2', 'class' => 'one "two"']) === $lineOf(['variables' => ' --a , x"y,--c-2', 'class' => 'one "two"']),
+    (new FileLayout('field.cssvariables', $ownLayoutsDir))->render(['variables' => [], 'class' => 'x']),
+], [true, true, '']);
+
+// With Alfa Commerce off, as on a site without it: Joomla finds none of its layouts. The Alfa modules' rows lose the
+// line (they use the component's piece); Easy Articles' rows keep theirs.
+(new ReflectionProperty(ComponentHelper::class, 'components'))
+    ->setValue(null, ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 0, 'params' => '{}'])]);
+$without = [];
+
+foreach (['mod_alfa_cart' => 'style_radius', 'mod_easy_articles' => 'style_accent'] as $id => $name) {
+    [, $group] = $element($styleForms[$id], $name);
+    $without[$id] = $read($loadForm($styleForms[$id])->getField($name, $group)->renderField())['codes'];
+}
+
+(new ReflectionProperty(ComponentHelper::class, 'components'))
+    ->setValue(null, ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+$check('[SV8] ★ with Alfa Commerce off, an Alfa module\'s row has no line and Easy Articles\' row keeps its own', $without, [
+    'mod_alfa_cart' => [],
+    'mod_easy_articles' => ['--mod-easy-articles-accent'],
+]);
 
 echo "\nstyle variables: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -3879,6 +3879,12 @@ class com_alfaInstallerScript extends InstallerScript
             'media/com_alfa/js/admin/price-window.js' => ['785a4c67070972da2edb73c7771c1cceee8d41380f1292ab3d8368789e7dd5c3'],
             'media/com_alfa/js/admin/price-window.min.js' => ['e90bf1bf63c21acf13aecfa1cbbd8db883d039eb2b0dce3c20a45ef91b45f4c8'],
             'media/com_alfa/js/admin/price-window.min.js.gz' => ['86abc1936b0f0cb99b7dd889d6bd10c204f1d974f522329410848c53bd657e67'],
+            // The style field types and their row: a style setting is Joomla's own field, and Joomla's
+            // layoutIncludePath gives it the row with its CSS variables (layouts/cssline).
+            'administrator/components/com_alfa/layouts/form/stylefield.php' => ['58171fcc3a9426f923f61486d511385d3b9eff3f1927a704f1e341ff4058793e'],
+            'administrator/components/com_alfa/src/Field/StylecolorField.php' => ['c297a094a655c7d71ddd671b089a521b6ad77168873f7b63c8ce375c05b9689d'],
+            'administrator/components/com_alfa/src/Field/StylenumberField.php' => ['54728684ce8821a2f3a32f551791270f2a41479c458837edc31cc1081be1bac8'],
+            'administrator/components/com_alfa/src/Field/Traits/HasCssVariablesTrait.php' => ['3c6eb49622a535c910f3b1a213768104f56645f1e96998e3efdbd116d1a0715c'],
         ],
     ];
 
