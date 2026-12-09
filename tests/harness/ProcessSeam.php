@@ -62,9 +62,9 @@
  *     by this run's id range alone. In any other, a change is counted only
  *     when it is the run's (attribution(), the one rule of it): the row names
  *     an id of this run's range, in any column, as a number or inside a text;
- *     or it names a record the run made or a user the run acted as or made
- *     (ShopChanges::namesRun()), which is how a process of the run that did
- *     not adopt the copies writes a row. Every other change is printed as an
+ *     or it names a record the run made (a task by the record it is about)
+ *     or a user the run acted as or made (ShopChanges::namesRun()), which is
+ *     how a process of the run that did not adopt the copies writes a row. Every other change is printed as an
  *     ENV line naming the table, the row and the columns that changed, and
  *     with the person named on it when one is, and is not counted (the runner
  *     shows every ENV line under its suite): a change by the shop's own work,

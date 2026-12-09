@@ -18,6 +18,9 @@
  *   SC7  a name dated before the run's window explains nothing: the change is the run's
  *   SC8  a person's change and the run's own on one product: the product counts against the run, so a leak cannot hide
  *        behind a person's edit
+ *   SC9  a task about an order the run made (subject_type and subject_id) names the run; one about another order, a
+ *        subject of another kind with the same id, or no subject, does not; the core names a task's subject by the
+ *        kinds ShopChanges::SUBJECTS reads alone (its code read in the repository; SKIP in an installed copy)
  *
  *   php tests/setup/shop-changes-suite.php joomla=<docroot>
  *
@@ -123,6 +126,54 @@ $check('[SC7] ★ a name dated before the window explains nothing: the change is
     $person([$product(812, '2026-12-09 14:59:59'), $stock()]), null);
 $check('[SC8] ★ a person\'s edit and the run\'s own movement on one product: the product counts against the run',
     $person([$movement(812, '2026-12-09 15:39:10'), ['alfa_inventory_movements', 9003, 'added', ['id' => 9003, 'item_id' => 149764, 'created_by' => 0, 'created' => '2026-12-09 15:40:00']]]), null);
+
+echo "SC9 a task's subject\n";
+FixtureIds::record('alfa_orders', 7001);
+$task = static fn (string $kind, int $id): array => [
+    'id' => 3301, 'type' => 'single', 'owner' => 'com_alfa', 'handler' => 'order.status_email', 'state' => 'pending', 'subject_type' => $kind,
+    'subject_id' => $id, 'scope_key' => '', 'payload' => '{}', 'created_by' => 0, 'created_at' => '2026-12-09 15:39:10',
+];
+$check('[SC9] ★ a task about an order the run made names the run; about another order, a subject of another kind with that id, or no subject, it does not', [
+    ShopChanges::namesRun($task('order', 7001)), ShopChanges::namesRun($task('order', 7002)), ShopChanges::namesRun($task('document', 7001)), ShopChanges::namesRun($task('', 0)),
+], ['subject_type and subject_id name alfa_orders 7001, a record the run made', null, null, null]);
+
+$repository = \dirname(__DIR__, 2);
+
+if (!is_file($repository . '/script.php') || !is_dir($repository . '/administrator/src')) {
+    echo "  SKIP [SC9] the core's code is read in the repository: run the repository's copy with joomla=<docroot>\n";
+} else {
+    // Every ->about( of the product's code, comments left out, by the kind it names: a quoted word, or a variable by
+    // the quoted words its file assigns it; anything else is named as it is written.
+    $kinds = [];
+
+    foreach (['administrator', 'site', 'api', 'plugins', 'modules'] as $folder) {
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repository . '/' . $folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() !== 'php' || preg_match('#/(tests|vendor)/#', (string) $file) === 1) {
+                continue;
+            }
+
+            $code = implode('', array_map(
+                static fn ($token): string => \is_array($token) ? (\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? ' ' : $token[1]) : $token,
+                token_get_all((string) file_get_contents((string) $file)),
+            ));
+            preg_match_all('/->about\(\s*([^,)]*)/', $code, $found);
+
+            foreach (array_map('trim', $found[1]) as $kind) {
+                if (preg_match("/^'([a-z_]+)'$/", $kind, $word) === 1) {
+                    $kinds[$word[1]] = true;
+                } elseif (preg_match('/^\\$[A-Za-z_]+$/', $kind) === 1
+                    && preg_match_all('/' . preg_quote($kind, '/') . "\\s*=\\s*'([a-z_]+)'\\s*;/", $code, $assigned) > 0) {
+                    $kinds += array_fill_keys($assigned[1], true);
+                } else {
+                    $kinds[$kind] = true;
+                }
+            }
+        }
+    }
+
+    ksort($kinds);
+    $check('[SC9] ★ the core names a task\'s subject by the kinds ShopChanges reads alone (ShopChanges::SUBJECTS)', array_keys($kinds), array_keys(ShopChanges::SUBJECTS));
+}
 
 echo "\nshop changes: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
