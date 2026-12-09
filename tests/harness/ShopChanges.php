@@ -15,7 +15,8 @@
  *
  *   - no row of it names a record of the run (a product, variant, location, order or user the run made, as
  *     FixtureIds and OwnProduct recorded them);
- *   - it carries the name of the user who made it (created_by or modified_by), dated inside the run's window;
+ *   - it carries the name of the user who made it (created_by or modified_by, or checked_out for one who opened it
+ *     to edit), dated inside the run's window (created, modified, checked_out_time);
  *   - every such user is a real user, one that existed before the run, and none is a user the run acted as
  *     (actedAs(), the identity the application holds, or a user the run made);
  *   - no row of it was removed (a removed row carries no name).
@@ -54,11 +55,11 @@ use Joomla\Database\DatabaseInterface;
 
 final class ShopChanges
 {
-    /** The columns that name who made a row or its change. */
-    private const AUTHORS = ['created_by', 'modified_by'];
+    /** The columns that name who made a row or its change, or who opened it to edit. */
+    private const AUTHORS = ['created_by', 'modified_by', 'checked_out'];
 
-    /** The columns that date a row or its change. */
-    private const TIMES = ['created', 'modified'];
+    /** The columns that date them, in the same order. */
+    private const TIMES = ['created', 'modified', 'checked_out_time'];
 
     /** Per column that names a record, the table FixtureIds records that record under. */
     private const RECORDS = [
@@ -99,8 +100,7 @@ final class ShopChanges
         $db = self::connection();
 
         try {
-            $since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-            $known = array_fill_keys(array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__users'))->loadColumn() ?: []), true);
+            [$since, $known] = self::window($db);
             $changes = new self($since, $rows, $known);
 
             foreach ($tables as $key => $value) {
@@ -114,6 +114,20 @@ final class ShopChanges
         }
 
         return $changes;
+    }
+
+    /**
+     * The run's window as it opens now, read on the connection given (one that reads the real tables): the server's UTC
+     * time, and every user id there is, so a user made while the run ran is never taken for a person.
+     *
+     * @return array{0: string, 1: array<int, true>}
+     */
+    public static function window(DatabaseInterface $db): array
+    {
+        return [
+            (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult(),
+            array_fill_keys(array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__users'))->loadColumn() ?: []), true),
+        ];
     }
 
     /**
@@ -200,7 +214,7 @@ final class ShopChanges
                     continue;
                 }
 
-                $verdict['environment'][] = $name . $this->productName($db, $name) . ' was changed by ' . $this->userName($db, $person[0])
+                $verdict['environment'][] = $name . $this->productName($db, $name) . ' was changed by ' . self::userName($db, $person[0])
                     . ' at ' . $person[1] . ' UTC while the run ran, not by the run: ' . $what;
             }
 
@@ -219,13 +233,6 @@ final class ShopChanges
      */
     private function person(array $rows): ?array
     {
-        $actors = self::$actors;
-        $identity = Factory::$application?->getIdentity();
-
-        if ($identity !== null && (int) $identity->id > 0) {
-            $actors[(int) $identity->id] = true;
-        }
-
         $found = null;
 
         foreach ($rows as [, , $kind, $row]) {
@@ -233,29 +240,63 @@ final class ShopChanges
                 return null;
             }
 
-            // A row that names a record of the run is the run's, whoever is named on it.
-            foreach (self::RECORDS as $column => $records) {
-                if (isset($row[$column]) && \in_array((string) $row[$column], self::recorded($records), true)) {
-                    return null;
-                }
+            $author = self::authorOf(row: $row, since: $this->since, known: $this->known);
+
+            if ($author === false) {
+                return null;
             }
 
-            foreach (self::AUTHORS as $index => $column) {
-                $time = (string) ($row[self::TIMES[$index]] ?? '');
+            $found = $author === null || ($found !== null && $found[1] >= $author[1]) ? $found : $author;
+        }
 
-                if (!\array_key_exists($column, $row) || $time === '' || $time < $this->since) {
-                    continue;
-                }
+        return $found;
+    }
 
-                $user = (int) $row[$column];
+    /**
+     * Who changed one row while the run ran, by the rule above: false when the row is the run's (it names a record of
+     * the run, or an author the run may be: the command line, a user the run acted as or made, one made while it ran),
+     * null when it names no author dated inside the window, and the user and the time of the latest one otherwise. Also
+     * asked by ProcessSeam::untouched() for a real row of a table the run holds a copy of.
+     *
+     * @param array<string, mixed> $row The row as it is now.
+     * @param string $since The run's window opened at this UTC time (window()).
+     * @param array<int, true> $known Every user id there was when the window opened (window()).
+     *
+     * @return array{0: int, 1: string}|false|null
+     */
+    public static function authorOf(array $row, string $since, array $known): array|false|null
+    {
+        $actors = self::$actors;
+        $identity = Factory::$application?->getIdentity();
 
-                // The command line (0), a user the run acted as or made, or one made while the run ran.
-                if ($user <= 0 || isset($actors[$user]) || !isset($this->known[$user])) {
-                    return null;
-                }
+        if ($identity !== null && (int) $identity->id > 0) {
+            $actors[(int) $identity->id] = true;
+        }
 
-                $found = $found === null || $time > $found[1] ? [$user, $time] : $found;
+        // A row that names a record of the run is the run's, whoever is named on it.
+        foreach (self::RECORDS as $column => $records) {
+            if (isset($row[$column]) && \in_array((string) $row[$column], self::recorded($records), true)) {
+                return false;
             }
+        }
+
+        $found = null;
+
+        foreach (self::AUTHORS as $index => $column) {
+            $time = (string) ($row[self::TIMES[$index]] ?? '');
+
+            if (!\array_key_exists($column, $row) || $time === '' || $time < $since) {
+                continue;
+            }
+
+            $user = (int) $row[$column];
+
+            // The command line (0), a user the run acted as or made, or one made while the run ran.
+            if ($user <= 0 || isset($actors[$user]) || !isset($known[$user])) {
+                return false;
+            }
+
+            $found = $found === null || $time > $found[1] ? [$user, $time] : $found;
         }
 
         return $found;
@@ -330,8 +371,8 @@ final class ShopChanges
         return $sku === null ? '' : ' (sku ' . $sku . ')';
     }
 
-    /** 'user 812 (name)', the name read now. */
-    private function userName(DatabaseInterface $db, int $userId): string
+    /** 'user 812 (name)', the name read now on the connection given. */
+    public static function userName(DatabaseInterface $db, int $userId): string
     {
         $name = $db->setQuery('SELECT ' . $db->quoteName('username') . ' FROM ' . $db->quoteName('#__users') . ' WHERE id = ' . $userId)->loadResult();
 
