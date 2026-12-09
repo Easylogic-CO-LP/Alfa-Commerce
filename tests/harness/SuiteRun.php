@@ -14,8 +14,9 @@
  *                 its time and is stopped.
  *
  * Its last line is its last line that is not empty, the harness's "fixture ids:" trailer aside. A FAIL line is a
- * failure's label, an ENV line a change another person made meanwhile (tests/harness/ShopChanges.php: printed, not
- * counted), a SKIP line an arm this site cannot run. A line ends at a line end only: \R without the u flag also takes
+ * failure's label, an ENV line a change another writer made meanwhile (tests/harness/ShopChanges.php and
+ * ProcessSeam::untouched(): a person, or the shop's own work; printed, not counted), a SKIP line an arm this site cannot
+ * run. A line ends at a line end only: \R without the u flag also takes
  * the byte 0x85, which ends a star and many Greek letters in UTF-8.
  *
  * @package    Alfa Commerce

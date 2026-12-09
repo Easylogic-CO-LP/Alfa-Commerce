@@ -46,8 +46,17 @@
  *         own stood in the seam's place takes its index rows and their rules once the seam's watch is back; no shop row
  *         changed and the watch was handed back (ProcessSeam::untouched())
  *
- * PS3 and PS4 read the code and the map. PS1, PS2, PS5, PS6 and PS7 run only on a site (the installed copy), where the
- * seam has MySQL; SKIP in the repository.
+ * untouched() counts a change of a real row only when it is the run's (ProcessSeam's attribution): the shop's own work,
+ * its runner among them, changes real rows while a suite runs and names no one (build 79: a bell of the shop's, raised
+ * during a run). Every other change is shown as an ENV line naming the table, the row and the columns.
+ *
+ *   [PS8] ★ two claims of the run's own in the shop's one-time keys, written in the shop's table before the table is
+ *         held and changed there afterwards on another connection, as another process would: the one that names the
+ *         run's user is counted, naming the table, the row, the column and why it is the run's; the one that names no
+ *         one of the run is not counted and is shown as an ENV line naming the table, the row and the column
+ *
+ * PS3 and PS4 read the code and the map. PS1, PS2, PS5, PS6, PS7 and PS8 run only on a site (the installed copy), where
+ * the seam has MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/process-seam-suite.php
@@ -345,6 +354,7 @@ if (!$installed) {
     echo "  SKIP [PS5] the alignment over a copy needs a site: run the installed copy\n";
     echo "  SKIP [PS6] a table read back needs a site: run the installed copy\n";
     echo "  SKIP [PS7] the shop's foreign keys in the copies need a site: run the installed copy\n";
+    echo "  SKIP [PS8] a change of a real row needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -558,6 +568,48 @@ if (!$installed) {
         $check('[PS7] no shop row changed, and the seam\'s watch was handed back (ProcessSeam::untouched())', ProcessSeam::untouched(), []);
     } catch (\Throwable $e) {
         $check('[PS7] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+    }
+
+    // [PS8] Two claims of the run's own in the shop's one-time keys, inert rows (no one presents their keys), written
+    // on the census's connection before the table is held, then changed there as another process would change them:
+    // one names the run's user, the other names no one of the run (user 0). Both are removed at the end.
+    echo "PS8 a change of a real row is counted only when it is the run's\n";
+    $claims = ['ours' => [(int) $api->userId, hash('sha256', $key . '-ours')], 'theirs' => [0, hash('sha256', $key . '-theirs')]];
+    $claimed = static fn (int $later): string => gmdate('Y-m-d H:i:s', time() + $later);
+
+    try {
+        foreach ($claims as [$user, $hash]) {
+            $census->setQuery("INSERT INTO `{$p}alfa_action_once` (id_user, key_hash, claimed) VALUES ({$user}, " . $census->quote($hash) . ', ' . $census->quote($claimed(0)) . ')')->execute();
+        }
+
+        ProcessSeam::engage($db, 'alfa_action_once');
+
+        foreach ($claims as [$user, $hash]) {
+            $census->setQuery("UPDATE `{$p}alfa_action_once` SET claimed = " . $census->quote($claimed(60)) . " WHERE id_user = {$user} AND key_hash = " . $census->quote($hash))->execute();
+        }
+
+        ob_start();
+
+        try {
+            $counted = ProcessSeam::untouched();
+        } finally {
+            $shown = (string) ob_get_clean();
+            echo $shown;
+        }
+
+        $row = static fn (string $whose): string => 'alfa_action_once ' . $claims[$whose][0] . '/' . $claims[$whose][1] . ': claimed changed in the shop';
+        $about = static fn (array $lines, string $whose): array => array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, $row($whose))));
+        $shownLines = array_map(static fn (string $line): string => (string) preg_replace('/^\s*ENV\s+/', '', $line), preg_split('~\r\n|\r|\n~', $shown) ?: []);
+        $check('[PS8] ★ the change that names the run\'s user is counted, naming the table, the row, the column and why; the change that names no one of the run is not counted and is shown as an ENV line naming them', [
+            \count($about($counted, 'ours')), str_contains((string) ($about($counted, 'ours')[0] ?? ''), 'by the run (id_user names users ' . $claims['ours'][0]),
+            $about($counted, 'theirs'), \count($about($shownLines, 'theirs')), str_contains((string) ($about($shownLines, 'theirs')[0] ?? ''), 'not by the run'),
+        ], [1, true, [], 1, true]);
+    } catch (\Throwable $e) {
+        $check('[PS8] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+    } finally {
+        foreach ($claims as [$user, $hash]) {
+            $census->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE id_user = {$user} AND key_hash = " . $census->quote($hash))->execute();
+        }
     }
 }
 

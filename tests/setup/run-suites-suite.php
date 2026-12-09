@@ -12,7 +12,7 @@
  *         and Greek letters too)
  *   [RS2] ★ a run past its time is stopped, and says so
  *   [RS3] ★ the runner on a site's installed tests folder: each suite from the site's root, one line each, a failure's
- *         labels and another person's changes under it, the count line keeping the four apart, each suite's output in
+ *         labels and another writer's changes under it, the count line keeping the four apart, each suite's output in
  *         its file, exit 1 when one failed or stopped (one that stopped alone too); only= and list= choose the suites;
  *         all of them passed exits 0
  *
@@ -112,7 +112,7 @@ $runner = static function (array $arguments) use ($site): array {
     return [$run['code'], $lines];
 };
 [$code, $lines] = $runner(['out=' . $root . '/out']);
-$check('[RS3] ★ each suite one line, a failure\'s labels and another person\'s changes under it, the count line keeping the four apart, exit 1', [$code, $lines], [1, [
+$check('[RS3] ★ each suite one line, a failure\'s labels and another writer\'s changes under it, the count line keeping the four apart, exit 1', [$code, $lines], [1, [
     'ok         a/green-suite.php: exit 0, green: 1 passed, 0 failed',
     'FAILED     a/red-suite.php: exit 1, red: 1 passed, 1 failed',
     "           FAIL [R1] \u{2605} the red one",
@@ -120,7 +120,7 @@ $check('[RS3] ★ each suite one line, a failure\'s labels and another person\'s
     '           ENV  product 7 changed by user 3 at 09:00',
     'SKIPPED    b/skip-suite.php: exit 2, MySQL is needed: the run makes its own tables.',
     'INCOMPLETE c/fatal-suite.php: exit 255, c: starting',
-    '5 suites: 2 passed, 1 failed, 1 skipped (environment), 1 incomplete; 1 with changes of other persons meanwhile (ENV, not counted)',
+    '5 suites: 2 passed, 1 failed, 1 skipped (environment), 1 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)',
 ]]);
 $files = glob($root . '/out/*.txt') ?: [];
 sort($files);
@@ -129,11 +129,11 @@ $check('[RS3] each suite\'s whole output in its own file', [array_map('basename'
     "  FAIL [R1] \u{2605} the red one\nred: 1 passed, 1 failed\n",
 ]);
 [$code, $lines] = $runner(['only=b/', 'out=' . $root . '/out-b']);
-$check('[RS3] only= keeps the suites of a folder; a skipped one fails nothing', [$code, end($lines)], [0, '2 suites: 1 passed, 0 failed, 1 skipped (environment), 0 incomplete; 1 with changes of other persons meanwhile (ENV, not counted)']);
+$check('[RS3] only= keeps the suites of a folder; a skipped one fails nothing', [$code, end($lines)], [0, '2 suites: 1 passed, 0 failed, 1 skipped (environment), 0 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)']);
 [$code, $lines] = $runner(['only=c/', 'out=' . $root . '/out-c']);
 $check('[RS3] a suite that stopped before its end alone fails the run', [$code, end($lines)], [1, '1 suites: 0 passed, 0 failed, 0 skipped (environment), 1 incomplete']);
 [$code, $lines] = $runner(['list=' . $root . '/list.txt', 'out=' . $root . '/out-list']);
-$check('[RS3] list= runs the suites it names, comments and empty lines aside; all passed exits 0', [$code, end($lines)], [0, '2 suites: 2 passed, 0 failed, 0 skipped (environment), 0 incomplete; 1 with changes of other persons meanwhile (ENV, not counted)']);
+$check('[RS3] list= runs the suites it names, comments and empty lines aside; all passed exits 0', [$code, end($lines)], [0, '2 suites: 2 passed, 0 failed, 0 skipped (environment), 0 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)']);
 
 echo "\nrun suites: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

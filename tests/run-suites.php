@@ -6,8 +6,9 @@
  *
  * Each suite runs in a process of its own, at most SuiteRun::TIMEOUT seconds, and is read by the rules of
  * tests/harness/SuiteRun.php: passed, FAILED, SKIPPED (it cannot run here: its environment, said in its last line) or
- * INCOMPLETE (it stopped before its count line, or was stopped at its time). A change another person made while a suite
- * ran is printed as its ENV lines and never counted against it. Only a failed or incomplete suite makes the run fail.
+ * INCOMPLETE (it stopped before its count line, or was stopped at its time). A change another person or the shop's own
+ * work made while a suite ran is printed as its ENV lines and never counted against it. Only a failed or incomplete
+ * suite makes the run fail.
  *
  * On a site, from its root, the installed copy's suites:
  *
@@ -121,7 +122,7 @@ foreach ($suites as $suite) {
 }
 
 echo "\n" . \count($suites) . " suites: {$counts[SuiteRun::PASSED]} passed, {$counts[SuiteRun::FAILED]} failed, {$counts[SuiteRun::SKIPPED]} skipped (environment), {$counts[SuiteRun::INCOMPLETE]} incomplete"
-    . ($withEnv > 0 ? "; {$withEnv} with changes of other persons meanwhile (ENV, not counted)" : '') . "\n";
+    . ($withEnv > 0 ? "; {$withEnv} with changes of other writers meanwhile (ENV, not counted)" : '') . "\n";
 echo "Each suite's output: {$out}\n";
 
 exit($counts[SuiteRun::FAILED] + $counts[SuiteRun::INCOMPLETE] === 0 ? 0 : 1);
