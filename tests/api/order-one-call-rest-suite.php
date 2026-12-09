@@ -14,7 +14,11 @@
  * not), and for the update arms a required delivery field of the run's own, made by POST as small-parity-rest-suite
  * SP24 makes checkout fields; it is published for the arms that need it and removed with its column right after them.
  * Every order is a guest's at test@easylogic.gr, placed in a status of the run's own with "silent": true. Everything is
- * removed by id on every exit path, every table is counted again after, and every inventory table must read as it did.
+ * removed by id on every exit path, with what the shop derives from it: the products' search words and price index
+ * rows (OwnProduct::cleanup()), the delayed run of the shop's checks the run's writes owed (DelayedRuns), and the lines
+ * the API's writes left in Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed
+ * for the run's writes stays in the copies of its tables this process and its requests hold (ProcessSeam). Every
+ * table is counted again after, and every inventory table must read as it did.
  *
  *   [OC0]  the fixtures were made
  *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
@@ -77,10 +81,12 @@
  *          alone, 0.00 and 0.00 with another rate) on a method whose shipping is taxed is accepted and takes the tax
  *          that applies, with its rate
  *   [OC20] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection; the run's column is gone from the customers' table; every inventory
- *          table reads as it did; no delayed run of the shop's checks the run's writes owed is left; no shop row was
- *          changed: the run's two order statuses lived in this process's copies of the status tables
- *          (harness/OwnStatuses.php) and in its requests', which adopt them
+ *          held, counted on a second connection, and no table of the run is left; no line of the run's user is left in
+ *          the action log, which the count leaves out; the run's column is gone from the customers' table; every
+ *          inventory table reads as it did; no delayed run of the shop's checks the run's writes owed is left; no shop
+ *          row was changed: the run's two order statuses lived in this process's copies of the status tables
+ *          (harness/OwnStatuses.php) and in its requests', which adopt them; a search word of the run's product and a
+ *          line of the run's user, each left behind for a moment, turn it red
  *
  * Not proved here, each proved elsewhere: an update changes only the fields it sends (order-parity-rest-suite OP12),
  * filter[changed_since] on the orders (order-api-coupons-sync-suite S1), meta.reconciliation on the orders
@@ -476,6 +482,9 @@ $warnings = static fn (array $answer): array => array_values(array_map(
 ));
 $events = static fn (int $orderId, string $event): int => $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = " . $oracle->quote($event));
 
+// The run's first product, kept after the teardown for [OC20].
+$runItem = 0;
+
 try {
     // A Standard payment method of the run's own, unpublished: staff record its payments, no customer is offered it.
     $paymentMethod = static function (string $label) use ($db, $nameRows, $paymentTexts, $run, &$owned): int {
@@ -564,7 +573,7 @@ try {
         throw new RuntimeException('the shop has no published, priced, shipped product without combinations or options to copy');
     }
 
-    $one = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
+    $one = $runItem = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
     $two = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
 
     foreach ([$one => $run . ' product one', $two => $run . ' product two'] as $item => $name) {
@@ -1062,6 +1071,17 @@ check('[OC20] the run\'s column is gone from the customers\' table', $runColumns
 check('[OC20] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[OC20] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 check('[OC20] no shop row was changed: the run\'s two statuses lived in this process and its requests\' only', ProcessSeam::untouched(), []);
+// What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
+// process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
+// none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
 

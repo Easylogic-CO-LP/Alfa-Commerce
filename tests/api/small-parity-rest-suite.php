@@ -15,9 +15,12 @@
  * method tables (harness/OwnMethods.php), and so are its two order statuses (unpublished, no role, no e-mail on), in
  * its copies of the status tables (harness/OwnStatuses.php); its requests adopt the copies (ApiCallWorker). What a
  * request writes to the statuses is read back from it and held for the suite and the next request
- * (ProcessSeam::readBack(), carry()). Everything is removed by id on every exit path,
- * every table is counted again after on a connection of its own (harness/BackgroundTables.php), and every inventory
- * table must read as it did before.
+ * (ProcessSeam::readBack(), carry()). Everything is removed by id on every exit path, with what the shop derives from
+ * it: the product's search words and price index rows (OwnProduct::cleanup()), the fields' columns, and the lines the
+ * API's writes left in Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed for
+ * the run's writes stays in the copies of its tables this process and its requests hold. Every table is counted again
+ * after on a connection of its own (harness/BackgroundTables.php), and every inventory table must read as it did
+ * before.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
@@ -107,8 +110,10 @@
  *          sentence naming 64
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
  *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and the run's columns are gone from the customers' table; no shop
- *          row changed (its methods were this process's copies alone)
+ *          held, counted on a second connection, no table of the run is left, and the run's columns are gone from the
+ *          customers' table; no line of the run's user is left in the action log, which the count leaves out; no shop
+ *          row changed (its methods and statuses were this process's copies alone); a search word of the run's
+ *          product and a line of the run's user, each left behind for a moment, turn it red
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
  *
@@ -391,6 +396,9 @@ $sentences = static function (string $key): array {
 /** Whether an answer's refusal says the key's sentence, in whichever language it answered. */
 $refusedWith = static fn (array $answer, string $key): bool => \in_array(preg_replace('/ Nothing was saved\.$/', '', ApiCall::errorTitle($answer)), $sentences($key), true);
 
+// The run's product, kept after the teardown for [SP9].
+$runItem = 0;
+
 try {
     // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
     // language, with a setting of its type's.
@@ -480,7 +488,7 @@ try {
         0,
         1,
     )->loadResult();
-    $product = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
+    $product = $runItem = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
 
     if ($product <= 0) {
         echo "  note [SP5] the shop has no priced product; the order screen's arms and Send test [SP4] are not run\n";
@@ -1147,6 +1155,17 @@ check('[SP9] no shop row changed: the run\'s methods and statuses were this proc
 check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+// What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
+// process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
+// none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 

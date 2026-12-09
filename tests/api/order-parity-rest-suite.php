@@ -61,7 +61,10 @@
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: every table of the site holds the rows
  *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop
  *          still keeps gone), and the shop's default series are its own again. The jobs its writes owed, a delayed run
- *          of the shop's checks among them, were in the queue its processes held of their own (harness ProcessSeam)
+ *          of the shop's checks among them, were in the queue its processes held of their own (harness ProcessSeam). No
+ *          line of the run's user is left in the action log, which the count leaves out, and no search word of the
+ *          run's product; a search word of the run's product and a line of the run's user, each left behind for a
+ *          moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -134,6 +137,8 @@ $fieldNames = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
 
 // The run's rows, removed by id on every exit path; the orders and their rows go with the kit's teardown.
 $owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fields' => [], 'values' => [], 'series' => [], 'addresses' => []];
+// The run's products, kept after the teardown for [OP11].
+$runItems = [];
 $torn = false;
 $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $defaults, $receiptType, $logSince, $api): void {
     if ($torn) {
@@ -317,7 +322,7 @@ try {
         'sku' => $run, 'state' => 0, 'manage_stock' => 0, 'id_category_default' => $category, 'categories' => [$category],
         'prices' => [['id' => 0, 'value' => '10.00', 'currency_id' => $currency, 'quantity_start' => 1]],
     ]);
-    $owned['items'][] = $product = (int) ($made['json']['data']['id'] ?? 0);
+    $owned['items'][] = $runItems[] = $product = (int) ($made['json']['data']['id'] ?? 0);
 
     if ($category <= 0 || $product <= 0) {
         throw new RuntimeException('The category or the product was not made: ' . ApiCall::errorTitle($made));
@@ -808,4 +813,20 @@ $k->check('[OP11] the one-time keys: none the run claimed is left, and none the 
     array_keys(array_diff_key($claimsAfter, $claimsBefore)), array_keys(array_filter($claimsGone, static fn (string $claimed): bool => $claimed >= $expiredBefore)),
 ], [[], []]);
 $k->check('[OP11] the shop\'s default receipt series are its own again', array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []), $defaults);
+// The run's Super User and its token go now, with every line its requests left in Joomla's action log, which the
+// count leaves out (ApiCall::close()). What is left of the run there, and in the search words its product's saves
+// wrote, is read on a connection of the census's own.
+$api->close();
+$oracle = BackgroundTables::second();
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+$wordsLeft = static fn (): array => array_filter([$p . 'alfa_search_words' => (int) $oracle->setQuery(
+    'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', array_map('intval', $runItems ?: [0])) . ')',
+)->loadResult()]);
+$k->check('[OP11] no line of the run\'s user is left in Joomla\'s action log, and no search word of the run\'s product', [$runLeft(), $wordsLeft()], [[], []]);
+$k->check('[OP11] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: $wordsLeft,
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 $k->finish();

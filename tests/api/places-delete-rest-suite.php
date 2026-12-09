@@ -11,12 +11,15 @@
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: two trashed places of the run's own (a place is deleted
  * from the trash only) and a customer's address of the run's own holding one of them in the first place column of the
- * addresses. Everything is removed by id on every exit path.
+ * addresses. Everything is removed by id on every exit path, with the places' names in each language; the lines the
+ * API's deletes left in Joomla's action log go with the run's user (ApiCall::close()).
  *
  *   [PR1] ★ a DELETE of a place a customer's address uses: 409, the error names the place, and the place and the
  *         address stay
  *   [PR2] ★ a DELETE of an unused place: 204, and the place is gone
- *   [PR3] nothing of the run is left: every table holds exactly the rows it held, read on a second connection
+ *   [PR3] nothing of the run is left: every table holds exactly the rows it held, read on a second connection, and no
+ *         table of the run is left; nor is a line of the run's user in the action log, which the count leaves out; a
+ *         line of the run's user left behind for a moment turns it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/places-delete-rest-suite.php
  *
@@ -49,7 +52,6 @@ CliSessionRow::watch();
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -70,11 +72,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -96,20 +95,8 @@ function check(string $what, $got, $want): void
 
 echo "Over REST, a place a customer's address uses is not deleted\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'PR' . strtoupper(bin2hex(random_bytes(3)));
@@ -203,22 +190,17 @@ try {
 }
 
 // [PR3]
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [PR3] {$busy}\n";
-}
-
-check('[PR3] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'PR3');
+check('[PR3] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
+// log (and a price context of it, which none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[PR3] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[PR3] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[]]);
 
 echo "\nplaces delete rest: {$pass} passed, {$fail} failed\n";
 
