@@ -37,9 +37,12 @@
  * update(), its bookkeeping write, the builder, a gateway's compare-and-set) lets it through.
  *
  * Every arm that writes runs inside a transaction that is rolled back. The fixture orders
- * carry the leak census's mark (invfx-...@invalid); the two payment methods, the three order
- * statuses and the customer are the run's own; all are removed on every exit path; the suite
- * censuses itself. The Greek texts are read from the file the package ships: from the
+ * carry the leak census's mark (invfx-...@invalid); the two payment methods and the customer
+ * are the run's own and removed on every exit path. The three order statuses are the run's
+ * own in this process's copies of the status tables (harness/OwnStatuses.php), and the staff
+ * verbs act as the run's own Super User (harness/OwnShop.php), made before the first count.
+ * [X1] counts every table of the site on a connection of its own
+ * (harness/BackgroundTables.php). The Greek texts are read from the file the package ships: from the
  * package itself when the run names it (ALFA_PACKAGE: the package zip, or the folder it was
  * unpacked into), otherwise from the copy Joomla installed from it (only where Greek is
  * installed).
@@ -71,11 +74,12 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
@@ -176,22 +180,15 @@ $shopItemId = (int) $db->setQuery(
 )->loadResult();
 $itemId = 0;
 
-// Three quiet order statuses of the run's own, with the same stock claim (made below, once
-// the teardown that removes them is registered; the site's own statuses are never relied
-// on): the order starts in the first; the run's mapped method moves it to the second when a
+// Three quiet order statuses of the run's own, with the same stock claim (made below, after
+// the first count, in this process's copies; the site's own statuses are never relied on):
+// the order starts in the first; the run's mapped method moves it to the second when a
 // payment turns refunded and would move it to the third when one turns completed. None
 // issues, grants, notifies or asks a payment.
-$statuses = [];
-$statusNameTables = array_values(array_filter(['alfa_orders_statuses_en_gb', 'alfa_orders_statuses_el_gr'], static fn (string $t): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$t}'")->loadResult() !== ''));
-$superId = 0;
 
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id", 0, 50)->loadColumn() ?: [] as $candidate) {
-    if (AlfaHelper::can(section: 'orders', action: 'edit', user: new User((int) $candidate))) {
-        $superId = (int) $candidate;
-
-        break;
-    }
-}
+// The staff verbs act as the run's own Super User, made before the first count and before this process holds a copy
+// of any table; never a person of the shop.
+$superId = OwnShop::superUser($db, 'refund-reevaluation');
 
 $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
 
@@ -207,7 +204,7 @@ $nameTables = array_values(array_filter(['alfa_payments_en_gb', 'alfa_payments_e
 // id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $nameTables, $statusNameTables, $since): void {
+$teardown = static function () use (&$db, &$p, &$orders, &$methods, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $nameTables, $since): void {
     if ($torn) {
         return;
     }
@@ -265,15 +262,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_payments` WHERE id = {$methodId}")->execute());
     }
 
-    // The run's statuses, once no order of the run is in one.
-    foreach (array_values(array_unique(array_map('intval', $statuses))) as $statusId) {
-        foreach ($statusNameTables as $t) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_orderstatus = {$statusId}")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->execute());
-    }
-
     if ($memberMade > 0) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade} AND id > {$walletMark}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
@@ -292,34 +280,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$methods, &$statuses, 
 
 register_shutdown_function($teardown);
 
-$tables = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_payments', 'alfa_customer_credit_accounts', 'alfa_customer_credit_transactions', 'alfa_documents',
-    'alfa_notifications', 'alfa_users', 'users', 'user_usergroup_map'];
-
-foreach ($nameTables as $t) {
-    $tables[] = $t;
-}
-
-$tables[] = 'alfa_orders_statuses';
-
-foreach ($statusNameTables as $t) {
-    $tables[] = $t;
-}
-
-if ($standardLogTable !== '') {
-    $tables[] = 'alfa_payments_standard_logs';
-}
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $t) {
-        $counts[$t] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$t}`")->loadResult();
-    }
-
-    return $counts;
-};
-
+// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 // The run's two payment methods (Standard, unpublished: no checkout offers them): one with
@@ -337,28 +300,10 @@ $makeMethod = static function (string $tag, array $params) use ($db, $nameTables
     return (int) $method->id;
 };
 
-// The run's three statuses (disposable; the teardown removes them and their names).
-$makeStatus = static function (string $tag) use ($db, $run, $statusNameTables, &$statuses): int {
-    $row = (object) [
-        'color' => '#ffffff', 'bg_color' => '#6c757d', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0,
-        'is_completed' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
-        'email_layout_admin' => 'emails.order.default', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0,
-        'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0,
-        'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0, 'ordering' => 0,
-    ];
-    $db->insertObject('#__alfa_orders_statuses', $row, 'id');
-    $statuses[] = (int) $row->id;
-
-    foreach ($statusNameTables as $t) {
-        $name = (object) ['id_orderstatus' => (int) $row->id, 'name' => 'Refund re-evaluation ' . $tag . ' ' . $run, 'name_customer' => 'Refund re-evaluation ' . $tag];
-        $db->insertObject('#__' . $t, $name);
-    }
-
-    return (int) $row->id;
-};
-$startStatus = $makeStatus('start');
-$refundedStatus = $makeStatus('refunded');
-$completedStatus = $makeStatus('completed');
+// The run's three quiet statuses (OwnStatuses), in this process's copies, outside any transaction.
+$startStatus = OwnStatuses::make($db, 'Refund re-evaluation start ' . $run);
+$refundedStatus = OwnStatuses::make($db, 'Refund re-evaluation refunded ' . $run);
+$completedStatus = OwnStatuses::make($db, 'Refund re-evaluation completed ' . $run);
 $three = [$startStatus, $refundedStatus, $completedStatus];
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
@@ -909,19 +854,13 @@ $check('[RE11] no transaction is left open', TransactionState::isOpen($db), fals
 
 // [X] the run left nothing.
 $teardown();
-$after = $census();
-$moved = [];
-
-foreach ($after as $t => $count) {
-    if ($count !== $before[$t]) {
-        $moved[$t] = $count - $before[$t];
-    }
-}
-
-$check('[X1] the suite left every table it touched as it found it (rows counted)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[SH] no shop row was changed: the run\'s three statuses lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 

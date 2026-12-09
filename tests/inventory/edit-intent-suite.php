@@ -81,10 +81,14 @@
  * for the variant it sells now: [P7] is that arm.
  *
  * NOTHING HERE TOUCHES THE SHOP. The product, its three variants, their stock,
- * the three order statuses, the orders, the series and the documents are all this
- * suite's own; the item is unpublished and in no category, so nothing lists it
- * and nothing can buy it. Every row is removed on every exit path — including a
- * fatal, through register_shutdown_function — and the closing census proves it.
+ * the orders, the series and the documents are all this suite's own; the item
+ * is unpublished and in no category, so nothing lists it and nothing can buy
+ * it. Every row is removed on every exit path, a fatal included, through
+ * register_shutdown_function, and the closing census proves it: every table of
+ * the site, counted on a connection of its own (harness/BackgroundTables.php).
+ * The three order statuses are the suite's own in this process's copies of the
+ * status tables (harness/OwnStatuses.php), and the voids act as the run's own
+ * Super User (harness/OwnShop.php), made before the first count.
  *
  * MEASURED TEARDOWN TRAP. recordOperation() runs unconditionally at the end of
  * commitReservation(), so a reconcile that moves NOTHING still journals an
@@ -115,6 +119,8 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -203,28 +209,20 @@ echo "An ordinary order edit neither absorbs nor duplicates a document's stock m
 $run = bin2hex(random_bytes(4));
 $tag = 'ALFA-EI-' . strtoupper($run);
 
+// WHO VOIDS. DocumentIssuer::void() asks the actor for Sales Documents:
+// Change State, and a guest holds no permission, so [V] and [P9] void as a
+// Super User of this run's own (OwnShop), made before the first count and
+// before this process holds a copy of any table, removed at the end of the
+// run; the void records it on this suite's own document, which the teardown
+// removes.
+$voidActor = OwnShop::superUser($db, 'edit-intent');
+
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table this suite can write, including the ones the gate's own census
-// cannot see (the document tables, the inventory ledger and the effect outbox),
-// so "cleanup proven" is proven here rather than assumed.
-$touched = [
-    'alfa_documents', 'alfa_document_items', 'alfa_document_taxes', 'alfa_document_series',
-    'alfa_orders', 'alfa_order_items', 'alfa_order_activity_log', 'alfa_user_info',
-    'alfa_orders_statuses', 'alfa_items', 'alfa_item_combinations',
-    'alfa_inventory_stock', 'alfa_inventory_movements', 'alfa_inventory_reservations',
-    'alfa_inventory_operations', 'alfa_inventory_effect_outbox', 'alfa_notifications',
-];
-
-$census = static function () use ($db, $p, $touched): array {
-    $counts = [];
-
-    foreach ($touched as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
-
+// Every table of the site, on a connection of the census's own, which never
+// counts this process's copies, so "cleanup proven" is proven here rather than
+// assumed.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 // When the run began: a committed write of an order's facts (here a document issued or voided) owes the shop's
 // reconciliation check a delayed run that no id of the run names, and the teardown withdraws those owed since then
@@ -237,7 +235,7 @@ $since = DelayedRuns::since(db: $db);
 // shutdown function so a fatal anywhere below still cleans up, and called
 // explicitly at the end so the closing census sees a clean table.
 $created = [
-    'items' => [], 'combinations' => [], 'series' => [], 'statuses' => [],
+    'items' => [], 'combinations' => [], 'series' => [],
     'orders' => [], 'documents' => [], 'userinfo' => [],
 ];
 $seriesCode = 'DN' . strtoupper($run);
@@ -397,19 +395,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn, 
         });
     }
 
-    // The statuses go AFTER the orders: a status row still referenced by an
-    // order that failed to delete is a row this suite must leave alone rather
-    // than orphan.
-    foreach ($created['statuses'] as $statusId) {
-        $sweep(static function () use ($db, $p, $statusId): void {
-            $statusId = (int) $statusId;
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_orders_statuses` WHERE id = " . $statusId
-                . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o WHERE o.id_order_status = " . $statusId . ')',
-            )->execute();
-        });
-    }
-
     foreach ($created['series'] as $seriesId) {
         $sweep(static function () use ($db, $p, $seriesId): void {
             $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId)->execute();
@@ -533,12 +518,13 @@ try {
 
     $now = Factory::getDate()->toSql();
 
-    // THE STATUSES GO IN FIRST, BEFORE ANYTHING READS THEM.
+    // THE STATUSES GO IN FIRST, BEFORE ANYTHING READS THEM, outside any
+    // transaction: the suite's own (OwnStatuses), in this process's copies of
+    // the status tables, after the shop's in their order.
     // AlfaHelper::getOrderStatuses() caches statically for the life of the
-    // process, and StockPolicy reads it, so a status inserted after the first
-    // read would be invisible to claimFor() for the rest of the run. Inserting
-    // here means the first read includes them — and the two assertions below
-    // are what turn a warm cache into a loud red instead of a mystery.
+    // process, and StockPolicy reads it; OwnStatuses forgets it after each
+    // status, and the two assertions below are what turn a warm cache into a
+    // loud red instead of a mystery.
     $statuses = [];
 
     foreach ([
@@ -551,31 +537,7 @@ try {
         'reserving' => ['stock_operation' => 1, 'is_cancelled' => 0],
         'cancelled' => ['stock_operation' => 1, 'is_cancelled' => 1],
     ] as $role => $semantics) {
-        // insertObject() takes its object by reference, so it needs a variable.
-        $status = (object) [
-            'color'                  => '#ffffff',
-            'bg_color'               => '#333333',
-            'stock_operation'        => $semantics['stock_operation'],
-            'is_initial'             => 0,
-            'is_cancelled'           => $semantics['is_cancelled'],
-            'is_completed'           => 0,
-            'notify_customer'        => 0,
-            'issues_doc_rules'       => null,
-            'issues_delivery_note'   => 0,
-            'attach_document_pdf'    => 0,
-            'requires_paid'          => 0,
-            'allow_unpaid_exception' => 0,
-            'grants_downloads'       => 0,
-            'documents_require_paid' => 0,
-            'state'                  => 1,
-            'created_by'             => 0,
-            'modified'               => $now,
-            'modified_by'            => 0,
-            'ordering'               => 9000,
-        ];
-        $db->insertObject('#__alfa_orders_statuses', $status, 'id');
-        $statuses[$role] = (int) $status->id;
-        $created['statuses'][] = (int) $status->id;
+        $statuses[$role] = OwnStatuses::make($db, 'edit-intent ' . $role . ' ' . $tag, $semantics + ['ordering' => 9000]);
     }
 
     $deducting = $statuses['deducting'];
@@ -714,13 +676,6 @@ try {
         [true, DocumentHelper::STOCK_EFFECT_DEDUCT]);
 
     $language = DocumentHelper::defaultLanguageTag();
-
-    // WHO VOIDS. DocumentIssuer::void() asks the actor for Sales Documents:
-    // Change State, and a guest holds no permission, so [V] and [P9] void as
-    // a Super User of this run's own (OwnShop), removed at the end of the run;
-    // the void records it on this suite's own document, which the teardown
-    // removes.
-    $voidActor = OwnShop::superUser($db, 'edit-intent');
 
     /**
      * One order of this suite's own, carrying one line of the fixture product.
@@ -1951,22 +1906,16 @@ try {
 } finally {
     $teardown();
 
-    $after = $census();
-    $destroyed = [];
-    $leftBehind = [];
+    // The tables whose rows moved, by direction: fewer rows (or the table gone) is something destroyed, more rows or a
+    // table of the run's own is something left behind.
+    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+    $destroyed = array_filter($counted['moved'], static fn (array $rows): bool => $rows[1] === null || $rows[1] < $rows[0]);
+    $leftBehind = array_diff_key($counted['moved'], $destroyed) + array_fill_keys($counted['left'], 'left');
+    BackgroundTables::say(judged: $counted, arm: 'T-clean');
 
-    foreach ($after as $table => $count) {
-        $delta = $count - $before[$table];
-
-        if ($delta < 0) {
-            $destroyed[$table] = $delta;
-        } elseif ($delta > 0) {
-            $leftBehind[$table] = $delta;
-        }
-    }
-
-    $check('[T-destroyed] the suite destroyed nothing that was there before it', $destroyed, []);
-    $check('[T-clean] the suite left nothing of its own behind', $leftBehind, []);
+    $check('[T-destroyed] the suite destroyed nothing that was there before it' . $counted['which'], $destroyed, []);
+    $check('[T-clean] the suite left nothing of its own behind' . $counted['which'], $leftBehind, []);
+    $check('[T-clean] no shop row was changed: the suite\'s three statuses lived in this process only', ProcessSeam::untouched(), []);
     $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
     $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }

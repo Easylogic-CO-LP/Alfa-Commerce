@@ -56,6 +56,10 @@
  * count and hands to the constructor; never as a person of the shop. The
  * Super Users group is OwnShop's too: the group that user is in.
  *
+ * ORDER STATUSES. A fixture order is put in a status of the run's own
+ * (OwnStatuses::make(), in this process's copy of the status table), which
+ * the suite makes before its first fixture; never in one of the shop's.
+ *
  * TRANSACTIONS. The kernel nests in an outer transaction through savepoints.
  * A non-savepoint transaction started inside begin() commits it implicitly
  * and leaves the connection in autocommit. Every write that is safe only
@@ -92,6 +96,7 @@ use Joomla\Database\DatabaseInterface;
 
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/OwnShop.php';
+require_once __DIR__ . '/ProcessSeam.php';
 
 final class InventoryFixtures
 {
@@ -152,13 +157,6 @@ final class InventoryFixtures
 
     /** Outbox source type of an order's stock claim (one obligation per order). */
     private const ORDER_CLAIM_SOURCE = 'order_claim';
-
-    /** Order status kinds orderStatusKind() picks from: kind => [is_cancelled, is_completed] (null = either). */
-    private const ORDER_STATUS_KINDS = [
-        'open'      => [0, 0],
-        'completed' => [0, 1],
-        'cancelled' => [1, null],
-    ];
 
     /**
      * Catalogue tables keyed by the item id (table => column), removed with a
@@ -1701,7 +1699,7 @@ final class InventoryFixtures
      * claim token, the order's current status as its version token. A refused
      * obligation is never claimed again until something re-opens it (a line
      * resolution, a new status), so it may be committed. What a drain applies
-     * once it is re-opened follows the order's status (see orderStatusKind()).
+     * once it is re-opened follows the order's status (see orderStatus()).
      *
      * @param int $orderId A fixture order.
      *
@@ -1755,66 +1753,47 @@ final class InventoryFixtures
     }
 
     /**
-     * Point a fixture order at an existing order status of a kind and take it
-     * out of the trash, so it counts as open, completed or cancelled wherever
-     * an order's state and status decide that (an order is open while it is
-     * not trashed and its status is neither a cancellation nor a completion).
-     * The status is picked read-only, the first published one of the kind by
-     * ordering, and no status row is written. The order row is set directly:
-     * no transition runs, so no stock effect, document or e-mail follows. A
-     * non-trashed order is live in the back office, so this happens only
-     * inside begin() and goes with its rollback; commit() refuses while the
-     * order is out of the trash.
+     * Put a fixture order in an order status of the run's own and take it out of the trash, so it counts as open,
+     * completed or cancelled wherever an order's state and status decide that (an order is open while it is not
+     * trashed and its status is neither a cancellation nor a completion): the status's kind is the suite's, made with
+     * OwnStatuses::make(). A status of the shop is refused, so no arm depends on how the merchant set up his statuses.
+     * The order row is set directly: no transition runs, so no stock effect, document or e-mail follows. A non-trashed
+     * order is live in the back office, so this happens only inside begin() and goes with its rollback; commit()
+     * refuses while the order is out of the trash.
      *
-     * @param int    $orderId A fixture order.
-     * @param string $kind    open | completed | cancelled.
+     * @param int $orderId  A fixture order.
+     * @param int $statusId A published status of the run's own (OwnStatuses::make()).
      *
      * @return int The status id the order now carries.
      *
-     * @throws \InvalidArgumentException On an order that is not a fixture or an unknown kind.
+     * @throws \InvalidArgumentException On an order that is not a fixture, or a status that is not a published one of
+     *                                   the run's own.
      * @throws \LogicException           Outside begin(), or once the fixture transaction was ended underneath.
-     * @throws \RuntimeException         When no published status of that kind exists.
      *
-     * @since  1.10.0
+     * @since  2.3.0
      */
-    public function orderStatusKind(int $orderId, string $kind): int
+    public function orderStatus(int $orderId, int $statusId): int
     {
         if (!isset($this->orders[$orderId])) {
             throw new \InvalidArgumentException('InventoryFixtures: order #' . $orderId . ' is not a fixture of this run.');
         }
 
-        if (!isset(self::ORDER_STATUS_KINDS[$kind])) {
-            throw new \InvalidArgumentException('InventoryFixtures: unknown order status kind "' . $kind . '" (open, completed, cancelled).');
+        // The run's own statuses live in this process's copy of the status table, numbered above the run's base.
+        $own = ProcessSeam::holds('alfa_orders_statuses') && $statusId > ProcessSeam::base() && (int) $this->db->setQuery(
+            'SELECT COUNT(*) FROM ' . $this->db->quoteName('#__alfa_orders_statuses')
+            . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $statusId . ' AND ' . $this->db->quoteName('state') . ' = 1',
+        )->loadResult() === 1;
+
+        if (!$own) {
+            throw new \InvalidArgumentException('InventoryFixtures: order status #' . $statusId . ' is not a published status of the run\'s own (OwnStatuses::make()).');
         }
 
         $this->assertTransactionAlive();
 
         if (!$this->inTransaction) {
             throw new \LogicException(
-                'InventoryFixtures: orderStatusKind() takes an order out of the trash only inside begin(); committed it would be live in the back office.',
+                'InventoryFixtures: orderStatus() takes an order out of the trash only inside begin(); committed it would be live in the back office.',
             );
-        }
-
-        [$cancelled, $completed] = self::ORDER_STATUS_KINDS[$kind];
-        $conditions = [
-            $this->db->quoteName('state') . ' = 1',
-            'COALESCE(' . $this->db->quoteName('is_cancelled') . ', 0) = ' . $cancelled,
-        ];
-
-        if ($completed !== null) {
-            $conditions[] = 'COALESCE(' . $this->db->quoteName('is_completed') . ', 0) = ' . $completed;
-        }
-
-        $statusId = (int) $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_orders_statuses')
-            . ' WHERE ' . implode(' AND ', $conditions)
-            . ' ORDER BY ' . $this->db->quoteName('ordering') . ', ' . $this->db->quoteName('id'),
-            0,
-            1,
-        )->loadResult();
-
-        if ($statusId <= 0) {
-            throw new \RuntimeException('InventoryFixtures: no published order status of the kind "' . $kind . '".');
         }
 
         $reference = $this->orders[$orderId];
@@ -4386,7 +4365,7 @@ final class InventoryFixtures
 
     /**
      * Fixture locations still enabled, fixture categories still published,
-     * fixture orders out of the trash (orderStatusKind(), or production code
+     * fixture orders out of the trash (orderStatus(), or production code
      * saving a fixture order), and stock-effect obligations of fixture orders
      * a drain could claim (pending or failed, or claimed at a real time, which
      * turns claimable once stale), whoever wrote them: the helper, or

@@ -49,16 +49,15 @@
  *   [X2]  ★ the run left nothing: every table holds the rows it held, counted on a second connection (harness
  *         BackgroundTables for the rows the shop writes on its own), no notification about the order is left, every
  *         inventory table reads as before the run's product was made, no delayed run the run owed is left, no shop row
- *         changed by the stand-ins and methods (ProcessSeam::untouched()), and no PHP warning or error in this process
+ *         changed by the stand-ins, methods and status (ProcessSeam::untouched()), and no PHP warning or error in this process
  *         or in any page process.
  *
  * What it writes, all of it the run's own and removed on every way the run ends (its end, a failure, SIGTERM, SIGINT):
- * an order status (unpublished, nothing e-mailed, no stock operation), a product copied from the shop's first priced
- * product (harness OwnProduct, it moves no stock), one guest order of one line (test@easylogic.gr, placed without
+ * a product copied from the shop's first priced product (harness OwnProduct, it moves no stock), one guest order of one line (test@easylogic.gr, placed without
  * stock) with its failed payment, and the order's own columns changed for an arm (its customer account, its gateway of
- * record) and put back. The two stand-in gateways, their #__extensions rows and the run's payment and shipping methods
- * live in this process's copies of those tables alone (harness ProcessSeam and OwnMethods), which every page process
- * adopts; the shop's own rows are never written. Online sales are set in the same copy: sell online for [PA1] to
+ * record) and put back. The two stand-in gateways, their #__extensions rows, the run's payment and shipping methods
+ * and its order status (unpublished, nothing e-mailed, no stock operation) live in this process's copies of those
+ * tables alone (harness ProcessSeam, OwnMethods and OwnStatuses), which every page process adopts; the shop's own rows are never written. Online sales are set in the same copy: sell online for [PA1] to
  * [PA10], catalogue only for [PA11], whatever the shop chose. Mail is off in every process. The order's language is a published
  * language other than the site's default when the language filter is on, the default otherwise. The account of
  * [PA7] is the first active user of the site, only read.
@@ -371,7 +370,6 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -379,6 +377,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
 CliSessionRow::watch();
@@ -416,10 +415,8 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: it reads what is committed, in the real tables, never this process's copies.
+$oracle = BackgroundTables::second();
 $live = rtrim(trim((string) $conf->get('live_site')), '/');
 $site = $live !== '' ? $live : 'https://alfa.demosites.gr';
 $run = bin2hex(random_bytes(4));
@@ -529,53 +526,17 @@ function pa_pay_now(string $body): ?array
 
 echo "Pay again: an order that owes money is paid at its own payment step, through a gateway that declares it\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
-
-/** The tables whose row count moved between two censuses, but those the shop writes on its own. */
-$moved = static function (array $from, array $to) use ($p): array {
-    $out = [];
-
-    foreach ($from as $table => $count) {
-        if (($to[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-            $out[$table] = [$count, $to[$table] ?? null];
-        }
-    }
-
-    return $out;
-};
-
+// Every table's row count, on the second connection, before this process holds a copy of any table.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
-/** The language tables of a record kind: <table>_<language> holding its key. */
-$languageTables = static function (string $table, string $key) use ($db): array {
-    return array_values(array_filter($db->setQuery("SHOW TABLES LIKE '" . $db->getPrefix() . str_replace('_', '\\_', $table) . "\\_%'")->loadColumn() ?: [], static function (string $one) use ($db, $key): bool {
-        if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $one)) {
-            return false;
-        }
-
-        return \in_array($key, $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($one))->loadColumn() ?: [], true);
-    }));
-};
-$statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
-$owned = ['orders' => [], 'statuses' => []];
+$owned = ['orders' => []];
 $torn = false;
 
-// The run's rows, whatever ends it: the order and what hangs off it (the order last), its product, its status. The
-// copies of the seam go with the connection, the work the run's writes owed and the notices they raised among them.
-$teardown = static function () use (&$torn, &$owned, $db, $p, $statusTexts): void {
+// The run's rows, whatever ends it: the order and what hangs off it (the order last), and its product. The copies of
+// the seam go with the connection, the run's status, the work the run's writes owed and the notices they raised among
+// them.
+$teardown = static function () use (&$torn, &$owned, $db, $p): void {
     if ($torn) {
         return;
     }
@@ -604,15 +565,6 @@ $teardown = static function () use (&$torn, &$owned, $db, $p, $statusTexts): voi
 
         // The run's product, after the order that named it.
         OwnProduct::cleanup(db: $db);
-
-        foreach (array_map('intval', $owned['statuses']) as $status) {
-            foreach ($statusTexts as $table) {
-                $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_orderstatus = {$status}")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$status}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = {$status}")->execute();
-        }
     } catch (Throwable $e) {
         echo '  note the run\'s rows could not all be removed: ', ErrorText::of($e), "\n";
     }
@@ -681,19 +633,10 @@ try {
         payment: ['type' => PA_OPEN, 'name' => 'Pay again ' . $run, 'params' => []],
         shipment: ['type' => 'standard', 'name' => 'Pay again ' . $run, 'params' => []]);
 
-    // An order status of the run's own that does nothing: unpublished, no role, nothing e-mailed, no document, no stock
-    // operation, no staff told; named in every language table.
-    $quiet = (object) ['color' => '#ffffff', 'bg_color' => '#654321', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
-        'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
-        'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
-        'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
-        'modified_by' => 0, 'ordering' => 0];
-    $db->insertObject('#__alfa_orders_statuses', $quiet, 'id');
-    $owned['statuses'][] = $statusId = (int) $quiet->id;
-
-    foreach ($statusTexts as $table) {
-        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_orderstatus, name, name_customer) VALUES (' . $statusId . ', ' . $db->quote('Pay again ' . $run) . ', ' . $db->quote('Pay again ' . $run) . ')')->execute();
-    }
+    // An order status of the run's own that does nothing (OwnStatuses, quiet): unpublished, no role, nothing e-mailed,
+    // no document, no stock operation, no staff told; named in every language table, in this process's copies, which
+    // every page process adopts.
+    $statusId = OwnStatuses::make($db, 'Pay again ' . $run, ['state' => 0]);
 
     // The order's language: another published language than the site's default, which the language filter serves.
     $defaultTag = (string) MultilingualHelper::getDefaultLanguageCode();
@@ -862,7 +805,7 @@ try {
     ], [303, 'https://pay.invalid/' . $run . '/order-' . $orderId . '/' . $orderTag, $orderTag, ['open' => [$orderId], 'plain' => []]]);
     check('[PA6] ★ (changelog: Pay again) from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
     check('[PA6] and neither page queued any work about the order (an e-mail, a stock single), as each request answers of its own queue', [$paid['queued'] ?? null, $step['queued'] ?? null], [0, 0]);
-    check('[PA6] and every table holds the rows it held (second connection; the shop\'s own background tables aside)', $moved($censusBefore, $census()), []);
+    check('[PA6] and every table holds the rows it held (second connection; the shop\'s own background tables aside)', BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p)['moved'], []);
 
     // [PA7]
     echo "\nan account's order\n";
@@ -980,17 +923,12 @@ try {
 
 // [X2]
 echo "\nnothing of the run is left\n";
-$after = $census();
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [X2] {$busy}\n";
-}
-
-check('[X2] ★ every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved($before, $after), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'X2');
+check('[X2] ★ every table holds exactly the rows it held, and no table of this run is left (' . \count($before) . ' read on a second connection)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[X2] ★ no notification about the run\'s order is in the shop\'s bells (its own were this process\'s copy)', OrderNotifications::left(db: $oracle, orderIds: array_values(array_filter(array_map('intval', [$orderId ?? 0])))), 0);
 check('[X2] ★ every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-check('[X2] ★ no shop row changed: the stand-ins\' #__extensions rows and the run\'s methods were this process\'s copies alone', ProcessSeam::untouched(), []);
+check('[X2] ★ no shop row changed: the stand-ins\' #__extensions rows, the run\'s methods and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 check('[X2] ★ no PHP warning or error in this process or in any page process', array_values(array_merge($warnings, $problems)), []);
 
 echo "\npay again: {$pass} passed, {$fail} failed\n";
