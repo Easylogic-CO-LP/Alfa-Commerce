@@ -33,10 +33,9 @@
 }
 
 /* The words a screen reader reads out (how many results, or that nothing matched): out of
-   sight, as Joomla's visually-hidden class draws it, whatever the template. Placed beside
-   the input, outside the shop's wrapper, so its root carries the shop's class itself; a
-   class pair rather than :where(), so a template's rule for paragraphs cannot show it. */
-.alfa-app.search-enhance-status {
+   sight, as Joomla's visually-hidden class draws it. Placed beside the input, outside the
+   shop's wrapper, so its root carries the shop's class itself. */
+:where(.alfa-app.search-enhance-status) {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -78,6 +78,10 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     };
 
+    // The listing this module filters: the component's page, by its id, once per page; a catalogue module beside it
+    // carries the shared class too and is never replaced.
+    const RESULTS = "#alfa-app[data-view='items']";
+
     const parseJsonResponse = async (response) => {
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -134,15 +138,33 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         /*
-            Loading overlay
+            Loading: the overlay shows, and the parts the answers replace (the form's facets and, filtering as they
+            change, the results) say they are busy to a screen reader (aria-busy), from the first request to the end of
+            the last: a change made while one loads keeps them so until its own answer is in.
         */
 
         showLoading() {
-            this.loadingOverlay?.classList.add('is-active');
+            this._loading = (this._loading || 0) + 1;
+            this.markLoading();
         }
 
         hideLoading() {
-            this.loadingOverlay?.classList.remove('is-active');
+            this._loading = Math.max(0, (this._loading || 0) - 1);
+            this.markLoading();
+        }
+
+        markLoading() {
+            const busy = this._loading > 0;
+            const parts = [qs('.af-form-content', this.wrapper), this.config?.dynamicFiltering ? qs(RESULTS) : null];
+
+            this.loadingOverlay?.classList.toggle('is-active', busy);
+            parts.forEach((part) => {
+                if (busy) {
+                    part?.setAttribute('aria-busy', 'true');
+                } else {
+                    part?.removeAttribute('aria-busy');
+                }
+            });
         }
 
         /*
@@ -549,10 +571,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const itemsActionUrl = this.filterForm?.dataset?.action;
             if (!itemsActionUrl) return;
 
-            // The id, not the shared class: the listing this module filters is the component's page, once per
-            // page; a catalogue module beside it carries the class too and is never replaced.
-            const componentSelector = "#alfa-app[data-view='items']";
-
             // TTL cache: safe now that applyFilteredItems is a PURE function of
             // (html, queryString): the URL is rebuilt deterministically from the
             // query string, not the live form, so replaying cached markup for an
@@ -560,7 +578,7 @@ document.addEventListener('DOMContentLoaded', () => {
             this._itemsCache ??= createTtlCache(60000);
             const cachedHtml = this._itemsCache.get(queryString);
             if (cachedHtml !== undefined) {
-                this.applyFilteredItems(cachedHtml, queryString, componentSelector);
+                this.applyFilteredItems(cachedHtml, queryString, RESULTS);
                 return;
             }
 
@@ -593,7 +611,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const html = await response.text();
                 this._itemsCache.set(queryString, html);
-                this.applyFilteredItems(html, queryString, componentSelector);
+                this.applyFilteredItems(html, queryString, RESULTS);
 
             } catch (error) {
                 if (error.name === 'AbortError') {
@@ -607,7 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
          * Swap in the items markup (fresh or cached) and sync the address bar to
          * the active filters.
          */
-        applyFilteredItems(html, queryString, componentSelector = "#alfa-app[data-view='items']") {
+        applyFilteredItems(html, queryString, componentSelector = RESULTS) {
             const parser = new DOMParser();
             const doc = parser.parseFromString(html, 'text/html');
             const newItems = qs(componentSelector, doc);
@@ -1074,7 +1092,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
+            // What a screen reader says of each thumb: its price as the shop writes it, in the currency the module
+            // passed (the component's Alfa.formatMoney), the single price's extra unit read as the price itself.
+            // Without the currency, the plain number is read.
+            const currency = this.config?.currency;
+            const describe = () => {
+                if (!currency || !window.Alfa?.formatMoney) {
+                    return;
+                }
+
+                [minRange, maxRange].forEach((slider) => {
+                    slider.setAttribute('aria-valuetext', window.Alfa.formatMoney(Math.min(Number(slider.value), this.absoluteMax), currency));
+                });
+            };
+
+            // The track's highlight and the thumbs' words follow the thumbs together, wherever they are moved from.
             const updateHighlight = (minValue, maxValue) => {
+                describe();
+
                 const rangeSpan = this.absoluteMax - this.absoluteMin;
 
                 if (rangeSpan === 0) {

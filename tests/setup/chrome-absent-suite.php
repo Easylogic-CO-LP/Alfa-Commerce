@@ -131,11 +131,19 @@ $run = SuiteRun::run(
 );
 putenv($named === false ? 'CHROME_BIN' : 'CHROME_BIN=' . $named);
 $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', $run['output']) ?: [], static fn (string $line): bool => $line !== '' && !str_starts_with($line, 'Each suite')));
+// The checks each suite names where it finds no Chrome, in its own order: an arm added to one is in its line too.
+$unmeasuredIn = static fn (string $code): array => preg_match_all("~(?:\\\$noBrowser\\('|\\\$unmeasured\\[\\] = ')(\\[[^']+)'~", $code, $named) ? $named[1] : [];
+$check('[CA3] each suite names the checks it measures in Chrome', array_map(static fn (string $path): array => $unmeasuredIn($suites[$path]), array_combine($measuring, $measuring)), [
+    'admin/fold-steps-suite.php' => ['[FS2]', '[FS4] in the browser'],
+    'listing/storefront-access-suite.php' => ['[SA2]', '[SA3]', '[SA4]', '[SA5]', '[SA6]'],
+    'listing/storefront-look-suite.php' => ['[SL1]', '[SL1] device', '[SL2]', '[SL3]'],
+]);
 $check('[CA3] ★ each SKIPPED, exit 2, its last line saying what it did not measure; the run fails nothing', [$run['code'], $lines], [0, [
-    'SKIPPED    admin/fold-steps-suite.php: exit 2, skipped: environment, no headless Chrome here (CHROME_BIN names one): not measured [FS2], [FS4] in the browser',
-    'SKIPPED    listing/storefront-access-suite.php: exit 2, skipped: environment, no headless Chrome here (CHROME_BIN names one): not measured [SA2], [SA3], [SA4]',
-    'SKIPPED    listing/storefront-look-suite.php: exit 2, skipped: environment, no headless Chrome here (CHROME_BIN names one): not measured [SL1], [SL1] device, [SL2], [SL3]',
-    '3 suites: 0 passed, 0 failed, 3 skipped (environment), 0 incomplete',
+    ...array_map(
+        static fn (string $path): string => 'SKIPPED    ' . $path . ': exit 2, ' . mb_substr('skipped: environment, no headless Chrome here (CHROME_BIN names one): not measured ' . implode(', ', $unmeasuredIn($suites[$path])), 0, 160),
+        $measuring,
+    ),
+    \count($measuring) . ' suites: 0 passed, 0 failed, ' . \count($measuring) . ' skipped (environment), 0 incomplete',
 ]]);
 
 echo "\nChrome absent: {$pass} passed, {$fail} failed\n";

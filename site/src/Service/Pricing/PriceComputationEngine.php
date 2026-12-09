@@ -2277,27 +2277,18 @@ class PriceComputationEngine
     }
 
     /**
-     * Load the Currency object for the current context.
+     * Load the Currency object for the current context: PriceContext::currency(), the one place that reads a
+     * context's currency.
      *
      * CRITICAL: PriceContext stores the DB primary key from #__alfa_currencies
-     * (e.g. id = 47), NOT the ISO numeric code (e.g. 978 for EUR).
-     *
-     * We MUST use Currency::loadById() here.
-     * Currency::loadByNumber() would look up ISO codes and throw RuntimeException
-     * for any id value like 47 that does not happen to be a valid ISO code,
-     * silently killing every price computation.
+     * (e.g. id = 47), NOT the ISO numeric code (e.g. 978 for EUR), so it is
+     * loaded by Currency::loadById(). Currency::loadByNumber() would look up ISO
+     * codes and throw RuntimeException for any id value like 47 that does not
+     * happen to be a valid ISO code, silently killing every price computation.
      * @since  1.0.0
      */
     protected function getCurrency(PriceContext $context): Currency
     {
-        $currencyId = $context->getCurrencyId();
-
-        if ($currencyId > 0) {
-            // Load by DB primary key: the correct identifier stored in PriceContext
-            return Currency::loadById($currencyId);
-        }
-
-        // currencyId = 0 means "use component default"
-        return Currency::getDefault();
+        return $context->currency();
     }
 }

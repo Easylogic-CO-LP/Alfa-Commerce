@@ -30,7 +30,8 @@
  *         cart, catalogue, filters and search modules carry alfa-app on their outer element; the two roots a script
  *         appends outside the wrapper (the added to cart card, the search panel) carry it on their own root.
  *   [AA5] ★ the scripts read the wrapper's id only where they mean the component's page: the filters module's
- *         listing (2), the variant reload's product page (1), the orders screen (2); no other.
+ *         listing (1, the results it fills and marks busy), the variant reload's product page (1), the orders screen
+ *         (2); no other.
  *   [AA6] the search module prints no fixed id: each id ends in the module's id, and its script finds its parts
  *         inside its own root, so two search modules on a page work and repeat no id.
  *
@@ -451,7 +452,7 @@ foreach ($scripts as $file) {
 
 ksort($uses);
 check('[AA5] the scripts are found', \count($scripts) > 30, true);
-check('[AA5] ★ the id only where the code means the component\'s page', $uses, ['filters.js' => 2, 'orders-list.js' => 2, 'variant.js' => 1]);
+check('[AA5] ★ the id only where the code means the component\'s page', $uses, ['filters.js' => 1, 'orders-list.js' => 2, 'variant.js' => 1]);
 
 // [AA6] The search module.
 $search = $read('modules/mod_alfa_search/tmpl/default.php');
