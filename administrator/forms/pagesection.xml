@@ -36,9 +36,16 @@
         <field name="placement" type="pagesectionplacement" default="sections" validate="options"
                label="COM_ALFA_FORM_LBL_PAGESECTION_PLACEMENT" description="COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT"/>
 
-        <!-- Under the placement: the methods the body names that no product page shows, and the site template's own
-             product pages that do not print the placement (SectionchecksField), drawn again when the placement or the
-             categories change. -->
+        <!-- Under the placement: placed Not shown automatically, that it appears only where it is printed (Joomla's
+             note, shown by the placement); then the section's note, its ID and key, its code for a product's text and
+             the call of a template override (RecordnoteField). -->
+        <field name="manual_note" type="note" showon="placement:manual" class="alert alert-info"
+               description="COM_ALFA_PAGESECTION_MANUAL_NOTE"/>
+
+        <field name="record_note" type="recordnote" kind="section" class="alert alert-info"/>
+
+        <!-- Then the methods the body names that no product page shows, and the site template's own product pages that
+             do not print the placement (SectionchecksField), drawn again when the placement or the categories change. -->
         <field name="checks" type="sectionchecks" editor_field="body" filter="unset"
                label="COM_ALFA_FORM_LBL_PAGESECTION_CHECKS"/>
 

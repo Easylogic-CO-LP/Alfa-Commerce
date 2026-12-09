@@ -202,7 +202,6 @@ try {
         'name_' . $default => 'Key free ' . $run,
         'categories' => [$category],
         'values' => [],
-        'deleted_value_ids' => '',
     ];
 
     // [KF1] No key anywhere.

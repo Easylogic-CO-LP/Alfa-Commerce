@@ -26,8 +26,9 @@
      *   Surface::render($this->item, ItemSurface::Title, only: [3])
      *                                one slot's contributions, or some fields of it (only / except), see Surface.
      *   $this->item->surfaces        every slot's contributions, read-only (SurfaceMap).
-     *   $this->sectionsMode          how the page sections are drawn: stacked, tabs or accordion (the menu item's
-     *                                choice), '' on a buy-form reload. The sections themselves are the layout
+     *   $this->sectionsMode          how the page sections are drawn: stacked, tabs or accordion (the product's
+     *                                choice, else its default category's, the menu item's, the Options'), '' on a
+     *                                buy-form reload. The sections themselves are the layout
      *                                item.sections (PageSections::collect builds them, common/sections.php draws).
      *                                A section placed elsewhere (its Placement on the product page) is a contribution
      *                                of that place's slot, the layout item.section_block, drawn where this file prints

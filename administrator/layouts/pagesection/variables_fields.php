@@ -21,6 +21,7 @@
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 
@@ -35,10 +36,10 @@ $options = ['component' => 'com_alfa', 'client' => 1];
 <?php foreach ($displayData['fields'] as $field) : ?>
     <?php echo LayoutHelper::render('pagesection.variable', [
         'label' => $field['name'],
-        'token' => '{afield ' . $field['id'] . '}',
+        'token' => TextTokens::fieldCode(field: (int) $field['id']),
         'forms' => [
-            ['label' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_SHOW_VALUE'), 'token' => '{afield ' . $field['id'] . ' show=value}'],
-            ['label' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_SHOW_LABEL'), 'token' => '{afield ' . $field['id'] . ' show=label}'],
+            ['label' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_SHOW_VALUE'), 'token' => TextTokens::fieldCode(field: (int) $field['id'], show: 'value')],
+            ['label' => Text::_('COM_ALFA_PAGESECTION_VARIABLES_SHOW_LABEL'), 'token' => TextTokens::fieldCode(field: (int) $field['id'], show: 'label')],
         ],
     ], null, $options); ?>
 <?php endforeach; ?>

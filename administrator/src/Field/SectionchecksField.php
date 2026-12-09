@@ -12,7 +12,6 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTemplateCheck;
 use Joomla\CMS\Factory;
@@ -21,15 +20,12 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * The box under a page section's placement (the layout pagesection.checks), for every placement: the section's ID and
- * how to print it by its code, {asection 164} in a product's text or PageSections::one($this->item, 164) in a template
- * override, whatever its placement, and, for a section placed Not shown automatically, that it appears only there.
- * Under it, what the product pages would leave out of the section as its form holds it: the payment and shipping
- * methods its text names that no product page shows ({@see SectionMethods::warnings()}), and the site template's own
- * product pages that do not print its placement ({@see SectionTemplateCheck}). Drawn from the body as the form holds
- * it, the stored text or a post kept after a save that failed; the form asks for it again with the editors' texts when
- * the placement or the categories change (the task pagesection.variables). A field of its own, not a note shown by
- * showon: it holds the section's own ID, and it is always there. It posts nothing.
+ * Under a page section's placement and its note (the layout pagesection.checks): what the product pages would leave out
+ * of the section as its form holds it, the payment and shipping methods its text names that no product page shows
+ * ({@see SectionMethods::warnings()}), and the site template's own product pages that do not print its placement
+ * ({@see SectionTemplateCheck}). Drawn from the body as the form holds it, the stored text or a post kept after a save
+ * that failed; the form asks for it again with the editors' texts when the placement or the categories change (the
+ * task pagesection.variables). The section's ID, code and call are its note's (RecordnoteField). It posts nothing.
  *
  *   <field name="checks" type="sectionchecks" editor_field="body" filter="unset" ... />
  *
@@ -52,13 +48,12 @@ class SectionchecksField extends FormField
      *
      * @param string $placement The placement, as stored or posted ({@see PageSectionPlacement::of()}).
      * @param array<mixed> $texts The section's body in each language, HTML.
-     * @param int $id The section's number, 0 for one not saved yet.
      *
-     * @return array{warnings: list<array{text: string, link: string, list: string}>, template: list<string>, code: array{id: int, code: string, call: string}, manual: bool}
+     * @return array{warnings: list<array{text: string, link: string, list: string}>, template: list<string>}
      *
      * @since  2.3.0
      */
-    public static function checksData(string $placement, array $texts, int $id = 0): array
+    public static function checksData(string $placement, array $texts): array
     {
         $texts = array_values(array_map('strval', array_filter($texts, 'is_string')));
         $placement = PageSectionPlacement::of($placement);
@@ -66,8 +61,6 @@ class SectionchecksField extends FormField
         return [
             'warnings' => SectionMethods::warnings(db: Factory::getContainer()->get(DatabaseInterface::class), texts: $texts),
             'template' => SectionTemplateCheck::lines(gaps: SectionTemplateCheck::gaps(placements: [$placement])),
-            'code' => PageSectionRecords::printedBy(id: $id),
-            'manual' => !$placement->drawnByItself(),
         ];
     }
 
@@ -85,7 +78,7 @@ class SectionchecksField extends FormField
 
         return '<div data-section-checks>' . LayoutHelper::render(
             'pagesection.checks',
-            self::checksData(placement: (string) $this->form->getValue('placement'), texts: $texts, id: (int) $this->form->getValue('id')),
+            self::checksData(placement: (string) $this->form->getValue('placement'), texts: $texts),
             null,
             ['component' => 'com_alfa', 'client' => 1],
         ) . '</div>';

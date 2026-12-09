@@ -21,7 +21,7 @@ $wa->useStyle('com_alfa.admin')
     ->useScript('com_alfa.validate.engine')
     ->useStyle('com_alfa.validate');
 
-$ignoreFieldsets = ['general', 'publish', 'showon'];
+$ignoreFieldsets = ['general', 'publish', 'showon', 'values'];
 
 $fieldsets = $this->form->getFieldsets();
 
@@ -53,7 +53,9 @@ $fieldsets = $this->form->getFieldsets();
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'values', Text::_('COM_ALFA_TAB_ITEMFIELD_VALUES', true)); ?>
-    <?php echo $this->loadTemplate('values'); ?>
+    <fieldset class="adminform">
+        <?php echo $this->form->renderFieldset('values'); ?>
+    </fieldset>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
     <?php

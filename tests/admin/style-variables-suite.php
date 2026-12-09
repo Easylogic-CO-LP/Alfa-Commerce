@@ -38,7 +38,7 @@
  *         component's line layouts name no module; Easy Articles' manifest and layouts name no Alfa Commerce class,
  *         layout or folder, its rows and its card look editor draw its own layouts, and they draw the same markup as
  *         the component's.
- *   [SV9] ★ each style setting's chain, followed to its end (the owner's ask of 9 Dec): the variable reaches, through
+ *   [SV9] ★ each style setting's chain, followed to its end: the variable reaches, through
  *         the stylesheet's own variables, a rule that paints with it, and that rule asks only for classes the module
  *         draws; where the stylesheet sets the same variable on the module's root it weighs no more than the rule the
  *         dispatcher writes (light and dark), and nothing sets it below the root; no rule asks for a class only the
@@ -46,15 +46,37 @@
  *         rules (the cart's and the filters panel's opening effects, the floating button's positions), the loading
  *         animation's keyframes are there and the group icons drawn; the horizontal offset shows only for the
  *         positions whose rule reads it; the card look editors' selectors ask only for classes the cards draw; and a
- *         dark twin says "the module's own dark colour" only where the stylesheet has one, else that the colour chosen
- *         above carries.
- *   [SV10] ★ an update empties the filters' Checkbox Disabled Color where it still holds the old default (#cccccc)
- *         that no one ever saw, and leaves a colour of the shop's own, the other settings and other modules alone.
+ *         dark twin says the colour above applies to light mode only where the stylesheet has a dark value for its
+ *         variable (the palette), else that it applies to dark mode too (a part).
+ *   [SV10] ★ an update empties the filters' colours that still hold their old fixed defaults (the blues, the white, the
+ *         disabled grey and the slider's black, in any case and with spaces around), which now stay empty and take the
+ *         store's colour for their role; a colour of the shop's own, the dark twins, other settings and other modules
+ *         are left alone, and the manifest stores none of those defaults any more.
  *   [SV11] ★ the filters' Secondary text says exactly where it shows: each place its words name takes its text colour
- *         from the setting (the reset links, the price labels, the arrow buttons that apply a price or a discount, the
- *         results button while it cannot be pressed, a group's empty message, and the count of further colours that
- *         the colour field type's chip draws), every rule that takes it is one of them, and a list's Show more link
- *         keeps the text's colour, as the words say (the build 67 walk found the words naming it).
+ *         from the setting (the reset links, the arrow buttons that apply a price or a discount, the results button
+ *         while it cannot be pressed, the message of a group's search that finds nothing, the count of further colours
+ *         that the colour field type's chip draws, and the subcategories button while its own colour is empty), every
+ *         rule that takes it is one of them, and a list's Show more link keeps the text's colour, as the words say.
+ *   [SV12] ★ one dark rule in two kinds, read from the cascade for every colour setting with a dark twin, chosen for
+ *         light only, for dark only, for both and for neither, on a light page, a page declared dark and an auto page
+ *         on a dark device: the palette's (Background, Text, Secondary text, Lines, Accent) light colour stays on the
+ *         light page and the dark page takes the theme's; a part's light colour serves both modes; a dark colour wins
+ *         in dark and never reaches light; left empty, each is the theme's in both modes (the cart counter's own red
+ *         aside, as the style table keeps it). Each module's Style note gives the reason of each kind.
+ *   [SV13] ★ a page that declares no theme keeps every module light, as the storefront palette and the template: no
+ *         stylesheet or dispatcher of the five modules keys a dark rule on anything but the palette's two selectors.
+ *   [SV14] ★ no colour setting of the five modules stores a colour by default and no dispatcher asks for one with a
+ *         colour of its own; each filters part left empty takes its role's colour in every rule that reads it, and on
+ *         a filled part the text and the tick pair with the fill.
+ *   [SV15] ★ the catalogue card's border is drawn by the module's own templates in its Lines and borders, with no
+ *         colour of its own; the variable nothing wrote, and its black fallback, are gone from every shipped file.
+ *   [SV16] ★ the cart: a line's chosen options have one stylesheet, loaded by the cart.field layout and by the module,
+ *         and no copy; in the cart their label and value and the shipping words take the cart's Text and Secondary
+ *         text; the stepper takes the cart's Lines and Corner radius; one Corner radius rounds the panel in every
+ *         opening, the checkout button, the close button at three quarters and the stepper, the counter staying a
+ *         pill; a class a module's script puts on the page's root has a rule for that element (the scroll lock).
+ *   [SV17] ★ the storefront palette, the stepper, the cart page's look and the shared look of a line's options name no
+ *         module.
  *
  * Joomla's administrator application, with no database: the forms load from this copy's files and each field is
  * drawn as the module's and the component's edit screens draw it.
@@ -183,7 +205,7 @@ $styleForms = [
         'togglerCounterColor' => ['--mod-alfa-cart-counter-color'],
         'checkoutColor' => ['--mod-alfa-cart-checkout-color'],
         'checkoutTextColor' => ['--mod-alfa-cart-checkout-text-color'],
-    ]) + ['style_radius' => ['--alfa-cart-radius']]],
+    ]) + ['style_radius' => ['--alfa-cart-radius', '--alfa-cart-radius-panel']]],
     'mod_alfa_search' => ['module' => 'mod_alfa_search', 'fieldset' => 'style', 'fields' => with_dark([
         'style_surface' => ['--alfa-search-surface'],
         'style_text' => ['--alfa-search-surface-color'],
@@ -800,7 +822,8 @@ $written = static function (string $source): array {
     preg_match_all('/\$(\w+)\s*=[^;\n]*->get\(\'([A-Za-z_]+)\'[^;\n]*;/', $source, $assigned, PREG_SET_ORDER);
 
     foreach ($assigned as [, $local, $setting]) {
-        preg_match_all('/(--[a-z0-9-]+)\s*:\s*\{\$' . $local . '\}|\'(--[a-z0-9-]+)\'\s*=>\s*\$' . $local . '\b|\'(--[a-z0-9-]+):\'\s*\.\s*\$' . $local . '\b/', $source, $uses, PREG_SET_ORDER);
+        // In a list, in a heredoc, or as text joined to the value (after a declaration that ends in the same text).
+        preg_match_all('/(--[a-z0-9-]+)\s*:\s*\{\$' . $local . '\}|\'(--[a-z0-9-]+)\'\s*=>\s*\$' . $local . '\b|\';?(--[a-z0-9-]+):\'\s*\.\s*\$' . $local . '\b/', $source, $uses, PREG_SET_ORDER);
 
         foreach ($uses as $use) {
             $pairs[] = ($use[1] ?: ($use[2] ?? '') ?: ($use[3] ?? '')) . ' ' . $setting;
@@ -1469,7 +1492,8 @@ foreach (['mod_alfa_catalog', 'mod_easy_articles'] as $module) {
 
 $check('[SV9] ★ the card look editors\' selectors ask only for classes the cards draw', $cardClasses, ['mod_alfa_catalog' => [true, []], 'mod_easy_articles' => [true, []]]);
 
-// A dark twin's words: the module's own dark colour where the stylesheet has one, else the colour chosen above.
+// A dark twin's words: the palette's (the stylesheet has a dark value) say the colour above is for light mode only, the
+// parts' say it carries into dark mode.
 $darkWords = [];
 
 foreach ($styleForms as $id => $form) {
@@ -1493,7 +1517,7 @@ foreach ($styleForms as $id => $form) {
         [$field] = $element($form, $name);
         $words = (string) ($strings[(string) $field['description']] ?? '');
         $own = array_filter($names, static fn (string $variable): bool => isset($darkSet[$variable])) !== [];
-        $says = str_contains($words, 'Empty keeps the module\'s own dark colour') ? 'own' : (str_contains($words, 'Empty: the colour chosen above') ? 'above' : 'neither');
+        $says = str_contains($words, 'as the colour above applies to light mode only') ? 'own' : (str_contains($words, 'Empty: the colour above applies to dark mode too') ? 'above' : 'neither');
 
         if ($says !== ($own ? 'own' : 'above')) {
             $darkWords[] = $id . ' ' . $name . ' says ' . $says;
@@ -1501,13 +1525,13 @@ foreach ($styleForms as $id => $form) {
     }
 }
 
-$check('[SV9] ★ a dark twin says "the module\'s own dark colour" only where the stylesheet has one for its variable, else that the colour chosen above carries', $darkWords, []);
+$check('[SV9] ★ a dark twin says the colour above applies to light mode only where the stylesheet has a dark value for its variable (the palette), else that it applies to dark mode too (the parts)', $darkWords, []);
 
 // SV10
-echo "SV10 an update empties the old default of the filters' Checkbox Disabled Color, which no one ever saw\n";
+echo "SV10 an update empties the old fixed defaults of the filters' colours, and keeps a colour of the shop's own\n";
 
 /** The modules' table, in memory: its rows, and each update run on it. Joomla's own query builder writes them. */
-final class UnseenDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
+final class OldDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
 {
     /** @var array<int, array{module: string, params: string}> */
     public array $rows = [];
@@ -1564,15 +1588,29 @@ final class UnseenDefaultsDatabase extends \Joomla\Database\Mysqli\MysqliDriver
 
 require_once $component . '/script.php';
 $installerScript = new ReflectionClass('com_alfaInstallerScript');
-$table = new UnseenDefaultsDatabase();
+$oldDefaults = [
+    'checkbox_color' => '#007bff',
+    'checkbox_color_before' => '#0056b3',
+    'checkbox_color_disabled' => '#cccccc',
+    'submit_color' => '#007bff',
+    'submit_color_hover' => '#0056b3',
+    'submit_color_text' => '#ffffff',
+    'filter_btn_color' => '#0056b3',
+    'subcategory_toggle_color' => '#0056b3',
+    'subcategory_hover_toggle_color' => '#0056b3',
+    'slider_color' => '#1a1a1a',
+];
+// A module saved with every old default as Joomla stored it (the manifest's own spelling), and the other settings.
+$asStored = ['submit_color_text' => '#FFFFFF'] + $oldDefaults;
+$table = new OldDefaultsDatabase();
 $table->rows = [
-    1 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc', 'checkbox_color' => '#cccccc', 'fixed_btn' => '0'])],
-    2 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ' #CCCCCC '])],
-    3 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#aa1122'])],
-    4 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled_dark' => '#cccccc'])],
-    5 => ['module' => 'mod_alfa_search', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc'])],
+    1 => ['module' => 'mod_alfa_filters', 'params' => json_encode($asStored + ['style_surface' => '#007bff', 'fixed_btn' => '0'])],
+    2 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ' #CCCCCC ', 'slider_color' => '#1A1A1A', 'submit_color' => ' #007BFF'])],
+    3 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '#aa1122', 'checkbox_color' => '#ff6600', 'slider_color' => '#1a1a1b', 'submit_color_text' => '#fff'])],
+    4 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled_dark' => '#cccccc', 'checkbox_color_dark' => '#007bff', 'slider_color_dark' => '#1a1a1a'])],
+    5 => ['module' => 'mod_alfa_search', 'params' => json_encode(['checkbox_color_disabled' => '#cccccc', 'submit_color' => '#007bff'])],
     6 => ['module' => 'mod_alfa_filters', 'params' => 'not json'],
-    7 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => ''])],
+    7 => ['module' => 'mod_alfa_filters', 'params' => json_encode(['checkbox_color_disabled' => '', 'checkbox_color' => ''])],
 ];
 $before = $table->rows;
 $joomlaContainer = Factory::$container;
@@ -1581,22 +1619,28 @@ $updateContainer->share('DatabaseDriver', $table);
 Factory::$container = $updateContainer;
 
 try {
-    $installerScript->getMethod('dropUnseenDefaults')->invoke($installerScript->newInstanceWithoutConstructor());
+    $installerScript->getMethod('dropOldDefaults')->invoke($installerScript->newInstanceWithoutConstructor());
 } finally {
     Factory::$container = $joomlaContainer;
 }
 
 $after = array_map(static fn (array $row): mixed => json_decode($row['params'], true) ?? $row['params'], $table->rows);
-$check('[SV10] ★ the old default is emptied, written in any case and with spaces around it; every other setting of the module stays', [$after[1], $after[2]], [
-    ['checkbox_color_disabled' => '', 'checkbox_color' => '#cccccc', 'fixed_btn' => '0'],
-    ['checkbox_color_disabled' => ''],
+$check('[SV10] ★ each old default is emptied, written in any case and with spaces around it; every other setting of the module stays (a palette colour equal to an old blue included)', [$after[1], $after[2]], [
+    array_fill_keys(array_keys($asStored), '') + ['style_surface' => '#007bff', 'fixed_btn' => '0'],
+    ['checkbox_color_disabled' => '', 'slider_color' => '', 'submit_color' => ''],
 ]);
-$check('[SV10] ★ a colour of the shop\'s own stays, the dark twin is not touched, another module is not touched, a module whose settings are no JSON is skipped, an empty one stays empty', [$table->rows[3], $table->rows[4], $table->rows[5], $table->rows[6], $table->rows[7]], [$before[3], $before[4], $before[5], $before[6], $before[7]]);
-$check('[SV10] the old default is the manifest\'s no more: the setting stores nothing by default now', [
-    $installerScript->getConstant('UNSEEN_DEFAULTS'),
-    (string) (simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'))->xpath('//field[@name="checkbox_color_disabled"]')[0]['default'] ?? 'none'),
-], [['mod_alfa_filters' => ['checkbox_color_disabled' => '#cccccc']], '']);
-$check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\);\s*\$this->dropUnseenDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
+$check('[SV10] ★ a colour of the shop\'s own stays (one a digit away, a short white too), the dark twins are not touched, another module is not touched, a module whose settings are no JSON is skipped, an empty one stays empty', [$table->rows[3], $table->rows[4], $table->rows[5], $table->rows[6], $table->rows[7]], [$before[3], $before[4], $before[5], $before[6], $before[7]]);
+$manifestDefaults = [];
+
+foreach (array_keys($oldDefaults) as $setting) {
+    $manifestDefaults[$setting] = (string) (simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'))->xpath('//field[@name="' . $setting . '"]')[0]['default'] ?? 'none');
+}
+
+$check('[SV10] the old defaults are the manifest\'s no more: each of those settings stores nothing by default now', [
+    $installerScript->getConstant('OLD_DEFAULTS'),
+    $manifestDefaults,
+], [['mod_alfa_filters' => $oldDefaults], array_fill_keys(array_keys($oldDefaults), '')]);
+$check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\);\s*\$this->dropOldDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
 
 // SV11
 echo "SV11 the filters' Secondary text: each place its words name takes its colour, and those are all the places that do\n";
@@ -1608,11 +1652,11 @@ echo "SV11 the filters' Secondary text: each place its words name takes its colo
  */
 $mutedPlaces = [
     'the reset links' => ['/\.af-reset-all$/', '/\.af-fieldset-header \.af-reset$/', '/\.af-price-reset$/'],
-    'the price labels' => ['/\.af-price-label$/'],
     'the arrow buttons that apply a price or a discount' => ['/\.af-price-search button\[type=\'button\'\]$/', '/\.af-discount-amount button$/', '/\.af-discount-percent button$/'],
     'the results button while it cannot be pressed' => ['/\.af-show-results:disabled$/'],
-    'a group\'s message when it has no options' => ['/\.af-group-empty$/'],
+    'the message of a group\'s search that finds nothing' => ['/\.af-group-empty$/'],
     'the number beside a colour\'s swatch when it holds more colours than the swatch can show' => ['/\.af-chip-more$/'],
+    'the button that opens a category\'s subcategories while its own colour is empty' => ['/\.af-toggle$/'],
 ];
 $filtersStrings = parse_ini_file($moduleFile('mod_alfa_filters', 'language/en-GB/mod_alfa_filters.ini'), false, INI_SCANNER_RAW) ?: [];
 $mutedWords = (string) ($filtersStrings[(string) $element($styleForms['mod_alfa_filters'], 'style_muted')[0]['description']] ?? '');
@@ -1642,9 +1686,9 @@ while ($queue !== []) {
     }
 }
 
-// The subcategory toggle reads the setting only behind its own Subcategory Toggle colour, which is never empty (the
-// dispatcher's default stands for it), so the toggle never shows the Secondary text.
-$toggleOwn = preg_match("/get\\('subcategory_toggle_color', '#[0-9a-fA-F]{3,6}'\\)/", $filtersDispatcher) === 1
+// The subcategory toggle reads the setting behind its own Subcategory Toggle colour, which stores nothing by default:
+// empty, the toggle shows the Secondary text.
+$toggleOwn = preg_match("/'--mod-alfa-filters-subcategory-toggle-color' => trim\\(\\(string\\) \\\$params->get\\('subcategory_toggle_color', ''\\)\\)/", $filtersDispatcher) === 1
     && (bool) array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => \in_array(['--alfa-filters-toggle-color', 'var(--mod-alfa-filters-subcategory-toggle-color, var(--alfa-filters-text-secondary))'], $rule['declarations'], true));
 $coloured = [];
 
@@ -1655,9 +1699,7 @@ foreach ($sheets['mod_alfa_filters'] as $rule) {
         }
 
         foreach ($selectorsOf($rule['selector']) as $selector) {
-            if (!($reference[1] === '--alfa-filters-toggle-color' && $toggleOwn)) {
-                $coloured[] = $selector;
-            }
+            $coloured[] = $selector;
         }
     }
 }
@@ -1687,7 +1729,7 @@ foreach ($mutedPlaces as $words => $patterns) {
 }
 
 $check('[SV11] ★ the words name each place, and each place\'s rule takes its text colour from the setting (through the stylesheet\'s own variables)', [$unnamed, $uncoloured], [[], []]);
-$check('[SV11] ★ the places that take their text colour from the setting are all named in the words (the subcategory toggle aside: its own colour, never empty, stands before it)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
+$check('[SV11] ★ the places that take their text colour from the setting are all named in the words (the subcategory toggle while its own colour, written only when set, is empty; the price boxes\' labels, for screen readers only, take none)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
 $check('[SV11] each place is drawn: by the module, or the count by the colour field type\'s chip', [$undrawn, str_contains($chipLayout, 'class="af-chip-more"')], [[], true]);
 $moreRules = array_values(array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => preg_match('/\.af-more$/', $rule['selector']) === 1));
 $check('[SV11] ★ a list\'s Show more link keeps the text\'s colour, and the words say so and name no show-more link among the places', [
@@ -1695,6 +1737,447 @@ $check('[SV11] ★ a list\'s Show more link keeps the text\'s colour, and the wo
     str_contains($mutedWords, 'A list\'s Show more link keeps the colour of the text.'),
     preg_match('/show-more|show more link,|Show more link,/i', $mutedWords),
 ], [[['color', 'var(--alfa-filters-text)']], true, 0]);
+
+// SV12
+echo "SV12 one dark rule in two kinds: the palette for light only, a part's colour in both modes, empty the theme's\n";
+
+/** The light colour settings of the module's palette; every other colour setting of a Style tab is a part's. */
+$paletteSettings = ['style_surface', 'style_text', 'style_muted', 'style_hairline', 'style_accent', 'filter_text_color'];
+/** A part's empty colour that is the module's own, not the theme's, as the approved style table keeps it. */
+$ownEmpty = ['mod_alfa_cart togglerCounterColor' => '#FF0000'];
+/** The two selectors a dark value is keyed on, as the storefront palette's dark cut writes them. */
+$darkKeys = [
+    ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme]))',
+    ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]))',
+];
+
+/**
+ * What a variable holds on a module's root, as the cascade picks it: among the rules whose subject is the root (the
+ * stylesheet's, then the instance's light rule and its dark rules, as the dispatcher writes them when the settings
+ * hold a colour), the heaviest, the later of two as heavy. A page is 'light' (no dark theme declared), 'dark' (the
+ * dark theme declared) or 'auto' (the theme left to a device set to dark): each matches the rules keyed on its own
+ * theme only. 'L' and 'D' are the colours chosen, light and dark; a stylesheet value is its text; null, nothing
+ * declares it.
+ */
+$resolve = static function (array $rules, string $root, string $variable, bool $light, bool $dark, string $page) use ($darkKeys, $selectorsOf, $compoundsOf, $weightOf): ?string {
+    $candidates = [];
+    $order = 0;
+    $all = $rules;
+
+    if ($light) {
+        $all[] = ['selector' => '.' . $root . '-7', 'declarations' => [[$variable, 'L']]];
+    }
+
+    if ($dark) {
+        foreach ($darkKeys as $key) {
+            $all[] = ['selector' => $key . ' .' . $root . '-7', 'declarations' => [[$variable, 'D']]];
+        }
+    }
+
+    foreach ($all as $rule) {
+        $order++;
+
+        foreach ($rule['declarations'] as [$property, $value]) {
+            if ($property !== $variable) {
+                continue;
+            }
+
+            foreach ($selectorsOf($rule['selector']) as $selector) {
+                $compounds = $compoundsOf($selector);
+                $subject = (string) preg_replace('/^:where\((.*)\)$/', '$1', (string) array_pop($compounds));
+
+                if (!\in_array($subject, ['.' . $root, '.' . $root . '-7'], true) || preg_match('/\.[\w-]/', implode(' ', $compounds)) === 1) {
+                    continue;
+                }
+
+                if (str_contains($selector, 'data-theme') && !str_contains($selector, '[data-theme="' . $page . '"]')) {
+                    continue;
+                }
+
+                $candidates[] = [$weightOf($selector), $order, $value];
+            }
+        }
+    }
+
+    if ($candidates === []) {
+        return null;
+    }
+
+    usort($candidates, static fn (array $a, array $b): int => [$b[0], $b[1]] <=> [$a[0], $a[1]]);
+
+    return $candidates[0][2];
+};
+
+/** The fallbacks a module's rules give a variable where they read it: var(--name, fallback). */
+$fallbacksOf = static function (array $rules, string $variable): array {
+    $found = [];
+
+    foreach ($rules as $rule) {
+        foreach ($rule['declarations'] as [, $value]) {
+            $at = 0;
+
+            while (($at = strpos($value, 'var(' . $variable, $at)) !== false) {
+                $rest = substr($value, $at + 4 + \strlen($variable));
+
+                if (preg_match('/^[\w-]/', $rest) === 1) {
+                    $at++;
+
+                    continue;
+                }
+
+                $depth = 1;
+                $inside = '';
+
+                foreach (str_split($rest) as $char) {
+                    $depth += $char === '(' ? 1 : ($char === ')' ? -1 : 0);
+
+                    if ($depth === 0) {
+                        break;
+                    }
+
+                    $inside .= $char;
+                }
+
+                $found[] = trim(ltrim(trim($inside), ','));
+                $at++;
+            }
+        }
+    }
+
+    return $found;
+};
+
+/** A value that is the theme's: a token of the storefront (or, for Easy Articles, of the site), or the page's text. */
+$themes = static fn (?string $value): bool => $value !== null && preg_match('/^var\(--(?:alfa|easy)-|^currentColor$|^var\(--mod-[\w-]+-(?:accent|surface|muted|hairline)\b|^var\(--alfa-[\w-]+\)/', $value) === 1;
+
+$kinds = [];
+$wrongKind = [];
+$emptyNotTheme = [];
+
+foreach ($styleForms as $id => $form) {
+    $module = $form['module'];
+    $root = ROOTS[$module];
+    $rules = $sheets[$module];
+
+    foreach ($form['fields'] as $name => $variables) {
+        if (str_ends_with($name, '_dark') || !isset($form['fields'][$name . '_dark'])) {
+            continue;
+        }
+
+        $kind = \in_array($name, $paletteSettings, true) ? 'palette' : 'part';
+        $kinds[$kind][] = $id . ' ' . $name;
+
+        foreach ($variables as $variable) {
+            $got = [];
+
+            foreach (['empty' => [false, false], 'light only' => [true, false], 'dark only' => [false, true], 'both' => [true, true]] as $case => [$light, $dark]) {
+                $got[$case] = [
+                    'light' => $resolve($rules, $root, $variable, $light, $dark, 'light'),
+                    'dark' => $resolve($rules, $root, $variable, $light, $dark, 'dark'),
+                    'auto' => $resolve($rules, $root, $variable, $light, $dark, 'auto'),
+                ];
+            }
+
+            // The palette: a light colour stays on the light page, the dark page takes the stylesheet's dark value
+            // (the theme's) or the dark colour chosen. A part: a light colour serves both, a dark one wins in dark.
+            $want = $kind === 'palette'
+                ? ['light only' => ['L', 'theme'], 'dark only' => ['theme', 'D'], 'both' => ['L', 'D']]
+                : ['light only' => ['L', 'L'], 'dark only' => ['unchosen', 'D'], 'both' => ['L', 'D']];
+
+            foreach ($want as $case => [$onLight, $onDark]) {
+                foreach (['light' => $onLight, 'dark' => $onDark, 'auto' => $onDark] as $page => $expected) {
+                    $value = $got[$case][$page];
+                    $ok = match ($expected) {
+                        'L', 'D' => $value === $expected,
+                        'theme' => $value !== 'L' && $value !== 'D' && $themes($value),
+                        'unchosen' => $value !== 'L' && $value !== 'D',
+                    };
+
+                    if (!$ok) {
+                        $wrongKind[] = $id . ' ' . $name . ' ' . $variable . ' ' . $case . ' on a ' . $page . ' page: ' . var_export($value, true);
+                    }
+                }
+            }
+
+            // Empty: the theme's in both modes. The palette's from the stylesheet on the root (its dark value keyed on
+            // the page's theme); a part's from the fallback every rule that reads it gives, the stylesheet having no
+            // dark value of its own for it.
+            if ($kind === 'palette') {
+                if (!$themes($got['empty']['light']) || !$themes($got['empty']['dark']) || $got['empty']['light'] === $got['empty']['dark'] || $got['empty']['auto'] !== $got['empty']['dark']) {
+                    $emptyNotTheme[] = $id . ' ' . $name . ' ' . $variable . ': ' . json_encode($got['empty']);
+                }
+
+                continue;
+            }
+
+            $own = $ownEmpty[$id . ' ' . $name] ?? null;
+            $fallbacks = $got['empty']['light'] === null ? $fallbacksOf($rules, $variable) : [$got['empty']['light']];
+            $bad = array_values(array_filter($fallbacks, static fn (string $fallback): bool => $fallback !== $own && !$themes($fallback)));
+
+            if ($fallbacks === [] || $bad !== [] || $got['empty']['dark'] !== $got['empty']['light'] || $got['empty']['auto'] !== $got['empty']['light']) {
+                $emptyNotTheme[] = $id . ' ' . $name . ' ' . $variable . ': ' . json_encode([$fallbacks, $got['empty']]);
+            }
+        }
+    }
+}
+
+$judged = [['selector' => ':where(.r)', 'declarations' => [['--x', 'base']]], ['selector' => ':is(:root[data-theme="dark"]) .r', 'declarations' => [['--x', 'dark']]]];
+$check('[SV12] the judge reads the cascade: a heavier rule wins, the later of two as heavy, a dark rule only on a page of its own theme', [
+    $resolve($judged, 'r', '--x', true, false, 'dark'),
+    $resolve($judged, 'r', '--x', true, false, 'auto'),
+    $resolve([['selector' => ':where(.r)', 'declarations' => [['--x', 'base']]]], 'r', '--x', true, false, 'light'),
+    $resolve([['selector' => ':where(.r) .s', 'declarations' => [['--x', 'below']]]], 'r', '--x', false, false, 'light'),
+    $themes('var(--alfa-hairline, #374151)'), $themes('#007bff'), $themes(null),
+], ['dark', 'L', 'L', null, true, false, false]);
+$check('[SV12] the two kinds are read: the palette\'s and the parts\' colour settings with a dark twin, in the five modules', [\count($kinds['palette'] ?? []), \count($kinds['part'] ?? [])], [22, 15]);
+$check('[SV12] ★ each colour, chosen for light only, for dark only and for both: the palette\'s light colour stays on the light page, a part\'s serves both; a dark colour wins on the dark page and never reaches the light one', $wrongKind, []);
+$check('[SV12] ★ each colour left empty is the theme\'s in both modes: the palette\'s from the stylesheet\'s light and dark values, a part\'s from the fallback of every rule that reads it (the counter\'s own red aside)', $emptyNotTheme, []);
+
+// The reason of each kind, once, in each module's Style note; the parts' only where the module has parts.
+$notes = [];
+
+foreach ($styleForms as $id => $form) {
+    $module = $form['module'];
+    $strings = parse_ini_file($moduleFile($module, 'language/en-GB/' . $module . '.ini'), false, INI_SCANNER_RAW) ?: [];
+    [$note] = $element($form, 'style_note');
+    $words = (string) ($strings[(string) ($note['description'] ?? '')] ?? '');
+    $hasParts = array_filter(array_keys($form['fields']), static fn (string $name): bool => !str_ends_with($name, '_dark') && isset($form['fields'][$name . '_dark']) && !\in_array($name, $paletteSettings, true)) !== [];
+    $notes[$id] = [
+        'palette' => str_contains($words, 'apply to light mode only') || str_contains($words, 'A colour applies to light mode only'),
+        'reason' => str_contains($words, 'turns dark with the page') && str_contains($words, 'hard to read'),
+        'parts' => str_contains($words, 'apply to both modes, since each part has a colour of its own') === $hasParts,
+    ];
+}
+
+$check('[SV12] ★ each module\'s Style note says the palette is for light mode only and why, and the parts\' rule and why where it has parts', $notes, array_fill_keys(array_keys($styleForms), ['palette' => true, 'reason' => true, 'parts' => true]));
+
+// SV13
+echo "SV13 a page that declares no theme keeps every module light, as the storefront palette and the template\n";
+$undeclared = [];
+$keyed = [];
+
+foreach (array_keys(ROOTS) as $module) {
+    $dispatcherCode = (string) file_get_contents($moduleFile($module, 'src/Dispatcher/Dispatcher.php'));
+    $sheetCode = '';
+
+    foreach (glob($moduleFile($module, 'media/css') . '/*.css') ?: [] as $file) {
+        $sheetCode .= (string) file_get_contents($file);
+    }
+
+    if (preg_match('/:not\(\[data-theme\]\):not\(\[data-theme-default\]\)/', $dispatcherCode . $sheetCode) === 1) {
+        $undeclared[] = $module;
+    }
+
+    // Each dark rule of the stylesheet is keyed on one of the palette's two selectors; the dispatcher writes both.
+    foreach ($sheets[$module] as $rule) {
+        if (str_contains($rule['selector'], 'data-theme')) {
+            $key = (string) preg_replace('/\s+/', '', (string) preg_replace('/\)\s.*$/s', ')', $rule['selector']));
+
+            if (!\in_array($key, $darkKeys, true)) {
+                $keyed[] = $module . ' ' . $rule['selector'];
+            }
+        }
+    }
+
+    foreach ($darkKeys as $key) {
+        if (!str_contains($dispatcherCode, "'" . $key . " '")) {
+            $keyed[] = $module . ' dispatcher ' . $key;
+        }
+    }
+}
+
+$tokens = (string) preg_replace('/\s+/', '', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($component . '/media/css/site/tokens.css')));
+$check('[SV13] the storefront palette\'s dark cut is keyed on those two selectors and on nothing that answers the device alone', [str_contains($tokens, $darkKeys[0] . '{'), str_contains($tokens, '@media(prefers-color-scheme:dark){' . $darkKeys[1] . '{'), preg_match('/:not\(\[data-theme\]\):not\(\[data-theme-default\]\)/', $tokens)], [true, true, 0]);
+$check('[SV13] ★ no module\'s stylesheet or dispatcher turns dark on a page that declares no theme (cart, filters, catalogue, search, Easy Articles)', $undeclared, []);
+$check('[SV13] ★ every dark rule of a module is keyed on the palette\'s two selectors, the stylesheet\'s and the dispatcher\'s alike', $keyed, []);
+
+// SV14
+echo "SV14 no colour setting stores a colour by default, and an empty filters colour takes its role's colour\n";
+$stored = [];
+$asked = [];
+
+foreach ($styleForms as $id => $form) {
+    $module = $form['module'];
+    $dispatcherCode = (string) file_get_contents($moduleFile($module, 'src/Dispatcher/Dispatcher.php'));
+
+    foreach (simplexml_load_file($moduleFile($module, $module . '.xml'))->xpath('//field[@type="color"]') as $colour) {
+        if ((string) $colour['default'] !== '') {
+            $stored[] = $id . ' ' . $colour['name'] . ' ' . $colour['default'];
+        }
+
+        if (preg_match("/->get\\(\\s*'" . preg_quote((string) $colour['name'], '/') . "'\\s*,\\s*'([^']+)'/", $dispatcherCode, $default) === 1) {
+            $asked[] = $id . ' ' . $colour['name'] . ' ' . $default[1];
+        }
+    }
+}
+
+$check('[SV14] ★ every colour setting of the five modules stores nothing by default, so an emptied box stays empty', $stored, []);
+$check('[SV14] ★ and no dispatcher asks for one with a colour of its own as the default', $asked, []);
+
+// Each filters part's role, the colour its rules fall back on.
+$roles = [
+    '--mod-alfa-filters-checkbox-color' => ['var(--alfa-filters-accent)'],
+    '--mod-alfa-filters-checkbox-color-before' => ['var(--alfa-filters-border)'],
+    '--mod-alfa-filters-checkbox-color-disabled' => ['var(--alfa-filters-border)', 'var(--alfa-filters-surface-hover)'],
+    '--mod-alfa-filters-submit-color' => ['var(--alfa-filters-accent)'],
+    '--mod-alfa-filters-submit-color-hover' => ['var(--alfa-filters-accent-hover)'],
+    '--mod-alfa-filters-submit-color-text' => ['var(--alfa-action-primary-color, var(--alfa-filters-surface))'],
+    '--mod-alfa-filters-toggler-color' => ['var(--alfa-filters-accent)'],
+    '--mod-alfa-filters-subcategory-toggle-color' => ['var(--alfa-filters-text-secondary)'],
+    '--alfa-filters-toggle-color-hover' => ['var(--alfa-filters-text)'],
+    '--mod-alfa-filters-filter-text-color-hover' => ['var(--alfa-filters-accent)'],
+    '--alfa-filters-track-active-color' => ['var(--alfa-filters-accent)'],
+];
+$roleGot = [];
+
+foreach ($roles as $variable => $want) {
+    $roleGot[$variable] = array_values(array_unique($fallbacksOf($sheets['mod_alfa_filters'], $variable)));
+    sort($roleGot[$variable]);
+    sort($roles[$variable]);
+}
+
+$check('[SV14] ★ each filters part, empty, takes its role\'s colour: the main buttons\' (and under the pointer), their text, the panel\'s lines, secondary text and text, in every rule that reads it', $roleGot, $roles);
+$filtersFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($moduleFile('mod_alfa_filters', 'media/css/filters.css'))));
+$onFill = 'var(--mod-alfa-filters-submit-color-text, var(--alfa-action-primary-color, var(--alfa-filters-surface)))';
+$check('[SV14] ★ on a filled part the text and the mark pair with the fill: the tick and the radio dot, a chosen option, the results button\'s text, and the filters button\'s text as the main buttons\' text', [
+    substr_count($filtersFlat, 'box-shadow: inset 1em 1em ' . $onFill . ';'),
+    (bool) preg_match('/\.af-chip-input:checked \+ \.af-chip \{[^}]*color: ' . preg_quote($onFill, '/') . ';/', $filtersFlat),
+    (bool) preg_match('/\.af-show-results \{[^}]*color: ' . preg_quote($onFill, '/') . ';/', $filtersFlat),
+    (bool) preg_match('/\.filters-offcanvas-toggler \{[^}]*color: var\(--alfa-action-primary-color, var\(--alfa-filters-surface\)\);/', $filtersFlat),
+    preg_match('/inset 1em 1em #fff/', $filtersFlat),
+], [2, true, true, true, 0]);
+
+// SV15
+echo "SV15 the catalogue card's border: the module's own, in its Lines and borders\n";
+$catalogFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($moduleFile('mod_alfa_catalog', 'media/css/catalog.css'))));
+$cardRule = preg_match('/:where\(\.mod-alfa-catalog\) \.item-card \{([^}]*)\}/', $catalogFlat, $card) === 1 ? $card[1] : '';
+$cardDrawers = [];
+
+foreach ([$siteLayouts, $siteTmpl, $component . '/plugins', $moduleFile('mod_alfa_catalog', 'tmpl')] as $folder) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if (str_ends_with($file->getFilename(), '.php') && preg_match('/class="item-card[" ]/', (string) file_get_contents($file->getPathname())) === 1) {
+            $cardDrawers[] = str_replace([$component . '/', $docroot . '/'], '', $file->getPathname());
+        }
+    }
+}
+
+sort($cardDrawers);
+$named = [];
+
+foreach (['administrator', 'site', 'media', 'modules', 'plugins', 'api'] as $folder) {
+    $path = $installed ? null : $component . '/' . $folder;
+
+    if ($path === null || !is_dir($path)) {
+        continue;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS)) as $file) {
+        if (preg_match('/\.(php|css|js|xml|ini)$/', $file->getFilename()) === 1 && str_contains((string) file_get_contents($file->getPathname()), '--mod-alfa-catalog-card-border-color')) {
+            $named[] = $file->getFilename();
+        }
+    }
+}
+
+$check('[SV15] the card is drawn by the module\'s own templates only, no layout of the component', array_map('basename', $cardDrawers), $installed ? array_map('basename', $cardDrawers) : ['default_card_category.php', 'default_card_manufacturer.php', 'default_card_product.php']);
+$check('[SV15] ★ its border is drawn in the catalogue\'s Lines and borders, and its rule holds no colour of its own', [
+    str_contains($cardRule, 'border: 1px solid var(--mod-alfa-catalog-hairline);'),
+    preg_match('/#[0-9a-f]{3,8}\b|\b(?:black|white)\b|rgba?\(/i', $cardRule),
+], [true, 0]);
+$check('[SV15] ★ the variable nothing wrote is gone, with its black fallback: no shipped file names it', $named, []);
+
+// SV16
+echo "SV16 the cart: a line's options as the shop draws them, its own colours in its panel, one radius, a scroll lock that holds\n";
+$cartFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($moduleFile('mod_alfa_cart', 'media/css/cart.css'))));
+$shopCart = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(($installed ? $docroot . '/media/com_alfa' : $component . '/media') . '/css/site/cart.css')));
+$fieldSheet = (string) file_get_contents(($installed ? $docroot . '/media/com_alfa' : $component . '/media') . '/css/site/cart-field.css');
+$fieldFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', $fieldSheet));
+$assets = json_decode((string) file_get_contents(($installed ? $docroot . '/media/com_alfa' : $component . '/media') . '/joomla.asset.json'), true)['assets'] ?? [];
+$fieldAsset = array_values(array_filter($assets, static fn (array $asset): bool => ($asset['name'] ?? '') === 'com_alfa.cart-field' && ($asset['type'] ?? '') === 'style'))[0] ?? [];
+$fieldLayout = (string) file_get_contents($siteLayouts . '/cart/field.php');
+$cartDispatcher = (string) file_get_contents($moduleFile('mod_alfa_cart', 'src/Dispatcher/Dispatcher.php'));
+$cartItems = (string) file_get_contents($moduleFile('mod_alfa_cart', 'tmpl/default_items.php'));
+$fieldClasses = ['.cart-item-fields', '.cart-item-field-label', '.cart-item-field-value'];
+$check('[SV16] ★ a line\'s chosen options look as the shop draws them, from one stylesheet: its own asset, loaded by the cart.field layout and by the module (whose lines can arrive after an add); the cart page\'s and the module\'s stylesheets give them no look of their own', [
+    array_map(static fn (string $class): bool => str_contains($fieldFlat, ':where(.alfa-app) ' . $class . ' {'), $fieldClasses),
+    array_map(static fn (string $class): bool => preg_match('/' . preg_quote($class, '/') . ' \{(?:\s*--[\w-]+:[^;]*;)*\s*[a-z]/', $shopCart . $cartFlat) === 1, $fieldClasses),
+    [$fieldAsset['uri'] ?? null, $fieldAsset['dependencies'] ?? null],
+    str_contains($fieldLayout, "->useStyle('com_alfa.cart-field')"),
+    str_contains($cartDispatcher, "->useStyle('com_alfa.cart-field')"),
+], [[true, true, true], [false, false, false], ['com_alfa/site/cart-field.min.css', ['com_alfa.tokens']], true, true]);
+$check('[SV16] ★ in the cart the options\' label and value take the cart\'s Text and Secondary text, as do the shipping line\'s words before a method is chosen', [
+    str_contains($fieldFlat, '.cart-item-field-value { color: var(--alfa-muted-color); }'),
+    str_contains($cartFlat, ':where(.mod-alfa-cart) .cart-item-fields { --alfa-surface-color: var(--alfa-cart-surface-color); --alfa-muted-color: var(--alfa-cart-muted); }'),
+    str_contains($cartFlat, ':where(.mod-alfa-cart) .cart-shipping-later { color: var(--alfa-cart-muted); }'),
+    (bool) preg_match("/<span class=\"cart-shipping-later\"><\\?php echo Text::_\\('MOD_ALFA_CART_SHIPPING_LATER'\\); \\?><\\/span>/", $cartItems),
+], [true, true, true, true]);
+$check('[SV16] ★ the stepper takes the cart\'s Lines and borders and Corner radius, which are the storefront\'s while empty', [
+    str_contains($cartFlat, ':where(.mod-alfa-cart) .stepper { --alfa-hairline: var(--alfa-cart-hairline); --alfa-radius: var(--alfa-cart-radius); }'),
+    str_contains($cartFlat, '--alfa-cart-hairline: var(--alfa-hairline, '),
+    str_contains($cartFlat, '--alfa-cart-radius: var(--alfa-radius, '),
+], [true, true, true]);
+$radiusUses = [];
+
+foreach (['.cart-checkout' => '--alfa-cart-radius', '.close-btn' => '--alfa-cart-radius-sm'] as $selector => $variable) {
+    $radiusUses[$selector] = (bool) preg_match('/:where\(\.mod-alfa-cart\) ' . preg_quote($selector, '/') . ' \{[^}]*border-radius: var\(' . $variable . '\);/', $cartFlat);
+}
+
+$check('[SV16] ★ one Corner radius for the whole cart: written to the buttons\' and the panel\'s radius, the panel reads its own in every opening, the close button three quarters, the counter stays a pill', [
+    str_contains($cartDispatcher, "'--alfa-cart-radius:' . \$radius . ';--alfa-cart-radius-panel:' . \$radius . ';'"),
+    $radiusUses,
+    array_map(static fn (string $opening): bool => preg_match('/:where\(\.mod-alfa-cart\)\.' . $opening . ' \.mod-alfa-cart-data-inner \{[^}]*border-radius: [^;]*var\(--alfa-cart-radius-panel\)/', $cartFlat) === 1, ['zoomIn', 'fromTop', 'fromLeft', 'fromRight']),
+    str_contains($cartFlat, '--alfa-cart-radius-sm: calc(var(--alfa-cart-radius) * 0.75);'),
+    str_contains($cartFlat, '--alfa-cart-radius-panel: var(--alfa-radius-panel, '),
+    (bool) preg_match('/\.cart-toggler::after \{[^}]*border-radius: 9px;/', $cartFlat),
+], [true, ['.cart-checkout' => true, '.close-btn' => true], [true, true, true, true], true, true, true]);
+
+// Every class a module's script puts on the page's root or body has a rule whose subject is that element.
+$pageClasses = [];
+
+foreach (array_keys(ROOTS) as $module) {
+    foreach (glob($moduleFile($module, 'media/js') . '/*.js') ?: [] as $script) {
+        if (str_contains(basename($script), '.min.')) {
+            continue;
+        }
+
+        $code = (string) file_get_contents($script);
+        preg_match_all('/(?:document\.querySelector\(\s*["\']html["\']\s*\)|document\.documentElement|htmlElement)\.classList\.(?:add|toggle)\(\s*["\']([\w-]+)["\']/', $code, $added);
+
+        foreach (array_unique($added[1]) as $class) {
+            $ruled = false;
+
+            foreach ($sheets[$module] ?? $rulesOf($module) as $rule) {
+                foreach ($selectorsOf($rule['selector']) as $selector) {
+                    $compounds = $compoundsOf($selector);
+
+                    if (\count($compounds) === 1 && preg_match('/^(?:html|:root)?\.' . preg_quote($class, '/') . '$/', $compounds[0]) === 1) {
+                        $ruled = true;
+                    }
+                }
+            }
+
+            $pageClasses[$module . ' ' . $class] = $ruled;
+        }
+    }
+}
+
+$check('[SV16] ★ the class a script puts on the page\'s root has a rule for that element, not one inside the module: the cart\'s scroll lock, as the filters\' (no other module puts one there)', $pageClasses, ['mod_alfa_cart mod-alfa-cart-no-scroll' => true, 'mod_alfa_filters filters-noscroll' => true]);
+$check('[SV16] the lock is the page\'s overflow, and the class is put on <html> when the cart opens and taken off when it closes', [
+    str_contains($cartFlat, 'html.mod-alfa-cart-no-scroll { overflow: hidden; }'),
+    substr_count((string) file_get_contents($moduleFile('mod_alfa_cart', 'media/js/cart.js')), 'document.querySelector("html").classList.remove("mod-alfa-cart-no-scroll")'),
+], [true, 2]);
+
+// SV17
+echo "SV17 the component names no module in what it shares with them\n";
+$shared = [];
+
+foreach (['media/css/site/tokens.css', 'media/css/site/stepper.css', 'media/css/site/cart.css', 'media/css/site/cart-field.css', 'site/layouts/cart/field.php'] as $relative) {
+    $path = $installed
+        ? (str_starts_with($relative, 'media/') ? $docroot . '/media/com_alfa/' . substr($relative, 6) : $docroot . '/components/com_alfa/' . substr($relative, 5))
+        : $component . '/' . $relative;
+    $shared[$relative] = preg_match(MODULE_NAME, (string) file_get_contents($path));
+}
+
+$check('[SV17] ★ the storefront palette, the stepper, the cart page\'s look and the shared look of a line\'s options name no module', $shared, array_fill_keys(array_keys($shared), 0));
 
 echo "\nstyle variables: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

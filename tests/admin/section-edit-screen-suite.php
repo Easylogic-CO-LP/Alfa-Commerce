@@ -10,8 +10,9 @@
  *
  *   [E1] ★ the title on top with the key beside it, as an article's Title and Alias (the owner's later ruling, G53: the
  *        key had moved to the Publishing options tab, which now starts with the publishing dates).
- *   [E2] ★ the tab Section: the placement (with its checks), the categories, With subcategories, Except in and the count
- *        in the column, state and access alone beside it.
+ *   [E2] ★ the tab Section: the placement (with Joomla's note for Not shown automatically, the section's note and its
+ *        checks), the categories, With subcategories, Except in and the count in the column, state and access alone
+ *        beside it.
  *   [E3] ★ With subcategories shows only once a category is chosen (showon categories!:): without one the section is
  *        on every product and the switch changes nothing.
  *   [E4] ★ the tab Content right after Section: Try on a product above the editor, the editor with its language tabs
@@ -121,7 +122,7 @@ $check('[E1] ★ the Publishing options tab starts with the publishing dates', \
 echo "\nE2 the tab Section\n";
 $column = substr($sectionTab, (int) strpos($sectionTab, 'col-lg-9'), (int) strpos($sectionTab, 'col-lg-3') - (int) strpos($sectionTab, 'col-lg-9'));
 $sidebar = substr($sectionTab, (int) strpos($sectionTab, 'col-lg-3'));
-$check('[E2] ★ the column: placement, its checks, categories, With subcategories, Except in, the count', $drawn($column), ['placement', 'checks', 'categories', 'with_subcategories', 'excluded_categories', 'reach']);
+$check('[E2] ★ the column: placement, the note for Not shown automatically, the section\'s note, its checks, categories, With subcategories, Except in, the count', $drawn($column), ['placement', 'manual_note', 'record_note', 'checks', 'categories', 'with_subcategories', 'excluded_categories', 'reach']);
 $check('[E2] ★ beside it: state and access only', $drawn($sidebar), ['state', 'access']);
 
 echo "\nE3 With subcategories\n";

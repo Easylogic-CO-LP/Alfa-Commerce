@@ -627,10 +627,12 @@ class AlfaHelper
      * @param array $values The plugin fieldset's values, keyed by field name; [] seeds nothing.
      * @param string $type Plugin family: 'payments', 'shipments', 'formfields', 'itemfields', ...
      *
+     * @return string|null The plugin's folder, for the caller that reads another of its files (an item field type's
+     *                     params/value.xml); null when the type names no plugin of the family.
      *
      * @since  1.0.0
      */
-    public static function addPluginForm(Form $form, array $data, array $values, string $type): void
+    public static function addPluginForm(Form $form, array $data, array $values, string $type): ?string
     {
         $app = Factory::getApplication();
 
@@ -663,6 +665,8 @@ class AlfaHelper
 
         // The plugin's group: paymentsparams, shipmentsparams, ...
         $form->bind([$type . 'params' => $values]);
+
+        return $folder;
     }
     /**
      * Load one plugin's language file, from wherever that plugin keeps it.

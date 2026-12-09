@@ -425,7 +425,7 @@
                 />
 
                 <field name="style_radius"
-                       type="number" cssvariables="--alfa-cart-radius" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
+                       type="number" cssvariables="--alfa-cart-radius,--alfa-cart-radius-panel" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        min="0"
                        max="80"
                        step="1"

@@ -425,13 +425,15 @@
 
 /*
    Dark
-   The module's own dark values, so it is correct in both modes on its own. A site
-   that sets the --easy-* colours wins over them, and so do the module's Style
-   settings; these are the floor, not the ceiling.
+   The module's palette on a dark page: its own neutral dark values, or the site's
+   --easy-* colours where its template sets them. A colour chosen in the module's
+   settings for the light page stays there: the background turns dark with the page,
+   and a colour picked for a light background would be hard to read on it. A dark
+   colour chosen in the settings replaces these.
 
-   Keyed on what the PAGE declares, never on the device alone: a visitor who picks
-   light on a dark laptop must get light. The third selector is the case where the
-   template declares neither attribute, so the device decides.
+   Keyed on what the PAGE declares: dark, or auto on a dark device. A page that
+   declares nothing stays light, as its template does, so the module never turns
+   dark inside a light page.
    */
 :is(:root[data-theme="dark"], :root[data-theme-default="dark"]:not([data-theme]))
 .mod-easy-articles {
@@ -444,8 +446,7 @@
 
 @media (prefers-color-scheme: dark) {
     :is(:root[data-theme="auto"],
-        :root[data-theme-default="auto"]:not([data-theme]),
-        :root:not([data-theme]):not([data-theme-default]))
+        :root[data-theme-default="auto"]:not([data-theme]))
     .mod-easy-articles {
         --mod-easy-articles-accent: var(--easy-action-primary-bg, #e5e7eb);
         --easy-articles-surface: var(--easy-surface, #1f2937);

@@ -46,6 +46,7 @@ $wa->useScript('keepalive')
                 <?php echo $this->form->renderField('list_slot'); ?>
                 <?php echo $this->form->renderField('item_slot'); ?>
                 <?php echo $this->form->renderField('corner'); ?>
+                <?php echo $this->form->renderField('record_note'); ?>
             </fieldset>
         </div>
         <div class="col-lg-3">

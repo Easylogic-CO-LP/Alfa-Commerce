@@ -305,6 +305,20 @@
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
             />
 
+            <!-- How the product page shows its sections, as the menu item and the Options offer it. -->
+            <field
+                    name="sections"
+                    type="list"
+                    label="COM_ALFA_LAYOUT_ITEM_SECTIONS"
+                    description="COM_ALFA_LAYOUT_ITEM_SECTIONS_DESC"
+                    validate="options"
+            >
+                <option value="">COM_ALFA_LAYOUT_INHERIT</option>
+                <option value="stacked">COM_ALFA_LAYOUT_ITEM_SECTIONS_STACKED</option>
+                <option value="tabs">COM_ALFA_LAYOUT_ITEM_SECTIONS_TABS</option>
+                <option value="accordion">COM_ALFA_LAYOUT_ITEM_SECTIONS_ACCORDION</option>
+            </field>
+
             <field
                     name="related"
                     type="subtemplate"

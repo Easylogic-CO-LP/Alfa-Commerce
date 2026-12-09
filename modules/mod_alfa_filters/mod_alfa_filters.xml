@@ -558,7 +558,7 @@
                         type="color" cssvariables="--mod-alfa-filters-checkbox-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_DESC"
-                        default="#007bff"
+                        default=""
                 />
 
                 <field name="checkbox_color_dark"
@@ -574,7 +574,7 @@
                         type="color" cssvariables="--mod-alfa-filters-checkbox-color-before" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_LABEL"
                         description="MOD_ALFAFILTERS_CHECKBOX_COLOR_BEFORE_DESC"
-                        default="#0056b3"
+                        default=""
                 />
 
                 <field name="checkbox_color_before_dark"
@@ -611,7 +611,7 @@
                         type="color" cssvariables="--mod-alfa-filters-submit-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_DESC"
-                        default="#007bff"
+                        default=""
                 />
 
                 <field name="submit_color_dark"
@@ -627,7 +627,7 @@
                         type="color" cssvariables="--mod-alfa-filters-submit-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_HOVER_DESC"
-                        default="#0056b3"
+                        default=""
                 />
 
                 <field name="submit_color_hover_dark"
@@ -643,7 +643,7 @@
                         type="color" cssvariables="--mod-alfa-filters-submit-color-text" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_LABEL"
                         description="MOD_ALFAFILTERS_SUBMIT_COLOR_TEXT_DESC"
-                        default="#FFFFFF"
+                        default=""
                 />
 
                 <field name="submit_color_text_dark"
@@ -663,7 +663,7 @@
                     type="color" cssvariables="--mod-alfa-filters-toggler-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                     label="MOD_ALFAFILTERS_FILTER_BTN_COLOR_LABEL"
                     description="MOD_ALFAFILTERS_FILTER_BTN_COLOR_DESC"
-                    default="#0056b3"
+                    default=""
                 />
 
                 <field name="filter_btn_color_dark"
@@ -683,7 +683,7 @@
                         type="color" cssvariables="--mod-alfa-filters-subcategory-toggle-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBCATEGORY_TOGGLE_COLOR_DESC"
-                        default="#0056b3"
+                        default=""
                 />
 
                 <field name="subcategory_toggle_color_dark"
@@ -699,7 +699,7 @@
                         type="color" cssvariables="--alfa-filters-toggle-color-hover" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SUBCATEGORY_HOVER_TOGGLE_COLOR_DESC"
-                        default="#0056b3"
+                        default=""
                 />
 
                 <field name="subcategory_hover_toggle_color_dark"
@@ -755,7 +755,7 @@
                         type="color" cssvariables="--alfa-filters-track-active-color" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                         label="MOD_ALFAFILTERS_SLIDER_COLOR_LABEL"
                         description="MOD_ALFAFILTERS_SLIDER_COLOR_DESC"
-                        default="#1a1a1a"
+                        default=""
                 />
 
                 <field name="slider_color_dark"

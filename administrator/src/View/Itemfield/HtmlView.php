@@ -16,7 +16,6 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
@@ -39,23 +38,7 @@ class HtmlView extends FormView
     protected string $alfaEntity = 'itemfield';
 
     /**
-     * @var array Content languages: [{tag, key, title}, ...] for the per-row name inputs.
-     *
-     * @since  2.0.0
-     */
-    public $contentLanguages = [];
-
-    /**
-     * @var string|null Path of the type plugin's params/value.xml (null = none).
-     *
-     * @since  2.0.0
-     */
-    public $valueXmlPath = null;
-
-    /**
-     * Prepare the view: control fields and the data the inline
-     * Values tab needs (languages, parent candidates, currencies, the plugin's
-     * value-config form file).
+     * Prepare the view: the form's control field for the task. The Values tab is the form's own subform.
      *
      * @return void
      *
@@ -68,29 +51,6 @@ class HtmlView extends FormView
         // Add form control fields
         $this->form
             ->addControlField('task', '');
-
-        // Content languages -> flat-key suffixes (en-GB -> en_gb) for the rows.
-        foreach (LanguageHelper::getLanguages('lang_code') as $code => $language) {
-            $this->contentLanguages[] = (object) [
-                'tag' => $code,
-                'key' => strtolower(str_replace('-', '_', $code)),
-                'title' => $language->title,
-                'title_native' => $language->title_native ?? $language->title,
-                'image' => $language->image ?? '',
-                'sef' => $language->sef ?? $code,
-            ];
-        }
-
-        // The type plugin's per-value config (swatch hex, ...), rendered as
-        // extra inputs on every saved row: only a plugin of the group, by its
-        // folder, names that file (the type is the one the form saved).
-        $type = (string) ($this->item->type ?? '');
-        $folder = $type !== '' ? AlfaHelper::pluginFolder(group: 'alfa-item-fields', element: $type) : null;
-
-        if ($folder !== null && is_file($folder . '/params/value.xml')) {
-            $this->valueXmlPath = $folder . '/params/value.xml';
-            AlfaHelper::loadPluginLanguage(group: 'alfa-item-fields', element: $type);
-        }
     }
 
     /**

@@ -591,17 +591,30 @@ class com_alfaInstallerScript extends InstallerScript
     public const UNCACHED_MODULES = ['mod_alfa_filters', 'mod_alfa_search'];
 
     /**
-     * Settings of the bundled modules that did nothing until 2.3.0 and whose manifest stored a default for them, by
-     * module, then setting, then that old default. Joomla wrote the default into every module saved since, though no
-     * one ever saw it: the filters module's Checkbox Disabled Color was never read by its stylesheet. From 2.3.0 the
-     * setting works and stores nothing by default, so an update empties the old default where it is stored and the
-     * panel keeps the look it has always had; any other value is the shop's own choice and stays
-     * ({@see self::dropUnseenDefaults()}).
+     * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
+     * setting, then that old default. Joomla wrote the default into every module saved since, so an emptied box came
+     * back as the default and a stored one cannot be told from a choice. From 2.3.0 these store nothing by default and
+     * an empty one takes the storefront's colour for its role: the filters' checkbox, its border, the results button,
+     * its colour under the pointer and its text, the button that opens the panel, the subcategory toggle and its
+     * colour under the pointer, and the price slider's range. The Checkbox Disabled Color's old default was never read
+     * by the stylesheet, so no one ever saw it. An update empties each old default where it is stored; any other value
+     * is the shop's own choice and stays ({@see self::dropOldDefaults()}).
      *
      * @var array<string, array<string, string>>
      * @since 2.3.0
      */
-    public const UNSEEN_DEFAULTS = ['mod_alfa_filters' => ['checkbox_color_disabled' => '#cccccc']];
+    public const OLD_DEFAULTS = ['mod_alfa_filters' => [
+        'checkbox_color' => '#007bff',
+        'checkbox_color_before' => '#0056b3',
+        'checkbox_color_disabled' => '#cccccc',
+        'submit_color' => '#007bff',
+        'submit_color_hover' => '#0056b3',
+        'submit_color_text' => '#ffffff',
+        'filter_btn_color' => '#0056b3',
+        'subcategory_toggle_color' => '#0056b3',
+        'subcategory_hover_toggle_color' => '#0056b3',
+        'slider_color' => '#1a1a1a',
+    ]];
 
     // Installer lifecycle hooks
 
@@ -2566,11 +2579,12 @@ class com_alfaInstallerScript extends InstallerScript
             $this->clearRetiredNotices();
         }
 
-        // On update, a filters or search module saved with a cache setting loses it: neither is ever cached.
+        // On update, a filters or search module saved with a cache setting loses it: neither is ever cached. A
+        // filters module's colours that still hold an old fixed default are emptied: they take the storefront's.
         if ($type === 'update')
         {
             $this->uncacheModules();
-            $this->dropUnseenDefaults();
+            $this->dropOldDefaults();
         }
 
         // File integrity is verified online against the signed canonical checksums on the
@@ -4450,14 +4464,14 @@ class com_alfaInstallerScript extends InstallerScript
     }
 
     /**
-     * Empty, in every module of {@see self::UNSEEN_DEFAULTS}, a setting that still holds the old default no one ever
-     * saw (compared without regard to case), so the module keeps its look. A failure is written to the maintenance log
-     * and the update goes on.
+     * Empty, in every module of {@see self::OLD_DEFAULTS}, a setting that still holds its old fixed default (compared
+     * without regard to case or the spaces around it), so it takes the storefront's colour for its role. A failure is
+     * written to the maintenance log and the update goes on.
      *
      * @return  void
      * @since   2.3.0
      */
-    private function dropUnseenDefaults(): void
+    private function dropOldDefaults(): void
     {
         try
         {
@@ -4466,7 +4480,7 @@ class com_alfaInstallerScript extends InstallerScript
                 $db->getQuery(true)
                     ->select($db->quoteName(['id', 'module', 'params']))
                     ->from($db->quoteName('#__modules'))
-                    ->whereIn($db->quoteName('module'), array_keys(self::UNSEEN_DEFAULTS), \Joomla\Database\ParameterType::STRING)
+                    ->whereIn($db->quoteName('module'), array_keys(self::OLD_DEFAULTS), \Joomla\Database\ParameterType::STRING)
             )->loadObjectList() ?: [];
 
             foreach ($rows as $row)
@@ -4479,7 +4493,7 @@ class com_alfaInstallerScript extends InstallerScript
                     continue;
                 }
 
-                foreach (self::UNSEEN_DEFAULTS[$row->module] ?? [] as $setting => $old)
+                foreach (self::OLD_DEFAULTS[$row->module] ?? [] as $setting => $old)
                 {
                     if (\is_string($params[$setting] ?? null) && strcasecmp(trim($params[$setting]), $old) === 0)
                     {

@@ -156,6 +156,8 @@ document.addEventListener('DOMContentLoaded', () => {
                   // it, with how many that is. ?>
             <fieldset class="adminform">
                 <?php echo $this->form->renderField('placement'); ?>
+                <?php echo $this->form->renderField('manual_note'); ?>
+                <?php echo $this->form->renderField('record_note'); ?>
                 <?php echo $this->form->getInput('checks'); ?>
                 <?php echo $this->form->renderField('categories'); ?>
                 <?php echo $this->form->renderField('with_subcategories'); ?>

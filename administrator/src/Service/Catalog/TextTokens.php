@@ -507,6 +507,22 @@ final class TextTokens
     }
 
     /**
+     * The code that prints a field in a product's text or a section's, by its number, the one that never changes: its
+     * name and the product's values, or with show= its values only or its name only.
+     *
+     *   3 -> {afield 3}, 3 and 'value' -> {afield 3 show=value}
+     *
+     * @param int $field The field's number.
+     * @param string $show '' for the name and the values, value or label for one of them.
+     *
+     * @since  2.3.0
+     */
+    public static function fieldCode(int $field, string $show = ''): string
+    {
+        return '{' . self::FIELD . ' ' . $field . ($show !== '' ? ' show=' . $show : '') . '}';
+    }
+
+    /**
      * Whether a field or a detail names a product other than the page's, {afield 3 item=12}: the product page leaves
      * it as typed.
      *

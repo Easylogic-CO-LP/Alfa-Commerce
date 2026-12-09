@@ -1,0 +1,34 @@
+/**
+ * @package     com_alfa
+ * @copyright   (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license     GNU General Public License version 3 or later; see LICENSE
+ * @author      Agamemnon Fakas <info@easylogic.gr>
+ */
+
+/* A CART LINE'S CHOSEN CONFIGURATION (variants, options, a custom value) under its name: the list a cart draws, and
+   the label and value of the cart.field layout in it. Its own file because every cart shares it, the cart page and a
+   cart drawn on any other page; the layout loads it, so wherever it renders it looks the same. The label takes the
+   text colour of the surface it sits on and the value recedes, so each reads the storefront's tokens: a cart that
+   has colours of its own points them at its own, inside its list. */
+:where(.alfa-app) .cart-item-fields {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+:where(.alfa-app) .cart-item-fields li {
+    font-size: 0.82rem;
+    line-height: 1.4;
+}
+
+:where(.alfa-app) .cart-item-field-label {
+    font-weight: 600;
+    color: var(--alfa-surface-color);
+}
+
+:where(.alfa-app) .cart-item-field-value {
+    color: var(--alfa-muted-color);
+}

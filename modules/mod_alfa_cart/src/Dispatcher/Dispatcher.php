@@ -90,8 +90,12 @@ class Dispatcher extends AbstractModuleDispatcher
         $wa = WebApp::of($this->app)->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_cart');
+        // The shop's shared pieces the panel draws: the quantity stepper, and the look of a line's chosen
+        // configuration, loaded here as well as by its layout because the panel's lines can arrive later, re-read
+        // after an add, on a page that drew none.
         $wa->useStyle('com_alfa.tokens')
             ->useStyle('com_alfa.stepper')
+            ->useStyle('com_alfa.cart-field')
             ->useStyle('mod_alfa_cart.cart')
             ->useScript('mod_alfa_cart.cart');
 
@@ -140,11 +144,13 @@ class Dispatcher extends AbstractModuleDispatcher
             return $css;
         };
 
-        // Rounding is a shape, not a colour: one value serves both modes.
+        // Rounding is a shape, not a colour: one value serves both modes. One radius for the whole cart, the panel
+        // included (the controls take it through the module's base); empty, the buttons keep the storefront's
+        // button radius and the panel its panel radius.
         $light = $declarations('') . (static function () use ($px, $params): string {
             $radius = $px((string) $params->get('style_radius', ''));
 
-            return $radius === '' ? '' : '--alfa-cart-radius:' . $radius . ';';
+            return $radius === '' ? '' : '--alfa-cart-radius:' . $radius . ';--alfa-cart-radius-panel:' . $radius . ';';
         })();
         $dark = $declarations('_dark');
 
@@ -165,8 +171,7 @@ class Dispatcher extends AbstractModuleDispatcher
             $cartCss .= ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme])) '
                 . $scope . '{' . $dark . '}'
                 . '@media (prefers-color-scheme:dark){'
-                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]),'
-                . ':root:not([data-theme]):not([data-theme-default])) '
+                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme])) '
                 . $scope . '{' . $dark . '}}';
         }
 

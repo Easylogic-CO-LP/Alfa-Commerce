@@ -205,25 +205,11 @@ class Dispatcher extends AbstractModuleDispatcher
     {
         $instanceClass = '.mod-alfa-filters-' . $moduleId;
 
-        $checkboxColor = $params->get('checkbox_color', '#007bff');
-        $checkboxColorBefore = $params->get('checkbox_color_before', '#0056b3');
-        $submitColor = $params->get('submit_color', '#007bff');
-        $submitColorHover = $params->get('submit_color_hover', '#0056b3');
-        $filterBtnColor = $params->get('filter_btn_color', '#0056b3');
-        $subcategoryToggle = $params->get('subcategory_toggle_color', '#0056b3');
-        $submit_color_text = $params->get('submit_color_text', '#FFFFFF');
-        // Empty means "follow the site". Defaulting these to black is what kept the
-        // panel's writing black on a dark page: the value was emitted into the
-        // instance's own custom properties, so it beat every stylesheet under it.
-        $filter_text_color = $params->get('filter_text_color', '') ?: 'var(--alfa-surface-color, inherit)';
-        $subcategory_hover_toggle_color = $params->get('subcategory_hover_toggle_color', '#0056b3');
-        $filter_text_color_hover = $params->get('filter_text_color_hover', '') ?: 'var(--alfa-filters-accent)';
-        $slider_color = $params->get('slider_color', '#1a1a1a');
-
         // Everything the merchant can set on this instance. Each is emitted ONLY when
         // it holds a value: a declaration written unconditionally beats the module's
         // own light/dark values and the storefront palette alike, which is how an
-        // unset setting would silently become a hardcoded one.
+        // unset setting would silently become a hardcoded one. An empty colour leaves
+        // the stylesheet's own, the storefront's colour for the part's role.
         $len = static fn (string $v): string => trim($v) === '' ? '' : max(0, min(80, (int) $v)) . 'px';
 
         // The column beside the products has a background only where a Background colour is chosen, light or dark,
@@ -247,8 +233,21 @@ class Dispatcher extends AbstractModuleDispatcher
             // labels, the number beside a colour swatch that cannot show all its colours), which read the
             // muted token. A list's Show more link keeps the text's colour.
             '--alfa-filters-text-muted' => trim((string) $params->get('style_muted', '')),
-            // A checkbox that cannot be ticked (a field's display rule disables its group): its border and fill.
+            // The parts: the checkboxes (a ticked one, their border, one that cannot be ticked because a field's
+            // display rule disables its group), the results button, the button that opens the panel, the
+            // subcategory toggle, a filter's text and its text under the pointer, the price slider's chosen range.
+            '--mod-alfa-filters-checkbox-color' => trim((string) $params->get('checkbox_color', '')),
+            '--mod-alfa-filters-checkbox-color-before' => trim((string) $params->get('checkbox_color_before', '')),
             '--mod-alfa-filters-checkbox-color-disabled' => trim((string) $params->get('checkbox_color_disabled', '')),
+            '--mod-alfa-filters-submit-color' => trim((string) $params->get('submit_color', '')),
+            '--mod-alfa-filters-submit-color-hover' => trim((string) $params->get('submit_color_hover', '')),
+            '--mod-alfa-filters-submit-color-text' => trim((string) $params->get('submit_color_text', '')),
+            '--mod-alfa-filters-toggler-color' => trim((string) $params->get('filter_btn_color', '')),
+            '--mod-alfa-filters-subcategory-toggle-color' => trim((string) $params->get('subcategory_toggle_color', '')),
+            '--alfa-filters-toggle-color-hover' => trim((string) $params->get('subcategory_hover_toggle_color', '')),
+            '--alfa-filters-text' => trim((string) $params->get('filter_text_color', '')),
+            '--mod-alfa-filters-filter-text-color-hover' => trim((string) $params->get('filter_text_color_hover', '')),
+            '--alfa-filters-track-active-color' => trim((string) $params->get('slider_color', '')),
             '--alfa-filters-border' => trim((string) $params->get('style_hairline', '')),
             '--alfa-filters-radius-base' => $len((string) $params->get('style_radius', '')),
             '--alfa-filters-column-margin' => $len((string) $params->get('column_margin', '')),
@@ -299,8 +298,7 @@ class Dispatcher extends AbstractModuleDispatcher
                 ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme])) '
                 . $instanceClass . '{' . $darkCss . '}'
                 . '@media (prefers-color-scheme:dark){'
-                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]),'
-                . ':root:not([data-theme]):not([data-theme-default])) '
+                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme])) '
                 . $instanceClass . '{' . $darkCss . '}}',
             );
         }
@@ -322,24 +320,13 @@ class Dispatcher extends AbstractModuleDispatcher
         // CSS custom properties scoped to this module instance
         $this->wa->addInlineStyle(<<<CSS
                 {$instanceClass} {
-                    --mod-alfa-filters-checkbox-color:           {$checkboxColor};
-                    --mod-alfa-filters-checkbox-color-before:    {$checkboxColorBefore};
-                    --mod-alfa-filters-submit-color:             {$submitColor};
-                    --mod-alfa-filters-submit-color-hover:       {$submitColorHover};
                     --mod-alfa-filters-form-height:              calc(100% - 3em);
                     --mod-alfa-filters-vertical-offset:          {$offsetV};
                     --mod-alfa-filters-horizontal-offset:        {$offsetH};
                     --mod-alfa-filters-toggler-width:            clamp(180px, 10vw, 220px);
                     --mod-alfa-filters-toggler-height:           clamp(45px,  5vw,  55px);
-                    --mod-alfa-filters-toggler-color:            {$filterBtnColor};
                     --mod-alfa-filters-loading-animation:        {$loadingAnimation};
-                    --mod-alfa-filters-subcategory-toggle-color: {$subcategoryToggle};
-                    --alfa-filters-thumb-size:                             22px;
-                    --mod-alfa-filters-submit-color-text:        {$submit_color_text};
-                    --alfa-filters-text:                                   {$filter_text_color};
-                    --alfa-filters-toggle-color-hover:                     {$subcategory_hover_toggle_color};
-                    --mod-alfa-filters-filter-text-color-hover:  {$filter_text_color_hover};
-                  	--alfa-filters-track-active-color: {$slider_color};
+                    --alfa-filters-thumb-size:                   22px;
                     {$styleCss}
                 }
             CSS);

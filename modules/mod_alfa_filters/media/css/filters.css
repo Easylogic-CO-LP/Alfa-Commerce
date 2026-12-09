@@ -44,12 +44,10 @@
     --alfa-filters-legend-transform: none;
 
     /* Colors
-       Each takes the storefront token when one is there, and keeps its own literal
-       when it is not, so the module looks exactly as it always did on its own, and
-       follows the shop (dark mode included) the moment Alfa Commerce is present.
-       The alfa tokens are themselves mapped from the template, so a visitor
-       switching to dark carries this panel with them; there is deliberately no
-       second dark palette here to drift out of step with the first.
+       Each takes the storefront token, with its own literal standing in where a page
+       does not load the palette. The dark block at the foot of this file reads the
+       same tokens for a dark page, with the storefront's dark values as its literals,
+       so a template retheming the palette moves this panel in both modes.
 
        The tints are mixed from currentColor rather than written as greys: a fixed
        #f7f7f7 hover is invisible on a dark panel, a mix is right either way. */
@@ -118,7 +116,7 @@
 :where(.mod-alfa-filters-wrapper) .filters-offcanvas-toggler {
     display: block;
     background-color: var(--mod-alfa-filters-toggler-color, var(--alfa-filters-accent));
-    color: var(--alfa-filters-surface);
+    color: var(--alfa-action-primary-color, var(--alfa-filters-surface));
     border: none;
     padding: var(--alfa-filters-space-sm) var(--alfa-filters-space-lg);
     font-size: var(--alfa-filters-text-sm);
@@ -582,7 +580,7 @@ html.filters-noscroll {
     width: 100%;
     margin: 0;
     background-color: var(--mod-alfa-filters-submit-color, var(--alfa-filters-accent));
-    color: var(--mod-alfa-filters-submit-color-text, var(--alfa-filters-surface));
+    color: var(--mod-alfa-filters-submit-color-text, var(--alfa-action-primary-color, var(--alfa-filters-surface)));
     border: none;
     padding: var(--alfa-filters-space-md) var(--alfa-filters-space-lg);
     font-size: var(--alfa-filters-text-sm);
@@ -630,7 +628,7 @@ html.filters-noscroll {
 }
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-label:hover {
-    color: var(--mod-alfa-filters-filter-text-color-hover);
+    color: var(--mod-alfa-filters-filter-text-color-hover, var(--alfa-filters-accent));
 }
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-count {
@@ -699,13 +697,13 @@ html.filters-noscroll {
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-chip:hover {
     border-color: var(--mod-alfa-filters-checkbox-color-before, var(--alfa-filters-border));
-    color: var(--mod-alfa-filters-filter-text-color-hover);
+    color: var(--mod-alfa-filters-filter-text-color-hover, var(--alfa-filters-accent));
 }
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-chip-input:checked + .af-chip {
-    border-color: var(--mod-alfa-filters-checkbox-color);
-    background: var(--mod-alfa-filters-checkbox-color);
-    color: var(--mod-alfa-filters-submit-color-text);
+    border-color: var(--mod-alfa-filters-checkbox-color, var(--alfa-filters-accent));
+    background: var(--mod-alfa-filters-checkbox-color, var(--alfa-filters-accent));
+    color: var(--mod-alfa-filters-submit-color-text, var(--alfa-action-primary-color, var(--alfa-filters-surface)));
 }
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-chip-input:checked + .af-chip .af-count {
@@ -714,7 +712,7 @@ html.filters-noscroll {
 
 /* The focus ring the clipped input can no longer show for itself. */
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-chip-input:focus-visible + .af-chip {
-    outline: 2px solid var(--mod-alfa-filters-checkbox-color);
+    outline: 2px solid var(--mod-alfa-filters-checkbox-color, var(--alfa-filters-accent));
     outline-offset: 2px;
 }
 
@@ -779,7 +777,7 @@ html.filters-noscroll {
 }
 
 :where(.mod-alfa-filters-wrapper) .mod-alfa-filters .af-field-select:focus-visible {
-    outline: 2px solid var(--mod-alfa-filters-checkbox-color);
+    outline: 2px solid var(--mod-alfa-filters-checkbox-color, var(--alfa-filters-accent));
     outline-offset: 1px;
 }
 
@@ -802,7 +800,7 @@ html.filters-noscroll {
     --choices-border-radius: var(--alfa-filters-radius-sm);
     --choices-border-radius-item: var(--alfa-filters-radius-sm);
     --choices-primary-color: var(--mod-alfa-filters-checkbox-color, var(--alfa-filters-accent));
-    --choices-item-color: var(--mod-alfa-filters-submit-color-text, var(--alfa-filters-surface));
+    --choices-item-color: var(--mod-alfa-filters-submit-color-text, var(--alfa-action-primary-color, var(--alfa-filters-surface)));
     --choices-highlighted-color: var(--alfa-filters-surface-hover);
     --choices-input-height: 0;
     --choices-inner-padding: var(--alfa-filters-space-xs) var(--alfa-filters-space-sm) 0;
@@ -1004,7 +1002,7 @@ html.filters-noscroll {
     transform: scale(0);
     transform-origin: center;
     transition: transform var(--alfa-filters-duration-fast) ease-in-out;
-    box-shadow: inset 1em 1em #fff;
+    box-shadow: inset 1em 1em var(--mod-alfa-filters-submit-color-text, var(--alfa-action-primary-color, var(--alfa-filters-surface)));
     background-color: CanvasText;
 }
 
@@ -1015,7 +1013,7 @@ html.filters-noscroll {
     border-radius: var(--alfa-filters-radius-full);
     transform: scale(0);
     transition: transform var(--alfa-filters-duration-fast) ease-in-out;
-    box-shadow: inset 1em 1em #fff;
+    box-shadow: inset 1em 1em var(--mod-alfa-filters-submit-color-text, var(--alfa-action-primary-color, var(--alfa-filters-surface)));
     background-color: CanvasText;
 }
 
@@ -1080,7 +1078,7 @@ html.filters-noscroll {
 
 :where(.mod-alfa-filters-wrapper) .af-toggle:hover {
     background-color: var(--alfa-filters-toggle-bg-hover);
-    color: var(--alfa-filters-toggle-color-hover);
+    color: var(--alfa-filters-toggle-color-hover, var(--alfa-filters-text));
 }
 
 :where(.mod-alfa-filters-wrapper) .af-toggle svg {
@@ -1145,7 +1143,7 @@ html.filters-noscroll {
     top: 50%;
     transform: translateY(-50%);
     height: var(--alfa-filters-track-height);
-    background: var(--alfa-filters-track-active-color);
+    background: var(--alfa-filters-track-active-color, var(--alfa-filters-accent));
     border-radius: calc(var(--alfa-filters-track-height) / 2);
 }
 
@@ -1249,13 +1247,10 @@ html.filters-noscroll {
 }
 
 :where(.mod-alfa-filters-wrapper) .af-price-fieldset .af-price-label {
-    color: var(--alfa-filters-text-muted);
-    font-weight: var(--alfa-filters-weight-normal);
-    font-size: var(--alfa-filters-text-xs);
-    margin-bottom: 2px;
-    /* Not display:none; that would take the label out of the accessibility tree
-       and leave the input it names unlabelled. Clipped instead: same look, the
-       name survives. */
+    /* For screen readers only, so it has no colour or type of its own. Not
+       display:none; that would take the label out of the accessibility tree and
+       leave the input it names unlabelled. Clipped instead: unseen, the name
+       survives. */
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1526,14 +1521,19 @@ html.filters-noscroll {
 
 /*
    Dark
-   The module's own dark values, so it is correct in both modes on its own: a page
-   that never loads com_alfa's palette still gets a readable panel instead of dark
-   text on a dark ground. Where the palette IS loaded it wins, so a merchant who
-   themes the shop still themes this module; these are the floor, not the ceiling.
+   The module's palette on a dark page: the storefront palette's dark values, the
+   same values standing in where a page does not load the palette. A colour chosen
+   in the module's settings for the light page stays there: the background turns
+   dark with the page, and a colour picked for a light background would be hard to
+   read on it. A dark colour chosen in the settings replaces these.
 
-   Keyed on what the PAGE declares, never on the device alone: a visitor who picks
-   light on a dark laptop must get light. The third selector is the case where no
-   Alfa template is installed: neither attribute exists, so the device decides.
+   The colours of single parts (the checkboxes, the buttons, the slider, the text
+   under the pointer) have no value here: each is a part with a colour of its own,
+   a fill or a mark, so a colour chosen for the light page shows in both modes.
+
+   Keyed on what the PAGE declares, as the storefront palette is: dark, or auto on a
+   dark device. A page that declares nothing stays light, as the palette and the
+   template do, so the module never turns dark inside a light page.
    */
 :is(:root[data-theme="dark"], :root[data-theme-default="dark"]:not([data-theme]))
 .mod-alfa-filters-wrapper {
@@ -1544,15 +1544,11 @@ html.filters-noscroll {
     --alfa-filters-text-muted: var(--alfa-muted-color, #9ca3af);
     --alfa-filters-border: var(--alfa-hairline, #374151);
     --alfa-filters-surface: var(--alfa-surface, #1f2937);
-    /* A disabled checkbox's colour chosen for the light page stays there: the dark page shows its dark choice, or
-       the panel's own dark look. */
-    --mod-alfa-filters-checkbox-color-disabled: initial;
 }
 
 @media (prefers-color-scheme: dark) {
     :is(:root[data-theme="auto"],
-        :root[data-theme-default="auto"]:not([data-theme]),
-        :root:not([data-theme]):not([data-theme-default]))
+        :root[data-theme-default="auto"]:not([data-theme]))
     .mod-alfa-filters-wrapper {
         --alfa-filters-text: var(--alfa-surface-color, #e5e7eb);
         --alfa-filters-accent: var(--alfa-action-primary-bg, #e5e7eb);
@@ -1561,6 +1557,5 @@ html.filters-noscroll {
         --alfa-filters-text-muted: var(--alfa-muted-color, #9ca3af);
         --alfa-filters-border: var(--alfa-hairline, #374151);
         --alfa-filters-surface: var(--alfa-surface, #1f2937);
-        --mod-alfa-filters-checkbox-color-disabled: initial;
     }
 }

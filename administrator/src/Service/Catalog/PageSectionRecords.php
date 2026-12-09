@@ -170,25 +170,27 @@ final class PageSectionRecords
 
     /**
      * How a section is printed by its own number, whatever its placement: its code for a product's text and the call
-     * for a template override. A section not saved yet has no number: id 0, code and call '', and the screen says they
-     * come with the save.
+     * for a template override; a product's own section by own-<id>. A section not saved yet has no number: id 0, code
+     * and call '', and the screen says they come with the save.
      *
-     *   section 164  -> code {asection 164}, call PageSections::one($this->item, 164)
+     *   section 164      -> code {asection 164}, call PageSections::one($this->item, 164)
+     *   own section 5    -> code {asection own-5}, call PageSections::one($this->item, 'own-5')
      *
      * @param int $id The section's number, 0 for one not saved yet.
+     * @param bool $own Whether it is a product's own section, named own-<id>.
      *
      * @return array{id: int, code: string, call: string}
      *
      * @since  2.3.0
      */
-    public static function printedBy(int $id): array
+    public static function printedBy(int $id, bool $own = false): array
     {
         $id = max(0, $id);
 
         return [
             'id' => $id,
-            'code' => $id > 0 ? TextTokens::sectionCode(section: $id) : '',
-            'call' => $id > 0 ? 'PageSections::one($this->item, ' . $id . ')' : '',
+            'code' => $id > 0 ? TextTokens::sectionCode(section: $own ? 'own-' . $id : $id) : '',
+            'call' => $id > 0 ? 'PageSections::one($this->item, ' . ($own ? "'own-" . $id . "'" : $id) . ')' : '',
         ];
     }
 

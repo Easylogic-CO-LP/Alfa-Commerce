@@ -25,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Throwable;
@@ -127,7 +128,8 @@ class ItemfieldModel extends AlfaAdminModel
 
         $item = ($this->item === null ? $this->getItem() : $this->item);
 
-        AlfaHelper::addPluginForm(form: $form, data: (array) $data, values: (array) ($item->params ?? []), type: 'itemfields');
+        $folder = AlfaHelper::addPluginForm(form: $form, data: (array) $data, values: (array) ($item->params ?? []), type: 'itemfields');
+        self::addValueSettings(form: $form, folder: $folder);
 
         if ($id > 0) {
             $form->setFieldAttribute('type', 'readonly', 'true');
@@ -193,56 +195,115 @@ class ItemfieldModel extends AlfaAdminModel
     {
         if ($item = parent::getItem($pk)) {
             $item->categories = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_item_field_categories', 'item_field_id', 'category_id');
-            $item->values = $this->getValues((int) $item->id);
+            $item->values = (int) $item->id > 0 ? array_map(self::formRow(...), ItemFieldValueService::read(fieldId: (int) $item->id)) : [];
         }
 
         return $item;
     }
 
     /**
-     * Load the field's value pool rows for the inline Values tab: each row
-     * carries its per-language translations (flat name_/alias_ keys) and the
-     * decoded plugin params. Pricing is NOT defined here: impacts/overrides
-     * live with the item (and its combinations), never on the value itself.
+     * A value as a row of the Values tab holds it: the id, the name in each content language ({language: name}), the
+     * code ('' for none) and the field type's settings of the value. The inverse of {@see self::serviceFields()}.
      *
-     * @param int $fieldId The owning field id (0 = new field, no rows yet).
+     * @param array{id: int, code: ?string, params: array, translations: array<string, array{name: string, alias: string}>} $value
+     *        A value as {@see ItemFieldValueService::read()} gives it.
      *
-     * @return array Value row objects ordered by ordering.
+     * @return array{id: int, name: array<string, string>, code: string, valueparams: array}
      *
-     * @since  2.0.0
+     * @since  2.3.0
      */
-    public function getValues(int $fieldId): array
+    private static function formRow(array $value): array
     {
-        if ($fieldId <= 0) {
-            return [];
+        return [
+            'id' => $value['id'],
+            'name' => array_map(static fn (array $text): string => $text['name'], $value['translations']),
+            'code' => (string) ($value['code'] ?? ''),
+            'valueparams' => $value['params'],
+        ];
+    }
+
+    /**
+     * A row of the Values tab as the value's fields {@see ItemFieldValueService} writes: its name in each language
+     * (name_en_gb), its code and the field type's settings when the row has them, and its place in the list. A value
+     * keeps its published state; a new one is published. Null for a new row with no name in any language, a blank row
+     * that is not saved.
+     *
+     * @param array $row The row as the form's filter gives it: id (0 for a new one), name, code, valueparams.
+     * @param int $ordering Its place in the list.
+     *
+     * @return array<string, mixed>|null
+     *
+     * @since  2.3.0
+     */
+    private static function serviceFields(array $row, int $ordering): ?array
+    {
+        $fields = ['ordering' => $ordering];
+        $named = false;
+
+        foreach ((array) ($row['name'] ?? []) as $language => $name) {
+            $fields[MultilingualHelper::buildLangFieldKey(field: 'name', tag: (string) $language)] = (string) $name;
+            $named = $named || trim((string) $name) !== '';
         }
 
-        $db = $this->getDatabase();
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select('*')
-                ->from($db->quoteName('#__alfa_item_field_values'))
-                ->where($db->quoteName('item_field_id') . ' = ' . $fieldId)
-                ->order($db->quoteName('ordering') . ' ASC, ' . $db->quoteName('id') . ' ASC'),
-        );
-        $rows = $db->loadObjectList() ?: [];
-
-        foreach ($rows as $row) {
-            // Flat per-language keys (name_en_gb, alias_el_gr, ...) for the row inputs.
-            $translations = MultilingualHelper::getMultilingualDataFlat(
-                currentId:         (int) $row->id,
-                primaryColumnName: 'id_item_field_value',
-                tableName:         '#__alfa_item_field_values',
-            );
-
-            foreach ($translations as $translationKey => $translationValue) {
-                $row->{$translationKey} = $translationValue;
-            }
-
-            $row->valueparams = is_string($row->params) ? (json_decode($row->params, true) ?: []) : [];
+        if ((int) ($row['id'] ?? 0) <= 0 && !$named) {
+            return null;
         }
 
-        return $rows;
+        if (\array_key_exists('code', $row)) {
+            $fields['code'] = trim((string) $row['code']);
+        }
+
+        if (isset($row['valueparams']) && \is_array($row['valueparams'])) {
+            $fields['valueparams'] = $row['valueparams'];
+        }
+
+        return $fields;
+    }
+
+    /**
+     * The stored values a posted list leaves out, the ones its save removes.
+     *
+     * @param list<int> $storedIds The field's values.
+     * @param list<array> $rows The posted rows.
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private static function leftOut(array $storedIds, array $rows): array
+    {
+        return array_values(array_diff($storedIds, array_map(static fn (array $row): int => (int) ($row['id'] ?? 0), $rows)));
+    }
+
+    /**
+     * The field type's settings of a value (the fields under valueparams in its params/value.xml), added to the row
+     * of the Values tab's subform, so every value shows them, a new one too. A form asked for again keeps the ones it
+     * holds.
+     *
+     * @param Form $form The field's form.
+     * @param string|null $folder The type's plugin folder, null for none.
+     *
+     * @since  2.3.0
+     */
+    private static function addValueSettings(Form $form, ?string $folder): void
+    {
+        $row = $form->getXml()->xpath('//field[@name="values"]/form')[0] ?? null;
+
+        if ($row === null || $folder === null || !is_file($folder . '/params/value.xml') || $row->xpath('fields[@name="valueparams"]') !== []) {
+            return;
+        }
+
+        $file = simplexml_load_file($folder . '/params/value.xml');
+
+        if (!$file instanceof \SimpleXMLElement) {
+            return;
+        }
+
+        $target = dom_import_simplexml($row);
+
+        foreach ($file->xpath('/form/fields[@name="valueparams"]') ?: [] as $settings) {
+            $target->appendChild($target->ownerDocument->importNode(dom_import_simplexml($settings), true));
+        }
     }
 
     /**
@@ -336,13 +397,11 @@ class ItemfieldModel extends AlfaAdminModel
         // empty selection must NOT write a zero-id placeholder row.
         AlfaHelper::setAssocsToDb($currentId, $data['categories'] ?? [], '#__alfa_item_field_categories', 'item_field_id', 'category_id', false);
 
-        // Inline value pool (Values tab): upsert the submitted rows, cascade-
-        // delete the removed ones.
-        $this->saveValues(
-            fieldId:         $currentId,
-            rows:            (array) ($data['values'] ?? []),
-            deletedValueIds: (string) ($data['deleted_value_ids'] ?? ''),
-        );
+        // The Values tab's list, which its subform posts whole (with no row, its empty input): saved when the save
+        // carries it. A write that leaves it out, a REST one, keeps the values as they are.
+        if (\is_array($data['values'] ?? null)) {
+            $this->saveValues(fieldId: $currentId, rows: $data['values']);
+        }
 
         // Search fan-out: a value rename or a searchable toggle changes the search
         // document of EVERY item using this field, so re-sync them (hash-skip keeps
@@ -370,20 +429,21 @@ class ItemfieldModel extends AlfaAdminModel
 
     /**
      * The Values tab's list saved through the one way values are written ({@see ItemFieldValueService}): the rows in
-     * their posted order (a new row without a name in any language is a blank row and skipped), the removed rows
-     * removed. A removed value a product still uses is kept, placed after the posted rows in the order it had, and
-     * the operator is told why; the rest of the list is saved. The field's row is already saved when this runs, so a
-     * refusal of the list leaves the field as saved and says why the values were not.
+     * their posted order ({@see self::serviceFields()}: a new row without a name in any language is a blank row and
+     * skipped), and the stored values the list leaves out removed. A removed value a product still uses is kept,
+     * placed after the posted rows in the order it had, and the operator is told why; the rest of the list is saved.
+     * The field's row is already saved when this runs, so a refusal of the list leaves the field as saved and says why
+     * the values were not.
      *
      * @param int $fieldId The owning field id.
-     * @param array $rows Submitted value rows (indexed): id (0 for a new one), name_ and alias_ keys, code, valueparams.
-     * @param string $deletedValueIds Comma list of removed existing value ids.
+     * @param array $rows The subform's rows: id (0 for a new one), name ({language: name}), code, valueparams.
      *
      * @since  2.0.0
      */
-    protected function saveValues(int $fieldId, array $rows, string $deletedValueIds): void
+    protected function saveValues(int $fieldId, array $rows): void
     {
-        $deletedIds = array_values(array_filter(array_map('intval', explode(',', $deletedValueIds))));
+        $rows = array_values(array_map(static fn (mixed $row): array => (array) $row, $rows));
+        $deletedIds = self::leftOut(storedIds: array_column(ItemFieldValueService::read(fieldId: $fieldId), 'id'), rows: $rows);
         $refusedIds = [];
 
         // A value that forms a variant, an option or a specification is not removed here: removing the whole field is
@@ -408,33 +468,11 @@ class ItemfieldModel extends AlfaAdminModel
         $ordering = 0;
 
         foreach ($rows as $row) {
-            $row = (array) $row;
             $valueId = (int) ($row['id'] ?? 0);
+            $fields = self::serviceFields(row: $row, ordering: $ordering);
 
-            if (\in_array($valueId, $deletedIds, true)) {
+            if ($fields === null) {
                 continue;
-            }
-
-            $fields = ['ordering' => $ordering, 'state' => 1];
-            $named = false;
-
-            foreach ($row as $rowKey => $rowValue) {
-                if (str_starts_with((string) $rowKey, 'name_') || str_starts_with((string) $rowKey, 'alias_')) {
-                    $fields[(string) $rowKey] = (string) $rowValue;
-                    $named = $named || (str_starts_with((string) $rowKey, 'name_') && trim((string) $rowValue) !== '');
-                }
-            }
-
-            if ($valueId <= 0 && !$named) {
-                continue;
-            }
-
-            if (\array_key_exists('code', $row)) {
-                $fields['code'] = trim((string) $row['code']);
-            }
-
-            if (isset($row['valueparams']) && \is_array($row['valueparams'])) {
-                $fields['valueparams'] = $row['valueparams'];
             }
 
             $valueId > 0 ? $write->change(valueId: $valueId, fields: $fields) : $write->create(fields: $fields);
