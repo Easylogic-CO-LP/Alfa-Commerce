@@ -26,11 +26,16 @@
  * census taken before the user was made and one taken after it agree. A suite that counts a list of its own tables
  * counts each by rows() too.
  *
+ * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
+ * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
+ *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+ *   $oracle = BackgroundTables::second();
  *   $before = BackgroundTables::census(db: $oracle, prefix: $p);
  *   ...
  *   $census = BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $oracle, prefix: $p), prefix: $p);
- *   // $census['moved'] and $census['left'] count; $census['firstUse'] lines are printed as ENV; $census['busy'] a note
+ *   $check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $census['which'], [$census['moved'], $census['left']], [[], []]);
+ *   BackgroundTables::say(judged: $census, arm: 'T1');   // Joomla's first-use registrations as ENV, the shop's writing a note
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -42,6 +47,8 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 
 final class BackgroundTables
@@ -204,6 +211,20 @@ final class BackgroundTables
     }
 
     /**
+     * A connection of the census's own to the site's database, as the site's configuration names it: it reads what is
+     * committed, and the real tables, never a copy another connection holds.
+     */
+    public static function second(): DatabaseInterface
+    {
+        $config = Factory::getContainer()->get('config');
+
+        return (new DatabaseFactory())->getDriver((string) $config->get('dbtype'), [
+            'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
+            'database' => $config->get('db'), 'prefix' => $config->get('dbprefix'),
+        ]);
+    }
+
+    /**
      * Two censuses compared: the tables whose rows moved, the tables of the run left, Joomla's own first-use
      * registrations ({@see self::FIRST_USE}) and the tables the shop writes on its own that moved.
      *
@@ -215,8 +236,10 @@ final class BackgroundTables
      * @param array<string, int> $after The census after it.
      * @param string $prefix The site's table prefix.
      *
-     * @return array{moved: array<string, array{0: int, 1: int|null}>, left: list<string>, firstUse: list<string>, busy: string}
-     *         moved: table => [rows before, rows after or null when gone]; left: the tables only the second census has.
+     * @return array{moved: array<string, array{0: int, 1: int|null}>, left: list<string>, firstUse: list<string>, busy: string, which: string}
+     *         moved: table => [rows before, rows after or null when gone]; left: the tables only the second census has;
+     *         which: the moved and left tables named by #__ with their counts, never a row, after ': ', for the end of
+     *         the arm's label, so a run that keeps only the labels of its failures still says which ('' when none).
      */
     public static function judge(array $before, array $after, string $prefix): array
     {
@@ -245,12 +268,38 @@ final class BackgroundTables
             $moved[$table] = [$count, $now];
         }
 
+        $left = array_values(array_diff(array_keys($after), array_keys($before)));
+        $which = implode('; ', [
+            ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($moved), $moved),
+            ...array_map(static fn (string $table): string => $named($table) . ' left', $left),
+        ]);
+
         return [
             'moved' => $moved,
-            'left' => array_values(array_diff(array_keys($after), array_keys($before))),
+            'left' => $left,
             'firstUse' => $firstUse,
             'busy' => self::movedLine(before: $before, after: $after, prefix: $prefix),
+            'which' => $which === '' ? '' : ': ' . $which,
         ];
+    }
+
+    /**
+     * What a judged census says besides its count, under the arm that judged it: each first-use registration of
+     * Joomla's as an environment line (ENV, which a run reads as the site's, not the suite's), and the tables the shop
+     * wrote meanwhile as a note.
+     *
+     * @param array{firstUse: list<string>, busy: string} $judged What judge() answered.
+     * @param string $arm The arm's tag, without brackets ('T1').
+     */
+    public static function say(array $judged, string $arm): void
+    {
+        foreach ($judged['firstUse'] as $line) {
+            echo "  ENV   [{$arm}] {$line}\n";
+        }
+
+        if ($judged['busy'] !== '') {
+            echo "  note [{$arm}] {$judged['busy']}\n";
+        }
     }
 
     /**

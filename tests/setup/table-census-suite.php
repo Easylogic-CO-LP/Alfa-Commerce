@@ -15,7 +15,8 @@
  *   [TC2] ★ the same registry is counted when its feature's table moved too (something was indexed), when it lost
  *         rows, or when its feature's table is not there
  *   [TC3] another table that moved or was removed counts, with its counts; a table only the second census has is left;
- *         a table the shop writes on its own is a note, not counted; the names with #__ or with the site's prefix
+ *         a table the shop writes on its own is a note, not counted; the names with #__ or with the site's prefix; the
+ *         moved and left tables named for the arm's label; say() prints the first-use lines as ENV and the note
  *   [TC4] ★ the census reads every table of the site's prefix but its sessions, each by its rows, the prefix's
  *         underscore matched as itself
  *   [TC5] ★ the census does not count the rows of the users the run made itself (OwnShop), in the tables those users
@@ -84,6 +85,7 @@ $check('[TC1] ★ the content types registered, nothing indexed: a first-use reg
     'left' => [],
     'firstUse' => ['#__finder_types from 0 to 5: Joomla\'s own registry, filled on the first use of its feature (#__finder_links held 0 rows before and after)'],
     'busy' => '',
+    'which' => '',
 ]);
 
 // ── TC2 ─────────────────────────────────────────────────────────────────────
@@ -108,7 +110,15 @@ $check('[TC3] a table that moved or was removed counts, one only the second cens
     'left' => ['ab1_alfa_items_fd1'],
     'firstUse' => [],
     'busy' => 'written by the shop meanwhile, not judged by their count: alfa_tasks 2 to 9',
+    'which' => ': #__alfa_items from 4 to 5; #__users from 1 to gone; #__alfa_items_fd1 left',
 ]);
+ob_start();
+BackgroundTables::say(judged: $judge($after), arm: 'T1');
+BackgroundTables::say(judged: $judge(['ab1_finder_types' => 5] + $base), arm: 'X1');
+$said = (string) ob_get_clean();
+$check('[TC3] say(): a first-use registration as ENV and the shop\'s writing as a note, under the arm', $said,
+    "  note [T1] written by the shop meanwhile, not judged by their count: alfa_tasks 2 to 9\n"
+    . "  ENV   [X1] #__finder_types from 0 to 5: Joomla's own registry, filled on the first use of its feature (#__finder_links held 0 rows before and after)\n");
 $check('[TC3] names with #__ are judged alike', BackgroundTables::judge(
     before: ['#__finder_types' => 0, '#__finder_links' => 3],
     after: ['#__finder_types' => 5, '#__finder_links' => 3],
