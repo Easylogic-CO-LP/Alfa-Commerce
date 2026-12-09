@@ -116,7 +116,7 @@ $previewBaseUri    = Uri::base(true) . '/index.php?option=com_alfa&task=ordersta
 					<span class="icon-info-circle" aria-hidden="true"></span>
 					<?php echo Text::_('COM_ALFA_ORDEREMAIL_POSITIONS_NOTE_TITLE'); ?>
 				</summary>
-				<div class="mt-2">
+				<div class="alfa-fold-body">
 					<?php // %1$s = active admin template element (e.g. 'atum') so
 					      // the override steps name the real template + exact path. ?>
 					<?php echo Text::sprintf('COM_ALFA_ORDEREMAIL_POSITIONS_NOTE_BODY', Factory::getApplication()->getTemplate()); ?>

@@ -13,7 +13,7 @@
  *   [ST1] ★ the Sections tab draws its fieldset inside Joomla's form-vertical, as the General tab draws the description,
  *         and no stylesheet of the component lays a row's fields out again beside their labels.
  *   [ST2] ★ one picker: each row holds the section screen's Variables field (sectionvariables, scope product, the row's
- *         editor, posting nothing, shown with the editor) right under its editor, in the rows' subform that hands it
+ *         editor, posting nothing, shown with the editor) right after its editor, in the rows' subform that hands it
  *         the product's categories; only the layout pagesection.variables draws a Variables panel.
  *   [ST3] ★ a row's panel lists only what applies to this product: each row and the template of a new row get the
  *         product's categories as its form holds them (its main one and its others); the fields offered are those of
@@ -330,7 +330,7 @@ $rowNames = array_map(static fn (\SimpleXMLElement $field): string => (string) $
 $rowField = static fn (string $name): ?\SimpleXMLElement => $sectionsField->xpath('form/field[@name="' . $name . '"]')[0] ?? null;
 $variables = $rowField('variables');
 $check('[ST2] ★ the rows are the product\'s sections subform (itemsections), Joomla\'s repeatable layout', [(string) $sectionsField['type'], (string) $sectionsField['layout']], ['itemsections', 'joomla.form.field.subform.repeatable']);
-$check('[ST2] ★ the Variables field comes right under the row\'s editor', \array_slice($rowNames, array_search('body', $rowNames, true), 2), ['body', 'variables']);
+$check('[ST2] ★ the Variables field comes right after the row\'s editor', \array_slice($rowNames, array_search('body', $rowNames, true), 2), ['body', 'variables']);
 $check('[ST2] ★ it is the section screen\'s field, scoped to the product, putting into the row\'s editor, posting nothing, shown with the editor', $variables === null ? null : [
     (string) $variables['type'], (string) $variables['scope'], (string) $variables['editor_field'], (string) $variables['filter'], (string) $variables['showon'],
 ], ['sectionvariables', 'product', 'body', 'unset', (string) $rowField('body')['showon']]);

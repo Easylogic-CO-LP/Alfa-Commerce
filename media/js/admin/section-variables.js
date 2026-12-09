@@ -5,7 +5,7 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * The Variables panel (the layout pagesection.variables): beside a page section's editor (data-section-variables
- * "section"), and under the editor of each row of a product's Sections tab (data-section-variables "product"). Its
+ * "section"), and beside the editor of each row of a product's Sections tab (data-section-variables "product"). Its
  * buttons carry Joomla's editor actions (insert, modal), which Joomla's editor script runs on the active editor; this
  * script only:
  *   - makes the panel's editor the active one as a button of a panel is pressed or reached by the keyboard: the one

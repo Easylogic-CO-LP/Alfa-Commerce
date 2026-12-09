@@ -727,6 +727,15 @@
     border-top: 1px solid var(--template-bg-dark-7, var(--bs-border-color));
 }
 
+/* The part of a details element that folds, under its summary: one box that holds its content's margins (a flow
+   root) and keeps its distance from the summary with padding, so Atum's fold shrinks it to nothing without a jump. A
+   margin on it or at its edges is not in the height that shrinks: it would stay to the fold's last step, or go at its
+   first, and the page would jump by it. */
+:where(.alfa-app) .alfa-fold-body {
+    display: flow-root;
+    padding-block-start: .5rem;
+}
+
 /* The audit pages (inventory audit, price check): each section folds. The summary is the card
    header, one block holding the title row (caret, title, count) and the description under it;
    the table opens under the header. The caret stands in for the marker the summary drops, and
@@ -740,6 +749,12 @@
     cursor: pointer;
     list-style: none;
     border-radius: calc(0.25rem - 1px) calc(0.25rem - 1px) 0 0;
+}
+
+/* The card is a flex column, and Atum folds the part under the summary by its height: as a flex item it would keep
+   its content's height to the fold's last step and then go at once, so it may shrink to nothing. */
+:where(.alfa-app) .audit-section::details-content {
+    min-block-size: 0;
 }
 
 :where(.alfa-app) .audit-report > details > summary::-webkit-details-marker {
@@ -794,10 +809,10 @@
 }
 
 /* A delivery's change as it was told, folded in its row: the JSON wraps inside the cell and scrolls past a height,
-   instead of widening the list. */
+   instead of widening the list. No margin: it is the part that folds, its spacing under the summary Atum's padding. */
 :where(.alfa-app) .outbound-sent pre {
     max-height: 20rem;
-    margin: 0.25rem 0 0;
+    margin: 0;
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

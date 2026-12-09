@@ -16,7 +16,8 @@ use Joomla\CMS\Form\Form;
 
 /**
  * A product's sections of its own (its Sections tab): Joomla's repeatable subform, whose rows each hold the Variables
- * panel of the page section screen (SectionvariablesField, scope="product") under their editor. A row's form knows only
+ * panel of the page section screen (SectionvariablesField, scope="product") beside their editor, as that screen lays
+ * them out (section-variables.css). A row's form knows only
  * its row, so this field hands each row, and the template a new row is made from, the product's categories as the
  * product's form holds them (its main category and its other ones): the panel offers the fields of those categories.
  *
