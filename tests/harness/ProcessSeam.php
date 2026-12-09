@@ -53,21 +53,25 @@
  *     held the copies, drops it all once it has adopted them.
  *   - When it makes a copy it reads every row of the real table on a connection
  *     of its own; untouched() reads them again and judges every row that is
- *     missing or changed, by whom, and names any real row that carries an id
- *     of this run's range. The run never writes a real table it holds a copy
- *     of, but the shop, the people working on it and a process of the run
- *     that did not adopt the copies do. A table the shop writes on its own
- *     (BackgroundTables: its queue, its bells, its index) and a table the seam
- *     holds empty (the runner's, above) are judged by this run's id range
- *     alone. In any other, a change is printed as an ENV line
- *     and not counted (as the runner reads ENV) when its row names another
- *     person who made it while the run ran (ShopChanges::authorOf(), the same
- *     rule as every census of changes), or when the row only moved in its
- *     tree (lft and rgt, which
- *     Joomla renumbers in a whole nested set when a row is added or removed
- *     anywhere in it). Anything else is counted: a row gone, a row that names
- *     no author dated inside the run (the command line, a user the run acted
- *     as), and every row of this run's range.
+ *     missing or changed, and names any real row that carries an id of this
+ *     run's range. The run never writes a real table it holds a copy of, but
+ *     the shop (its runner, its crons, its visitors), the people working on it
+ *     and a process of the run that did not adopt the copies do. A table the
+ *     shop writes on its own (BackgroundTables: its queue, its bells, its
+ *     index) and a table the seam holds empty (the runner's, above) are judged
+ *     by this run's id range alone. In any other, a change is counted only
+ *     when it is the run's (attribution(), the one rule of it): the row names
+ *     an id of this run's range, in any column, as a number or inside a text;
+ *     or it names a record the run made or a user the run acted as or made
+ *     (ShopChanges::namesRun()), which is how a process of the run that did
+ *     not adopt the copies writes a row. Every other change is printed as an
+ *     ENV line naming the table, the row and the columns that changed, and
+ *     with the person named on it when one is, and is not counted (the runner
+ *     shows every ENV line under its suite): a change by the shop's own work,
+ *     which names no one, a person's change, a row only renumbered in its tree
+ *     (lft and rgt, which Joomla renumbers in a whole nested set when a row is
+ *     added or removed anywhere in it), and a row gone, which names no one
+ *     once it is gone. Every row of this run's range in the shop is counted.
  *
  * The runner's tables are always held with the first copy, whatever the
  * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
@@ -254,7 +258,7 @@ final class ProcessSeam
     /** @var array[] Every write, in order, as a child replays it. */
     private static array $writes = [];
 
-    /** @var array<string, array> Per table copied: its key columns and a fingerprint of every real row when the copy was made. */
+    /** @var array<string, array> Per table copied: its key columns and a digest of each column of every real row when the copy was made. */
     private static array $snapshots = [];
 
     /** @var array{0: string, 1: array<int, true>}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
@@ -711,15 +715,15 @@ final class ProcessSeam
     }
 
     /**
-     * What differs, in the real tables, from what they held when this process copied them, and is not another writer's.
+     * What differs, in the real tables, from what they held when this process copied them, and is the run's.
      *
      * Every real row that existed when the copy was made is read again on the
-     * seam's own connection. A row gone, or changed with no other writer to
-     * name, is counted; a change of another person named on the row, or of the
-     * row's place in its tree only, is printed as an ENV line and not counted
-     * (the rule in the header). A table the shop writes on its own is not read
-     * this way. No real row may carry an id of this run's range. Rows other
-     * processes add meanwhile are not this run's and are not compared.
+     * seam's own connection. A changed row is counted when the change is the
+     * run's (attribution()); every other change, and every row gone, is printed
+     * as an ENV line naming the table, the row and the columns, and is not
+     * counted (the rule in the header). A table the shop writes on its own is
+     * not read this way. No real row may carry an id of this run's range. Rows
+     * other processes add meanwhile are not this run's and are not compared.
      *
      * @return string[] One line per difference counted; empty when none is.
      *
@@ -733,37 +737,47 @@ final class ProcessSeam
         if (self::$watcher !== null && self::$db?->getMonitor() !== self::$watcher) {
             $differences[] = 'this process\'s statements are no longer watched: a monitor set over the seam\'s was not handed back, so the shop\'s foreign keys may not have held in its copies';
         }
+
         [$since, $known] = self::$window ?? ['', []];
         $prefix = self::real()->getPrefix();
 
         foreach (self::$snapshots as $table => [$keys, $rows]) {
             if (!self::rangeOnly($table, $prefix)) {
                 $read = self::rowsOn(self::real(), $table, $keys);
-                $changed = [];
-                $gone = [];
+                $renumbered = 0;
 
-                foreach ($rows as $key => $fingerprint) {
+                foreach ($rows as $key => $digests) {
                     if (!isset($read[$key])) {
-                        $gone[] = (string) $key;
-                    } elseif (($now = self::fingerprint($read[$key])) !== $fingerprint) {
-                        $changed[(string) $key] = $now[1] !== null && $now[1] === $fingerprint[1];
+                        $environment[] = $table . ' ' . $key . ': gone from the shop while the run ran; a row gone names no one, so it is not counted as the run\'s';
+
+                        continue;
                     }
-                }
 
-                foreach ($gone as $key) {
-                    $differences[] = $table . ' ' . $key . ': gone from the shop';
-                }
+                    $columns = array_keys(array_diff_assoc(self::columnDigests($read[$key]), $digests));
 
-                $renumbered = \count(array_filter($changed));
+                    if ($columns === []) {
+                        continue;
+                    }
 
-                foreach (array_keys(array_filter($changed, static fn (bool $placeOnly): bool => !$placeOnly)) as $key) {
+                    if (array_diff($columns, ['lft', 'rgt']) === []) {
+                        $renumbered++;
+
+                        continue;
+                    }
+
+                    $what = $table . ' ' . $key . ': ' . implode(', ', $columns) . ' changed in the shop';
+                    $why = self::attribution($read[$key]);
+
+                    if ($why !== null) {
+                        $differences[] = $what . ' by the run (' . $why . ')';
+
+                        continue;
+                    }
+
                     $author = ShopChanges::authorOf(row: $read[$key], since: $since, known: $known);
-
-                    if (\is_array($author)) {
-                        $environment[] = $table . ' ' . $key . ' was changed by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC while the run ran, not by the run';
-                    } else {
-                        $differences[] = $table . ' ' . $key . ': changed in the shop';
-                    }
+                    $environment[] = $what . ' while the run ran, not by the run: ' . (\is_array($author)
+                        ? 'by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC'
+                        : 'nothing on the row names the run (the shop\'s own work names no one)');
                 }
 
                 if ($renumbered > 0) {
@@ -1277,7 +1291,7 @@ final class ProcessSeam
             $keys = self::keys($table);
             // A table judged by this run's id range only (untouched()): its rows are not read.
             self::$snapshots[$table] = [$keys, self::rangeOnly($table, self::real()->getPrefix())
-                ? [] : array_map(self::fingerprint(...), self::rowsOn(self::real(), $table, $keys))];
+                ? [] : array_map(self::columnDigests(...), self::rowsOn(self::real(), $table, $keys))];
         }
     }
 
@@ -1366,21 +1380,47 @@ final class ProcessSeam
     }
 
     /**
-     * A row's fingerprint: a digest of the whole row, and for a row of a nested set (lft, rgt) a digest of the row
-     * without its place in the tree, so a row Joomla only renumbered reads apart from a row changed.
+     * A digest of each column of a row, so a change names the columns it changed (a row Joomla only renumbered in its
+     * tree changed lft and rgt alone).
      *
      * @param array<string, mixed> $row
      *
-     * @return array{0: string, 1: string|null}
+     * @return array<string, string> By column.
      *
      * @since  2.3.0
      */
-    private static function fingerprint(array $row): array
+    private static function columnDigests(array $row): array
     {
-        return [
-            md5((string) json_encode($row)),
-            \array_key_exists('lft', $row) && \array_key_exists('rgt', $row) ? md5((string) json_encode(array_diff_key($row, ['lft' => 0, 'rgt' => 0]))) : null,
-        ];
+        return array_map(static fn (mixed $value): string => hash('xxh64', serialize($value)), $row);
+    }
+
+    /**
+     * Whether a change of a real row of a table this process holds is this run's, and why: the one rule untouched()
+     * counts a change by (the header). The row names an id of this run's range in any column, as a number or inside a
+     * text (a setting that names a group of the copy), or it names a record the run made or a user the run acted as or
+     * made (ShopChanges::namesRun()).
+     *
+     * @param array<string, mixed> $row The real row as it is now.
+     *
+     * @return string|null Why the change is the run's; null when nothing on the row names the run.
+     *
+     * @since  2.3.0
+     */
+    private static function attribution(array $row): ?string
+    {
+        if (self::$base > 0) {
+            foreach ($row as $column => $value) {
+                if (\is_scalar($value) && preg_match_all('/(?<!\d)\d{10}(?!\d)/', (string) $value, $numbers) > 0) {
+                    foreach ($numbers[0] as $number) {
+                        if ((int) $number >= self::$base && (int) $number <= self::$base + 9_999) {
+                            return $column . ' names ' . $number . ', of this run\'s id range';
+                        }
+                    }
+                }
+            }
+        }
+
+        return ShopChanges::namesRun($row);
     }
 
     /**

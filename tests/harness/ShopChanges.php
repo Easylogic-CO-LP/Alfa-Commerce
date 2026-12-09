@@ -266,18 +266,11 @@ final class ShopChanges
      */
     public static function authorOf(array $row, string $since, array $known): array|false|null
     {
-        $actors = self::$actors;
-        $identity = Factory::$application?->getIdentity();
-
-        if ($identity !== null && (int) $identity->id > 0) {
-            $actors[(int) $identity->id] = true;
-        }
+        $actors = self::actors();
 
         // A row that names a record of the run is the run's, whoever is named on it.
-        foreach (self::RECORDS as $column => $records) {
-            if (isset($row[$column]) && \in_array((string) $row[$column], self::recorded($records), true)) {
-                return false;
-            }
+        if (self::namedRecord($row) !== null) {
+            return false;
         }
 
         $found = null;
@@ -300,6 +293,67 @@ final class ShopChanges
         }
 
         return $found;
+    }
+
+    /**
+     * What on a row names this run, whenever it was written: a column that names a record the run made (FixtureIds,
+     * OwnProduct), or a user the run acted as or made named as the row's author. The one reading of it that
+     * ProcessSeam::untouched() counts a change of a real row by.
+     *
+     * @param array<string, mixed> $row The row as it is now.
+     *
+     * @return string|null The column and what it names; null when nothing on the row names the run.
+     */
+    public static function namesRun(array $row): ?string
+    {
+        $record = self::namedRecord($row);
+
+        if ($record !== null) {
+            return $record;
+        }
+
+        $actors = self::actors();
+
+        foreach (self::AUTHORS as $column) {
+            if (isset($row[$column]) && isset($actors[(int) $row[$column]])) {
+                return $column . ' names user ' . (int) $row[$column] . ', a user the run acted as';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The column of a row that names a record the run made, and the record; null when none does.
+     *
+     * @param array<string, mixed> $row The row.
+     */
+    private static function namedRecord(array $row): ?string
+    {
+        foreach (self::RECORDS as $column => $records) {
+            if (isset($row[$column]) && \in_array((string) $row[$column], self::recorded($records), true)) {
+                return $column . ' names ' . $records . ' ' . $row[$column] . ', a record the run made';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The users the run acts as: those said by the base or a suite (actedAs()), and the identity the application holds.
+     *
+     * @return array<int, true>
+     */
+    private static function actors(): array
+    {
+        $actors = self::$actors;
+        $identity = Factory::$application?->getIdentity();
+
+        if ($identity !== null && (int) $identity->id > 0) {
+            $actors[(int) $identity->id] = true;
+        }
+
+        return $actors;
     }
 
     /**
