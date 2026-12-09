@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Helper;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
@@ -124,7 +125,8 @@ class PriceSettings
     /**
      * Get global component settings
      *
-     * Loads from component configuration and caches for request duration.
+     * Loads from component configuration and caches for request duration. A setting
+     * the Options do not hold is read as their form's default.
      *
      * @return array Global settings array
      * @since  1.0.0
@@ -140,7 +142,7 @@ class PriceSettings
             $settings = [];
 
             foreach (self::FIELDS as $field) {
-                $settings[$field] = (int) $params->get($field, 1);
+                $settings[$field] = (int) $params->get($field, ComponentOptions::defaults()[$field]);
             }
 
             self::$globalCache = $settings;

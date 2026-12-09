@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Pagination\AlfaPagination;
 use Alfa\Component\Alfa\Site\Service\Facet\FilterKeyWhitelist;
@@ -324,7 +325,7 @@ abstract class UrlListModel extends ListModel
     {
         $params = PageParams::of($this->app);
 
-        return (bool) $params->get($param, 1);
+        return (bool) $params->get($param, ComponentOptions::defaults()[$param] ?? null);
     }
 
     // State management

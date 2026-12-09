@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Service\Summary\SummaryRow;
 use Joomla\CMS\Component\ComponentHelper;
 use UnexpectedValueException;
@@ -60,7 +61,7 @@ final class CartShows
     public static function options(): self
     {
         $params = ComponentHelper::getParams('com_alfa');
-        $on = static fn (string $name): bool => (int) $params->get($name, 1) === 1;
+        $on = static fn (string $name): bool => (int) $params->get($name, ComponentOptions::defaults()[$name]) === 1;
 
         return new self(
             linePrice: $on('cart_show_line_price'),

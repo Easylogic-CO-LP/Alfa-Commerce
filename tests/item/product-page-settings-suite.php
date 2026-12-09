@@ -361,8 +361,8 @@ $pageOf = static function (array $menuParams, array $own = [], array $category =
     (new ReflectionProperty(HtmlView::class, 'params'))->setValue($view, $params);
 
     return [
-        'related' => $chosen->invoke($view, 'related', 'item_related_layout', '', ''),
-        'sections' => $chosen->invoke($view, 'sections', 'item_sections', 'stacked', ''),
+        'related' => $chosen->invoke($view, 'related', 'item_related_layout'),
+        'sections' => $chosen->invoke($view, 'sections', 'item_sections'),
         'methods' => (string) $params->get('item_methods', 'frame'),
     ];
 };
@@ -374,7 +374,7 @@ $check('[PS6] the page reads them through the page\'s options, Joomla\'s merge o
     str_contains($display, '$this->params = PageParams::of($app);'),
     str_contains($read($siteRoot . '/src/Helper/PageParams.php'), "\$app->getParams('com_alfa')"),
     str_contains($display, "\$this->chosen(key: 'related', param: 'item_related_layout')"),
-    str_contains($display, "\$this->chosen(key: 'sections', param: 'item_sections', default: 'stacked')"),
+    str_contains($display, "\$this->chosen(key: 'sections', param: 'item_sections')"),
     str_contains($display, "\$this->methodsShown = (string) \$this->params->get('item_methods', 'frame') !== 'none';"),
 ], [true, true, true, true, true]);
 

@@ -322,7 +322,7 @@ class ItemsModel extends AlfaListModel
     private function applyStockFilter(QueryInterface $query, string $stock): void
     {
         $db = $this->getDatabase();
-        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
         $itemMark = 'COALESCE(NULLIF(' . $db->quoteName('a.stock_low') . ', 0), ' . $global . ')';
         $unitMark = 'COALESCE(NULLIF(' . $db->quoteName('c.stock_low') . ', 0), NULLIF(' . $db->quoteName('a.stock_low') . ', 0), ' . $global . ')';
         // A tracked quantity never initialised is NULL, and NULL <= 0 is not true: read

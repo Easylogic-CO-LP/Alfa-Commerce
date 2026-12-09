@@ -82,6 +82,7 @@ use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
@@ -882,7 +883,7 @@ class ItemModel extends AlfaAdminModel
      */
     private function applyLowStockVisibility(Form $form): void
     {
-        $globalThreshold = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        $globalThreshold = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
 
         // Untracked stock can never cross a threshold, so the whole cluster
         // follows manage_stock exactly like backorders and safety stock do.
@@ -960,7 +961,8 @@ class ItemModel extends AlfaAdminModel
                 continue;
             }
 
-            $shop = (string) HTMLHelper::_('string.truncate', (string) $params->get($name, ''), 160, true, false);
+            $stored = (string) $params->get($name, ComponentOptions::defaults()[$name] ?? '');
+            $shop = (string) HTMLHelper::_('string.truncate', $stored, 160, true, false);
             $line = $shop === ''
                 ? Text::_('COM_ALFA_ITEM_STOCK_MESSAGE_SHOP_DEFAULT_NONE')
                 : Text::sprintf('COM_ALFA_ITEM_STOCK_MESSAGE_SHOP_DEFAULT', htmlspecialchars($shop, ENT_QUOTES, 'UTF-8'));

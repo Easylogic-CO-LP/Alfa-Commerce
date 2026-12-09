@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Alfa\Component\Alfa\Site\Service\Pricing\AppliedDiscount;
 use Joomla\CMS\Component\ComponentHelper;
@@ -50,13 +51,6 @@ final class Labels
      * @since  2.3.0
      */
     public const PARAM_NEW_LABEL = 'new_label';
-
-    /**
-     * The New label's text until the Options are saved once: the text its Options field states as its default.
-     *
-     * @since  2.3.0
-     */
-    public const NEW_NAME = 'New';
 
     /**
      * The key of the automatic New label.
@@ -182,16 +176,16 @@ final class Labels
 
     /**
      * The automatic New label as the shop set it, whatever the days: a product that always shows it shows it while the
-     * shop counts no product as new too.
+     * shop counts no product as new too. Until the Options are saved once, it is the look their form gives as its
+     * default.
      *
      * @since  2.3.0
      */
     public static function newLabel(): Label
     {
         if (self::$new === null) {
-            $stored = ComponentHelper::getParams('com_alfa')->get(self::PARAM_NEW_LABEL);
-            $settings = $stored === null ? ['name' => self::NEW_NAME] : self::settingsOf($stored);
-            self::$new = Label::fromSettings(key: self::KEY_NEW, kind: Label::KIND_NEW, settings: $settings);
+            $stored = ComponentHelper::getParams('com_alfa')->get(self::PARAM_NEW_LABEL, ComponentOptions::defaults()[self::PARAM_NEW_LABEL]);
+            self::$new = Label::fromSettings(key: self::KEY_NEW, kind: Label::KIND_NEW, settings: self::settingsOf($stored));
         }
 
         return self::$new;

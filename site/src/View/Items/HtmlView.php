@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Search\ResultAttribution;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchEngineRegistry;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
@@ -843,7 +844,7 @@ class HtmlView extends BaseHtmlView
     /**
      * Whether one of the category's listing blocks shows: the category's own value (its list options) when it set one,
      * else the menu item's, else the global (SiteApplication::getParams() has merged those two, Use Global leaving the
-     * global), else shown. Only null and '' are "not set": 0 is a value.
+     * global), else the Options form's default. Only null and '' are "not set": 0 is a value.
      *
      * @param string $name The option: show_category_title or show_category_description.
      *
@@ -859,9 +860,7 @@ class HtmlView extends BaseHtmlView
             return (bool) (int) $own;
         }
 
-        $inherited = $this->params->get($name);
-
-        return $inherited === null || $inherited === '' ? true : (bool) (int) $inherited;
+        return (bool) (int) $this->params->get($name, ComponentOptions::defaults()[$name] ?? null);
     }
 
     /**
