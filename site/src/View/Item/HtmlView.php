@@ -93,9 +93,9 @@ class HtmlView extends BaseHtmlView
     protected array $relatedCards = [];
 
     /**
-     * @var string How the page sections under the two columns are drawn: stacked, tabs or accordion (the menu item's
-     *             choice, else the Options'); '' on the buy-form reload, which draws none. A section placed elsewhere
-     *             on the page is a block at its place whatever is chosen
+     * @var string How the page sections under the two columns are drawn: stacked, tabs or accordion (the product's
+     *             choice, else its default category's, the menu item's, the Options'); '' on the buy-form reload,
+     *             which draws none. A section placed elsewhere on the page is a block at its place whatever is chosen
      */
     protected string $sectionsMode = 'stacked';
 
@@ -160,36 +160,30 @@ class HtmlView extends BaseHtmlView
             RecentlyViewed::record(itemId: (int) $this->item->id);
         }
 
-        // LOCKED SPEC: the product page is entity-centric; its look NEVER depends
-        // on the navigation path (same URL, same rendering, cacheable). Chain on
-        // already-loaded data: own values -> DEFAULT category -> menu/global
-        // params. An explicit menu/request layout always wins the main slot.
-        $own = $this->item->layouts ?? [];
-        $cat = $this->item->categories[(int) ($this->item->id_category_default ?? 0)]['layouts'] ?? [];
-
-        if (
-            $this->getLayout() === 'default'
-            && ($layout = ($own['layout'] ?? '') ?: ($cat['item'] ?? '') ?: $this->params->get('item_layout'))
-        ) {
+        // LOCKED SPEC: the product page is entity-centric; its look NEVER depends on the navigation path (same URL,
+        // same rendering, cacheable). Every choice of its Layouts goes through one chain on already-loaded data
+        // (chosen()): the product's own, its DEFAULT category's, the menu item's, the Options'. An explicit
+        // menu/request layout always wins the main slot.
+        if ($this->getLayout() === 'default' && ($layout = $this->chosen(key: 'layout', param: 'item_layout', categoryKey: 'item')) !== '') {
             $this->setLayout($layout);
         }
 
         $this->imagesTpl = SlotResolver::resolve(
-            value: ($own['images'] ?? '') ?: ($cat['images'] ?? '') ?: (string) $this->params->get('item_images_layout', ''),
+            value: $this->chosen(key: 'images', param: 'item_images_layout'),
             view: 'item',
             slot: 'images',
             layout: $this->getLayout(),
         );
         // The grid's columns, through the same chain; the grid draws them as a class, 2 to 4.
-        $this->imagesGridColumns = min(4, max(2, (int) (($own['images_grid_columns'] ?? '') ?: ($cat['images_grid_columns'] ?? '') ?: $this->params->get('item_images_grid_columns', 2))));
+        $this->imagesGridColumns = min(4, max(2, (int) $this->chosen(key: 'images_grid_columns', param: 'item_images_grid_columns', default: '2')));
         $this->manufacturersTpl = SlotResolver::resolve(
-            value: ($own['manufacturers'] ?? '') ?: ($cat['manufacturers'] ?? '') ?: (string) $this->params->get('item_manufacturers_layout', ''),
+            value: $this->chosen(key: 'manufacturers', param: 'item_manufacturers_layout'),
             view: 'item',
             slot: 'manufacturers',
             layout: $this->getLayout(),
         );
         $this->categoriesTpl = SlotResolver::resolve(
-            value: ($own['categories'] ?? '') ?: ($cat['categories'] ?? '') ?: (string) $this->params->get('item_categories_layout', ''),
+            value: $this->chosen(key: 'categories', param: 'item_categories_layout'),
             view: 'item',
             slot: 'categories',
             layout: $this->getLayout(),
@@ -199,21 +193,21 @@ class HtmlView extends BaseHtmlView
         // default category, the menu item, the Options; 0 shows none). Not on the buy-form reload (tmpl=component):
         // the part sits after the product's container, which is all a variant change replaces.
         $this->relatedTpl = SlotResolver::resolve(
-            value: ($own['related'] ?? '') ?: ($cat['related'] ?? '') ?: (string) $this->params->get('item_related_layout', ''),
+            value: $this->chosen(key: 'related', param: 'item_related_layout'),
             view: 'item',
             slot: 'related',
             layout: $this->getLayout(),
         );
-        $relatedCount = self::firstSet([$own['related_count'] ?? '', $cat['related_count'] ?? '', $this->params->get('item_related_count', RelatedProducts::ALL)]);
+        $relatedCount = max(RelatedProducts::ALL, (int) $this->chosen(key: 'related_count', param: 'item_related_count', default: (string) RelatedProducts::ALL));
 
         if ($relatedCount !== 0 && RequestScalar::cmd($input, 'tmpl', '') === '' && !empty($this->item->id)) {
             $this->relatedCards = $this->relatedCards(itemId: (int) $this->item->id, count: $relatedCount);
         }
 
-        // THE PAGE SECTIONS under the two columns: how they are drawn is the menu item's choice (else the Options'),
-        // one of three presentations of the same collection. Not on the buy-form reload: like the related products,
-        // they sit after the product's container, which is all a variant change replaces.
-        $sectionsMode = (string) $this->params->get('item_sections', 'stacked');
+        // THE PAGE SECTIONS under the two columns: how they are drawn, one of three presentations of the same
+        // collection, through the page's chain. Not on the buy-form reload: like the related products, they sit
+        // after the product's container, which is all a variant change replaces.
+        $sectionsMode = $this->chosen(key: 'sections', param: 'item_sections', default: 'stacked');
 
         if (RequestScalar::cmd($input, 'tmpl', '') !== '') {
             $this->sectionsMode = '';
@@ -334,22 +328,34 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The first value of a chain that is set ('' and null inherit; 0 is a value), as a whole number: a count, 0 for
-     * none, or RelatedProducts::ALL for every one.
+     * One choice of the page's Layouts through its chain, the first level that sets it: the product's own (its
+     * Layouts tab), its default category's (the category's Layouts tab), then the page's options, where Joomla has
+     * already put the menu item's over the Options' (an empty "Use Global" there passes to the Options). An empty
+     * value at a level inherits; 0 is a value. The default category, never the category the visitor came through:
+     * the page looks the same at its one address, whichever list opened it.
      *
-     * @param list<mixed> $chain The levels, strongest first.
+     * @param string $key The key in the product's and the category's Layouts.
+     * @param string $param The page option that holds the menu item's and the Options' choice.
+     * @param string $default What the page has when no level sets it.
+     * @param string $categoryKey The key in the category's Layouts, where it differs from the product's.
      *
      * @since  2.3.0
      */
-    private static function firstSet(array $chain): int
+    private function chosen(string $key, string $param, string $default = '', string $categoryKey = ''): string
     {
-        foreach ($chain as $value) {
+        $category = (int) ($this->item->id_category_default ?? 0);
+
+        foreach ([
+            ((array) ($this->item->layouts ?? []))[$key] ?? null,
+            ((array) ($this->item->categories[$category]['layouts'] ?? []))[$categoryKey ?: $key] ?? null,
+            $this->params->get($param),
+        ] as $value) {
             if ($value !== null && $value !== '') {
-                return max(RelatedProducts::ALL, (int) $value);
+                return (string) $value;
             }
         }
 
-        return RelatedProducts::ALL;
+        return $default;
     }
 
     /**
