@@ -9,6 +9,9 @@
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Language\Text;
@@ -25,10 +28,15 @@ $ignoreFieldsets = ['general', 'publish', 'showon', 'values'];
 
 $fieldsets = $this->form->getFieldsets();
 
+// In a window over another screen (a product's "New value"), the form keeps the window's layout and page, and opens
+// on its values, every time: no recall, which Joomla's tab set turns on for any recall it is given, false included.
+$inModal = AlfaHelper::recordLayout(layout: RequestScalar::string(Factory::getApplication()->getInput(), 'layout')) === 'modal';
+$tabs = $inModal ? ['active' => 'values', 'breakpoint' => 768] : ['active' => 'general', 'recall' => true, 'breakpoint' => 768];
+
 ?>
 
 <form
-    action="<?php echo Route::_('index.php?option=com_alfa&layout=edit&id=' . (int) $this->item->id); ?>"
+    action="<?php echo Route::_('index.php?option=com_alfa&layout=' . ($inModal ? 'modal&tmpl=component' : 'edit') . '&id=' . (int) $this->item->id); ?>"
     method="post" enctype="multipart/form-data" name="adminForm" id="itemfield-form" class="form-validate form-horizontal">
 
     <div class="row title-alias form-vertical mb-3">
@@ -37,7 +45,7 @@ $fieldsets = $this->form->getFieldsets();
         </div>
     </div>
 
-    <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', ['active' => 'general', 'recall' => true, 'breakpoint' => 768]); ?>
+    <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', $tabs); ?>
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_('COM_ALFA_TAB_ITEMFIELD', true)); ?>
     <div class="row">
         <div class="col-lg-9">

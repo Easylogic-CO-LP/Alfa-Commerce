@@ -11,6 +11,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 
 /**
  * The Options PICKER popup body (lazy-loaded via item.fieldsPopup),
@@ -35,7 +36,7 @@ $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <?php foreach ($optionFields as $optionField) :
             $fieldId = (int) $optionField->id;
             ?>
-            <div class="tools-field" data-sortable-pills>
+            <div class="tools-field" data-sortable-pills data-value-field="<?php echo $fieldId; ?>">
                 <span class="tools-label"><?php echo $esc($optionField->display_name); ?></span>
                 <?php foreach ($optionField->values as $poolValue) :
                     $isSet = isset($optionField->option_rows[(int) $poolValue->id]);
@@ -50,6 +51,10 @@ $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                         </label>
                     </span>
                 <?php endforeach; ?>
+                <?php // A retired field shows only the values the product uses: a new value would not show here.
+                if (empty($optionField->retired)) {
+                    echo LayoutHelper::render('itemfield.newvalue', ['field' => $optionField, 'refresh' => 'index.php?option=com_alfa&task=item.fieldsPopup&format=json&type=options&id=' . $itemId . '&field_id=' . $fieldId], null, ['component' => 'com_alfa', 'client' => 1]);
+                } ?>
             </div>
         <?php endforeach; ?>
         <?php // Last in the body, so it sits right above the footer's Add button: Add writes the options in its

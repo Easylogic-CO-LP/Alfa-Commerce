@@ -83,6 +83,9 @@ const CALLERS = [
         ['await Alfa.refusal.read(response);', "refusedDialog(json.message || '', !!json.data && json.data.markup === true);"], []],
     ['Item::fieldsPopup', 'media/js/admin/combinations.js', 'task=item.fieldsPopup', 2,
         ['await Alfa.refusal.read(response);', 'Alfa.refusal.show(body, json.message);'], []],
+    // A field's place drawn again after its New value window: said in that place.
+    ['Item::fieldsPopup', 'media/js/admin/field-new-value.js', 'fetch(button.dataset.valueRefresh', 1,
+        ['.then(Alfa.refusal.read)', 'Alfa.refusal.show(place, answer.message);'], []],
     ['Item::saveVisibility', 'media/js/admin/combinations.js', 'task=item.saveVisibility', 1,
         ['Alfa.refused(json.message, false);'], ['Alfa.refused = refusedDialog;']],
     ['Item::pricePreview', 'media/js/admin/prices.js', 'task=item.pricePreview', 1,
@@ -150,6 +153,7 @@ const OTHER_REQUESTS = [
     ['media/js/admin/setup-dashboard.js', "fetch(body ? url : url + '&' + opts.token + '=1', init)", 1, 'the setup card drawn again (setup.card, a piece of page)'],
     ['media/js/admin/runner-kick.js', 'fetch(options.url', 1, 'a staff tick of the runner (runner.tick, a raw 204)'],
     ['media/js/admin/payment-checkup.js', 'fetch(button.dataset.url', 1, "a payment method's checkup (paymentcheckup, the payments session's)"],
+    ['media/js/admin/field-new-value.js', 'fetch(button.dataset.valueCheckin', 1, "a field checked in after its New value window closed by X or Esc (itemfields.checkin, Joomla's task, as Joomla's modals send it; its answer is not read)"],
 ];
 
 /**

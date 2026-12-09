@@ -9,6 +9,7 @@
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
@@ -77,6 +78,12 @@ $wa->useStyle('com_alfa.combinations')
     ->useScript('com_alfa.sortable')
     // The popups of this screen (the unsaved-changes guard, a refusal, the bulk questions): the administrator's own.
     ->useScript('com_alfa.dialogs');
+
+// A field's "New value" in the Generate, Options and Specifications popups (layout itemfield.newvalue), for a user who
+// may edit item fields, as the button itself.
+if (AlfaHelper::can(section: 'itemfields', action: 'edit')) {
+    $wa->useScript('com_alfa.field-new-value');
+}
 
 Text::script('COM_ALFA_COMBINATION_DIRTY_TITLE');
 Text::script('COM_ALFA_COMBINATION_DIRTY_GUARD');

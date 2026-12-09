@@ -11,6 +11,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 
 /**
  * The Informational PICKER popup body (lazy-loaded via item.fieldsPopup),
@@ -35,7 +36,7 @@ $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <?php foreach ($infoFields as $infoField) :
             $fieldId = (int) $infoField->id;
             ?>
-            <div class="tools-field" data-sortable-pills>
+            <div class="tools-field" data-sortable-pills data-value-field="<?php echo $fieldId; ?>">
                 <span class="tools-label"><?php echo $esc($infoField->display_name); ?></span>
                 <?php foreach ($infoField->values as $poolValue) :
                     $isSet = in_array((int) $poolValue->id, $infoField->selected_value_ids, true);
@@ -50,6 +51,10 @@ $esc = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                         </label>
                     </span>
                 <?php endforeach; ?>
+                <?php // A retired field shows only the values the product uses: a new value would not show here.
+                if (empty($infoField->retired)) {
+                    echo LayoutHelper::render('itemfield.newvalue', ['field' => $infoField, 'refresh' => 'index.php?option=com_alfa&task=item.fieldsPopup&format=json&type=info&id=' . $itemId . '&field_id=' . $fieldId], null, ['component' => 'com_alfa', 'client' => 1]);
+                } ?>
             </div>
         <?php endforeach; ?>
         <?php // Last in the body, so it sits right above the footer's Add button: Add writes the informational values in its
