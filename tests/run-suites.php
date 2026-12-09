@@ -32,7 +32,7 @@
 
 PHP_SAPI === 'cli' or exit;
 
-require __DIR__ . '/harness/SuiteRun.php';
+require_once __DIR__ . '/harness/SuiteRun.php';
 
 $options = [];
 

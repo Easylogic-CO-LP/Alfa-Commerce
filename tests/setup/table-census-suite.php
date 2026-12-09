@@ -53,8 +53,8 @@ if (!is_file($docroot . '/administrator/includes/defines.php')) {
 \define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
-require \dirname(__DIR__) . '/harness/BackgroundTables.php';
-require \dirname(__DIR__) . '/harness/OwnShop.php';
+require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 
 use Joomla\Database\Mysqli\MysqliDriver;
 

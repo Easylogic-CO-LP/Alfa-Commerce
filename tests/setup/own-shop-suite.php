@@ -56,10 +56,10 @@ if (!is_file($docroot . '/administrator/includes/defines.php') || !\extension_lo
 \define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
-require \dirname(__DIR__) . '/harness/ProcessSeam.php';
-require \dirname(__DIR__) . '/harness/OwnShop.php';
-require \dirname(__DIR__) . '/harness/ApiCall.php';
-require \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
+require_once \dirname(__DIR__) . '/harness/OwnShop.php';
+require_once \dirname(__DIR__) . '/harness/ApiCall.php';
+require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
