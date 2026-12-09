@@ -44,7 +44,7 @@
  * The log lines of the run go to a folder of its own, removed when it ends. In this repository, SQLite 3.24 or later in
  * memory, with the statements of MySQL's the reads and the quick edit's save speak (SHOW TABLES, SHOW COLUMNS, the
  * column list of information_schema, a language table's CREATE TABLE and the row's INSERT ... ON DUPLICATE KEY UPDATE)
- * said in SQLite's words.
+ * said in SQLite's words. Both are the run kept apart of tests/harness/IsolatedRun.php.
  *
  *   php tests/content/translation-reads-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/translation-reads-suite.php
@@ -69,24 +69,9 @@ $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $adminSrc = $installed ? $component . '/src' : $component . '/administrator/src';
 $siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
-// An installed copy runs on the site's own database server when the site's database is MySQL.
-$siteConfig = $docroot . '/configuration.php';
-$onSite = $installed && is_file($siteConfig) && preg_match('/\\$dbtype\\s*=\\s*[\'"](mysqli|mysql|pdomysql)[\'"]/i', (string) file_get_contents($siteConfig)) === 1;
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
-    exit(2);
-}
-
-if (!$onSite && (!class_exists(PDO::class) || !\in_array('sqlite', PDO::getAvailableDrivers(), true))) {
-    fwrite(STDERR, "PHP's pdo_sqlite is needed: the texts are made on SQLite in memory.\n");
-    exit(2);
-}
-
-// SHOW COLUMNS is said by SQLite's pragma_table_info(), which SQLite has from 3.16 on, and ON DUPLICATE KEY UPDATE by
-// its ON CONFLICT ... DO UPDATE, from 3.24 on.
-if (!$onSite && version_compare((string) (new PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), '3.24.0', '<')) {
-    fwrite(STDERR, "SQLite 3.24 or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info() and ON DUPLICATE KEY UPDATE by its ON CONFLICT.\n");
     exit(2);
 }
 
@@ -107,43 +92,10 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 
 echo "A record's texts read in a language\n" . str_repeat('=', 70) . "\n";
 
-// The log lines of the run, in a folder of its own: none reaches the site's logs.
-$logFolder = sys_get_temp_dir() . '/translation-reads-' . bin2hex(random_bytes(3));
-
-if (!mkdir($logFolder, 0700)) {
-    fwrite(STDERR, "The run's log folder {$logFolder} cannot be made.\n");
-    exit(2);
-}
-
-register_shutdown_function(static function () use ($logFolder): void {
-    foreach (scandir($logFolder) ?: [] as $file) {
-        if ($file !== '.' && $file !== '..') {
-            unlink($logFolder . '/' . $file);
-        }
-    }
-
-    rmdir($logFolder);
-});
-
 // The run's configuration: on a site the site's own, for its database server, with the values below set over it.
 $settings = ['secret' => 'translation-reads-suite', 'live_site' => '', 'debug' => false, 'session_handler' => 'none', 'lifetime' => 15,
     'offset' => 'UTC', 'caching' => 0, 'cache_handler' => 'file', 'error_reporting' => 'default', 'sitename' => 'Shop', 'access' => 1,
-    'log_path' => $logFolder, 'session_metadata' => false];
-
-if ($onSite) {
-    require $siteConfig;
-} else {
-    // In this repository no site's database is reached: SQLite in memory, made below.
-    final class JConfig
-    {
-        public $dbtype = 'sqlite';
-        public $host = '';
-        public $user = '';
-        public $password = '';
-        public $db = ':memory:';
-        public $dbprefix = 'x_';
-    }
-}
+    'session_metadata' => false];
 
 $_SERVER['HTTP_HOST'] = 'shop.example';
 $_SERVER['REQUEST_URI'] = '/administrator/index.php?option=com_alfa&view=items';
@@ -160,9 +112,9 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
+require \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
-use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -170,42 +122,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Log\LogEntry;
 use Joomla\Database\QueryMonitorInterface;
-
-/**
- * SQLite, with the statements of MySQL's the reads and the quick edit's save speak said in its words: the list of
- * tables, a table's columns, a table's columns as information_schema lists them (the language sync reads them before
- * it adds one), a language table made with MySQL's column words and table options, and a language row written or
- * updated in one statement.
- */
-final class TranslationSqlite extends \Joomla\Database\Sqlite\SqliteDriver
-{
-    public function replacePrefix($sql, $prefix = '#__')
-    {
-        $sql = trim((string) parent::replacePrefix($sql, $prefix));
-
-        if ($sql === 'SHOW TABLES') {
-            return "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
-        }
-
-        if (preg_match('/^SHOW COLUMNS FROM `([a-z0-9_]+)`$/', $sql, $table) === 1) {
-            return "SELECT name FROM pragma_table_info('" . $table[1] . "')";
-        }
-
-        if (preg_match("/^SELECT COLUMN_NAME FROM information_schema\\.COLUMNS WHERE TABLE_SCHEMA = DATABASE\\(\\) AND TABLE_NAME = '([a-z0-9_]+)'$/", (string) preg_replace('/\s+/', ' ', $sql), $table) === 1) {
-            return "SELECT name FROM pragma_table_info('" . $table[1] . "')";
-        }
-
-        if (str_starts_with($sql, 'CREATE TABLE IF NOT EXISTS ')) {
-            return (string) preg_replace(['/\s+UNSIGNED\b/', '/\)\s*ENGINE=\w+ DEFAULT CHARSET=\w+ COLLATE=\w+$/'], ['', ')'], $sql);
-        }
-
-        if (preg_match('/^(INSERT INTO \S+ \((`\w+`).*?\) VALUES \(.*\)) ON DUPLICATE KEY UPDATE (.*)$/s', $sql, $upsert) === 1) {
-            return $upsert[1] . ' ON CONFLICT(' . $upsert[2] . ') DO UPDATE SET ' . preg_replace('/VALUES\((`\w+`)\)/', 'excluded.$1', $upsert[3]);
-        }
-
-        return $sql;
-    }
-}
 
 /**
  * The database refusing the statements that match a pattern, as a server refuses one it cannot run: the statement
@@ -229,47 +145,10 @@ final class RefusedStatements implements QueryMonitorInterface
     }
 }
 
-// Joomla, its configuration with the run's values over it.
+// The run's database and configuration, the run's values over the site's (IsolatedRun).
+$run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'ztrans', settings: $settings);
+$db = $run->db;
 $container = \Joomla\CMS\Factory::getContainer();
-$config = $container->get('config');
-
-foreach ($settings as $name => $value) {
-    $config->set($name, $value);
-}
-
-if ($onSite) {
-    // The site's database server, connected as Joomla connects the site, under the run's own table prefix.
-    $prefix = 'ztrans' . bin2hex(random_bytes(3)) . '_';
-    $config->set('dbprefix', $prefix);
-    $db = $container->get(\Joomla\Database\DatabaseInterface::class);
-    $runTables = static fn (string $pattern): array => array_values(array_filter(
-        $db->getTableList(),
-        static fn (string $table): bool => preg_match($pattern, $table) === 1,
-    ));
-    $drop = static function (array $names) use ($db): void {
-        foreach ($names as $name) {
-            $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
-        }
-    };
-
-    // The tables of a run that was stopped before it ended, then this run's when it ends, however it ends.
-    try {
-        $drop($runTables('/^ztrans[0-9a-f]{6}_/'));
-    } catch (\Throwable $e) {
-        fwrite(STDERR, "The site's database cannot be reached: " . ErrorText::of($e) . "\n");
-        exit(2);
-    }
-
-    register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
-} else {
-    $db = new TranslationSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
-    $resources = new ReflectionProperty(\Joomla\DI\Container::class, 'resources');
-    $resources->setValue($container, [\Joomla\Database\DatabaseInterface::class => new \Joomla\DI\ContainerResource(
-        $container,
-        $db,
-        \Joomla\DI\ContainerResource::SHARE | \Joomla\DI\ContainerResource::PROTECT,
-    )] + $resources->getValue($container));
-}
 
 // The run's records. Three content languages: English, the default, Greek, and French, added later: the sync has not
 // made its tables. Products: 1 Wool scarf, in English and in Greek; 2 Felt hat, in English only. Manufacturer 1, whose
@@ -277,7 +156,7 @@ if ($onSite) {
 // the sync never gave it one. Payment 1, Bank transfer. Tax 1, VAT, before its description is translated. Document
 // type 1, sales.invoice. The products' own table, as far as a quick edit's save reads it. On MySQL in its utf8mb4, as
 // Joomla makes its own tables.
-$own = $onSite ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+$own = $run->options;
 $texts = static fn (string $table, string $key, array $columns): string => 'CREATE TABLE `#__' . $table . '` (`' . $key . '` INTEGER NOT NULL, '
     . implode(', ', array_map(static fn (string $column): string => '`' . $column . '` VARCHAR(255) NULL', $columns))
     . ', PRIMARY KEY (`' . $key . '`))' . $own;

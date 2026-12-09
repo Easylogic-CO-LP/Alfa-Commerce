@@ -24,8 +24,10 @@
 
 use Alfa\Component\Alfa\Site\Service\Facet\MediaStyle;
 use Alfa\Plugin\AlfaItemFields\Choice\Color\ChoiceColors;
+use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
+
 
 extract($displayData);
 
@@ -79,6 +81,8 @@ $mediaStyleOf = static function (object $value): string {
                    title="<?php echo $esc($value->display_name); ?>">
                 <input type="radio" name="<?php echo $esc($inputName); ?>"
                        value="<?php echo $vid; ?>" class="variant-card-input" data-item-reload="<?php echo $esc($reloadScope); ?>"
+                    <?php // Out of stock is said, not only drawn struck through. ?>
+                    <?php echo $isAvailable && !$isInStock ? 'aria-label="' . $esc(Text::sprintf('PLG_ALFA_ITEM_FIELDS_CHOICE_OUT_OF_STOCK_OF', $value->display_name)) . '"' : ''; ?>
                     <?php echo $selected === $vid ? 'checked' : ''; ?>
                     <?php echo $isAvailable ? '' : 'disabled'; ?>>
                 <span class="variant-card-media"<?php echo $mediaStyle; ?>>

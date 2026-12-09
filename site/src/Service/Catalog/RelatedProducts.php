@@ -17,128 +17,78 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SelectionRules;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Factory;
 
 /**
- * The related products a visitor sees on a product's page: the product's links in the order staff set, read
- * through the site ItemsModel as the listing reads products (published, within their publish window, what the visitor
- * may see), with no search, so no search engine is asked and no result set is announced. Each card is the listing's
- * card, opened on what its link names: the product's default, the link's combination, or the link's values (dimension
- * values constrain the card whether it draws them or not; option values are chosen), so its stock, its price and its
- * buy form are that unit's, priced by the pricing engine as any card is.
+ * The related products a visitor sees on a product's page: every product on the product's Related tab, in the order
+ * staff set, that the listing shows the visitor. They are read through the site ItemsModel as the listing reads
+ * products, with the listing's rules and no rule of their own (published, within their publish window, what the
+ * visitor may see, the shop's hide out of stock), and with no search, so no search engine is asked and no result set
+ * is announced: a product the listing would not show is left out and the next one takes its place. Each card is the
+ * listing's card, opened on what its link names when the product offers it to the visitor
+ * ({@see self::selectionOf()}): the link's combination, or the link's values (dimension values constrain the card
+ * whether it draws them or not; option values are chosen), so its stock, its price and its buy form are that unit's,
+ * priced by the pricing engine as any card is. A link naming what the product no longer offers the visitor opens its
+ * card as the listing opens it. A unit with no price for the visitor shows with no price and no add to cart, as the
+ * listing shows a product without one.
  *
- * A link is judged again on every read, never trusted as stored: its combination must be a published combination of
- * the product and its values ones the product offers the visitor, the card must open on what it names, and when the
- * shop hides the product's out-of-stock units the unit it names must be in stock. A link that does not stand, like a
- * product the visitor may not see, is skipped and the next one takes its place. A unit with no price for the visitor
- * shows with no price and no add to cart, as the listing shows a product without one. The links are read once and
- * handed to onAlfaRelatedResolve ({@see RelatedResolveEvent}), whose listeners may add, remove and reorder them.
- *
- * A numbered count reads at most {@see self::READ_MAX} links and their products in pages of twice the count (at
- * least 8), so a product with many links never loads them all to show a few; a count of 0 reads nothing.
- * {@see self::ALL} shows every link the merchant put on the product's Related tab: every link is read, in one
- * statement, and their products in batches of {@see self::BATCH}, each batch one read of the listing, until the
- * list ends. What bounds that work is the list itself, which staff write row by row on the product.
+ * The links are read once, every one in one statement, and handed to onAlfaRelatedResolve
+ * ({@see RelatedResolveEvent}), whose listeners may add, remove and reorder them; their products are read in batches
+ * of {@see self::BATCH}, each batch one read of the listing. What bounds that work is the list itself, which staff
+ * write row by row on the product.
  *
  * @since  2.3.0
  */
 final class RelatedProducts
 {
     /**
-     * How many of a product's links are read at most to fill a numbered count. A safety limit on the read: when a
-     * product's first links of this many do not stand for the visitor, the page shows fewer than the count. It does
-     * not apply to {@see self::ALL}.
-     *
-     * @since  2.3.0
-     */
-    public const READ_MAX = 48;
-
-    /**
-     * The largest numbered count the forms offer; a larger number asked for in code shows this many.
-     *
-     * @since  2.3.0
-     */
-    public const SHOWN_MAX = 12;
-
-    /**
-     * How many linked products one read of the listing takes when every related product is shown. A batch size: a
-     * list longer than this is read in further batches, so reaching it leaves nothing out.
+     * How many linked products one read of the listing takes. A batch size: a list longer than this is read in
+     * further batches, so reaching it leaves nothing out.
      *
      * @since  2.3.0
      */
     public const BATCH = 24;
 
     /**
-     * The count that shows every related product the merchant put on the product's Related tab, in its order: what
-     * a shop that never chose a count shows.
-     *
-     * @since  2.3.0
-     */
-    public const ALL = -1;
-
-    /**
-     * The products to show, decorated by the site ItemsModel, in their order.
+     * The products to show, decorated by the site ItemsModel, in the order of their links.
      *
      * @param int $itemId The product whose page shows them.
-     * @param int $count How many at most (up to {@see self::SHOWN_MAX}), {@see self::ALL} for every one, 0 for none.
      *
      * @return list<object>
      *
      * @since  2.3.0
      */
-    public static function visible(int $itemId, int $count): array
+    public static function visible(int $itemId): array
     {
-        $all = $count === self::ALL;
-        $count = $all ? PHP_INT_MAX : min(self::SHOWN_MAX, $count);
-
-        if ($itemId <= 0 || $count <= 0) {
+        if ($itemId <= 0) {
             return [];
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
-        // Extensions may add, remove and reorder links before any is judged; what they add is judged as stored links
-        // are, and a product is shown once.
+        // Extensions may add, remove and reorder links before the read; a product is shown once.
         $plugins = AlfaPluginHelper::get();
         $plugins->importGroup('alfa');
-        $event = RelatedResolveEvent::of(itemId: $itemId, links: RelatedItems::links(db: $db, itemId: $itemId, limit: $all ? 0 : self::READ_MAX), count: $count);
+        $event = RelatedResolveEvent::of(itemId: $itemId, links: RelatedItems::links(db: $db, itemId: $itemId));
         $plugins->dispatchIsolated($event);
-        $links = self::onePerProduct(links: $all ? $event->links() : \array_slice($event->links(), 0, self::READ_MAX));
-
-        if ($links === []) {
-            return [];
-        }
-
-        $page = $all ? self::BATCH : max(8, $count * 2);
+        $links = self::onePerProduct(links: $event->links());
         $shown = [];
 
-        foreach (array_chunk($links, $page) as $chunk) {
+        foreach (array_chunk($links, self::BATCH) as $chunk) {
+            $ids = array_map(static fn (RelatedLink $link): int => $link->itemId, $chunk);
             // What each preselecting link opens its card on, judged on the product as the visitor may buy it; a link
-            // naming what the product no longer offers is skipped before the read.
-            $data = ItemFieldsHelper::getDataForItems(array_map(static fn (RelatedLink $link): int => $link->itemId, $chunk));
+            // naming what the product no longer offers opens its card as the listing does.
+            $data = ItemFieldsHelper::getDataForItems($ids);
             $selections = [];
-            $standing = [];
 
             foreach ($chunk as $link) {
-                if (!$link->isPreselected()) {
-                    $standing[] = $link;
-
-                    continue;
-                }
-
-                $selection = isset($data[$link->itemId]) ? self::selectionOf(data: $data[$link->itemId], link: $link) : null;
+                $selection = $link->isPreselected() && isset($data[$link->itemId]) ? self::selectionOf(data: $data[$link->itemId], link: $link) : null;
 
                 if ($selection !== null) {
                     $selections[$link->itemId] = $selection;
-                    $standing[] = $link;
                 }
-            }
-
-            if ($standing === []) {
-                continue;
             }
 
             $model = Models::create(ItemsModel::class, ['ignore_request' => true]);
@@ -147,7 +97,7 @@ final class RelatedProducts
             // product page (the model reads category_id from the request otherwise), as a module that shows the shop's cards reads.
             $model->setCategoryContext(categoryId: 0);
             // Under ignore_request populateState() never runs: the state is what is set here.
-            $model->setState('filter.id', array_map(static fn (RelatedLink $link): int => $link->itemId, $standing));
+            $model->setState('filter.id', $ids);
             $model->setState('list.limit', 0);
             $model->setState('list.start', 0);
             $model->setState('list.ordering', 'a.id');
@@ -162,14 +112,10 @@ final class RelatedProducts
                 $byId[(int) $row->id] = $row;
             }
 
-            foreach ($standing as $link) {
-                if (isset($byId[$link->itemId]) && self::stands(row: $byId[$link->itemId], link: $link) && \count($shown) < $count) {
+            foreach ($chunk as $link) {
+                if (isset($byId[$link->itemId])) {
                     $shown[] = $byId[$link->itemId];
                 }
-            }
-
-            if (\count($shown) >= $count) {
-                break;
             }
         }
 
@@ -179,8 +125,8 @@ final class RelatedProducts
     /**
      * What a preselecting link opens its product's card on, or null when the product as the visitor may buy it does
      * not offer it: the dimensions of the link's combination (a published combination of the product) and the link's
-     * values split by {@see SelectionRules} into dimension values (ones a published combination carries) and option
-     * values (ones the product offers).
+     * values split by {@see SelectionRules} into dimension values (ones a published combination carries, all of them
+     * together on one) and option values (ones the product offers). On null the card opens as the listing opens it.
      *
      * @param object $data The product's field data ({@see ItemFieldsHelper::getDataForItems()}): fields, options and
      *                     its published combinations.
@@ -232,6 +178,10 @@ final class RelatedProducts
             }
         }
 
+        if ($selection !== [] && !self::carriedTogether(data: $data, selection: $selection)) {
+            return null;
+        }
+
         ksort($selection);
         ksort($options);
 
@@ -239,42 +189,23 @@ final class RelatedProducts
     }
 
     /**
-     * Whether a link's card stands as read: it opens on the link's combination, or on a combination agreeing with the
-     * link's dimension values; and, when the shop hides the product's out-of-stock units, that unit is in stock. A
-     * product link stands as the listing listed it.
+     * Whether one of the product's combinations carries every dimension value of a selection, so the card opens on a
+     * unit that has them all.
      *
-     * @param object $row The card, decorated by the site ItemsModel.
-     * @param RelatedLink $link Its link.
+     * @param object $data The product's field data, with its published combinations.
+     * @param array<int, int> $selection The dimension values by field.
      *
      * @since  2.3.0
      */
-    public static function stands(object $row, RelatedLink $link): bool
+    private static function carriedTogether(object $data, array $selection): bool
     {
-        $picked = (array) ($row->preselected['selection'] ?? []);
-
-        if ($link->combinationId <= 0 && $picked === []) {
-            return true;
-        }
-
-        $active = $row->variant->activeCombination ?? null;
-
-        if ($active === null) {
-            return false;
-        }
-
-        if ($link->combinationId > 0 && (int) $active->id !== $link->combinationId) {
-            return false;
-        }
-
-        foreach ($picked as $fieldId => $valueId) {
-            if ((int) ($row->variant->selection[$fieldId] ?? 0) !== (int) $valueId) {
-                return false;
+        foreach ((array) ($data->combinations ?? []) as $combination) {
+            if (array_diff(array_values($selection), array_map('intval', (array) ($combination->value_ids ?? []))) === []) {
+                return true;
             }
         }
 
-        $hides = (new StockVisibilityPolicy())->effectiveAction(stored: $row->stock_action ?? null) === StockVisibilityPolicy::ACTION_HIDE_OUT_OF_STOCK;
-
-        return !$hides || !empty($active->in_stock);
+        return false;
     }
 
     /**

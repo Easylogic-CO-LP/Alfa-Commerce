@@ -31,6 +31,9 @@ use Joomla\CMS\Router\Route;
  *                                     0 or absent = stays until closed
  *   data-state                        stamped by the script: `open`, then `closing` while leaving
  *   [data-action="cart-added-close"]  any element that closes the card (Escape always does)
+ *   aria-labelledby                   the card's name, which a screen reader reads out as the card
+ *                                     shows; a card of role alert is read whole. The focus inside
+ *                                     the card goes back to the Add button when it closes
  *
  * WHAT THE STYLESHEET READS (optional, an override may hard-code or drop any of them):
  *   data-placement                    top-left | top-center | top-right | bottom-left |
@@ -96,10 +99,10 @@ $closeIcon  = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" vi
 // failure. The notice is the card's one sentence; any other message the add queued follows it.
 $others = array_filter($messages, static fn (array $message): bool => ($message['message'] ?? '') !== $notice);
 ?>
-<div class="alfa-app cart-added" data-cart-added data-outcome="held" data-notice data-placement="<?php echo $placement; ?>" data-effect="<?php echo $effect; ?>" data-timeout="<?php echo $timeout; ?>" style="<?php echo $offsets; ?>" role="status" aria-live="polite" tabindex="-1">
+<div class="alfa-app cart-added" data-cart-added data-outcome="held" data-notice data-placement="<?php echo $placement; ?>" data-effect="<?php echo $effect; ?>" data-timeout="<?php echo $timeout; ?>" style="<?php echo $offsets; ?>" aria-labelledby="alfa-cart-added-title" tabindex="-1">
     <div class="cart-added-card">
         <div class="cart-added-header">
-            <span class="cart-added-title"><?php echo $notice; ?></span>
+            <span class="cart-added-title" id="alfa-cart-added-title"><?php echo $notice; ?></span>
             <button type="button" class="cart-added-close" data-action="cart-added-close" aria-label="<?php echo $closeLabel; ?>"><?php echo $closeIcon; ?></button>
         </div>
 
@@ -120,10 +123,10 @@ $others = array_filter($messages, static fn (array $message): bool => ($message[
 
 <?php elseif ($line === null || $grandTotal === null): ?>
 
-<div class="alfa-app cart-added" data-cart-added data-outcome="rejected" data-placement="<?php echo $placement; ?>" data-effect="<?php echo $effect; ?>" data-timeout="0" style="<?php echo $offsets; ?>" role="alert" tabindex="-1">
+<div class="alfa-app cart-added" data-cart-added data-outcome="rejected" data-placement="<?php echo $placement; ?>" data-effect="<?php echo $effect; ?>" data-timeout="0" style="<?php echo $offsets; ?>" role="alert" aria-labelledby="alfa-cart-added-title" tabindex="-1">
     <div class="cart-added-card">
         <div class="cart-added-header">
-            <span class="cart-added-title"><?php echo Text::_('COM_ALFA_CART_ADD_FAILED'); ?></span>
+            <span class="cart-added-title" id="alfa-cart-added-title"><?php echo Text::_('COM_ALFA_CART_ADD_FAILED'); ?></span>
             <button type="button" class="cart-added-close" data-action="cart-added-close" aria-label="<?php echo $closeLabel; ?>"><?php echo $closeIcon; ?></button>
         </div>
 
@@ -149,10 +152,10 @@ $name      = htmlspecialchars((string) ($item->name ?? ''), ENT_QUOTES, 'UTF-8')
 $thumbnail = (string) ($item->medias[0]->thumbnail_url ?? '');
 $surfaces  = $line->surfaces[CartSurface::Main->value] ?? [];
 ?>
-<div class="alfa-app cart-added" data-cart-added data-outcome="added"<?php echo $notice !== '' ? ' data-notice' : ''; ?> data-placement="<?php echo $placement; ?>" data-effect="<?php echo $effect; ?>" data-timeout="<?php echo $timeout; ?>" style="<?php echo $offsets; ?>" role="status" aria-live="polite" tabindex="-1">
+<div class="alfa-app cart-added" data-cart-added data-outcome="added"<?php echo $notice !== '' ? ' data-notice' : ''; ?> data-placement="<?php echo $placement; ?>" data-effect="<?php echo $effect; ?>" data-timeout="<?php echo $timeout; ?>" style="<?php echo $offsets; ?>" aria-labelledby="alfa-cart-added-title" tabindex="-1">
     <div class="cart-added-card">
         <div class="cart-added-header">
-            <span class="cart-added-title"><?php echo Text::_($edited ? 'COM_ALFA_CART_UPDATED_TITLE' : 'COM_ALFA_CART_ADDED_TITLE'); ?></span>
+            <span class="cart-added-title" id="alfa-cart-added-title"><?php echo Text::_($edited ? 'COM_ALFA_CART_UPDATED_TITLE' : 'COM_ALFA_CART_ADDED_TITLE'); ?></span>
             <button type="button" class="cart-added-close" data-action="cart-added-close" aria-label="<?php echo $closeLabel; ?>"><?php echo $closeIcon; ?></button>
         </div>
 

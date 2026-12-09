@@ -97,12 +97,13 @@ $moduleId = $module->id;
                     <h2 class="filters-header-title"><?= $headerTxt ?></h2>
                 <?php endif; ?>
                 <button type="button" class="filters-close-btn" aria-label="<?= Text::_('MOD_ALFAFILTERS_CLOSE_BTN_LABEL') ?>">
+					<?php // The button's name says Close; its picture, whichever it is, is hidden from screen readers. ?>
 					<?php if ($imageType === 'image'):?>
-                        <img src="<?=htmlspecialchars($imageFile, ENT_QUOTES, 'UTF-8')?>" alt="<?= Text::_('MOD_ALFAFILTERS_CLOSE_BTN_ALT') ?>">
+                        <img src="<?=htmlspecialchars($imageFile, ENT_QUOTES, 'UTF-8')?>" alt="">
 					<?php elseif ($imageType === 'svg' && !empty($svg_close_button)):?>
-						<?= $svg_close_button ?>
+						<span aria-hidden="true"><?= $svg_close_button ?></span>
 					<?php else:?>
-                        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g stroke-width="0"></g><g stroke-linecap="round" stroke-linejoin="round"></g><g><path fill-rule="evenodd" clip-rule="evenodd" d="M19.207 6.207a1 1 0 0 0-1.414-1.414L12 10.586 6.207 4.793a1 1 0 0 0-1.414 1.414L10.586 12l-5.793 5.793a1 1 0 1 0 1.414 1.414L12 13.414l5.793 5.793a1 1 0 0 0 1.414-1.414L13.414 12l5.793-5.793z" fill="#000000"></path></g>
+                        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><g stroke-width="0"></g><g stroke-linecap="round" stroke-linejoin="round"></g><g><path fill-rule="evenodd" clip-rule="evenodd" d="M19.207 6.207a1 1 0 0 0-1.414-1.414L12 10.586 6.207 4.793a1 1 0 0 0-1.414 1.414L10.586 12l-5.793 5.793a1 1 0 1 0 1.414 1.414L12 13.414l5.793 5.793a1 1 0 0 0 1.414-1.414L13.414 12l5.793-5.793z" fill="#000000"></path></g>
                         </svg>
 					<?php endif; ?>
                 </button>
@@ -130,12 +131,11 @@ $moduleId = $module->id;
                 </div>
             </form>
         </div>
-        <?php if ($dynamic_filtering) : ?>
-            <?php // The results applied live: after each swap the script writes the results' name (their
-                  // count) here, and a screen reader says it; the focus stays on the control the shopper
-                  // is on. Inside the dialog, so it is heard while the panel lies over the page too. ?>
-            <p class="af-results-status" role="status" data-af-results-status></p>
-        <?php endif; ?>
+        <?php // The panel's status line, which a screen reader says; the focus stays on the control the shopper is
+              // on. Applied live, the script writes the results' name (their count) here after each swap; applied on
+              // submit, the count the panel's foot offers after each refresh. Inside the dialog, so it is heard while
+              // the panel lies over the page too. ?>
+        <p class="af-results-status" role="status" data-af-results-status></p>
         <?php // Inside the dialog, so it shows over the panel in the top layer too. ?>
         <div class="filters-loading-overlay" aria-hidden="true">
             <?php if ($loadingImg === 'image'): ?>

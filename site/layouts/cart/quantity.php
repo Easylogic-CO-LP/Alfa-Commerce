@@ -10,8 +10,8 @@
  * surface rendered inside the MAIN (cart.add). Always emits the data-action /
  * data-step / min / max / name="quantity" the add-to-cart + quantity JS read.
  *
- * The item-quantity-* classes carry the BEHAVIOUR; stepper-* carry the look,
- * and are shared with the cart line's own spinner so the two cannot drift.
+ * The stepper itself is cart.stepper, the one drawing of it, shared with the
+ * cart lines of the cart page and of a cart module.
  *
  * The figures are the cart's own, in whole units, under the displayed unit's
  * quantity rules (the active combination's where it sets them): the smallest
@@ -27,7 +27,7 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
-use Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Site\Helper\Layout;
 
 $item = $displayData;
 
@@ -41,33 +41,12 @@ $minimum = $bounds['minimum'] ?? 1;
 $maximum = $bounds['maximum'] ?? '';
 ?>
 
-<div class="stepper">
-
-    <button
-            class="stepper-btn decrement"
-            data-action="cart-decrement"
-            aria-label="<?php echo Text::_('COM_ALFA_QUANTITY_DECREMENT'); ?>"
-    >
-        -
-    </button>
-
-    <input
-            class="stepper-input"
-            type="number"
-            name="quantity"
-            aria-label="<?php echo Text::_('COM_ALFA_QUANTITY_LABEL'); ?>"
-            value="<?php echo $minimum; ?>"
-            min="<?php echo $minimum; ?>"
-            max="<?php echo $maximum; ?>"
-            data-step="<?php echo $bounds['increment']; ?>"
-    />
-
-    <button
-            class="stepper-btn increment"
-            data-action="cart-increment"
-            aria-label="<?php echo Text::_('COM_ALFA_QUANTITY_INCREMENT'); ?>"
-    >
-        +
-    </button>
-
-</div>
+<?php echo Layout::render('cart.stepper', [
+    'line' => false,
+    // A listing shows a stepper on each card: each names its product.
+    'name' => (string) ($item->name ?? ''),
+    'value' => $minimum,
+    'min' => $minimum,
+    'max' => $maximum,
+    'step' => $bounds['increment'],
+]); ?>

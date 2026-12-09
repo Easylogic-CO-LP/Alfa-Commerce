@@ -272,7 +272,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 if(responseData.success){
                     const cartOuter = document.querySelector('[data-cart-outer]');
-                    cartOuter.innerHTML = responseData.data;
+                    Alfa.cartRefill(cartOuter, responseData.data);
+                    Alfa.cartSay(responseData.message);
 
                     // The contents changed here; the other cart surfaces re-read theirs.
                     announceCartChanged('clear');
@@ -582,7 +583,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // and is skipped.
     function applyMethodsResponse(cartOuter, responseData) {
         if (responseData.data.items.isEmpty) {
-            cartOuter.innerHTML = responseData.data.items.tmpl;
+            Alfa.cartRefill(cartOuter, responseData.data.items.tmpl);
             return;
         }
 
@@ -590,28 +591,32 @@ document.addEventListener("DOMContentLoaded", () => {
         const cartShipment = cartOuter.querySelector('[data-cart-shipments]');
         const cartPayment = cartOuter.querySelector('[data-cart-payments]');
 
+        // Each part in place with the keyboard's focus kept: the stepper pressed, the method chosen.
         if (cartItems) {
-            cartItems.outerHTML = responseData.data.items.tmpl;
+            Alfa.cartRedraw(cartItems, responseData.data.items.tmpl);
         }
         if (cartShipment && responseData.data.shipments) {
-            cartShipment.outerHTML = responseData.data.shipments.tmpl;
+            Alfa.cartRedraw(cartShipment, responseData.data.shipments.tmpl);
         }
         if (cartPayment && responseData.data.payments) {
-            cartPayment.outerHTML = responseData.data.payments.tmpl;
+            Alfa.cartRedraw(cartPayment, responseData.data.payments.tmpl);
         }
     }
 
     /**
      * Put what the server rendered for the cart's message slot in its place:
      * the fragment replaces the slot, so a change that said nothing clears what
-     * the one before it said. A layout without the slot shows nothing, and the
-     * cart still reads as the server answered.
+     * the one before it said, and a screen reader reads what it says. A layout
+     * without the slot shows nothing, and the cart still reads as the server answered.
      */
     function showMessages(cartOuter, responseData) {
         const slot = cartOuter.querySelector('[data-cart-messages]');
 
         if (slot && responseData.data && typeof responseData.data.messages === 'string') {
-            slot.outerHTML = responseData.data.messages;
+            const shown = Alfa.cartRedraw(slot, responseData.data.messages);
+
+            // What the cart said is read out; a change it said nothing about is told by the focus kept on its control.
+            Alfa.cartSay(shown ? shown.textContent : '');
         }
     }
 

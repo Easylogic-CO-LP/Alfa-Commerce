@@ -17,7 +17,7 @@ use Joomla\CMS\Event\AbstractEvent;
 /**
  * A product page is about to judge its related products: `onAlfaRelatedResolve`, raised by
  * {@see \Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts::visible()} with the product's stored links in staff
- * order, before any is judged. A listener may add links, remove them or put them in another order:
+ * order, before their products are read. A listener may add links, remove them or put them in another order:
  *
  *     public static function getSubscribedEvents(): array
  *     {
@@ -29,11 +29,11 @@ use Joomla\CMS\Event\AbstractEvent;
  *         $event->remove(42)->add(RelatedLink::to(57)->onCombination(305));
  *     }
  *
- * Nothing a listener adds is trusted: every link is judged as a stored one is, against what the visitor may see and
- * buy, and one that does not stand is skipped. A product is shown once: of two links to one product the first is kept.
- * The page shows at most {@see self::limit()} of them. (No method is named set<Argument>: Joomla's event reads such a
- * method as the argument's setter.) Dispatched isolated: a listener that fails is logged, the next
- * one runs and the related products are shown from the links as the failing listener left them.
+ * Nothing a listener adds is trusted: every link is read as a stored one is, its product shown only when the listing
+ * shows it to the visitor and its card opened on what it names only when the product offers it. A product is shown
+ * once: of two links to one product the first is kept. (No method is named set<Argument>: Joomla's event reads such a
+ * method as the argument's setter.) Dispatched isolated: a listener that fails is logged, the next one runs and the
+ * related products are shown from the links as the failing listener left them.
  *
  * @since  2.3.0
  */
@@ -49,13 +49,12 @@ final class RelatedResolveEvent extends AbstractEvent
     /**
      * @param int $itemId The product whose page shows the links.
      * @param list<RelatedLink> $links Its links, in staff order.
-     * @param int $count How many the page shows at most; PHP_INT_MAX when it shows every one.
      *
      * @since  2.3.0
      */
-    public static function of(int $itemId, array $links, int $count): self
+    public static function of(int $itemId, array $links): self
     {
-        return new self(self::NAME, ['itemId' => $itemId, 'links' => array_values($links), 'limit' => $count]);
+        return new self(self::NAME, ['itemId' => $itemId, 'links' => array_values($links)]);
     }
 
     /**
@@ -69,17 +68,7 @@ final class RelatedResolveEvent extends AbstractEvent
     }
 
     /**
-     * How many related products the page shows at most; PHP_INT_MAX when it shows every one that stands.
-     *
-     * @since  2.3.0
-     */
-    public function limit(): int
-    {
-        return (int) $this->arguments['limit'];
-    }
-
-    /**
-     * The links, in the order they are judged.
+     * The links, in the order they are read.
      *
      * @return list<RelatedLink>
      *

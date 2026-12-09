@@ -453,7 +453,8 @@
          column: empty as the shop, 1 always, 0 never), the date it stays new until as the shop (new_until), the New
          label's corner and its own labels, each shown between
          its dates (both in label_settings). The New label's corner is offered while the label sits in the image
-         somewhere and names the corner it keeps (ItemModel::placeNewLabel()). Its own tab (the edit template draws
+         somewhere and names the corner it keeps (ItemModel::offerNewLabelCorner()); the New choice names no place of the
+         label, as the display settings, the layout or the template may move it. Its own tab (the edit template draws
          every fieldset beyond the core ones as one). -->
     <fieldset name="labels" label="COM_ALFA_TAB_ITEM_LABELS">
         <field name="labels" type="itemlabels" filter="array"
@@ -569,6 +570,11 @@
                         label="COM_ALFA_SECTION_TITLE_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_TITLE"
                 />
+                <!-- The editor with its Variables panel, as on the page section screen: their control groups carry the
+                     classes alfa-section-editor and alfa-section-panel, which section-variables.css lays side by side
+                     from the xl width, the panel under the editor below it. The panel, closed: the page section
+                     screen's, the fields of the product's categories, a click putting a variable in this row's editor
+                     (SectionvariablesField). -->
                 <field
                         name="body"
                         type="MultilingualEditor"
@@ -576,11 +582,10 @@
                         buttons="true"
                         filter="Joomla\CMS\Component\ComponentHelper::filterText"
                         showon="page_section_id:0[OR]hidden:0"
+                        parentclass="alfa-section-editor"
                         label="COM_ALFA_SECTION_BODY_LABEL"
                         description="COM_ALFA_FORM_DESC_ITEM_SECTION_BODY"
                 />
-                <!-- Under the editor, closed: the page section screen's Variables panel, the fields of the product's
-                     categories, a click putting a variable in this row's editor (SectionvariablesField). -->
                 <field
                         name="variables"
                         type="sectionvariables"
@@ -588,6 +593,8 @@
                         editor_field="body"
                         filter="unset"
                         showon="page_section_id:0[OR]hidden:0"
+                        parentclass="alfa-section-panel"
+                        hiddenLabel="true"
                 />
             </form>
         </field>
@@ -706,30 +713,6 @@
                     inheritlabel="COM_ALFA_LAYOUT_INHERIT"
                     label="COM_ALFA_LAYOUT_ITEM_RELATED_LABEL"
             />
-
-            <field
-                    name="related_count"
-                    type="list"
-                    label="COM_ALFA_LAYOUT_RELATED_COUNT_LABEL"
-                    description="COM_ALFA_LAYOUT_RELATED_COUNT_DESC"
-                    validate="options"
-            >
-                <option value="">COM_ALFA_LAYOUT_INHERIT</option>
-                <option value="-1">JALL</option>
-                <option value="0">JNONE</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-                <option value="11">11</option>
-                <option value="12">12</option>
-            </field>
         </fieldset>
     </fields>
 </form>

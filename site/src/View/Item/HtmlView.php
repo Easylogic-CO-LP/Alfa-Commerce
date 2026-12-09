@@ -88,7 +88,7 @@ class HtmlView extends BaseHtmlView
 
     /**
      * @var array<int, string> The related products' cards, the listing's own, in the order staff set and by
-     *                         product id: only the products the visitor may see, at most the count; empty for none
+     *                         product id: every one the listing shows the visitor; empty for none
      */
     protected array $relatedCards = [];
 
@@ -160,10 +160,15 @@ class HtmlView extends BaseHtmlView
             RecentlyViewed::record(itemId: (int) $this->item->id);
         }
 
-        // LOCKED SPEC: the product page is entity-centric; its look NEVER depends on the navigation path (same URL,
-        // same rendering, cacheable). Every choice of its Layouts goes through one chain on already-loaded data
-        // (chosen()): the product's own, its DEFAULT category's, the menu item's, the Options'. An explicit
-        // menu/request layout always wins the main slot.
+        // THE PAGE'S LAYOUTS: every choice goes through one chain on already-loaded data (chosen()): the product's
+        // own, its DEFAULT category's (never the category the visitor came through), then the page's options, where
+        // Joomla has put the ACTIVE MENU ITEM's over the Options'. The menu level does depend on the way in: a
+        // product's link goes through the category of the listing it was clicked in
+        // (CategoryAncestry::linkCategory()), and its address takes the menu item Joomla finds for it, the product's
+        // own menu item, else a list menu item of that category or one above it, else the shop's menu item the link
+        // was drawn under, else the home page's. So one product opened from two list menu items set differently can
+        // look different; one address always looks the same. An explicit menu/request layout always wins the main
+        // slot.
         if ($this->getLayout() === 'default' && ($layout = $this->chosen(key: 'layout', param: 'item_layout', categoryKey: 'item')) !== '') {
             $this->setLayout($layout);
         }
@@ -189,19 +194,17 @@ class HtmlView extends BaseHtmlView
             layout: $this->getLayout(),
         );
 
-        // THE RELATED PRODUCTS: the part and how many it shows, through the page's chain (the product, its
-        // default category, the menu item, the Options; 0 shows none). Not on the buy-form reload (tmpl=component):
-        // the part sits after the product's container, which is all a variant change replaces.
+        // THE RELATED PRODUCTS: the part, through the page's chain (the product, its default category, the menu item,
+        // the Options), and every related product the listing shows the visitor. Not on the buy-form reload
+        // (tmpl=component): the part sits after the product's container, which is all a variant change replaces.
         $this->relatedTpl = SlotResolver::resolve(
             value: $this->chosen(key: 'related', param: 'item_related_layout'),
             view: 'item',
             slot: 'related',
             layout: $this->getLayout(),
         );
-        $relatedCount = max(RelatedProducts::ALL, (int) $this->chosen(key: 'related_count', param: 'item_related_count', default: (string) RelatedProducts::ALL));
-
-        if ($relatedCount !== 0 && RequestScalar::cmd($input, 'tmpl', '') === '' && !empty($this->item->id)) {
-            $this->relatedCards = $this->relatedCards(itemId: (int) $this->item->id, count: $relatedCount);
+        if (RequestScalar::cmd($input, 'tmpl', '') === '' && !empty($this->item->id)) {
+            $this->relatedCards = $this->relatedCards(itemId: (int) $this->item->id);
         }
 
         // THE PAGE SECTIONS under the two columns: how they are drawn, one of three presentations of the same
@@ -331,8 +334,9 @@ class HtmlView extends BaseHtmlView
      * One choice of the page's Layouts through its chain, the first level that sets it: the product's own (its
      * Layouts tab), its default category's (the category's Layouts tab), then the page's options, where Joomla has
      * already put the menu item's over the Options' (an empty "Use Global" there passes to the Options). An empty
-     * value at a level inherits; 0 is a value. The default category, never the category the visitor came through:
-     * the page looks the same at its one address, whichever list opened it.
+     * value at a level inherits; 0 is a value. The category level is the default category, never the category the
+     * visitor came through; the menu level is the active menu item, which follows the address the page was opened at
+     * (see display()).
      *
      * @param string $key The key in the product's and the category's Layouts.
      * @param string $param The page option that holds the menu item's and the Options' choice.
@@ -359,20 +363,19 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * A product's related products as the listing's cards: the products the visitor may see
+     * A product's related products as the listing's cards: every one the listing shows the visitor
      * ({@see RelatedProducts::visible()}), drawn by the listing's own view
      * ({@see \Alfa\Component\Alfa\Site\View\Items\HtmlView::cardsFor()}).
      *
      * @param int $itemId The product.
-     * @param int $count How many to show: a number, or RelatedProducts::ALL for every one.
      *
      * @return array<int, string> The cards by product id, in their order.
      *
      * @since  2.3.0
      */
-    private function relatedCards(int $itemId, int $count): array
+    private function relatedCards(int $itemId): array
     {
-        $shown = RelatedProducts::visible(itemId: $itemId, count: $count);
+        $shown = RelatedProducts::visible(itemId: $itemId);
 
         if ($shown === []) {
             return [];

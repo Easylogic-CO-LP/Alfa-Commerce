@@ -18,8 +18,9 @@
  *   Payment methods all of them ({apayment}, the buy box's block), their names, then each method
  *   Shipping methods the same
  * The search above them hides the variables whose name and token do not hold what is typed.
- * The same panel under the editor of each row of a product's Sections tab (scope product), in Joomla's details markup,
- * closed until opened: the variables go into that row's editor, the fields are those of the product's categories.
+ * The same panel beside the editor of each row of a product's Sections tab (scope product), in Joomla's details markup,
+ * closed until opened, the part that folds one box of its own class: the variables go into that row's editor, the
+ * fields are those of the product's categories.
  * Overridable as html/layouts/com_alfa/pagesection/variables.php.
  *
  * @var array{id: string, scope: string, editor: string, editorField: string, isNew: bool, collapsed: bool, help: string, fields: array, payments: list<array{id: int, name: string, show_on_product: bool}>, shipments: list<array{id: int, name: string, show_on_product: bool}>, refresh: string} $displayData
@@ -55,9 +56,12 @@ $methods = [
     'ashipping' => ['COM_ALFA_PAGESECTION_VARIABLES_SHIPPING', $displayData['shipments']],
 ];
 ?>
+<?php // Drawn closed: the panel in the part that folds, one box whose spacing under the summary is padding, so the
+      // fold opens and closes without a jump. ?>
 <?php if ($displayData['collapsed']) : ?>
-<details class="alfa-section-variables-details mt-2">
+<details class="alfa-section-variables-details">
     <summary><?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_VARIABLES'); ?></summary>
+    <div class="alfa-section-variables-fold">
 <?php endif; ?>
 <div class="alfa-section-variables card"<?php echo $id !== '' ? ' id="' . $esc($id) . '"' : ''; ?>
      data-section-variables="<?php echo $esc($displayData['scope']); ?>" data-editor="<?php echo $esc($displayData['editor']); ?>"
@@ -135,5 +139,6 @@ $methods = [
     </div>
 </div>
 <?php if ($displayData['collapsed']) : ?>
+    </div>
 </details>
 <?php endif; ?>

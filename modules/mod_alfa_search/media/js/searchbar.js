@@ -37,6 +37,7 @@
                 searchInput: null,
                 searchPopup: null,
                 searchLoading: null,
+                searchStatus: null,
                 form: null
             };
 
@@ -86,6 +87,7 @@
             this.elements.searchInput = this.root.querySelector('.searchbar');
             this.elements.searchPopup = this.root.querySelector('.searchbar-popup');
             this.elements.searchLoading = this.root.querySelector('.loading-img');
+            this.elements.searchStatus = this.root.querySelector('[data-search-status]');
 
             if (!this.elements.searchInput || !this.elements.searchPopup) {
                 return false;
@@ -194,7 +196,7 @@
 
             // Validate max length
             if (query.length > 100) {
-                this.showError('Search query is too long');
+                this.showError(this.elements.form.getAttribute('data-too-long') || '');
                 return;
             }
 
@@ -320,15 +322,16 @@
 
                 // Handle response
                 if (data.error || data.success === false) {
-                    this.showError(data.message || 'Search error occurred');
+                    this.showError(data.message || this.elements.form.getAttribute('data-error') || '');
                 } else {
                     this.displayResults(data.data);
+                    this.say(data.message || '');
                 }
 
             } catch (error) {
                 if (error.name !== 'AbortError') {
                     this.logError('Search request failed', error);
-                    this.showError('Network error. Please try again.');
+                    this.showError(this.elements.form.getAttribute('data-error') || '');
                 }
             } finally {
                 this.hideLoading();
@@ -359,13 +362,14 @@
         showError(message) {
             const errorHtml = `
                 <div class="search-error">
-                    <span class="search-error-icon">⚠</span>
+                    <span class="search-error-icon" aria-hidden="true">⚠</span>
                     <span class="search-error-text">${this.escapeHtml(message)}</span>
                 </div>
             `;
 
             this.elements.searchPopup.innerHTML = errorHtml;
             this.elements.searchPopup.classList.add('active');
+            this.say(message);
         }
 
         /**
@@ -398,9 +402,24 @@
          * Close search popup
          */
         closeSearch() {
-            this.elements.searchInput.blur();
+            // The focus stays in the search box, or comes back to it from the results, rather than leaving the page.
+            if (this.elements.searchPopup.contains(document.activeElement)) {
+                this.elements.searchInput.focus();
+            }
+
             this.elements.searchPopup.classList.remove('active');
             this.state.isPopupFocused = false;
+        }
+
+        /**
+         * Say what a search found on the module's status line, which a screen reader reads.
+         *
+         * @param {string} words The words; empty clears the line.
+         */
+        say(words) {
+            if (this.elements.searchStatus) {
+                this.elements.searchStatus.textContent = words;
+            }
         }
 
         /**

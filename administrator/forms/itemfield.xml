@@ -159,19 +159,26 @@
     <!-- /Visibility -->
 
     <!-- The Values tab: Joomla's repeatable subform, one row per value, in the order the shop shows them. A row holds
-         the value's name in each language, its code and, for a type with settings of its own per value (its
-         params/value.xml), those settings, which ItemfieldModel adds to the row. The subform posts the whole list: a
-         stored value the list leaves out is removed. -->
+         the value's name in each language, its code, whether it is published and, for a type with settings of its own
+         per value (its params/value.xml), those settings, which ItemfieldModel adds to the row. What each part of a row
+         is, is said once, above the list, in Joomla notes ItemfieldModel makes from the row's own labels and
+         descriptions; the rows show only their labels and inputs. The subform posts the whole list: a stored value the
+         list leaves out is removed. -->
     <fieldset name="values">
+        <field name="values_note" type="note" description="COM_ALFA_ITEMFIELD_VALUES_HELP"/>
         <field name="values" type="subform" multiple="true" layout="joomla.form.field.subform.repeatable"
-               buttons="add,remove,move" hiddenLabel="true"
-               label="COM_ALFA_TAB_ITEMFIELD_VALUES" description="COM_ALFA_ITEMFIELD_VALUES_HELP">
+               buttons="add,remove,move" hiddenLabel="true" label="COM_ALFA_TAB_ITEMFIELD_VALUES">
             <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
                 <field name="id" type="hidden" filter="integer" default="0"/>
                 <field name="name" type="MultilingualText" maxlength="255" filter="safehtml"
                        label="COM_ALFA_ITEMFIELDVALUES_NAME" description="COM_ALFA_ITEMFIELDVALUES_NAME_DESC"/>
                 <field name="code" type="text" maxlength="64"
                        label="COM_ALFA_ITEMFIELDVALUES_CODE" description="COM_ALFA_ITEMFIELDVALUES_CODE_DESC"/>
+                <field name="state" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+                       label="JPUBLISHED" description="COM_ALFA_ITEMFIELDVALUES_STATE_DESC">
+                    <option value="0">JNO</option>
+                    <option value="1">JYES</option>
+                </field>
             </form>
         </field>
     </fieldset>

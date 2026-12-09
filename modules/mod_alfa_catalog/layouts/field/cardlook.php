@@ -126,6 +126,9 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
             <?php echo $esc(Text::_('MOD_ALFA_CATALOG_LOOK_FOLD_TAB')); ?>
             <span class="badge bg-info" data-look-total hidden></span>
         </summary>
+        <?php // The part that folds: one box, its spacing under the summary padding, so the fold opens and closes
+              // without a jump. ?>
+        <div class="look-fold-body">
         <p class="form-text"><?php echo $esc(Text::_('MOD_ALFA_CATALOG_LOOK_FOLD_TAB_DESC')); ?></p>
     <?php endif; ?>
 
@@ -175,6 +178,7 @@ $control = static function (string $key, array $setting) use ($esc, $icons, $inh
     <?php endforeach; ?>
 
     <?php if ($level === 'tab') : ?>
+        </div>
     </details>
     <?php endif; ?>
 

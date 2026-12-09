@@ -35,9 +35,9 @@
  * server, as the shop has it: the run makes its tables under a table prefix of its own (ztrial, six letters and digits
  * of its own, and _) from the component's install SQL as MySQL runs it, and drops them when it ends; tables a stopped
  * run left are dropped first. No table of the shop is read or written and no stock moves. In this repository, SQLite
- * 3.16 or later in memory: the component's own tables from its install SQL, and the three statements of MySQL's the
- * engine's path speaks (SHOW TABLES, SHOW COLUMNS, DATE_ADD with INTERVAL) said in SQLite's words by the suite's
- * database.
+ * 3.24 or later in memory: the component's own tables from its install SQL, and the statements of MySQL the engine's
+ * path speaks (SHOW TABLES, SHOW COLUMNS, DATE_ADD with INTERVAL) said in SQLite's words by the run's database. Both
+ * are the run kept apart of tests/harness/IsolatedRun.php.
  *
  *   php tests/pricing/discount-trial-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/discount-trial-suite.php
@@ -66,9 +66,6 @@ $adminLayouts = $installed ? $component . '/layouts' : $component . '/administra
 $installSql = $installed ? $component . '/sql/install.mysql.utf8.sql' : $component . '/administrator/sql/install.mysql.utf8.sql';
 // Joomla installs the component's language in the administrator's language folder, not in the component's own.
 $adminLanguage = $installed ? $docroot . '/administrator/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
-// An installed copy runs on the site's own database server when the site's database is MySQL.
-$siteConfig = $docroot . '/configuration.php';
-$onSite = $installed && is_file($siteConfig) && preg_match('/\\$dbtype\\s*=\\s*[\'"](mysqli|mysql|pdomysql)[\'"]/i', (string) file_get_contents($siteConfig)) === 1;
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
@@ -82,18 +79,6 @@ if (!is_file($adminLanguage)) {
 
 if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpath($adminLayouts)) {
     fwrite(STDERR, "The docroot's administrator/components/com_alfa is not this copy: Joomla would draw its layouts, not these. Link it to this copy's administrator folder, or run the installed copy.\n");
-    exit(2);
-}
-
-if (!$onSite && (!class_exists(PDO::class) || !\in_array('sqlite', PDO::getAvailableDrivers(), true))) {
-    fwrite(STDERR, "PHP's pdo_sqlite is needed: the shop is made on SQLite in memory.\n");
-    exit(2);
-}
-
-// SHOW COLUMNS is said by SQLite's pragma_table_info(), which SQLite has from 3.16 on: an older one fails it, and the
-// trial's reads with it.
-if (!$onSite && version_compare((string) (new PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), '3.16.0', '<')) {
-    fwrite(STDERR, "SQLite 3.16 or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info().\n");
     exit(2);
 }
 
@@ -118,21 +103,6 @@ echo "A discount rule's Try on a product\n" . str_repeat('=', 70) . "\n";
 $settings = ['secret' => 'discount-trial-suite', 'live_site' => '', 'debug' => false, 'session_handler' => 'none', 'lifetime' => 15,
     'offset' => 'UTC', 'caching' => 0, 'cache_handler' => 'file', 'error_reporting' => 'default', 'sitename' => 'Shop', 'access' => 1];
 
-if ($onSite) {
-    require $siteConfig;
-} else {
-    // In this repository no site's database is reached: SQLite in memory, made below.
-    final class JConfig
-    {
-        public $dbtype = 'sqlite';
-        public $host = '';
-        public $user = '';
-        public $password = '';
-        public $db = ':memory:';
-        public $dbprefix = 'x_';
-    }
-}
-
 $_SERVER['HTTP_HOST'] = 'shop.example';
 $_SERVER['REQUEST_URI'] = '/administrator/index.php?option=com_alfa&view=discount&layout=edit';
 $_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
@@ -148,6 +118,7 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
+require \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrialVisitor;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountTrial;
@@ -159,74 +130,10 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Layout\LayoutHelper;
 
-/**
- * SQLite, with the three statements of MySQL's the engine's path speaks said in its words: the list of tables and of
- * a table's columns (MultilingualHelper reads them to join the texts of a language), and a date some days on
- * (NewProducts, a product's new period).
- */
-final class TrialSqlite extends \Joomla\Database\Sqlite\SqliteDriver
-{
-    public function replacePrefix($sql, $prefix = '#__')
-    {
-        $sql = trim((string) parent::replacePrefix($sql, $prefix));
-
-        if ($sql === 'SHOW TABLES') {
-            return "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
-        }
-
-        if (preg_match('/^SHOW COLUMNS FROM `([a-z0-9_]+)`$/', $sql, $table) === 1) {
-            return "SELECT name FROM pragma_table_info('" . $table[1] . "')";
-        }
-
-        return (string) preg_replace_callback(
-            '/DATE_ADD\((.+?), INTERVAL (.+?) DAY\)/',
-            static fn (array $m): string => 'datetime(' . $m[1] . ", '+' || (" . $m[2] . ") || ' days')",
-            $sql,
-        );
-    }
-}
-
-// Joomla, its configuration with the run's values over it.
+// The run's database and configuration, the run's values over the site's (IsolatedRun).
+$run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'ztrial', settings: $settings);
+$db = $run->db;
 $container = \Joomla\CMS\Factory::getContainer();
-$config = $container->get('config');
-
-foreach ($settings as $name => $value) {
-    $config->set($name, $value);
-}
-
-if ($onSite) {
-    // The site's database server, connected as Joomla connects the site, under the run's own table prefix.
-    $prefix = 'ztrial' . bin2hex(random_bytes(3)) . '_';
-    $config->set('dbprefix', $prefix);
-    $db = $container->get(\Joomla\Database\DatabaseInterface::class);
-    $runTables = static fn (string $pattern): array => array_values(array_filter(
-        $db->getTableList(),
-        static fn (string $table): bool => preg_match($pattern, $table) === 1,
-    ));
-    $drop = static function (array $names) use ($db): void {
-        foreach ($names as $name) {
-            $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
-        }
-    };
-
-    // The tables of a run that was stopped before it ended, then this run's when it ends, however it ends.
-    try {
-        $drop($runTables('/^ztrial[0-9a-f]{6}_/'));
-    } catch (\Throwable $e) {
-        fwrite(STDERR, "The site's database cannot be reached: " . \Alfa\Component\Alfa\Administrator\Helper\ErrorText::of($e) . "\n");
-        exit(2);
-    }
-
-    register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
-} else {
-    $db = new TrialSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
-    $resources = new ReflectionProperty(\Joomla\DI\Container::class, 'resources');
-    $resources->setValue($container, [\Joomla\Database\DatabaseInterface::class => new \Joomla\DI\ContainerResource(
-        $container,
-        $db,
-        \Joomla\DI\ContainerResource::SHARE | \Joomla\DI\ContainerResource::PROTECT,
-    )] + $resources->getValue($container));
-}
 
 // The component's own tables, from its install SQL: on MySQL its own statements, on SQLite in SQLite's words (no keys,
 // comments or engine options).
@@ -238,57 +145,11 @@ $tables = [
     'alfa_item_combination_values', 'alfa_item_fields', 'alfa_item_field_values', 'alfa_item_field_overrides', 'alfa_item_option_values',
     'alfa_places', 'alfa_places_tree',
 ];
-preg_match_all('/CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)` \((.*?)\n\)[^;]*;/s', (string) file_get_contents($installSql), $found, PREG_SET_ORDER);
-$made = [];
-
-// On MySQL, the statements split as Joomla's installer splits the file, comments left out.
-foreach ($onSite ? \Joomla\Database\DatabaseDriver::splitSql((string) file_get_contents($installSql)) : [] as $statement) {
-    if (preg_match('/^CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)`/', trim($statement), $named) === 1 && \in_array($named[1], $tables, true)) {
-        $db->setQuery(rtrim(trim($statement), ';'))->execute();
-        $made[] = $named[1];
-    }
-}
-
-foreach ($onSite ? [] : $found as [, $table, $body]) {
-    if (!\in_array($table, $tables, true)) {
-        continue;
-    }
-
-    $columns = [];
-    // A column that numbers itself is SQLite's INTEGER PRIMARY KEY; its PRIMARY KEY line then goes.
-    $numbered = preg_match('/^\s*`(\w+)`[^\n]*AUTO_INCREMENT/m', $body, $own) === 1 ? $own[1] : null;
-
-    foreach (explode("\n", $body) as $line) {
-        $line = trim($line);
-
-        if ($line === '' || str_starts_with($line, '--') || preg_match('/^(UNIQUE |FULLTEXT |SPATIAL )?(KEY|INDEX|CONSTRAINT|FOREIGN KEY)\b/', $line) === 1
-            || ($numbered !== null && str_starts_with($line, 'PRIMARY KEY'))) {
-            continue;
-        }
-
-        if ($numbered !== null && str_starts_with($line, '`' . $numbered . '`')) {
-            $columns[] = '`' . $numbered . '` INTEGER PRIMARY KEY';
-
-            continue;
-        }
-
-        $line = (string) preg_replace(["/\\s+COMMENT\\s+'(?:[^']|'')*'/", '/\b(UNSIGNED|AUTO_INCREMENT)\b/i', "/\\benum\\((?:[^)']|'(?:[^']|'')*')*\\)/i",
-            '/\s+(CHARACTER SET|COLLATE)\s+\w+/i', '/\s+ON UPDATE\s+\w+(\(\d*\))?/i', "/DEFAULT \\(('(?:[^']|'')*')\\)/"], ['', '', 'TEXT', '', '', 'DEFAULT $1'], $line);
-        $columns[] = rtrim($line, ',');
-    }
-
-    $db->setQuery('CREATE TABLE `#__' . $table . '` (' . implode(', ', $columns) . ')')->execute();
-    $made[] = $table;
-}
-
-if (array_diff($tables, $made) !== []) {
-    fwrite(STDERR, 'Not in the install SQL: ' . implode(', ', array_diff($tables, $made)) . "\n");
-    exit(2);
-}
+$run->componentTables(installSql: $installSql, tables: $tables);
 
 // Joomla's own tables, as far as the trial reads them, and the texts of the languages: the shop's two, and a third whose
 // columns DT8 cannot read. On MySQL in its utf8mb4, as Joomla makes its own.
-$own = $onSite ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+$own = $run->options;
 
 foreach ([
     'CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `title` TEXT)' . $own,

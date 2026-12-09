@@ -3674,8 +3674,14 @@ class com_alfaInstallerScript extends InstallerScript
                 '3f8729df55bdf1a26599156831d163f28c408f27ce8ba87ecd1d47ea425ebb0e',
             ],
             'administrator/components/com_alfa/src/Service/Setup/NotificationKeys.php' => ['b1c5d97a9350e66097103142b5fd9c4db4099f93c191221a86b1d0d3c014c4eb'],
-            'administrator/components/com_alfa/src/Service/Setup/ShippingOptionsMigration.php' => ['4e22724a1b283b697008d9e4651283248029aaea98b1de5784a5a1749ab56ef2'],
-            'administrator/components/com_alfa/src/Service/Setup/TemplateLayoutMigration.php' => ['663e25cb8844f83f37bb947883656c486e9ad77dbb66859fc8a9724ec3dcc6fc'],
+            'administrator/components/com_alfa/src/Service/Setup/ShippingOptionsMigration.php' => [
+                '4e22724a1b283b697008d9e4651283248029aaea98b1de5784a5a1749ab56ef2',
+                '5aad6436b341706985a002e62492bea5c3a31f248a3112f5c1b03af929961b10',
+            ],
+            'administrator/components/com_alfa/src/Service/Setup/TemplateLayoutMigration.php' => [
+                '663e25cb8844f83f37bb947883656c486e9ad77dbb66859fc8a9724ec3dcc6fc',
+                '8f92b4d4af3fa4c4c27eaad09da997037b088e7864ef2855b8610bf60af4bfba',
+            ],
             'administrator/components/com_alfa/src/Event/Inventory/InventoryTransferredEvent.php' => ['a34f0233982661d93891628f5dd892ae14f12bfb5d967001c1cd65e596699c94'],
             // Files the package no longer ships, removed from an updated site while they are as an earlier
             // release installed them (PackageHelper::contentHash()).
@@ -3913,6 +3919,25 @@ class com_alfaInstallerScript extends InstallerScript
             'administrator/components/com_alfa/src/Field/StylecolorField.php' => ['c297a094a655c7d71ddd671b089a521b6ad77168873f7b63c8ce375c05b9689d'],
             'administrator/components/com_alfa/src/Field/StylenumberField.php' => ['54728684ce8821a2f3a32f551791270f2a41479c458837edc31cc1081be1bac8'],
             'administrator/components/com_alfa/src/Field/Traits/HasCssVariablesTrait.php' => ['3c6eb49622a535c910f3b1a213768104f56645f1e96998e3efdbd116d1a0715c'],
+            // An item field's Values tab: Joomla's subform of the form (itemfield.xml) draws it, so the template of
+            // its own, which held the tab's script and posted the list of removed values, goes. The copies the
+            // last release and the builds of 2.3.0 installed (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/tmpl/itemfield/edit_values.php' => [
+                '6cf1165779cb1f798584da5e9fe128f13aa6553d36dfa6e4c44aada9577bec88',
+                '42226f34150d9a5f15101ea8a565142790e013dc91666dedf7765163a0b170ec',
+                '8f25b20d9740602321ca56d76faf8a057c9b5fbcac8ce57d8f4c0dda469a4a42',
+            ],
+            // Files only earlier builds of 2.3.0 installed. The code field of a page section and of a product's own
+            // section: the section's note says its code (RecordnoteField).
+            'administrator/components/com_alfa/src/Field/SectioncodeField.php' => [
+                'd8a7d176af631166f8d0d1cfa57584abcea6bf03469a6621c30e5e696bd0f25c',
+                'a4cefb5286a49a98ba513a68d21376567720a4f95e169150be691d608f4c2965',
+                '868db0d4fdc697d727646a6cf19366fb4203c4e69a427be2a8db303036b72c7f',
+            ],
+            // The related products' table under a version number the release did not keep: 2.3.0.sql makes it.
+            // Joomla runs every update file it finds with a newer number, and this one only makes the table when it
+            // is missing.
+            'administrator/components/com_alfa/sql/updates/mysql/2.2.2.sql' => ['2143dee67a7c8f6ec2f2555ab36fbc9ba94b83feb868fddaaff2cf9586769c9a'],
         ],
     ];
 
@@ -3925,7 +3950,6 @@ class com_alfaInstallerScript extends InstallerScript
      */
     public const OBSOLETE_FOLDERS = [
         '2.3.0' => [
-            'administrator/components/com_alfa/layouts/dashboard',
             // Folders only earlier builds of 2.3.0 made.
             'administrator/components/com_alfa/files/places/names',
             'administrator/components/com_alfa/layouts/editorwindow',

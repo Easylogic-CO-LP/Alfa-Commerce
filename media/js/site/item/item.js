@@ -33,14 +33,46 @@ window.alfaInitItemMedia = initItemMedia;
 // data-item-gallery (the grid, default_images-grid.php), whose images are never the slider's.
 var ITEM_LIGHTBOX = '.item-images-wrapper .main-images .item-image, .item-images-wrapper [data-item-gallery] .item-image';
 
+/** A word of the page's language, written safely into an attribute. */
+function galleryWord(key) {
+    var div = document.createElement('div');
+    div.textContent = Joomla.Text._(key);
+    return div.innerHTML.replace(/"/g, '&quot;');
+}
+
 function itemMediasGallery(){
     // item gallery support
     var galleryFlag = document.querySelector(ITEM_LIGHTBOX);
     if(galleryFlag!==null){
+        // The lightbox is a modal dialog with a name, its buttons in the page's language: the library's own markup
+        // with the words put in. It takes the keyboard's focus on its close button and gives it back, when it
+        // closes, to the image that opened it.
+        var opener = null;
+
         itemGlightbox = GLightbox({
             selector: ITEM_LIGHTBOX,
             skin: 'storefront', // the arrows and the close button take the storefront's look (general.css)
             zoomable: true, // Enable zoom functionality
+            lightboxHTML: '<div id="glightbox-body" class="glightbox-container" tabindex="-1" role="dialog" aria-modal="true" aria-label="' + galleryWord('COM_ALFA_LIGHTBOX_LABEL') + '" aria-hidden="false">'
+                + '<div class="gloader visible"></div><div class="goverlay"></div><div class="gcontainer">'
+                + '<div id="glightbox-slider" class="gslider"></div>'
+                + '<button type="button" class="gclose gbtn" aria-label="' + galleryWord('COM_ALFA_CLOSE') + '" data-taborder="3">{closeSVG}</button>'
+                + '<button type="button" class="gprev gbtn" aria-label="' + galleryWord('COM_ALFA_CARD_IMAGES_PREVIOUS') + '" data-taborder="2">{prevSVG}</button>'
+                + '<button type="button" class="gnext gbtn" aria-label="' + galleryWord('COM_ALFA_CARD_IMAGES_NEXT') + '" data-taborder="1">{nextSVG}</button>'
+                + '</div></div>',
+        });
+        itemGlightbox.on('open', function () {
+            opener = document.activeElement;
+            var close = document.querySelector('#glightbox-body .gclose');
+            if (close) {
+                close.focus();
+            }
+        });
+        itemGlightbox.on('close', function () {
+            if (opener && opener.isConnected && typeof opener.focus === 'function') {
+                opener.focus();
+            }
+            opener = null;
         });
     }
     //end of item gallery support
@@ -202,8 +234,13 @@ function navigation(slider) {
             return
         }
         dots = createDiv("dots")
+        // Each dot a button, named with the image it shows, the current one marked.
+        var count = slider.track.details.slides.length
         slider.track.details.slides.forEach((_e, idx) => {
-            var dot = createDiv("dot")
+            var dot = document.createElement("button")
+            dot.type = "button"
+            dot.className = "dot"
+            dot.setAttribute("aria-label", Joomla.Text._("COM_ALFA_CARD_IMAGES_SHOW").replace("%1$d", idx + 1).replace("%2$d", count))
             dot.addEventListener("click", () => slider.moveToIdx(idx))
             dots.appendChild(dot)
         })
@@ -215,9 +252,12 @@ function navigation(slider) {
         arrowLeft.setAttribute("aria-disabled", slide === 0 ? "true" : "false")
         arrowRight.setAttribute("aria-disabled", slide === slider.track.details.slides.length - 1 ? "true" : "false")
         Array.from(dots.children).forEach(function (dot, idx) {
-            idx === slide
-                ? dot.classList.add("dot--active")
-                : dot.classList.remove("dot--active")
+            dot.classList.toggle("dot--active", idx === slide)
+            if (idx === slide) {
+                dot.setAttribute("aria-current", "true")
+            } else {
+                dot.removeAttribute("aria-current")
+            }
         })
     }
 

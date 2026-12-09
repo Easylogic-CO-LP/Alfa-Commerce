@@ -5,9 +5,38 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * The Variables panel beside a page section's editor (the layout pagesection.variables): its groups scroll on their
- * own beside a tall editor, each variable on its own line with its other forms after its name. Under the editor of a
- * product's row it opens from Joomla's details.
+ * own beside a tall editor, each variable on its own line with its other forms after its name. In a product's own
+ * section row it opens from Joomla's details.
  */
+
+/* The editor with its Variables panel, one piece on both screens: their control groups carry these classes (Joomla's
+   parentclass), on a page section's Content tab in the alfa-section-text container and in each own section row of a
+   product, Joomla's subform row. From the xl width the panel is beside the editor, a third of the width; below it,
+   under the editor. */
+@media (min-width: 1200px) {
+    .alfa-section-text,
+    .subform-repeatable-group:has(> .alfa-section-panel) {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        column-gap: 1.5rem;
+        align-items: start;
+    }
+
+    .alfa-section-text > *,
+    .subform-repeatable-group:has(> .alfa-section-panel) > * {
+        grid-column: 1 / -1;
+    }
+
+    .alfa-section-text > .alfa-section-editor,
+    .subform-repeatable-group:has(> .alfa-section-panel) > .alfa-section-editor {
+        grid-column: 1;
+    }
+
+    .alfa-section-text > .alfa-section-panel,
+    .subform-repeatable-group:has(> .alfa-section-panel) > .alfa-section-panel {
+        grid-column: 2;
+    }
+}
 .alfa-section-variables-groups {
     max-height: 36rem;
     overflow-y: auto;
@@ -34,11 +63,14 @@
     margin: 0 .25rem .25rem 0;
 }
 
-/* Under the editor of a product's row: Joomla's details, closed until opened. */
+/* In a product's row: Joomla's details, closed until opened. The part that folds is one box whose spacing under the
+   summary is padding, inside the height Atum's fold shrinks; a margin there would stay to the fold's last step and
+   then go at once, and the row would jump by it. */
 .alfa-section-variables-details > summary {
     cursor: pointer;
 }
 
-.alfa-section-variables-details > .alfa-section-variables {
-    margin-top: .5rem;
+.alfa-section-variables-fold {
+    display: flow-root;
+    padding-block-start: .5rem;
 }

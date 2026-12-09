@@ -8,7 +8,7 @@
  * else in the Options. An empty value at a level is real inheritance: it passes to the next. The page reads every one
  * of those choices through one method of its view, chosen(), never a second resolver; before, the sections display
  * read only the menu item and the Options. A product in several categories takes its default category's choice,
- * whichever category the visitor came through, so the page looks the same at its one address.
+ * whichever category the visitor came through; the menu level is the active menu item, which follows the address.
  *
  *   [LC1] ★ the product's and the category's Layouts tab offer Sections as the menu item does: a list named sections
  *         in the layouts group, Inherit (empty) and the three choices, the menu item's label and help, validated
@@ -22,10 +22,9 @@
  *         through it or through the other; the default changed, the other's; a default category the page does not
  *         load (unpublished, or not for the visitor) passes to the menu item.
  *   [LC4] ★ every choice of the page's Layouts goes through that method, with its key and its option: the page
- *         layout, the images and their grid columns, the manufacturers, the categories, the related products and how
- *         many, and the sections; none is read any other way, and no second resolver is left.
- *   [LC5] the other values on the same chain: a category's grid columns reach a product that sets none; 0 related
- *         products on the product is a value (none), not an empty one.
+ *         layout, the images and their grid columns, the manufacturers, the categories, the related products and the
+ *         sections; none is read any other way, and no second resolver is left.
+ *   [LC5] the other values on the same chain: a category's grid columns reach a product that sets none.
  *   [LC6] the Options' help says a product, then its default category, then a menu item can set their own.
  *
  * Joomla's libraries with no database: the forms are read from this copy's files, the view is built without its
@@ -206,13 +205,12 @@ $keys = [
     'manufacturers' => "chosen(key: 'manufacturers', param: 'item_manufacturers_layout')",
     'categories' => "chosen(key: 'categories', param: 'item_categories_layout')",
     'related' => "chosen(key: 'related', param: 'item_related_layout')",
-    'related_count' => "chosen(key: 'related_count', param: 'item_related_count', default: (string) RelatedProducts::ALL)",
     'sections' => "chosen(key: 'sections', param: 'item_sections', default: 'stacked')",
 ];
 $check('[LC4] ★ each choice is read through chosen() with its key and its option', array_map(static fn (string $call): bool => str_contains($display, '$this->' . $call), $keys), array_fill_keys(array_keys($keys), true));
 $check('[LC4] ★ and no other way: no Layouts read beside it, none of those options asked for directly, no second resolver', [
     preg_match('/->layouts\b|\[\'layouts\'\]/', $display),
-    preg_match_all("/params->get\\('(item_[a-z_]+)'/", $display, $asked) > 0 ? array_values(array_intersect($asked[1], ['item_layout', 'item_images_layout', 'item_images_grid_columns', 'item_manufacturers_layout', 'item_categories_layout', 'item_related_layout', 'item_related_count', 'item_sections'])) : [],
+    preg_match_all("/params->get\\('(item_[a-z_]+)'/", $display, $asked) > 0 ? array_values(array_intersect($asked[1], ['item_layout', 'item_images_layout', 'item_images_grid_columns', 'item_manufacturers_layout', 'item_categories_layout', 'item_related_layout', 'item_sections'])) : [],
     str_contains($source, 'firstSet'),
 ], [0, [], false]);
 $productKeys = array_map(static fn (\SimpleXMLElement $field): string => (string) $field['name'], simplexml_load_file($formsDir . '/item.xml')->xpath($layoutsGroup . '/field'));
@@ -234,7 +232,6 @@ $check('[LC5] a category\'s grid columns reach a product that sets none; the mai
     $valueOf('images_grid_columns', 'item_images_grid_columns', '2', ['images_grid_columns' => ''], ['images_grid_columns' => '3'], ['item_images_grid_columns' => '4']),
     $valueOf('layout', 'item_layout', '', ['layout' => ''], ['item' => 'compact', 'layout' => 'wide'], ['item_layout' => 'default'], 'item'),
 ], ['3', 'compact']);
-$check('[LC5] 0 related products on the product is a value, none, not an empty one', $valueOf('related_count', 'item_related_count', '-1', ['related_count' => '0'], ['related_count' => '4'], ['item_related_count' => '6']), '0');
 
 // LC6
 echo "LC6 the words\n";

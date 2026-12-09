@@ -47,9 +47,11 @@ $money = static fn (float $amount): string => Money::of($amount, $currency)->for
 ?>
 <div class="cart-rules-progress">
     <?php foreach ($rules as $rule): ?>
-        <div class="cart-rule-goal" style="margin:0.8em 0;padding:0.7em 0.9em;border:1px dashed #c7c7c7;border-radius:8px;">
-            <div class="cart-rule-goal-title" style="font-weight:600;margin-bottom:0.35em;">
-                🔒 <?php echo htmlspecialchars($rule->name, ENT_QUOTES, 'UTF-8'); ?>
+        <?php // Its look is cart.css, from the shop's palette, light and dark; the marks are hidden from screen
+              // readers, as the words say it all. ?>
+        <div class="cart-rule-goal">
+            <div class="cart-rule-goal-title">
+                <span aria-hidden="true">🔒</span> <?php echo htmlspecialchars($rule->name, ENT_QUOTES, 'UTF-8'); ?>
             </div>
 
             <?php // Amount goal -> milestone bar?>
@@ -64,13 +66,13 @@ $money = static fn (float $amount): string => Money::of($amount, $currency)->for
                     : 100;
                 ?>
                 <div class="cart-rule-goal-amount">
-                    <div style="font-size:0.85em;margin-bottom:0.25em;">
+                    <div class="cart-rule-goal-remaining">
                         <?php echo Text::sprintf('COM_ALFA_CARTRULE_PROGRESS_AMOUNT_REMAINING', $money((float) $rule->min_amount->remaining)); ?>
                     </div>
-                    <div class="cart-rule-goal-bar" style="height:8px;border-radius:999px;background:#e8e8e8;overflow:hidden;">
-                        <div style="height:100%;width:<?php echo $percent; ?>%;background:#4f7c4f;"></div>
+                    <div class="cart-rule-goal-bar" aria-hidden="true">
+                        <div class="cart-rule-goal-bar-fill" style="width:<?php echo $percent; ?>%;"></div>
                     </div>
-                    <div style="font-size:0.75em;color:#777;margin-top:0.2em;">
+                    <div class="cart-rule-goal-figures">
                         <?php echo $current->format(); ?> / <?php echo $target->format(); ?>
                     </div>
                 </div>
@@ -78,10 +80,10 @@ $money = static fn (float $amount): string => Money::of($amount, $currency)->for
 
             <?php // Group goals -> checklist rows?>
             <?php if (!empty($rule->groups)): ?>
-                <ul class="cart-rule-goal-checklist" style="list-style:none;margin:0.3em 0 0;padding:0;font-size:0.85em;">
+                <ul class="cart-rule-goal-checklist">
                     <?php foreach ($rule->groups as $i => $group): ?>
-                        <li style="margin:0.15em 0;<?php echo $group->satisfied ? 'color:#4f7c4f;' : ''; ?>">
-                            <?php echo $group->satisfied ? '✔' : '○'; ?>
+                        <li<?php echo $group->satisfied ? ' data-done' : ''; ?>>
+                            <span aria-hidden="true"><?php echo $group->satisfied ? '✔' : '○'; ?></span>
                             <?php if ($group->satisfied): ?>
                                 <?php echo Text::sprintf('COM_ALFA_CARTRULE_PROGRESS_GROUP_DONE', $i + 1); ?>
                             <?php else: ?>

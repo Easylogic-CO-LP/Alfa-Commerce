@@ -11,6 +11,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 
 /**
  * The generator popup body (lazy-loaded via item.fieldsPopup): pick pool
@@ -68,7 +69,7 @@ foreach ($choiceFields as $choiceField) {
             $canSort = !$lockedOut && !$locked;
             ?>
             <div class="tools-field<?php echo $lockedOut ? ' is-locked-out' : ''; ?>"
-                 data-generator-field="<?php echo $fieldId; ?>"
+                 data-generator-field="<?php echo $fieldId; ?>" data-value-field="<?php echo $fieldId; ?>"
                  <?php echo $lockedOut ? 'data-locked-out' : ($canSort ? 'data-sortable-pills' : ''); ?>>
                 <span class="tools-label"<?php echo $canSort ? ' title="' . $esc(Text::_('JGLOBAL_ORDER')) . '"' : ''; ?>><?php if ($canSort) : ?><span class="field-drag icon-ellipsis-v" aria-hidden="true"></span> <?php endif; ?><?php echo $esc($choiceField->display_name); ?></span>
                 <?php if ($lockedOut) : ?>
@@ -87,6 +88,10 @@ foreach ($choiceFields as $choiceField) {
                         </label>
                     </span>
                 <?php endforeach; ?>
+                <?php // A locked-out field takes no part in Generate: a new value there would do nothing.
+                if (!$lockedOut) {
+                    echo LayoutHelper::render('itemfield.newvalue', ['field' => $choiceField, 'refresh' => 'index.php?option=com_alfa&task=item.fieldsPopup&format=json&type=generator&id=' . $itemId . '&field_id=' . $fieldId], null, ['component' => 'com_alfa', 'client' => 1]);
+                } ?>
             </div>
         <?php endforeach; ?>
         </div>

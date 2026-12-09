@@ -175,15 +175,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'content', Text::_('COM_ALFA_TAB_PAGESECTION_CONTENT', true)); ?>
     <?php // The text across the tab: Try on a product above the editor, then the editor with its language tabs and the
-          // Variables panel beside it. ?>
+          // Variables panel, one piece with a product's own section rows (section-variables.css lays them out). ?>
     <?php echo $this->form->getInput('trial'); ?>
-    <div class="row">
-        <div class="col-xl-8">
-            <?php echo $this->form->renderField('body'); ?>
-        </div>
-        <div class="col-xl-4">
-            <?php echo $this->form->getInput('variables'); ?>
-        </div>
+    <div class="alfa-section-text">
+        <?php echo $this->form->renderField('body'); ?>
+        <?php echo $this->form->renderField('variables'); ?>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>
 

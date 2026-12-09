@@ -115,6 +115,9 @@ $siteLayouts = $installed ? $docroot . '/components/com_alfa/layouts' : $compone
 $adminTmpl = $installed ? $component . '/tmpl' : $component . '/administrator/tmpl';
 $siteTmpl = $installed ? $docroot . '/components/com_alfa/tmpl' : $component . '/site/tmpl';
 $siteForms = $installed ? $docroot . '/components/com_alfa/forms' : $component . '/site/forms';
+$shopMedia = $installed ? $docroot . '/media/com_alfa' : $component . '/media';
+// Joomla installs a plugin under the site's plugins folder, by its group and element, as the repository holds it.
+$pluginsDir = ($installed ? $docroot : $component) . '/plugins';
 $configFile = $installed ? $component . '/config.xml' : $component . '/administrator/config.xml';
 $adminLanguage = $installed ? null : $component . '/administrator/languages/en-GB/com_alfa.ini';
 
@@ -1660,7 +1663,7 @@ $mutedPlaces = [
 ];
 $filtersStrings = parse_ini_file($moduleFile('mod_alfa_filters', 'language/en-GB/mod_alfa_filters.ini'), false, INI_SCANNER_RAW) ?: [];
 $mutedWords = (string) ($filtersStrings[(string) $element($styleForms['mod_alfa_filters'], 'style_muted')[0]['description']] ?? '');
-$chipLayout = (string) file_get_contents(($installed ? $docroot : $component) . '/plugins/alfa-item-fields/choice/tmpl/facet-chip.php');
+$chipLayout = (string) file_get_contents($pluginsDir . '/alfa-item-fields/choice/tmpl/facet-chip.php');
 
 // The variables the setting reaches through the stylesheet's own, and the rules that take their text colour from one.
 $feeds = [];
@@ -1986,7 +1989,7 @@ foreach (array_keys(ROOTS) as $module) {
     }
 }
 
-$tokens = (string) preg_replace('/\s+/', '', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($component . '/media/css/site/tokens.css')));
+$tokens = (string) preg_replace('/\s+/', '', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($shopMedia . '/css/site/tokens.css')));
 $check('[SV13] the storefront palette\'s dark cut is keyed on those two selectors and on nothing that answers the device alone', [str_contains($tokens, $darkKeys[0] . '{'), str_contains($tokens, '@media(prefers-color-scheme:dark){' . $darkKeys[1] . '{'), preg_match('/:not\(\[data-theme\]\):not\(\[data-theme-default\]\)/', $tokens)], [true, true, 0]);
 $check('[SV13] ★ no module\'s stylesheet or dispatcher turns dark on a page that declares no theme (cart, filters, catalogue, search, Easy Articles)', $undeclared, []);
 $check('[SV13] ★ every dark rule of a module is keyed on the palette\'s two selectors, the stylesheet\'s and the dispatcher\'s alike', $keyed, []);
@@ -2053,7 +2056,7 @@ $catalogFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*
 $cardRule = preg_match('/:where\(\.mod-alfa-catalog\) \.item-card \{([^}]*)\}/', $catalogFlat, $card) === 1 ? $card[1] : '';
 $cardDrawers = [];
 
-foreach ([$siteLayouts, $siteTmpl, $component . '/plugins', $moduleFile('mod_alfa_catalog', 'tmpl')] as $folder) {
+foreach ([$siteLayouts, $siteTmpl, $pluginsDir, $moduleFile('mod_alfa_catalog', 'tmpl')] as $folder) {
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
         if (str_ends_with($file->getFilename(), '.php') && preg_match('/class="item-card[" ]/', (string) file_get_contents($file->getPathname())) === 1) {
             $cardDrawers[] = str_replace([$component . '/', $docroot . '/'], '', $file->getPathname());
@@ -2088,10 +2091,10 @@ $check('[SV15] ★ the variable nothing wrote is gone, with its black fallback: 
 // SV16
 echo "SV16 the cart: a line's options as the shop draws them, its own colours in its panel, one radius, a scroll lock that holds\n";
 $cartFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($moduleFile('mod_alfa_cart', 'media/css/cart.css'))));
-$shopCart = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(($installed ? $docroot . '/media/com_alfa' : $component . '/media') . '/css/site/cart.css')));
-$fieldSheet = (string) file_get_contents(($installed ? $docroot . '/media/com_alfa' : $component . '/media') . '/css/site/cart-field.css');
+$shopCart = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($shopMedia . '/css/site/cart.css')));
+$fieldSheet = (string) file_get_contents($shopMedia . '/css/site/cart-field.css');
 $fieldFlat = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', $fieldSheet));
-$assets = json_decode((string) file_get_contents(($installed ? $docroot . '/media/com_alfa' : $component . '/media') . '/joomla.asset.json'), true)['assets'] ?? [];
+$assets = json_decode((string) file_get_contents($shopMedia . '/joomla.asset.json'), true)['assets'] ?? [];
 $fieldAsset = array_values(array_filter($assets, static fn (array $asset): bool => ($asset['name'] ?? '') === 'com_alfa.cart-field' && ($asset['type'] ?? '') === 'style'))[0] ?? [];
 $fieldLayout = (string) file_get_contents($siteLayouts . '/cart/field.php');
 $cartDispatcher = (string) file_get_contents($moduleFile('mod_alfa_cart', 'src/Dispatcher/Dispatcher.php'));

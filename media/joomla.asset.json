@@ -169,6 +169,19 @@
       ]
     },
     {
+      "name": "com_alfa.field-new-value",
+      "type": "script",
+      "uri": "com_alfa/admin/field-new-value.min.js",
+      "dependencies": [
+        "core",
+        "joomla.dialog-autocreate",
+        "com_alfa.admin.refusal"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.sync-tools",
       "type": "script",
       "uri": "com_alfa/admin/sync-tools.min.js",
@@ -251,7 +264,10 @@
     {
       "name": "com_alfa.list",
       "type": "style",
-      "uri": "com_alfa/site/list.min.css"
+      "uri": "com_alfa/site/list.min.css",
+      "dependencies": [
+        "com_alfa.tokens"
+      ]
     },
     {
       "name": "com_alfa.site.tabs",
@@ -515,9 +531,20 @@
       }
     },
     {
+      "name": "com_alfa.cart.redraw",
+      "type": "script",
+      "uri": "com_alfa/site/cart/redraw.min.js",
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.item.addtocart",
       "type": "script",
       "uri": "com_alfa/site/cart/addtocart.min.js",
+      "dependencies": [
+        "com_alfa.cart.redraw"
+      ],
       "attributes": {
         "defer": true
       }
@@ -558,6 +585,9 @@
       "name": "com_alfa.cart",
       "type": "script",
       "uri": "com_alfa/site/cart/cart.min.js",
+      "dependencies": [
+        "com_alfa.cart.redraw"
+      ],
       "attributes": {
         "defer": true
       }

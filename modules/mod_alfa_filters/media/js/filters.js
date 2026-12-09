@@ -395,6 +395,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     placeholderValue: select.dataset.placeholder || null,
                     noResultsText: select.dataset.noResults || undefined,
                     itemSelectText: '',
+                    // Each chosen value's remove button is named with the value, in the page's language; its
+                    // cross is the stylesheet's, so it shows no words of its own.
+                    removeItemIconText: '',
+                    removeItemLabelText: select.dataset.removeLabel
+                        ? (value, _raw, choice) => select.dataset.removeLabel.replace('%s', choice ? choice.label : value)
+                        : undefined,
                     searchResultLimit: select.options.length, // a search never hides a matching value
                     fuseOptions: { threshold: 0.3 },          // the default 0.6 matches far too loosely for value names
                 }));
@@ -502,6 +508,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     twin.focus({ preventScroll: true });
                 } else if (hadFocus) {
                     qs('.af-show-results', container)?.focus({ preventScroll: true });
+                }
+
+                // Applied on submit, the results wait for the button: the count it offers now is said.
+                if (!this.config?.dynamicFiltering && this.resultsStatus) {
+                    this.resultsStatus.textContent = qs('.af-show-results', container)?.textContent.trim() || '';
                 }
             }
 

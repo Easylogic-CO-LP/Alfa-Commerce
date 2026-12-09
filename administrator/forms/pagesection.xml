@@ -21,14 +21,17 @@
         <field name="section_key" type="text" maxlength="64" filter="string"
                label="COM_ALFA_FORM_LBL_PAGESECTION_KEY" description="COM_ALFA_FORM_DESC_PAGESECTION_KEY" hint="COM_ALFA_FORM_HINT_PAGESECTION_KEY"/>
 
+        <!-- The editor with its Variables panel beside it, one piece with a product's own section rows: their control
+             groups carry the classes alfa-section-editor and alfa-section-panel, which section-variables.css lays side
+             by side from the xl width. -->
         <field name="body" type="MultilingualEditor"
                multilingual_table="#__alfa_page_sections" multilingual_pk="id_page_section"
-               editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText"
+               editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText" parentclass="alfa-section-editor"
                label="COM_ALFA_FORM_LBL_PAGESECTION_BODY" description="COM_ALFA_FORM_DESC_PAGESECTION_BODY"/>
 
         <!-- Beside the editor: the variables a click puts where the cursor is, the fields among them those that apply to
              the section's categories (SectionvariablesField), and the starts a new section may begin from. -->
-        <field name="variables" type="sectionvariables" editor_field="body" filter="unset"
+        <field name="variables" type="sectionvariables" editor_field="body" filter="unset" parentclass="alfa-section-panel" hiddenLabel="true"
                label="COM_ALFA_FORM_LBL_PAGESECTION_VARIABLES"/>
 
         <!-- Where the product page shows it (PageSectionPlacement): with the sections under the product, the default, or
