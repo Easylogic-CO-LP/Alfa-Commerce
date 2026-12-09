@@ -22,10 +22,12 @@
  * the column, so a save can no longer blindly write back a status another
  * process changed while the form was open.
  *
- * NOTHING HERE CAN SEND MAIL OR BURN A REAL NUMBER. The auto-issuing status and
- * the document series are both fixtures created by this suite, the status has
- * notify_customer = 0, and both are removed in the teardown along with every
- * document they produced.
+ * NOTHING HERE CAN SEND MAIL OR BURN A REAL NUMBER. The two order statuses are
+ * the run's own, in this process's copies of the status tables
+ * (harness/OwnStatuses.php): a quiet one the orders open in and one that
+ * auto-issues into the suite's own document series, both notifying nobody; no
+ * shop status is read or written. The series is a fixture of the suite's own,
+ * removed in the teardown along with every document it produced.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -100,15 +102,19 @@ $runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 // process's own copy of the assets and usergroups tables, never to the shop's
 // (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 ProcessSeam::engage($db, 'assets', 'usergroups');
 // The monitor the seam watches this process's statements with (tests/harness/ProcessSeam.php): a monitor of the
 // suite's own stands in its place for one operation and hands it back.
 $seamWatch = $db->getMonitor();
 
 // A CONCURRENT WRITER NEEDS ITS OWN CONNECTION. Writing through $db while
-// Transition holds a transaction on it does not simulate another process — the
-// write joins that transaction and disappears with it. These two tests are
-// about what a webhook on a different connection does, so they get one.
+// Transition holds a transaction on it does not simulate another process: the
+// write joins that transaction and disappears with it. Section 7 is about what a
+// webhook on a different connection does to an order, so it gets one. Section 6
+// withdraws a status of the run's own, which lives in this process's copy and
+// which no other connection sees: its withdrawal runs on this connection, as
+// the transition reads it.
 $other = (new \Joomla\Database\DatabaseFactory())->getDriver(
     (string) $app->get('dbtype'),
     [
@@ -280,7 +286,7 @@ final class Recorder implements QueryMonitorInterface
 
 echo "One admin save is one act, and the buyer settles first\n", str_repeat('=', 70), "\n\n";
 
-$created = ['orders' => [], 'statuses' => [], 'series' => [], 'userinfo' => [], 'users' => [], 'groups' => []];
+$created = ['orders' => [], 'series' => [], 'userinfo' => [], 'users' => [], 'groups' => []];
 $run = bin2hex(random_bytes(4));
 
 // ── an actor allowed to move orders ─────────────────────────────────────────
@@ -367,15 +373,9 @@ $fxProduct = static function (InventoryFixtures $fx, float $price, int $virtual 
 
 try {
     // ── fixtures ────────────────────────────────────────────────────────────
-    $plain = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
+    // A quiet status of the run's own to start from (OwnStatuses): published, no
+    // role, nobody notified, no document, no download, no payment asked.
+    $plain = OwnStatuses::make($db, 'Atomicity quiet ' . $run);
 
     $check('fixture: a quiet status exists to start from', $plain > 0, true);
 
@@ -398,22 +398,12 @@ try {
     $db->insertObject('#__alfa_document_series', $series, 'id');
     $created['series'][] = (int) $series->id;
 
-    // A status of this suite's own that auto-issues into that series and
-    // notifies nobody.
-    $status = (object) [
-        'color' => '#000', 'bg_color' => '#eee',
-        'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
-        'notify_customer' => 0,
+    // A status of the run's own (OwnStatuses) that auto-issues into that series
+    // and notifies nobody.
+    $issuing = OwnStatuses::make($db, 'Atomicity issuing ' . $run, [
+        'stock_operation' => 1, 'ordering' => 999,
         'issues_doc_rules' => json_encode([['usergroups' => [], 'series' => (int) $series->id]]),
-        'issues_delivery_note' => 0, 'attach_document_pdf' => 0,
-        'requires_paid' => 0, 'allow_unpaid_exception' => 0,
-        'grants_downloads' => 0, 'documents_require_paid' => 0,
-        'state' => 1, 'modified' => gmdate('Y-m-d H:i:s'), 'ordering' => 999,
-    ];
-    $db->insertObject('#__alfa_orders_statuses', $status, 'id');
-    $created['statuses'][] = (int) $status->id;
-
-    $issuing = (int) $status->id;
+    ]);
 
     $check('fixture: an auto-issuing status that notifies nobody', $issuing > 0, true);
 
@@ -776,10 +766,10 @@ try {
     $refused = $makeOrder('Refused ' . $run);
     $withdrawn = (object) ['id' => $issuing, 'state' => 0];
 
-    $unpublishOnLock = new class ($p, $issuing, $other) implements QueryMonitorInterface {
+    $unpublishOnLock = new class ($p, $issuing, $db) implements QueryMonitorInterface {
         public bool $fired = false;
 
-        public function __construct(private string $prefix, private int $statusId, private $other)
+        public function __construct(private string $prefix, private int $statusId, private \Joomla\Database\DatabaseDriver $db)
         {
         }
 
@@ -790,7 +780,17 @@ try {
             }
 
             $this->fired = true;
-            $this->other->setQuery('UPDATE `' . $this->prefix . 'alfa_orders_statuses` SET state = 0 WHERE id = ' . $this->statusId)->execute();
+
+            // Straight to the server on this connection, which holds the status's copy, past the driver and this
+            // monitor, so the statement the driver is about to run stays the one it prepared.
+            $withdraw = 'UPDATE `' . $this->prefix . 'alfa_orders_statuses` SET state = 0 WHERE id = ' . $this->statusId;
+            $connection = $this->db->getConnection();
+
+            if ($connection instanceof \mysqli) {
+                $connection->query($withdraw);
+            } elseif ($connection instanceof \PDO) {
+                $connection->exec($withdraw);
+            }
         }
 
         public function stopQuery(): void
@@ -804,7 +804,7 @@ try {
         $outcome = $save($refused['order'], ['id_order_status' => $issuing], ['name' => 'Refused Buyer ' . $run]);
     } finally {
         $db->setMonitor($seamWatch);
-        $other->setQuery("UPDATE `{$p}alfa_orders_statuses` SET state = 1 WHERE id = " . $issuing)->execute();
+        ProcessSeam::update('alfa_orders_statuses', ['state' => 1], ['id' => $issuing]);
     }
 
     $check('the withdrawal fired', $unpublishOnLock->fired, true);
@@ -1678,10 +1678,6 @@ try {
         $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $forked) . ')')->execute();
     }
 
-    foreach ($created['statuses'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = " . (int) $id)->execute();
-    }
-
     $app->loadIdentity(new User(0));
 
     foreach ($created['users'] as $id) {
@@ -1726,7 +1722,7 @@ try {
 
     $fx->teardown();
 
-    echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'])))), '; user_info=', implode(',', array_unique(array_map('intval', (array) ($created['userinfo'])))), '; users=', implode(',', array_unique(array_map('intval', (array) ($created['users'])))), '; statuses=', implode(',', array_unique(array_map('intval', (array) ($created['statuses'])))), '; series=', implode(',', array_unique(array_map('intval', (array) ($created['series'])))), '; seam_groups=', implode(',', array_unique(array_map('intval', (array) ($created['groups'])))), "\n";
+    echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'])))), '; user_info=', implode(',', array_unique(array_map('intval', (array) ($created['userinfo'])))), '; users=', implode(',', array_unique(array_map('intval', (array) ($created['users'])))), '; series=', implode(',', array_unique(array_map('intval', (array) ($created['series'])))), '; seam_groups=', implode(',', array_unique(array_map('intval', (array) ($created['groups'])))), "\n";
 
     $residue = [];
 

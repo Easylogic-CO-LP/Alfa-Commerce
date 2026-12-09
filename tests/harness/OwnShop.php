@@ -71,11 +71,12 @@ final class OwnShop
 
     /**
      * The tables a user of the run's has rows in, without the prefix, by the column that names the user: what remove()
-     * takes away, and what a census does not count of the run's users.
+     * takes away, and what a census does not count of the run's users. The shop's queue names by created_by who queued
+     * a single or a job: what a request or a write as the run's user owed the background is the run's, in any state.
      *
      * @var array<string, string>
      */
-    public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', 'users' => 'id'];
+    public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', 'alfa_tasks' => 'created_by', 'users' => 'id'];
 
     /** @var array<int, string> The users this run made and has not removed, each 'super' or 'customer'. */
     private static array $users = [];
@@ -207,7 +208,9 @@ final class OwnShop
     }
 
     /**
-     * Remove one user this run made, with its group links, its profile rows and the action log rows it wrote.
+     * Remove one user this run made, with its group links, its profile rows, the action log rows it wrote and the
+     * singles and jobs it queued, in any state (the shop's runner may have run them on the run's rows; the rows they
+     * leave are the run's).
      *
      * A user the run did not make is never touched.
      *

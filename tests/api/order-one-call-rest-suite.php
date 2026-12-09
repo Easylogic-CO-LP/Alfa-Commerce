@@ -6,19 +6,27 @@
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that process
- * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the run's
- * own: two products (copies of a shop product that tracks no stock, OwnProduct), two order statuses (published, as an
- * order may only open in a published one, with no role, no recipient and nothing e-mailed), two payment methods
- * (Standard, unpublished), three shipping methods (offered to no customer: one serving every category, one serving
- * none, one whose charge carries a tax of the run's own that reaches no product), two currencies (one published, one
- * not), and for the update arms a required delivery field of the run's own, made by POST as small-parity-rest-suite
- * SP24 makes checkout fields; it is published for the arms that need it and removed with its column right after them.
- * Every order is a guest's at test@easylogic.gr, placed in a status of the run's own with "silent": true. Everything is
- * removed by id on every exit path, with what the shop derives from it: the products' search words and price index
- * rows (OwnProduct::cleanup()), the delayed run of the shop's checks the run's writes owed (DelayedRuns), and the lines
- * the API's writes left in Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed
- * for the run's writes stays in the copies of its tables this process and its requests hold (ProcessSeam). Every
- * table is counted again after, and every inventory table must read as it did.
+ * (MailOff). A request in another process reads what is committed and the copies of the tables this process holds,
+ * which it adopts (ProcessSeam). The run's settings live in those copies, every shop row of their tables as it was:
+ * two order statuses (OwnStatuses: published, as an order may only open in a published one, with no role, no recipient
+ * and nothing e-mailed), two payment methods (OwnMethods: Standard, unpublished), three shipping methods (OwnMethods,
+ * every shop method unpublished beside them: one serving every category, one serving none, one whose charge carries
+ * the run's tax), that tax (OwnTaxes: scoped to a category no product is in, so it reaches no product's price) and two
+ * currencies (OwnCurrencies: codes the shop does not use, one published, one not). The rest are committed rows of the
+ * run's own: two products (copies of a shop product that tracks no stock, OwnProduct), and for the update arms a
+ * required delivery field, made by POST as small-parity-rest-suite SP24 makes checkout fields; it is published for the
+ * arms that need it and removed with its column right after them. Every order is a guest's at test@easylogic.gr,
+ * placed in a status of the run's own with "silent": true. Everything committed is removed by id on every exit path,
+ * with what the shop derives from it: the products' search words (OwnProduct::cleanup()), the delayed run of the
+ * shop's checks the run's writes owed (DelayedRuns), and the lines the API's writes left in Joomla's action log, which
+ * go with the run's user (ApiCall::close()); what the runner owed for the run's writes, and the price index rows, stay
+ * in the copies this process and its requests hold. Every table is counted again after, and every inventory table
+ * must read as it did.
+ *
+ * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
+ * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
+ * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
+ * it red.
  *
  *   [OC0]  the fixtures were made
  *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
@@ -84,9 +92,9 @@
  *          held, counted on a second connection, and no table of the run is left; no line of the run's user is left in
  *          the action log, which the count leaves out; the run's column is gone from the customers' table; every
  *          inventory table reads as it did; no delayed run of the shop's checks the run's writes owed is left; no shop
- *          row was changed: the run's two order statuses lived in this process's copies of the status tables
- *          (harness/OwnStatuses.php) and in its requests', which adopt them; a search word of the run's product and a
- *          line of the run's user, each left behind for a moment, turn it red
+ *          row was changed: the run's statuses, methods, tax and currencies lived in this process's copies of their
+ *          tables and in its requests', which adopt them; a search word of the run's product and a line of the run's
+ *          user, each left behind for a moment, turn it red
  *
  * Not proved here, each proved elsewhere: an update changes only the fields it sends (order-parity-rest-suite OP12),
  * filter[changed_since] on the orders (order-api-coupons-sync-suite S1), meta.reconciliation on the orders
@@ -121,6 +129,9 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnTaxes.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCurrencies.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
@@ -207,26 +218,7 @@ $languageTables = static function (string $table, string $key) use ($db): array 
     }));
 };
 $fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
-$paymentTexts = $languageTables('alfa_payments', 'id_payment');
-$shipmentTexts = $languageTables('alfa_shipments', 'id_shipment');
-$taxTexts = $languageTables('alfa_taxes', 'id_tax');
 $itemTexts = $languageTables('alfa_items', 'id_item');
-
-/** A record's name in each of its language tables, every other column the table requires given an empty value. */
-$nameRows = static function (array $tables, array $values) use ($db): void {
-    foreach ($tables as $table) {
-        $row = $values;
-
-        foreach ($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadObjectList() ?: [] as $column) {
-            if (!\array_key_exists($column->Field, $row) && $column->Null === 'NO' && $column->Default === null && !str_contains((string) $column->Extra, 'auto_increment')) {
-                $row[$column->Field] = preg_match('/int|decimal|float|double/i', (string) $column->Type) === 1 ? 0 : '';
-            }
-        }
-
-        $object = (object) $row;
-        $db->insertObject($table, $object);
-    }
-};
 
 /** The tables that hold an order's own rows by id_order, as this site has them. */
 $orderTables = array_values(array_filter(
@@ -238,7 +230,7 @@ $orderTables = array_values(array_filter(
 
 $logs = [];
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['orders' => [], 'addresses' => [], 'fields' => [], 'payments' => [], 'shipments' => [], 'taxes' => [], 'currencies' => []];
+$owned = ['orders' => [], 'addresses' => [], 'fields' => []];
 
 /**
  * One request as a REST client sends it, its PHP problems kept. An order a create made is the run's whatever the
@@ -292,7 +284,7 @@ $dropFields = static function () use (&$owned, $db, $p, $fieldTexts, $runColumns
 
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $paymentTexts, $shipmentTexts, $taxTexts, $orderTables, $logSince, $since, $api, $attentionBefore, $dropFields, $run, $nameColumn): void {
+$teardown = static function () use (&$owned, $db, $p, $orderTables, $logSince, $since, $api, $attentionBefore, $dropFields, $run, $nameColumn): void {
     $logged = [];
     // The run's orders: every one a create answered, and any that names the run, whatever its create answered.
     $orders = array_values(array_unique(array_filter(array_merge(
@@ -354,56 +346,6 @@ $teardown = static function () use (&$owned, $db, $p, $paymentTexts, $shipmentTe
     $logged = array_merge($logged, array_map('intval', $owned['fields']));
     $dropFields();
     $owned['fields'] = [];
-
-    foreach (array_map('intval', $owned['shipments']) as $method) {
-        foreach (['alfa_items_shipments', 'alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places',
-            'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes', 'alfa_payment_shipments'] as $table) {
-            if ($db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== null) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE shipment_id = {$method}")->execute();
-            }
-        }
-
-        foreach ($shipmentTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_shipment = {$method}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_shipments` WHERE id = {$method}")->execute();
-    }
-
-    $owned['shipments'] = [];
-
-    foreach (array_map('intval', $owned['payments']) as $method) {
-        $db->setQuery("DELETE FROM `{$p}alfa_payment_shipments` WHERE payment_id = {$method}")->execute();
-
-        foreach ($paymentTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_payment = {$method}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_payments` WHERE id = {$method}")->execute();
-    }
-
-    $owned['payments'] = [];
-
-    foreach (array_map('intval', $owned['taxes']) as $tax) {
-        foreach (['alfa_tax_categories', 'alfa_tax_places', 'alfa_tax_usergroups', 'alfa_tax_users', 'alfa_tax_manufacturers', 'alfa_shipment_taxes'] as $table) {
-            if ($db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== null) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE tax_id = {$tax}")->execute();
-            }
-        }
-
-        foreach ($taxTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_tax = {$tax}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_taxes` WHERE id = {$tax}")->execute();
-    }
-
-    $owned['taxes'] = [];
-
-    if ($owned['currencies'] !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_currencies` WHERE id IN (" . implode(',', array_map('intval', $owned['currencies'])) . ')')->execute();
-        $owned['currencies'] = [];
-    }
 
     // What the API's writes wrote to Joomla's action log as the run's user.
     if ($logged !== []) {
@@ -486,76 +428,25 @@ $events = static fn (int $orderId, string $event): int => $count("SELECT COUNT(*
 $runItem = 0;
 
 try {
-    // A Standard payment method of the run's own, unpublished: staff record its payments, no customer is offered it.
-    $paymentMethod = static function (string $label) use ($db, $nameRows, $paymentTexts, $run, &$owned): int {
-        $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
-        $db->insertObject('#__alfa_payments', $method, 'id');
-        $owned['payments'][] = $id = (int) $method->id;
-        $nameRows($paymentTexts, ['id_payment' => $id, 'name' => $run . ' ' . $label, 'description' => '']);
-
-        return $id;
-    };
-    // A shipping method of the run's own, offered to no customer (its customers scope names an account that does not
-    // exist): $categories null serves every category, [] serves none; $tax names the tax its charge carries. Its
-    // shipping tax is fixed, the taxes it names (the column's default, proportional, follows the goods' taxes, which
-    // the run's own tax does not reach).
-    $nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}users`")->loadResult();
-    $shippingMethod = static function (string $label, ?array $categories, int $tax = 0) use ($db, $p, $nameRows, $shipmentTexts, $run, $nobody, &$owned): int {
-        $row = (object) ['type' => 'standard', 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)', 'params' => '{}', 'price_entry_mode' => 'tax_included',
-            'shipping_tax_mode' => 'fixed', 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1];
-        $db->insertObject('#__alfa_shipments', $row, 'id');
-        $owned['shipments'][] = $id = (int) $row->id;
-
-        foreach ($categories ?? [0] as $category) {
-            $db->setQuery("INSERT INTO `{$p}alfa_shipment_categories` (shipment_id, category_id) VALUES ({$id}, " . (int) $category . ')')->execute();
-        }
-
-        foreach (['alfa_shipment_manufacturers' => ['manufacturer_id', 0], 'alfa_shipment_places' => ['place_id', 0], 'alfa_shipment_usergroups' => ['usergroup_id', 0],
-            'alfa_shipment_users' => ['user_id', $nobody]] as $table => [$column, $value]) {
-            $db->setQuery("INSERT INTO `{$p}{$table}` (shipment_id, {$column}) VALUES ({$id}, {$value})")->execute();
-        }
-
-        if ($tax > 0) {
-            $db->setQuery("INSERT INTO `{$p}alfa_shipment_taxes` (shipment_id, tax_id) VALUES ({$id}, {$tax})")->execute();
-        }
-
-        $nameRows($shipmentTexts, ['id_shipment' => $id, 'name' => $run . ' ' . $label]);
-
-        return $id;
-    };
-    // A currency of the run's own, its code one the shop does not use.
-    $currency = static function (int $state) use ($db, $p, $run, &$owned): int {
-        do {
-            $code = 'Q' . \chr(random_int(65, 90)) . \chr(random_int(65, 90));
-        } while ((int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_currencies` WHERE code = " . $db->quote($code))->loadResult() > 0);
-
-        $row = (object) ['name' => $run . ' money ' . $state, 'code' => $code, 'symbol' => $code, 'decimal_place' => 2, 'decimal_separator' => '.',
-            'thousand_separator' => ',', 'format_pattern' => '{number} {symbol}', 'ordering' => 0, 'state' => $state, 'created_by' => 0, 'modified_by' => 0];
-        $db->insertObject('#__alfa_currencies', $row, 'id');
-        $owned['currencies'][] = $id = (int) $row->id;
-
-        return $id;
-    };
-
     // Two order statuses of the run's own (OwnStatuses, quiet): published (an order opens and moves only in a published
-    // one), no role, no stock operation, no document, nobody e-mailed, named in every language; in this process's
-    // copies, which each request's process adopts (ApiCall).
+    // one), no role, no stock operation, no document, nobody e-mailed, named in every language.
     $q1 = OwnStatuses::make($db, $run . ' opened');
     $q2 = OwnStatuses::make($db, $run . ' moved');
-    $payOne = $paymentMethod('pay one');
-    $payTwo = $paymentMethod('pay two');
-    // A category no product is in: the run's tax is scoped to it, so it reaches no product's price.
+    // The methods of the run's own (OwnMethods), every shop method unpublished beside them: two Standard payment methods,
+    // unpublished (staff record their payments, no customer is offered them), and three Standard shipping methods: A
+    // serving every category, B serving none, and T whose charge carries the run's tax (Fixed: the taxes it names). The
+    // tax (OwnTaxes) is scoped to a category no product is in, so it reaches no product's price.
     $ghostCategory = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}alfa_categories`")->loadResult();
-    $tax = (object) ['value' => '13.000', 'behavior' => 1, 'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0, 'ordering' => 0];
-    $db->insertObject('#__alfa_taxes', $tax, 'id');
-    $owned['taxes'][] = $taxId = (int) $tax->id;
-    $nameRows($taxTexts, ['id_tax' => $taxId, 'name' => $run . ' shipping tax']);
-    $db->setQuery("INSERT INTO `{$p}alfa_tax_categories` (tax_id, category_id) VALUES ({$taxId}, {$ghostCategory})")->execute();
-    $methodA = $shippingMethod('method A', null);
-    $methodB = $shippingMethod('method B', []);
-    $methodT = $shippingMethod('method T', null, $taxId);
-    $published = $currency(1);
-    $unpublished = $currency(0);
+    $taxId = OwnTaxes::make($db, name: $run . ' shipping tax', value: 13.0, behavior: 1, categories: [$ghostCategory]);
+    [$payOne, $methodA] = OwnMethods::engage($db,
+        payment: ['type' => 'standard', 'name' => $run . ' pay one', 'params' => [], 'state' => 0],
+        shipment: ['type' => 'standard', 'name' => $run . ' method A', 'params' => []]);
+    $payTwo = OwnMethods::payment(['type' => 'standard', 'name' => $run . ' pay two', 'params' => [], 'state' => 0]);
+    $methodB = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' method B', 'params' => [], 'categories' => []]);
+    $methodT = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' method T', 'params' => [], 'taxes' => [$taxId]]);
+    // Two currencies of the run's own (OwnCurrencies), with codes the shop does not use: one published, one not.
+    $published = OwnCurrencies::make($db, name: $run . ' money 1');
+    $unpublished = OwnCurrencies::make($db, name: $run . ' money 0', published: false);
     $defaultCurrency = (int) Currency::getDefault()->getId();
 
     // The lines' products: copies of the shop's first published, priced product that is shipped, has no combination and
@@ -1070,18 +961,21 @@ check('[OC20] nothing of the run is left: every table holds exactly the rows it 
 check('[OC20] the run\'s column is gone from the customers\' table', $runColumns(), []);
 check('[OC20] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[OC20] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-check('[OC20] no shop row was changed: the run\'s two statuses lived in this process and its requests\' only', ProcessSeam::untouched(), []);
+check('[OC20] no shop row was changed: the run\'s statuses, methods, tax and currencies lived in this process and its requests\' copies only', ProcessSeam::untouched(), []);
 // What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
-check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
-check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
+check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-], [[], []]);
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], [], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
 
