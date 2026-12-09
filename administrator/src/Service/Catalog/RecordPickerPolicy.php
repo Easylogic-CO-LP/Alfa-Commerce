@@ -605,7 +605,8 @@ final class RecordPickerPolicy
     }
 
     /**
-     * The sentence refusing a save, naming every refused category with its reason.
+     * The sentence refusing a save, naming every refused category with its reason: the one sentence of every picker
+     * ({@see self::refusalOf()}).
      *
      * @param array<int, string> $refused Category id => reason (refusedNewCategories()).
      *
@@ -615,14 +616,7 @@ final class RecordPickerPolicy
      */
     public static function categoryRefusal(array $refused): string
     {
-        $names = self::categoryNames(ids: array_keys($refused));
-        $listed = [];
-
-        foreach ($refused as $id => $reason) {
-            $listed[] = self::label(text: $names[$id] ?? '#' . $id, reason: $reason);
-        }
-
-        return Text::sprintf('COM_ALFA_CATEGORY_ASSIGN_REFUSED', implode(', ', $listed));
+        return self::refusalOf(field: Text::_('COM_ALFA_FORM_LBL_CATEGORIES'), refused: $refused, names: self::categoryNames(ids: array_keys($refused)));
     }
 
     /**

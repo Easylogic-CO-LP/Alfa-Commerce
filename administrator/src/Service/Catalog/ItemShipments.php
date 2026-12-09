@@ -411,7 +411,7 @@ final class ItemShipments
 
             // "The chosen methods only" with none chosen is not "every method": a restriction that names nothing
             // is never stored as no restriction. The forms ask first (choiceRefusal()); nothing is saved.
-            throw new RuntimeException((string) self::choiceRefusal(choice: self::ONLY, ids: []));
+            throw new RuntimeException(Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'));
         }
 
         if ($choice === self::ALL) {

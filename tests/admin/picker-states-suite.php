@@ -25,7 +25,8 @@
  *   [PS11] ★ the Replaces picker: the page sections marked, the one that does not apply marked and disabled where no row
  *          holds it, an archived one listed only in the row that holds it, a trashed one not at all.
  *   [PS12] ★ a section's row: a new row in the place of a section that does not apply or is archived is refused with
- *          the reason; an unpublished one is taken; the rows a product holds are kept; one removed cannot come back.
+ *          the reason; an unpublished one is taken, and one whose section the categories saved with it reach; the rows
+ *          a product holds are kept; one removed cannot come back.
  *   [PS13] ★ the marks follow the categories saved, as the field's description says; a product saved into the categories
  *          a kept row's section reaches has that row drawn again by itself.
  *   [PS14] ★ Try names a product's row in the place of a section that does not apply, and never says it hides it.
@@ -221,7 +222,7 @@ foreach ([[30, 'Plain', 1, null, null], [31, 'Draft', 0, null, null], [32, 'Soon
 }
 
 foreach ([[40, 'delivery', 'Delivery', 1, null, []], [41, 'care', 'Care', 1, null, [10]], [42, 'sizing', 'Sizing', 1, null, [11]], [43, 'draft', 'Draft', 0, null, []],
-    [44, 'old', 'Old', 1, null, []], [45, 'bin', 'Bin', -2, null, []], [46, 'soon', 'Soon', 1, $day(10), []]] as [$id, $key, $title, $state, $up, $categories]) {
+    [44, 'old', 'Old', 1, null, []], [45, 'bin', 'Bin', -2, null, [11]], [46, 'soon', 'Soon', 1, $day(10), []]] as [$id, $key, $title, $state, $up, $categories]) {
     $named('#__alfa_page_sections', 'id_page_section', $id, ['section_key' => $key, 'placement' => 'sections', 'state' => $state, 'publish_up' => $up, 'access' => 1, 'with_subcategories' => 1, 'modified' => $stamp, 'ordering' => $id], ['title' => $title, 'body' => '<p>The shop\'s ' . strtolower($title) . '.</p>']);
 
     foreach ($categories as $category) {
@@ -516,6 +517,10 @@ try {
     $check('[PS6] ★ setting the manufacturer Acme on Shirt: Old maker (archived), which Shirt holds, is kept', [$setAcme['done'], $setAcme['error'], $makersOf($shirt)], [true, '', [20, 22]]);
     $setOld = $batch(['manufacturer_id' => [22]], [$tee]);
     $check('[PS6] ★ setting Old maker on Tee: refused, Tee keeps none', [$setOld['done'], str_contains($setOld['error'], $marked('Old maker', 'ARCHIVED')), $makersOf($tee)], [false, true, []]);
+    $setDraft = $batch(['manufacturer_id' => [21]], [$tee]);
+    $setAcmeOnTee = $batch(['manufacturer_id' => [20]], [$tee]);
+    $check('[PS6] ★ setting Acme on Tee, which holds Draft maker (unpublished, offered): Draft maker replaced, as any set replaces', [$setDraft['done'], $setAcmeOnTee['done'], $makersOf($tee)], [true, true, [20]]);
+    $saveItem(['manufacturers' => []] + $stored($tee));
     $setShirts = $batch(['category_id' => [10]], [$shirt]);
     $check('[PS6] ★ setting the category Shirts on Shirt: Old shirts (archived), which Shirt holds, is kept', [$setShirts['done'], $setShirts['error'], $categoriesOf($shirt)], [true, '', [10, 12]]);
 } catch (\Throwable $e) {
@@ -551,7 +556,9 @@ try {
     $kept = $saveItem(['categories' => $postedOf($categories)] + $stored($shirt));
     $check('[PS8] ★ Shirt saved as drawn keeps Old shirts', [$kept['saved'], $kept['error'], $categoriesOf($shirt)], [true, '', [10, 12]]);
     $newOldCategory = $saveItem(['categories' => [10, 12]] + $stored($tee));
-    $check('[PS8] ★ Tee given Old shirts: refused; Tee keeps Shirts', [$newOldCategory['saved'], str_contains($newOldCategory['error'], 'Old shirts'), $categoriesOf($tee)], [false, true, [10]]);
+    $check('[PS8] ★ Tee given Old shirts: refused, named with its state, in the words of every picker; Tee keeps Shirts', [$newOldCategory['saved'], $newOldCategory['error'], $categoriesOf($tee)], [
+        false, $named('COM_ALFA_FORM_LBL_CATEGORIES', $marked('Old shirts', 'ARCHIVED')), [10],
+    ]);
 } catch (\Throwable $e) {
     $stopped('PS8', $e);
 }
@@ -571,6 +578,14 @@ try {
     $check('[PS9] ★ Tee given Old courier: refused, named with its state; Tee keeps every method', [$newOldCourier['saved'], $newOldCourier['error'], $methodsOf($tee)], [
         false, $named('COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY', $marked('Old courier', 'ARCHIVED')), [],
     ]);
+    try {
+        \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments::posted(choice: 'only', ids: [], combination: false);
+        $thrown = '';
+    } catch (\RuntimeException $e) {
+        $thrown = $e->getMessage();
+    }
+
+    $check('[PS9] the chosen methods only with none chosen: refused in the form\'s words, nothing to store', $thrown, $text('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'));
     $newDraftCourier = $saveItem(['shipments_scope' => 'only', 'shipments' => [51]] + $stored($tee));
     $check('[PS9] ★ Tee given Draft courier (unpublished): saved', [$newDraftCourier['saved'], $methodsOf($tee)], [true, [51]]);
 } catch (\Throwable $e) {
@@ -653,8 +668,19 @@ try {
     ]);
     $draft = $saveItem(['sections' => ['sections0' => $row(43, 'Tee draft')]] + $stored($tee));
     $check('[PS12] ★ Tee given a row in Draft\'s place, unpublished: saved', [$draft['saved'], $replacedOf($tee)], [true, [43]]);
+    $intoHats = $saveItem(['id_category_default' => 10, 'categories' => [10, 11], 'sections' => $stored($tee)['sections'] + ['sections9' => $row(42, 'Tee sizes')]] + $stored($tee));
+    $check('[PS12] ★ Tee put in Hats and given a row in Sizing\'s place in the same save: judged by the categories it saves, taken', [$intoHats['saved'], $intoHats['error'], $replacedOf($tee)], [true, '', [43, 42]]);
+    $post = ['id_category_default' => 10, 'categories' => [10]] + $stored($tee);
+    $post['sections'] = array_filter($post['sections'], static fn (array $section): bool => (int) $section['page_section_id'] !== 42);
+    $back = $saveItem($post);
+    $check('[PS12] Tee out of Hats again, its row in Sizing\'s place removed', [$back['saved'], $categoriesOf($tee), $replacedOf($tee)], [true, [10], [43]]);
     $kept = $saveItem($stored($shirt));
     $check('[PS12] ★ Shirt saved as its tab holds it: its rows in the places of Sizing (not applying) and Old (archived) kept', [$kept['saved'], $kept['error'], $replacedOf($shirt)], [true, '', [41, 42, 44]]);
+    $beside = $saveItem(['sections' => $stored($shirt)['sections'] + ['sections9' => $row(43, 'Shirt draft')]] + $stored($shirt));
+    $check('[PS12] ★ Shirt given a new row in Draft\'s place beside its rows in the places of Sizing (not applying) and Old (archived): saved, every row kept', [$beside['saved'], $beside['error'], $replacedOf($shirt)], [true, '', [41, 42, 44, 43]]);
+    $post = $stored($shirt);
+    $post['sections'] = array_filter($post['sections'], static fn (array $section): bool => (int) $section['page_section_id'] !== 43);
+    $saveItem($post);
     $post = $stored($shirt);
     $post['sections'] = array_filter($post['sections'], static fn (array $section): bool => (int) $section['page_section_id'] !== 44);
     $dropped = $saveItem($post);
@@ -714,6 +740,14 @@ try {
         $trial['shown'],
         \in_array($text('COM_ALFA_PAGESECTION_TRIAL_REPLACEMENT_NOT_APPLYING'), $trial['reasons'], true),
         \in_array($text('COM_ALFA_PAGESECTION_TRIAL_HIDDEN'), $trial['reasons'], true),
+    ], [false, true, false]);
+    $hide($shirt, 42, 1);
+    $hidden = $judged($sizingData, $shirt);
+    $hide($shirt, 42, 0);
+    $check('[PS14] ★ Shirt\'s row there set to hide it: the answer is the same, the row not applying hides nothing', [
+        $hidden['shown'],
+        \in_array($text('COM_ALFA_PAGESECTION_TRIAL_REPLACEMENT_NOT_APPLYING'), $hidden['reasons'], true),
+        \in_array($text('COM_ALFA_PAGESECTION_TRIAL_HIDDEN'), $hidden['reasons'], true),
     ], [false, true, false]);
     $check('[PS14] a product with no row of its own there hears nothing of one', \in_array($text('COM_ALFA_PAGESECTION_TRIAL_REPLACEMENT_NOT_APPLYING'), $judged($sizingData, $tee)['reasons'], true), false);
 } catch (\Throwable $e) {

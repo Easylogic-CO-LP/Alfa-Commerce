@@ -8,14 +8,14 @@
  * ([] for every method); a variant's is inherit (as the product, no row), all (every method whatever the product says,
  * the wildcard row) or only, shipments null as the product. A write sends them as the form posts them, or shipments
  * alone, read as its scope; it is refused, nothing saved, when only names no method, when a scope or a list has another
- * shape, and when a method is not one the form offers: a published shipping method, or one not published now that the
- * list holds already. A product's write writes its own list only: a variant's list is written on its own route, one
+ * shape, and when a method is not one the form offers: a published or unpublished shipping method, or an archived or
+ * trashed one the list holds already. A product's write writes its own list only: a variant's list is written on its own route, one
  * variant at a time, as its window writes it, and a product's write that carries one in its combinations is refused.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
- * reads only what is committed, so the fixtures are committed: three shipping methods of the run's own offered to no
- * customer (A and B published, C not published), an unpublished category and an unpublished product of the run's own
+ * reads only what is committed, so the fixtures are committed: four shipping methods of the run's own offered to no
+ * customer (A and B published, C archived, D not published), an unpublished category and an unpublished product of the run's own
  * made over REST (not tracking stock, so no stock or price is told to anyone), and a variant field of the run's with two
  * values and the product's two combinations of them. Everything is removed by id on every exit path, the product and the
  * category through the API's own delete.
@@ -24,9 +24,9 @@
  *         product's read and on the combinations' route
  *   [IR2] ★ a PATCH of the product with only and A writes A alone; shipments alone, [A, B], is read as only; [] as all;
  *         shipments_scope all alone empties the list; a write that sends neither leaves it as it is
- *   [IR3] ★ refused, nothing saved: only with no method, a scope or a list of another shape, a method not published that
- *         the list does not hold, a method that does not exist; each at its pointer
- *   [IR4] ★ a method not published now that the product's list holds already is kept by a write that names it
+ *   [IR3] ★ refused, nothing saved: only with no method, a scope or a list of another shape, a method archived that the
+ *         list does not hold, a method that does not exist; each at its pointer; a method not published is taken
+ *   [IR4] ★ a method archived that the product's list holds already is kept by a write that names it
  *   [IR5] ★ a variant's PATCH on its route: only with B, all (the wildcard row), shipments alone, null as the product;
  *         read back on the route and in the product's read; refused as the product's are
  *   [IR6] ★ a product's write that carries a variant's list in its combinations is refused at its pointer, nothing saved
@@ -296,7 +296,8 @@ $rows = static fn (int $itemId, int $combinationId): array => array_map('intval'
 try {
     $a = $carrier('A', 1);
     $b = $carrier('B', 1);
-    $c = $carrier('C', 0);
+    $c = $carrier('C', 2);
+    $d = $carrier('D', 0);
     sort($owned['methods']);
 
     $category = $ask('POST', 'v1/alfa/categories', $named($run . ' category') + ['parent_id' => 0, 'state' => 0]);
@@ -344,8 +345,8 @@ try {
         $variants[] = (int) $combination->id;
     }
 
-    check('[IR0] the fixtures: three methods, a category, a product and its two combinations', [
-        $a > 0 && $b > 0 && $c > 0, $owned['category'] > 0, [$made['status'], $item > 0], \count($variants),
+    check('[IR0] the fixtures: four methods, a category, a product and its two combinations', [
+        $a > 0 && $b > 0 && $c > 0 && $d > 0, $owned['category'] > 0, [$made['status'], $item > 0], \count($variants),
     ], [true, true, [201, true], 2]);
     [$small, $medium] = $variants;
     $route = 'v1/alfa/items/' . $item;
@@ -393,7 +394,7 @@ try {
         'a list of text' => $ask('PATCH', $route, ['shipments' => 'A']),
         'null for a product' => $ask('PATCH', $route, ['shipments' => null]),
         'an id of zero' => $ask('PATCH', $route, ['shipments' => [0]]),
-        'a method not published' => $ask('PATCH', $route, ['shipments' => [$c]]),
+        'a method archived' => $ask('PATCH', $route, ['shipments' => [$c]]),
         'a method that does not exist' => $ask('PATCH', $route, ['shipments' => [$a, $missing]]),
     ];
     check('[IR3] ★ refused, each at its pointer', array_map($errors, $refusals), [
@@ -404,18 +405,21 @@ try {
         'a list of text' => ['422 /shipments'],
         'null for a product' => ['422 /shipments'],
         'an id of zero' => ['422 /shipments'],
-        'a method not published' => ['422 /shipments'],
+        'a method archived' => ['422 /shipments'],
         'a method that does not exist' => ['422 /shipments'],
     ]);
     check('[IR3] ★ the refusals name the methods not taken, and nothing was saved', [
-        str_contains(ApiCall::errorTitle($refusals['a method not published']), (string) $c), str_contains(ApiCall::errorTitle($refusals['a method that does not exist']), (string) $missing),
+        str_contains(ApiCall::errorTitle($refusals['a method archived']), (string) $c), str_contains(ApiCall::errorTitle($refusals['a method that does not exist']), (string) $missing),
         str_contains(ApiCall::errorTitle($refusals['a method that does not exist']), (string) $a . ','), $rows($item, 0),
     ], [true, true, false, [$a]]);
 
-    // [IR4] C is not published now and the product's list holds it already: a write that names it keeps it.
+    $unpublished = $ask('PATCH', $route, ['shipments' => [$d]]);
+    check('[IR3] ★ a method not published, which the form offers, marked, is taken', [$unpublished['status'], $errors($unpublished), $rows($item, 0)], [200, [], [$d]]);
+
+    // [IR4] C is archived and the product's list holds it already: a write that names it keeps it.
     ItemShipments::replace(db: $db, itemId: $item, combinationId: 0, shipmentIds: [$a, $c]);
     $held = $ask('PATCH', $route, ['shipments' => [$c]]);
-    check('[IR4] ★ a method not published that the list holds already is kept by a write that names it', [$held['status'], $errors($held), $rows($item, 0)], [200, [], [$c]]);
+    check('[IR4] ★ a method archived that the list holds already is kept by a write that names it', [$held['status'], $errors($held), $rows($item, 0)], [200, [], [$c]]);
 
     // [IR5]
     $variantOnly = $ask('PATCH', $variantRoute, ['shipments_scope' => ItemShipments::ONLY, 'shipments' => [$b]]);
