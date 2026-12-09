@@ -34,13 +34,17 @@
  *         from the type's alias.
  *   [TR9] ★ a document type's names as a notification carries them (DocumentHelper::typeText()): a refused read is an
  *         error that names the table, not a name made up from the type's alias in their place.
+ *   [TR10] ★ a quick edit of a product's name into a content language whose tables the sync has not made yet makes
+ *         that language's table whole, with every field the products translate (the one schema the sync makes the
+ *         tables from), not a table with the name's columns alone; the name is stored in it.
  *
  * Joomla's administrator application. On a site whose database is MySQL (an installed copy), the site's own database
  * server: the run makes its tables under a table prefix of its own (ztrans, six letters and digits of its own, and _)
  * and drops them when it ends; tables a stopped run left are dropped first. No table of the shop is read or written.
- * The log lines of the run go to a folder of its own, removed when it ends. In this repository, SQLite 3.16 or later in
- * memory, with the three statements of MySQL's the reads speak (SHOW TABLES, SHOW COLUMNS, and the column list of
- * information_schema) said in SQLite's words.
+ * The log lines of the run go to a folder of its own, removed when it ends. In this repository, SQLite 3.24 or later in
+ * memory, with the statements of MySQL's the reads and the quick edit's save speak (SHOW TABLES, SHOW COLUMNS, the
+ * column list of information_schema, a language table's CREATE TABLE and the row's INSERT ... ON DUPLICATE KEY UPDATE)
+ * said in SQLite's words.
  *
  *   php tests/content/translation-reads-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/translation-reads-suite.php
@@ -79,9 +83,10 @@ if (!$onSite && (!class_exists(PDO::class) || !\in_array('sqlite', PDO::getAvail
     exit(2);
 }
 
-// SHOW COLUMNS is said by SQLite's pragma_table_info(), which SQLite has from 3.16 on.
-if (!$onSite && version_compare((string) (new PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), '3.16.0', '<')) {
-    fwrite(STDERR, "SQLite 3.16 or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info().\n");
+// SHOW COLUMNS is said by SQLite's pragma_table_info(), which SQLite has from 3.16 on, and ON DUPLICATE KEY UPDATE by
+// its ON CONFLICT ... DO UPDATE, from 3.24 on.
+if (!$onSite && version_compare((string) (new PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), '3.24.0', '<')) {
+    fwrite(STDERR, "SQLite 3.24 or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info() and ON DUPLICATE KEY UPDATE by its ON CONFLICT.\n");
     exit(2);
 }
 
@@ -123,7 +128,7 @@ register_shutdown_function(static function () use ($logFolder): void {
 // The run's configuration: on a site the site's own, for its database server, with the values below set over it.
 $settings = ['secret' => 'translation-reads-suite', 'live_site' => '', 'debug' => false, 'session_handler' => 'none', 'lifetime' => 15,
     'offset' => 'UTC', 'caching' => 0, 'cache_handler' => 'file', 'error_reporting' => 'default', 'sitename' => 'Shop', 'access' => 1,
-    'log_path' => $logFolder];
+    'log_path' => $logFolder, 'session_metadata' => false];
 
 if ($onSite) {
     require $siteConfig;
@@ -158,6 +163,8 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\HasInlineEditTrait;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Joomla\CMS\Log\Log;
@@ -165,8 +172,10 @@ use Joomla\CMS\Log\LogEntry;
 use Joomla\Database\QueryMonitorInterface;
 
 /**
- * SQLite, with the three statements of MySQL's the reads speak said in its words: the list of tables, a table's
- * columns, and a table's columns as information_schema lists them (the language sync reads them before it adds one).
+ * SQLite, with the statements of MySQL's the reads and the quick edit's save speak said in its words: the list of
+ * tables, a table's columns, a table's columns as information_schema lists them (the language sync reads them before
+ * it adds one), a language table made with MySQL's column words and table options, and a language row written or
+ * updated in one statement.
  */
 final class TranslationSqlite extends \Joomla\Database\Sqlite\SqliteDriver
 {
@@ -184,6 +193,14 @@ final class TranslationSqlite extends \Joomla\Database\Sqlite\SqliteDriver
 
         if (preg_match("/^SELECT COLUMN_NAME FROM information_schema\\.COLUMNS WHERE TABLE_SCHEMA = DATABASE\\(\\) AND TABLE_NAME = '([a-z0-9_]+)'$/", (string) preg_replace('/\s+/', ' ', $sql), $table) === 1) {
             return "SELECT name FROM pragma_table_info('" . $table[1] . "')";
+        }
+
+        if (str_starts_with($sql, 'CREATE TABLE IF NOT EXISTS ')) {
+            return (string) preg_replace(['/\s+UNSIGNED\b/', '/\)\s*ENGINE=\w+ DEFAULT CHARSET=\w+ COLLATE=\w+$/'], ['', ')'], $sql);
+        }
+
+        if (preg_match('/^(INSERT INTO \S+ \((`\w+`).*?\) VALUES \(.*\)) ON DUPLICATE KEY UPDATE (.*)$/s', $sql, $upsert) === 1) {
+            return $upsert[1] . ' ON CONFLICT(' . $upsert[2] . ') DO UPDATE SET ' . preg_replace('/VALUES\((`\w+`)\)/', 'excluded.$1', $upsert[3]);
         }
 
         return $sql;
@@ -258,7 +275,8 @@ if ($onSite) {
 // made its tables. Products: 1 Wool scarf, in English and in Greek; 2 Felt hat, in English only. Manufacturer 1, whose
 // Greek table has no alias column yet. Category 1, whose English table, the default language's, has no alias column:
 // the sync never gave it one. Payment 1, Bank transfer. Tax 1, VAT, before its description is translated. Document
-// type 1, sales.invoice. On MySQL in its utf8mb4, as Joomla makes its own tables.
+// type 1, sales.invoice. The products' own table, as far as a quick edit's save reads it. On MySQL in its utf8mb4, as
+// Joomla makes its own tables.
 $own = $onSite ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
 $texts = static fn (string $table, string $key, array $columns): string => 'CREATE TABLE `#__' . $table . '` (`' . $key . '` INTEGER NOT NULL, '
     . implode(', ', array_map(static fn (string $column): string => '`' . $column . '` VARCHAR(255) NULL', $columns))
@@ -273,6 +291,7 @@ foreach ([
     'CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `asset_id` INTEGER, `lang_code` VARCHAR(7), `title` VARCHAR(50), `title_native` VARCHAR(50), `sef` VARCHAR(50), `image` VARCHAR(50), `description` VARCHAR(512), `metakey` TEXT, `metadesc` TEXT, `sitename` VARCHAR(1024), `published` INTEGER, `access` INTEGER, `ordering` INTEGER)' . $own,
     'CREATE TABLE `#__extensions` (`extension_id` INTEGER PRIMARY KEY, `type` VARCHAR(20), `element` VARCHAR(100), `params` TEXT)' . $own,
     'CREATE TABLE `#__alfa_document_types` (`id` INTEGER PRIMARY KEY, `alias` VARCHAR(100), `ordering` INTEGER)' . $own,
+    'CREATE TABLE `#__alfa_items` (`id` INTEGER PRIMARY KEY)' . $own,
     $texts('alfa_items_en_gb', 'id_item', ['name', 'alias']),
     $texts('alfa_items_el_gr', 'id_item', ['name', 'alias']),
     $texts('alfa_manufacturers_en_gb', 'id_manufacturer', ['name', 'alias']),
@@ -288,6 +307,7 @@ foreach ([
         [2, 0, 'el-GR', 'Greek', 'Ελληνικά', 'el', 'el_gr', '', '', '', '', 1, 1, 2], [3, 0, 'fr-FR', 'French', 'Français', 'fr', 'fr_fr', '', '', '', '', 1, 1, 3]]),
     $rows('extensions', [[1, 'component', 'com_languages', json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]]),
     $rows('alfa_document_types', [[1, 'sales.invoice', 1]]),
+    $rows('alfa_items', [[1], [2]]),
     $rows('alfa_items_en_gb', [[1, 'Wool scarf', 'wool-scarf'], [2, 'Felt hat', 'felt-hat']]),
     $rows('alfa_items_el_gr', [[1, 'Μάλλινο κασκόλ', 'mallino-kaskol']]),
     $rows('alfa_manufacturers_en_gb', [[1, 'Northwind', 'northwind']]),
@@ -497,6 +517,42 @@ $check(
     '[TR9] read again: its name in English, the language it has one in',
     DocumentHelper::typeText('sales.invoice'),
     ['ml' => ['en_gb' => 'Invoice of sale']],
+);
+
+echo "\n[TR10] a quick edit into a language without tables\n";
+$fresh();
+// The products list's quick edit of a name, as ItemController saves it: the shared trait, the products' alias fields.
+$quickEdit = new class () {
+    use HasInlineEditTrait;
+
+    public function name(int $id, array $values): string
+    {
+        return $this->saveInlineMultilingualField(
+            id: $id,
+            table: '#__alfa_items',
+            primaryColumn: 'id_item',
+            field: 'name',
+            values: $values,
+            aliasFields: MultilingualAliasConfig::FIELDS['#__alfa_items'],
+            aliasScope: MultilingualAliasConfig::SCOPE['#__alfa_items'],
+        );
+    }
+};
+$french = $table('alfa_items_fr_fr');
+$saved = $outcome(static fn (): string => $quickEdit->name(1, ['fr-FR' => 'Écharpe en laine']), []);
+$made = \in_array($french, $db->getTableList(), true) ? array_keys($db->getTableColumns($french, true)) : [];
+sort($made);
+$whole = array_merge(['id_item'], MultilingualHelper::declaredFields(tableName: '#__alfa_items') ?? []);
+sort($whole);
+$check(
+    '[TR10] ★ the French name saved (the cell shows the English one): the French table is made with every field the products translate, its descriptions, meta texts and stock messages among them, not the name\'s columns alone',
+    [$saved, $made === $whole, array_values(array_diff(['name', 'alias', 'short_desc', 'full_desc', 'meta_title', 'meta_desc', 'stock_low_message', 'stock_zero_message'], $made))],
+    [['answered', 'Wool scarf'], true, []],
+);
+$check(
+    '[TR10] ★ and the French name is stored in it',
+    $made === [] ? null : (string) $db->setQuery('SELECT `name` FROM ' . $db->quoteName($french) . ' WHERE `id_item` = 1')->loadResult(),
+    'Écharpe en laine',
 );
 
 echo "\n" . str_repeat('=', 70) . "\ntranslation reads: {$pass} passed, {$fail} failed\n";

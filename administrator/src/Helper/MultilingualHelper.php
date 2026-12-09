@@ -2946,13 +2946,22 @@ class MultilingualHelper
     }
 
     /**
-     * Make the language tables and columns a save of $data is about to write, and
-     * nothing else. The DDL half of {@see self::saveMultilingualData()}, which runs
-     * it first; a caller that wraps that save in a transaction of its own MUST run
-     * it before opening the transaction, because MySQL commits implicitly on DDL.
+     * Make the language tables and columns a save of $data is about to write. The
+     * DDL half of {@see self::saveMultilingualData()}, which runs it first; a caller
+     * that wraps that save in a transaction of its own MUST run it before opening the
+     * transaction, because MySQL commits implicitly on DDL.
      *
      * Idempotent, and remembered per request: a second call for the same table,
      * language and fields costs nothing.
+     *
+     * A language table made here is made whole, as the language sync makes it: with
+     * every field the table translates ({@see self::declaredFields()}, the one schema
+     * the sync makes the tables from), not only the fields the save writes. Before, a
+     * quick edit of a name into a language the sync had not reached left a table with
+     * the name's columns alone, and the language's other texts nowhere to be read or
+     * written. A table that exists gets the columns the save writes, the others are
+     * the sync's; a table the component does not declare (an extension's own) is made
+     * with the fields the save writes, the only ones known.
      *
      * A language table made here gets the names the installation seeds for that
      * table and language ({@see SeededNames}), as the language sync gives them: a
@@ -2975,10 +2984,11 @@ class MultilingualHelper
         self::assertSafeIdentifier(name: $primaryColumnName, callerMethod: __METHOD__);
 
         // Only the fields the table translates: a stray key of the language shape creates no column.
+        $declared = self::declaredFields(tableName: $tableName);
         $languageData = self::extractLanguageData(
             data:      $data,
             langCodes: self::buildLangCodeList(languages: LanguageHelper::getLanguages('lang_code')),
-            fields:    self::declaredFields(tableName: $tableName),
+            fields:    $declared,
         );
 
         if (empty($languageData)) {
@@ -3001,11 +3011,12 @@ class MultilingualHelper
             $existingTables ??= self::fetchTableList(db: $db);
 
             if (!in_array($langTableName, $existingTables, true)) {
+                // Made whole: every field the table translates, as the sync makes it.
                 self::createLangTable(
                     db:                $db,
                     langTableName:     $langTableName,
                     primaryColumnName: $primaryColumnName,
-                    fields:            $langFields,
+                    fields:            array_fill_keys($declared ?? array_keys($langFields), ''),
                 );
                 $existingTables[] = $langTableName;
                 self::log(
