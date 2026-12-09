@@ -187,7 +187,7 @@ final class ItemFieldValueService
         // The field's values are in its products' search words while it is searchable and published.
         $searched = (int) $field['searchable'] === 1 && (int) $field['state'] === 1;
         $nested = TransactionState::isOpen(db: $db);
-        $created = $changed = $removed = $items = $words = [];
+        $created = $changed = $removed = $items = $words = $rowsReached = $wordsReached = [];
 
         try {
             $db->transactionStart(true);
@@ -227,12 +227,13 @@ final class ItemFieldValueService
                     $reach = self::reach(held: $held[$step['id']], differs: $differs, searched: $searched);
                     $held[$step['id']] = self::holding(held: $held[$step['id']], differs: $differs);
 
-                    if ($reach['rows']) {
-                        $carrying = self::itemsCarrying(db: $db, valueIds: [$step['id']]);
-                        $items = array_merge($items, $carrying);
-                        $words = array_merge($words, $reach['words'] ? $carrying : []);
-                    }
+                    $rowsReached = array_merge($rowsReached, $reach['rows'] ? [$step['id']] : []);
+                    $wordsReached = array_merge($wordsReached, $reach['words'] ? [$step['id']] : []);
                 }
+
+                // The products of the changed values the changes reach, read once each way.
+                $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: $rowsReached));
+                $words = array_merge($words, self::itemsCarrying(db: $db, valueIds: $wordsReached));
 
                 // Owed with the change, so a search reads those products live until their words are written again.
                 if ($words !== []) {

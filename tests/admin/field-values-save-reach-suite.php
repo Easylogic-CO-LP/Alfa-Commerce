@@ -37,8 +37,8 @@
  *         it go.
  *   [VS10] ★ a value created: no product.
  *   [VS11] ★ the field itself: renamed while searchable, the products with a published value of it; renamed while not
- *         searchable, no product; made searchable, its products; unpublished from the list, its products when
- *         searchable and none when not.
+ *         searchable, no product; made a filter, no product; made searchable, its products; unpublished from the list,
+ *         its products when searchable and none when not.
  *   [VS12] ★ one save of several changes: the union of what each reaches, and nothing more.
  *
  * Joomla's administrator application, with a database that answers two languages and nothing else: on a site whose
@@ -506,6 +506,9 @@ $check('[VS11] ★ Colour renamed while searchable: the products with a publishe
 $fresh();
 $save(['name' => 'Fabric', 'name_en_gb' => 'Fabric'] + $screen($materialId));
 $check('[VS11] ★ Material renamed, not searchable: no product', $reached(), ['products' => [], 'words' => []]);
+$fresh();
+$save(['filterable' => 1] + $screen($colourId));
+$check('[VS11] ★ Colour made a filter, a setting the storefront reads as it is: no product', [(int) $screen($colourId)['filterable'], $reached()], [1, ['products' => [], 'words' => []]]);
 $save($withRow($screen($materialId), $cotton, static fn (array $value): array => ['state' => 1] + $value));
 $filterRows([706]);
 $fresh();
