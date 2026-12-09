@@ -230,10 +230,6 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
             $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$list})")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
-                . implode(',', array_map(static fn (int $id): string => $db->quote('documents.stockfailed.' . $id), $documents)) . ')',
-            )->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$list})")->execute();
         });
     }
@@ -248,12 +244,6 @@ $sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMar
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('order:' . $orderId)
-                . ' OR dedup_key = ' . $db->quote('orders.activitylog.' . $orderId)
-                . ' OR dedup_key LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%')
-                . ' OR url = ' . $db->quote('index.php?option=com_alfa&task=order.edit&id=' . $orderId),
-            )->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
         });
     }

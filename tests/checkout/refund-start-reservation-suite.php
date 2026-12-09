@@ -313,16 +313,8 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
              UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
         )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-        // The payments of these orders, read before their rows go (their notifications are keyed by payment id).
-        $payKeys = $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [];
-        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one):
-        // their notices and their outgoing rows, then the records, before the payment rows they name.
-        $disputeIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
-
-        foreach ($disputeIds as $disputeId) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(DisputeLedger::NOTICE_PREFIX . $disputeId))->execute());
-        }
-
+        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one): their
+        // outgoing rows, then the records, before the payment rows they name.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
@@ -332,17 +324,6 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-        $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE 'payments.refund.unreconciled.%' AND dedup_key IN ('" . implode("','", array_map(static fn ($id): string => 'payments.refund.unreconciled.' . (int) $id, $payKeys ?: [0])) . "')")->execute());
-
-        foreach ($payKeys ?: [] as $payKey) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.refund.beyond.' . (int) $payKey . '.%'))->execute());
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('payments.unbooked.' . (int) $payKey . '.%'))->execute());
-        }
-
-        // The work the orders' changes owed after their commit, in any state and of every kind (a refund's flip, the
-        // stock, the documents, a dispute's e-mail and event), goes with the orders.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
 
         if ($addresses !== []) {
@@ -3814,7 +3795,15 @@ if ($worker !== null) {
                 $w = $variant === 'stranded' ? $read($writerC) : null;
                 $again = [$read($holder2), $read($holder2)];
                 $settledB = (string) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$payB} AND payment_type = 'refund' AND transaction_status IN ('refunded', 'completed')")->loadResult();
-                $notices = \JournalNotices::row($db, 'payments.refund.unreconciled.' . $payB) !== null ? 1 : 0;
+                // The notice wherever a process raised it: each holds its own copy of the bells and the queue (ProcessSeam).
+                $noticeKey = 'payments.refund.unreconciled.' . $payB;
+                $notices = \JournalNotices::row($db, $noticeKey) !== null ? 1 : 0;
+
+                foreach ($variant === 'stranded' ? [$writerA, $writerB, $writerC] : [$writerA, $writerB] as $writer) {
+                    $send($writer, ['op' => 'notices', 'keys' => [$noticeKey]]);
+                    $notices = max($notices, ($read($writer)['rows'][$noticeKey] ?? null) !== null ? 1 : 0);
+                }
+
                 $rounds[$variant] = [
                     $held[0]['phase'] ?? $held[0]['error'] ?? null, $again[0]['phase'] ?? $again[0]['error'] ?? null,
                     $y['outcome'] ?? $y['error'] ?? null, $y['thenOutcome'] ?? null,

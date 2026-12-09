@@ -253,13 +253,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
             // to it, which is the better reason to sweep it here.
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . $orderId)->execute();
-            // Order-scoped key grammars only — this suite's notices and nobody else's.
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE "
-                . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%')
-                . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('orders.activitylog.' . $orderId)
-                . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('order:' . $orderId),
-            )->execute();
             // The work the order's changes owed after their commit goes with the order.
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });

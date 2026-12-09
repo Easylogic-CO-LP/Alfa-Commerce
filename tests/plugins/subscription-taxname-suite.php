@@ -309,9 +309,6 @@ $teardown = static function () use (
 
         // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$orderList})")->execute());
-
-        $ours = array_map(static fn ($id) => $db->quote('order:' . (int) $id), $owned);
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $ours) . ')')->execute());
     }
 
     foreach (array_unique(array_map('intval', $createdOptionRows)) as $id) {

@@ -39,9 +39,10 @@
  * Fixtures: two order statuses of the run's own, the initial one and the one the order is moved to, with the shipped
  * customer e-mail texts, the shop's statuses unpublished beside them (harness OwnStatuses, in this process's copies;
  * the e-mail singles are run in this process); one disposable guest order of this run's own, with no lines, whose
- * customer address is test@easylogic.gr; it and every row written about it are removed before the census: its history,
- * the staff notice its failed singles raised when none stood before. Its singles are this process's copy of the queue
- * (harness ProcessSeam): the shop's runner, a cron or a visitor never takes them, and they go with the connection. No
+ * customer address is test@easylogic.gr; it and every row written about it are removed before the census: its history.
+ * Its singles and the notices they raise (the staff notice a failed single raises among them) are this process's copies
+ * of the queue and the bells (harness ProcessSeam): the shop's runner, a cron or a visitor never takes them, the shop's
+ * notices are never touched, and they go with the connection. No
  * shop stock is touched.
  * Mail is off for the run unless --mail is given AND the site sends mail: only then is the e-mail really sent, to
  * test@easylogic.gr alone.
@@ -74,7 +75,6 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -157,12 +157,6 @@ echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  ma
 // this process's copies.
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-// The staff notice a failed single raises (one row, by its key): when it does not stand before this run, the run's own
-// failed singles raise it, and it is removed with them.
-$attentionBefore = (int) $db->setQuery(
-    "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY),
-)->loadResult();
 
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
@@ -522,13 +516,7 @@ try {
 
         $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-        OrderNotifications::forget($db, [$orderId]);
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
-
-        // The staff notice this run's failed singles raised, when none stood before; a notice that stood stays.
-        if ($attentionBefore === 0) {
-            $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
-        }
     }
 
     $app->loadIdentity(new User(0));
@@ -537,14 +525,13 @@ try {
 $counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
 $residue = [];
 
-// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
+// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted. The
+// run's tasks and notices (the staff notice its failed singles raise among them) are this process's copies of the queue
+// and the bells (ProcessSeam), so none may be in the shop's.
 if ((int) $orderId > 0) {
     $left = [
         'tasks about the run\'s order in the shop\'s queue' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->loadResult(),
-        'notifications about the run\'s order' => OrderNotifications::left($db, [(int) $orderId]),
-        'the attention notice the run raised' => $attentionBefore === 0
-            ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->loadResult()
-            : 0,
+        'notifications about the run\'s order in the shop\'s bells' => OrderNotifications::left($oracle, [(int) $orderId]),
         'action log rows of the run\'s order' => (int) $db->setQuery(
             "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = " . (int) $orderId . ' AND log_date >= ' . $db->quote($began),
         )->loadResult(),

@@ -165,7 +165,6 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
             }
 
             $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'document.%' AND subject_id IN ({$ids})");
-            $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', array_map(static fn (int $id): string => $db->quote('documents.stockfailed.' . $id), $documents)) . ')');
             $exec("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$ids})");
         }
 

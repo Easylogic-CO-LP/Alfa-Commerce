@@ -325,8 +325,8 @@ $mark = static fn (string $table): int => (int) $db->setQuery(
 
 $marks = [];
 
-foreach (['alfa_documents', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_inventory_operations',
-          'alfa_notifications'] as $table) {
+// The notices the run raises are this process's copy of the bells (ProcessSeam) and go with it.
+foreach (['alfa_documents', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_inventory_operations'] as $table) {
     $marks[$table] = $mark($table);
 }
 
@@ -1639,16 +1639,6 @@ try {
 
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . (int) $id)->execute();
 
-        // Two surfaces raise a backend notice that names the order: a transition
-        // that could not issue, and an activity record that could not be
-        // written — this suite provokes both on purpose. Both key grammars are
-        // order-first, so this removes its own notices and nobody else's.
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_notifications` WHERE "
-            . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote('documents.autoissue.' . (int) $id . '.%')
-            . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('orders.activitylog.' . (int) $id),
-        )->execute();
-
         // The work the order's changes owed after their commit, with the order.
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $id)->execute();
     }
@@ -1733,8 +1723,7 @@ try {
 
     $residue = [];
 
-    foreach (['alfa_documents', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_inventory_operations',
-              'alfa_notifications'] as $table) {
+    foreach (array_keys($marks) as $table) {
         $left = $since($table);
 
         if ($left !== 0) {

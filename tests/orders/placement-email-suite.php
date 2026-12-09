@@ -35,9 +35,10 @@
  * initial status of the run's own and their e-mails are owed for another status of the run's own, which tells the
  * customer with the shipped texts and names no staff, so a recipient other than test@easylogic.gr is never written to;
  * the shop's statuses are unpublished and hold no role beside them (harness OwnStatuses, in this process's copies). Every row written
- * about the orders is removed before the census: their history, the staff notice their failed singles raised when
- * none stood before. Their singles are this process's copy of the queue (harness ProcessSeam): the shop's runner, a
- * cron or a visitor never takes them, and they go with the connection. No shop stock is touched.
+ * about the orders is removed before the census: their history. Their singles and the notices they raise (the staff
+ * notice a failed single raises among them) are this process's copies of the queue and the bells (harness ProcessSeam):
+ * the shop's runner, a cron or a visitor never takes them, the shop's notices are never touched, and they go with the
+ * connection. No shop stock is touched.
  * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
  * e-mail really sent, to test@easylogic.gr alone.
  *
@@ -74,7 +75,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderPlacementEmail;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
@@ -159,10 +159,6 @@ echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  ma
 // The census: every table of the site, on a connection of its own, which never counts this process's copies.
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-$attentionBefore = (int) $db->setQuery(
-    "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY),
-)->loadResult();
 
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
@@ -409,29 +405,21 @@ try {
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
     }
-
-    OrderNotifications::forget($db, $orders);
-
-    if ($orders !== [] && $attentionBefore === 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->execute();
-    }
-
 }
 
 $counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
 $residue = [];
 
-// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
+// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted. The
+// run's tasks and notices (the staff notice its failed singles raise among them) are this process's copies of the queue
+// and the bells (ProcessSeam), so none may be in the shop's.
 $runOrders = array_values(array_filter(array_map('intval', $orders)));
 
 if ($runOrders !== []) {
     $list = implode(',', $runOrders);
     $left = [
         'tasks about the run\'s orders in the shop\'s queue' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
-        'notifications about the run\'s orders' => OrderNotifications::left($db, $runOrders),
-        'the attention notice the run raised' => $attentionBefore === 0
-            ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote(TaskAttention::KEY))->loadResult()
-            : 0,
+        'notifications about the run\'s orders in the shop\'s bells' => OrderNotifications::left($oracle, $runOrders),
         'action log rows of the run\'s orders' => (int) $db->setQuery(
             "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND log_date >= " . $db->quote($began),
         )->loadResult(),

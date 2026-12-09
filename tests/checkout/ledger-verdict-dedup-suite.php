@@ -269,9 +269,6 @@ $teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$
         $statements[] = "DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})";
         $statements[] = "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})";
 
-        $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $orders));
-        $statements[] = "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})";
-
         // Only an address this run's order names AND that is newer than the
         // mark: the checkout helper reuses a customer's existing address.
         $addresses = array_values(array_filter($addresses, static fn (int $id): bool => $id > $userInfoMark));

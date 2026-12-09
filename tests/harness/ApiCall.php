@@ -12,7 +12,11 @@
  * and removed after the request.
  *
  *   $api = ApiCall::open($db, $app->get('secret'));
- *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log']
+ *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner']
+ *
+ * 'runner' is what the request wrote to the runner's tables (its queue, its bells, its slots and its own rows), which
+ * the request's process holds copies of when the suite holds the seam (ProcessSeam::runnerWrites()): the suite never
+ * reads them otherwise.
  *   $api->close();
  *
  * @package    Alfa Commerce
@@ -104,7 +108,7 @@ final class ApiCall
      * @param array|null $body The JSON body, or null for none.
      * @param bool $raw Send the body exactly as given.
      *
-     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[]}
+     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>>>}
      *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside).
      *
      * @since  2.2.1
@@ -169,6 +173,7 @@ final class ApiCall
             'body' => $answerBody,
             'json' => json_decode($answerBody, true),
             'log' => array_map(static fn (string $line): string => preg_replace('/^\[[^\]]*\] /', '', $line), $problems),
+            'runner' => (array) ($meta['runner'] ?? []),
         ];
     }
 

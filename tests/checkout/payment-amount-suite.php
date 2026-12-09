@@ -442,12 +442,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
         $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'session` WHERE session_id = ' . $db->quote($sessionCreated))->execute());
     }
 
-    $ours = array_map(static fn ($id) => $db->quote('order:' . (int) $id), $created['orders'] ?? []);
-
-    if ($ours !== []) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_notifications` WHERE dedup_key IN (' . implode(',', $ours) . ')')->execute());
-    }
-
     foreach ($created['carts'] ?? [] as $cartId) {
         $guarded(static fn () => $db->setQuery("DELETE f FROM `{$p}alfa_cart_item_fields` f INNER JOIN `{$p}alfa_cart_items` ci ON ci.id = f.id_cart_item WHERE ci.id_cart = " . (int) $cartId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = " . (int) $cartId)->execute());

@@ -265,10 +265,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn)
             $db->setQuery(
                 "DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = " . $docId,
             )->execute();
-            $db->setQuery(
-                'DELETE FROM `' . $p . 'alfa_notifications` WHERE ' . $db->quoteName('dedup_key') . ' = '
-                . $db->quote(InventoryEffectOutbox::DOCUMENT_NOTICE_PREFIX . $docId),
-            )->execute();
         });
     }
 
@@ -309,15 +305,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn)
             $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . $orderId)->execute();
-            // Order-scoped key grammars only — this suite's notices and nobody else's.
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE "
-                . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%')
-                . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('orders.activitylog.' . $orderId)
-                . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('order:' . $orderId)
-                . ' OR ' . $db->quoteName('dedup_key') . ' = '
-                . $db->quote(InventoryEffectOutbox::ORDER_NOTICE_PREFIX . $orderId),
-            )->execute();
             // The work the order's changes owed after their commit goes with the order.
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
