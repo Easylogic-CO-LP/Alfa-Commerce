@@ -49,13 +49,13 @@ final class OwnStatuses
     /**
      * A quiet status: what make() writes unless a column is asked otherwise.
      *
-     * @var array<string, int|string>
+     * @var array<string, int|string|null>
      */
     public const QUIET = [
         'color' => '#ffffff', 'bg_color' => '#6c757d', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0,
         'is_completed' => 0, 'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0,
         'email_layout_customer' => 'emails.order.default', 'email_layout_admin' => 'emails.order.default',
-        'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0,
+        'issues_doc_rules' => null, 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0,
         'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified_by' => 0,
         'ordering' => 0,
     ];
@@ -68,7 +68,8 @@ final class OwnStatuses
      *
      * @param DatabaseInterface        $db   The process's driver.
      * @param string                   $name Its name in every language, the run's tag in it.
-     * @param array<string, int|string> $set  Columns of QUIET asked otherwise (a role, a gate, a mail).
+     * @param array<string, int|string|null> $set Columns of QUIET asked otherwise (a role, a gate, a mail, document
+     *                                             rules as their JSON).
      *
      * @return int Its id, of this run's range.
      *
