@@ -9,11 +9,13 @@
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: a checkout field of the run's own (unpublished, hidden
- * in every section, its column in the customers' table made by its first save and dropped after), two order statuses
- * of the run's own (unpublished, no role, no e-mail on) and an order of the run's own in the second (a guest's, its
- * address test@easylogic.gr, one line of a product of the run's own that tracks no stock, placed without touching
- * stock). Its payment and shipping methods are the run's own, in this process's copies of the method tables
- * (harness/OwnMethods.php), which its requests adopt (ApiCallWorker). Everything is removed by id on every exit path,
+ * in every section, its column in the customers' table made by its first save and dropped after) and an order of the
+ * run's own (a guest's, its address test@easylogic.gr, one line of a product of the run's own that tracks no stock,
+ * placed without touching stock). Its payment and shipping methods are the run's own, in this process's copies of the
+ * method tables (harness/OwnMethods.php), and so are its two order statuses (unpublished, no role, no e-mail on), in
+ * its copies of the status tables (harness/OwnStatuses.php); its requests adopt the copies (ApiCallWorker). What a
+ * request writes to the statuses is read back from it and held for the suite and the next request
+ * (ProcessSeam::readBack(), carry()). Everything is removed by id on every exit path,
  * every table is counted again after on a connection of its own (harness/BackgroundTables.php), and every inventory
  * table must read as it did before.
  *
@@ -245,15 +247,27 @@ $languageTables = static function (string $table, string $key) use ($db): array 
     }));
 };
 $fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
-$statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
 $placeTexts = $languageTables('alfa_places', 'id_place');
+
+// The run's two order statuses (OwnStatuses), unpublished, no role, nothing e-mailed, named in every language, in this
+// process's copies of the status tables, made before the first request, outside a transaction: the first is the one
+// the requests write ([SP3], [SP23]), the run's order is placed in the second ([SP5]). What a request writes to the
+// status tables is read back from it and held here, so the suite and the next request read it.
+$statusId = OwnStatuses::make($db, $run . ' status', ['bg_color' => '#123456', 'issues_doc_rules' => '[]', 'state' => 0]);
+$quietId = OwnStatuses::make($db, $run . ' quiet', ['bg_color' => '#654321', 'issues_doc_rules' => '[]', 'state' => 0]);
+$statusTables = ['alfa_orders_statuses', ...array_keys(ProcessSeam::languageTables($db, 'alfa_orders_statuses'))];
+ProcessSeam::readBack(...$statusTables);
 
 $logs = [];
 
-/** One request as a REST client sends it, its PHP problems kept. */
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
+/** One request as a REST client sends it, its PHP problems kept, what it wrote to the status tables held. */
+$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, $statusTables): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
+
+    foreach ($statusTables as $table) {
+        ProcessSeam::carry($answer['runner'], $table);
+    }
 
     return $answer;
 };
@@ -268,10 +282,10 @@ $runColumns = static fn (): array => array_values(array_filter(
 ));
 
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [], 'orders' => [], 'places' => []];
+$owned = ['fields' => [], 'statuses' => [$statusId, $quietId], 'orders' => [], 'places' => []];
 // The run's orders, kept after the teardown has emptied its list, for the census.
 $runOrders = [];
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts, $placeTexts, $logSince, $api, $runColumns): void {
+$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $placeTexts, $logSince, $api, $runColumns): void {
     $logged = [];
 
     foreach (array_map('intval', $owned['places']) as $place) {
@@ -330,13 +344,10 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $statusTexts,
         $db->setQuery('ALTER TABLE ' . $db->quoteName($p . 'alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($made))->execute();
     }
 
+    // The statuses themselves lived in the copies; what their saves wrote beside them, the recipients and the action
+    // log, is the shop's.
     foreach (array_map('intval', $owned['statuses']) as $status) {
-        foreach ($statusTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_orderstatus = {$status}")->execute();
-        }
-
         $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$status}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = {$status}")->execute();
         $logged[] = $status;
     }
 
@@ -423,17 +434,7 @@ try {
     ], [[$ownCarrier], true]);
     check('[SP2] ★ a shipping method\'s read: its description', \is_string($attributes($ask('GET', 'v1/alfa/shipmentmethods/' . $ownCarrier))['description'] ?? null), true);
 
-    // [SP3] An order status of the run's own: unpublished, no role, nothing e-mailed, named in every language.
-    // A real row, committed, which the requests write (PATCH) and the second connection reads: the kit's quiet columns
-    // (OwnStatuses::QUIET), unpublished.
-    $status = (object) (['bg_color' => '#123456', 'issues_doc_rules' => '[]', 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s')] + OwnStatuses::QUIET);
-    $db->insertObject('#__alfa_orders_statuses', $status, 'id');
-    $owned['statuses'][] = $statusId = (int) $status->id;
-
-    foreach ($statusTexts as $table) {
-        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_orderstatus, name, name_customer) VALUES (' . $statusId . ', ' . $db->quote($run . ' status') . ', ' . $db->quote($run . ' status') . ')')->execute();
-    }
-
+    // [SP3] The run's first order status (made above), which the requests write (PATCH) and read back.
     $statusRoute = 'v1/alfa/orderstatuses/' . $statusId;
     $parts = ['subject' => $run . ' subject', 'intro' => '<p>' . $run . ' intro</p>'];
     $settings = ['requires_paid' => 1, 'allow_unpaid_exception' => 1, 'documents_require_paid' => 1, 'attach_document_pdf' => 1, 'grants_downloads' => 1, 'issues_delivery_note' => 1];
@@ -472,14 +473,6 @@ try {
     // [SP5] An order of the run's own, placed without touching stock: a guest's (the address test@easylogic.gr, its
     // own), one line of a product of the run's own, in an order status of the run's own that does nothing (unpublished,
     // no role, nothing e-mailed, no document, no stock operation, no staff told).
-    $quiet = (object) (['bg_color' => '#654321', 'issues_doc_rules' => '[]', 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s')] + OwnStatuses::QUIET);
-    $db->insertObject('#__alfa_orders_statuses', $quiet, 'id');
-    $owned['statuses'][] = $quietId = (int) $quiet->id;
-
-    foreach ($statusTexts as $table) {
-        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_orderstatus, name, name_customer) VALUES (' . $quietId . ', ' . $db->quote($run . ' quiet') . ', ' . $db->quote($run . ' quiet') . ')')->execute();
-    }
-
     // The line's product: a copy of the catalogue presence of the shop's first published, priced product that tracks no
     // stock (OwnProduct). The shop's product is only read.
     $shopProduct = (int) $db->setQuery(
@@ -908,8 +901,10 @@ try {
     // [SP23] gap 56, a list's Check-in, on the run's own order status: locked as its form locks it (checked out by the
     // run's user), then released through the Order Statuses list's Check-in. Each refusal comes first and releases
     // nothing.
-    $lockOf = static fn (): int => (int) $oracle->setQuery("SELECT COALESCE(checked_out, 0) FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->loadResult();
-    $db->setQuery("UPDATE `{$p}alfa_orders_statuses` SET checked_out = " . (int) $api->userId . ", checked_out_time = UTC_TIMESTAMP() WHERE id = {$statusId}")->execute();
+    // The lock is read in this process's copy, where each request's write is held ($ask), and set there through the
+    // seam, so the requests started after it read it too.
+    $lockOf = static fn (): int => (int) $db->setQuery("SELECT COALESCE(checked_out, 0) FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->loadResult();
+    ProcessSeam::update('alfa_orders_statuses', ['checked_out' => (int) $api->userId, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
     $missingStatus = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders_statuses`")->loadResult();
     $checkinNotId = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId, 'x']]);
     $checkinNoRecord = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId, $missingStatus]]);
@@ -933,7 +928,7 @@ try {
     // A lock another user holds: released for the run's user, who may use Global Check-in, as Joomla releases an article.
     $otherUser = (int) $api->userId + 1000000;
     $apiUser = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) $api->userId);
-    $db->setQuery("UPDATE `{$p}alfa_orders_statuses` SET checked_out = {$otherUser}, checked_out_time = UTC_TIMESTAMP() WHERE id = {$statusId}")->execute();
+    ProcessSeam::update('alfa_orders_statuses', ['checked_out' => $otherUser, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
     $othersReleased = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
     check('[SP23] ★ a lock another user holds is released for a user who may use Global Check-in (one checked in), as Joomla releases an article\'s', [
         $apiUser->authorise('core.manage', 'com_checkin'), $othersReleased['status'], $othersReleased['json']['meta']['checkin']['checked_in'] ?? null, $lockOf(),
@@ -1148,7 +1143,7 @@ check('[SP9] no PHP warning or error in any request', array_values(array_filter(
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'SP9');
-check('[SP9] no shop row changed: the run\'s methods were this process\'s copies alone', ProcessSeam::untouched(), []);
+check('[SP9] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
 check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
 check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
