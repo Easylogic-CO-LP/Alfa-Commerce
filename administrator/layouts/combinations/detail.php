@@ -28,8 +28,9 @@ use Joomla\CMS\Language\Text;
  * @var array $displayData
  *   - object $combination Combination row (+price_rows, media_ids, translations, value labels)
  *   - array  $descriptors Override descriptors (ItemFieldsAdminHelper::getCombinationOverrideDescriptors)
- *   - array|null $shipping The variant's shipping list: choice (inherit, all, only), ids, and the published methods
- *                          it may name (id => {name}); null when the window does not offer it
+ *   - array|null $shipping The variant's shipping list: choice (inherit, all, only), ids, and the methods it may
+ *                          name by the one rule of the record pickers (id => {name}, marked); null when the window
+ *                          does not offer it
  *   - array  $languages   Content languages [{tag,key,title}]
  *   - object $escaper     View for ->escape()
  */

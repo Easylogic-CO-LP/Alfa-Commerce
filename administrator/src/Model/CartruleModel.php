@@ -15,7 +15,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\CartRules\CartRulesEngine;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -129,13 +129,13 @@ class CartruleModel extends AlfaAdminModel
 
         // A category NEWLY named by a condition must be available (not archived or trashed, not inside an archived
         // or trashed category); one the rule's conditions already name is kept. Refused before anything is written.
-        $categoryRefused = CategoryPickerPolicy::refusedNew(
+        $categoryRefused = RecordPickerPolicy::refusedNewCategories(
             posted: $this->conditionCategories(groups: (array) ($data['groups'] ?? [])),
             stored: $this->storedConditionCategories(ruleId: (int) ($data['id'] ?? 0)),
         );
 
         if ($categoryRefused !== []) {
-            $this->setError(CategoryPickerPolicy::refusal(refused: $categoryRefused));
+            $this->setError(RecordPickerPolicy::categoryRefusal(refused: $categoryRefused));
 
             return false;
         }

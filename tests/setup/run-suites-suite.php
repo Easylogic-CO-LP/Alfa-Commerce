@@ -1,0 +1,139 @@
+<?php
+
+/**
+ * THE SUITES' RUNNER SAYS OF EACH SUITE WHETHER IT PASSED, FAILED, COULD NOT RUN HERE OR DID NOT FINISH.
+ *
+ * tests/run-suites.php runs the suites one after another and reads each by the rules of tests/harness/SuiteRun.php,
+ * which the comparison of a clean install with an update reads them by too.
+ *
+ *   [RS1] ★ the rules: a count line of no failure after exit 0 passed; exit 1, or a count line of a failure, failed;
+ *         exit 2 skipped, for its environment; exit 0 before the count line, any other code, or a run stopped at its
+ *         time incomplete; the last line skips the fixture ids trailer; FAIL, ENV and SKIP lines are kept whole (a star
+ *         and Greek letters too)
+ *   [RS2] ★ a run past its time is stopped, and says so
+ *   [RS3] ★ the runner on a site's installed tests folder: each suite from the site's root, one line each, a failure's
+ *         labels and another person's changes under it, the count line keeping the four apart, each suite's output in
+ *         its file, exit 1 when one failed or stopped (one that stopped alone too); only= and list= choose the suites;
+ *         all of them passed exits 0
+ *
+ * Writes only in a folder of its own in the system's temporary folder, removed at the end.
+ *
+ *   php tests/setup/run-suites-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+require \dirname(__DIR__) . '/harness/SuiteRun.php';
+
+$pass = 0;
+$fail = 0;
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$label}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$label}\n    got  " . json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n    want " . json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+};
+
+echo "The suites' runner\n" . str_repeat('=', 70) . "\n";
+
+// ── RS1 ─────────────────────────────────────────────────────────────────────
+echo "RS1 the rules\n";
+$state = static fn (int $code, string $output, bool $timedOut = false): string => SuiteRun::verdict(code: $code, output: $output, timedOut: $timedOut)['state'];
+$check('[RS1] ★ passed, failed, skipped and incomplete, each by its exit code and its count line', [
+    $state(0, "  ok   one\na: 3 passed, 0 failed\nfixture ids: 4\n\n"),
+    $state(0, "b: 12/12 passed\n"),
+    $state(1, "  FAIL [B1] red\nb: 1 passed, 1 failed\n"),
+    $state(1, "NOTE a sentence and no count line\n"),
+    $state(0, "c: 2 passed, 1 failed\n"),
+    $state(0, "c: 11/12 passed\n"),
+    $state(2, "Chrome is needed: the page is drawn by a browser.\n"),
+    $state(0, "d: 2 passed\n{\"error\":\"refused\"}\n"),
+    $state(255, "PHP Fatal error: stopped\n"),
+    $state(0, "e: 1 passed, 0 failed\n", true),
+], [SuiteRun::PASSED, SuiteRun::PASSED, SuiteRun::FAILED, SuiteRun::FAILED, SuiteRun::FAILED, SuiteRun::FAILED, SuiteRun::SKIPPED, SuiteRun::INCOMPLETE, SuiteRun::INCOMPLETE, SuiteRun::INCOMPLETE]);
+$check('[RS1] ★ the last line skips the trailer; FAIL, ENV and SKIP lines are kept whole', SuiteRun::verdict(code: 1, output: "  FAIL  [F1] \u{2605} υπάρχει, a star and Greek\r\n  ENV   product 12 changed by user 40 at 10:02\n  SKIP [S1] no order here\nf: 4 passed, 1 failed, 1 skipped\nfixture ids: 9\n"), [
+    'state' => SuiteRun::FAILED,
+    'last' => 'f: 4 passed, 1 failed, 1 skipped',
+    'fails' => ["[F1] \u{2605} υπάρχει, a star and Greek"],
+    'env' => ['product 12 changed by user 40 at 10:02'],
+    'skips' => ['[S1] no order here'],
+]);
+
+// ── RS2 ─────────────────────────────────────────────────────────────────────
+echo "RS2 a run past its time\n";
+$root = sys_get_temp_dir() . '/alfa-run-suites-' . bin2hex(random_bytes(3));
+$write = static function (string $path, string $content) use ($root): void {
+    @mkdir(\dirname($root . '/' . $path), 0700, true);
+    file_put_contents($root . '/' . $path, $content);
+};
+register_shutdown_function(static function () use ($root): void {
+    if (!is_dir($root)) {
+        return;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+        $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+    }
+
+    rmdir($root);
+});
+$write('slow.php', "<?php\necho \"started\\n\";\nsleep(5);\necho \"s: 1 passed, 0 failed\\n\";\n");
+$started = microtime(true);
+$slow = SuiteRun::run(command: [PHP_BINARY, 'slow.php'], cwd: $root, timeout: 1);
+$check('[RS2] ★ stopped at its time, said so, incomplete', [$slow['timedOut'], microtime(true) - $started < 4, SuiteRun::verdict(code: $slow['code'], output: $slow['output'], timedOut: $slow['timedOut'])['state']], [true, true, SuiteRun::INCOMPLETE]);
+
+// ── RS3 ─────────────────────────────────────────────────────────────────────
+echo "RS3 the runner on a site's installed tests folder\n";
+$site = $root . '/site';
+$tests = 'site/administrator/components/com_alfa/tests';
+$write($tests . '/run-suites.php', (string) file_get_contents(\dirname(__DIR__) . '/run-suites.php'));
+$write($tests . '/harness/SuiteRun.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/SuiteRun.php'));
+$write($tests . '/harness/not-a-suite.php', "<?php\nexit(1);\n");
+$write($tests . '/a/green-suite.php', "<?php\necho is_file('administrator/components/com_alfa/tests/a/green-suite.php') ? \"  ok   from the root\\n\" : \"  FAIL [G1] not from the site's root\\n\";\necho \"green: 1 passed, 0 failed\\n\";\n");
+$write($tests . '/a/red-suite.php', "<?php\necho \"  FAIL [R1] \u{2605} the red one\\n\";\necho \"red: 1 passed, 1 failed\\n\";\nexit(1);\n");
+$write($tests . '/b/env-suite.php', "<?php\necho \"  ENV   product 7 changed by user 3 at 09:00\\n\";\necho \"env: 2 passed, 0 failed\\n\";\n");
+$write($tests . '/b/skip-suite.php', "<?php\necho \"MySQL is needed: the run makes its own tables.\\n\";\nexit(2);\n");
+$write($tests . '/c/fatal-suite.php', "<?php\necho \"c: starting\\n\";\nexit(255);\n");
+$write('list.txt', "# the green ones\na/green-suite.php\n\nb/env-suite.php\n");
+$runner = static function (array $arguments) use ($site): array {
+    $run = SuiteRun::run(command: [PHP_BINARY, 'administrator/components/com_alfa/tests/run-suites.php', ...$arguments], cwd: $site, timeout: 60);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', $run['output']) ?: [], static fn (string $line): bool => $line !== '' && !str_starts_with($line, 'Each suite')));
+
+    return [$run['code'], $lines];
+};
+[$code, $lines] = $runner(['out=' . $root . '/out']);
+$check('[RS3] ★ each suite one line, a failure\'s labels and another person\'s changes under it, the count line keeping the four apart, exit 1', [$code, $lines], [1, [
+    'ok         a/green-suite.php: exit 0, green: 1 passed, 0 failed',
+    'FAILED     a/red-suite.php: exit 1, red: 1 passed, 1 failed',
+    "           FAIL [R1] \u{2605} the red one",
+    'ok         b/env-suite.php: exit 0, env: 2 passed, 0 failed',
+    '           ENV  product 7 changed by user 3 at 09:00',
+    'SKIPPED    b/skip-suite.php: exit 2, MySQL is needed: the run makes its own tables.',
+    'INCOMPLETE c/fatal-suite.php: exit 255, c: starting',
+    '5 suites: 2 passed, 1 failed, 1 skipped (environment), 1 incomplete; 1 with changes of other persons meanwhile (ENV, not counted)',
+]]);
+$files = glob($root . '/out/*.txt') ?: [];
+sort($files);
+$check('[RS3] each suite\'s whole output in its own file', [array_map('basename', $files), (string) file_get_contents($root . '/out/a_red-suite.txt')], [
+    ['a_green-suite.txt', 'a_red-suite.txt', 'b_env-suite.txt', 'b_skip-suite.txt', 'c_fatal-suite.txt'],
+    "  FAIL [R1] \u{2605} the red one\nred: 1 passed, 1 failed\n",
+]);
+[$code, $lines] = $runner(['only=b/', 'out=' . $root . '/out-b']);
+$check('[RS3] only= keeps the suites of a folder; a skipped one fails nothing', [$code, end($lines)], [0, '2 suites: 1 passed, 0 failed, 1 skipped (environment), 0 incomplete; 1 with changes of other persons meanwhile (ENV, not counted)']);
+[$code, $lines] = $runner(['only=c/', 'out=' . $root . '/out-c']);
+$check('[RS3] a suite that stopped before its end alone fails the run', [$code, end($lines)], [1, '1 suites: 0 passed, 0 failed, 0 skipped (environment), 1 incomplete']);
+[$code, $lines] = $runner(['list=' . $root . '/list.txt', 'out=' . $root . '/out-list']);
+$check('[RS3] list= runs the suites it names, comments and empty lines aside; all passed exits 0', [$code, end($lines)], [0, '2 suites: 2 passed, 0 failed, 0 skipped (environment), 0 incomplete; 1 with changes of other persons meanwhile (ENV, not counted)']);
+
+echo "\nrun suites: {$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);

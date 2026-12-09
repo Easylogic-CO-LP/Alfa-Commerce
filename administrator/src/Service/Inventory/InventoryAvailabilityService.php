@@ -949,7 +949,7 @@ final class InventoryAvailabilityService
             return (float) $item;
         }
 
-        return (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        return (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
     }
 
     /**

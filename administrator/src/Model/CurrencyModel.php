@@ -277,7 +277,7 @@ class CurrencyModel extends AlfaAdminModel
 
         // The param stores the ISO-4217 NUMBER; resolve it to the row id the batch
         // actually carries.
-        $defaultNumber = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 0);
+        $defaultNumber = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 978);
         $defaultId = 0;
 
         if ($defaultNumber > 0) {

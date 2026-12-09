@@ -5,7 +5,7 @@
  * and a media row takes only the types the shop writes.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed, all of the run's own and unpublished: a category, a
  * discount and a tax that reach only that category (it holds no product, so no price is worked out again), a currency,
  * a payment method, a shipping method and an order status. Each is removed through the API's own delete, from the

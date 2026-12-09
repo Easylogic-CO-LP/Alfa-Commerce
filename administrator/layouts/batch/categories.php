@@ -16,14 +16,14 @@
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
 $options = [];
 
-foreach (CategoryPickerPolicy::offeredOptions() as $option) {
+foreach (RecordPickerPolicy::offeredCategories() as $option) {
     $options[] = HTMLHelper::_('select.option', $option['value'], $option['text']);
 }
 

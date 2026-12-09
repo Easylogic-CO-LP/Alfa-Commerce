@@ -6,7 +6,7 @@
  * tool, the dashboard, Alfa's extensions and the inventory audit.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: a document type of the run's own (informational, not a
  * core type, no provider), the series the run makes over REST, and tasks of the run's own written as the work writes
  * them (a failed single of a work no handler has, a failed job of an extension that does not exist, and a job of the

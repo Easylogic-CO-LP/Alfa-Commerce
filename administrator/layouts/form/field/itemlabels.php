@@ -10,16 +10,17 @@
  *
  * A product's Labels tab (ItemlabelsField): a table of the shop's labels in their order, each with a tick (this product
  * shows it), a place on the card, a place on the product page and a corner of the image for this product, each empty
- * for the label's own. The first choice of each names what the label has. An unpublished label is offered too, marked,
- * so products are ticked before its day. A template overrides this layout at
- * html/layouts/com_alfa/form/field/itemlabels.php.
+ * for the label's own. The first choice of each names what the label has. The labels are listed by the one rule of the
+ * record pickers: an unpublished label or one outside its dates is offered too, marked, so products are ticked before
+ * its day; an archived or trashed one is listed only while the product ticks it, marked. A template overrides this
+ * layout at html/layouts/com_alfa/form/field/itemlabels.php.
  *
  * The corner counts only where the label sits in the image: on the card or on the product page, at the place chosen
  * in the row (each option's data-slot, the label's own for its first). The stylesheet shows the corner select only
  * then, and says so otherwise (admin.css, .product-labels), as the choices change.
  *
  * Receives Joomla's field layout data and: rows (id, name, bg, color, card and page (the label's own slot value, ''
- * where it is not shown), corner (the label's own), published), cardSlots and slots (the card's and the page's places,
+ * where it is not shown), corner (the label's own), mark (the words of its state, '' for none)), cardSlots and slots (the card's and the page's places,
  * value => name), corners (value => text), value (by label id: on, corner, list_slot, item_slot). A product may show a
  * label at a place where the label itself is not shown.
  */
@@ -66,8 +67,8 @@ $value = (array) ($displayData['value'] ?? []);
             <tr>
                 <td>
                     <span class="badge rounded-0<?php echo $swatch === '' ? ' text-bg-dark' : ''; ?>"<?php echo $swatch !== '' ? ' style="' . $esc($swatch) . '"' : ''; ?>><?php echo $esc((string) $row['name']); ?></span>
-                    <?php if (!$row['published']) : ?>
-                        <span class="text-muted small ms-2"><?php echo Text::_('JUNPUBLISHED'); ?></span>
+                    <?php if ((string) ($row['mark'] ?? '') !== '') : ?>
+                        <span class="text-muted small ms-2"><?php echo $esc((string) $row['mark']); ?></span>
                     <?php endif; ?>
                 </td>
                 <td class="text-center">

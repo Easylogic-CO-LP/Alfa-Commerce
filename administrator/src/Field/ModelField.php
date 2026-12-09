@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasFailClosedOptionsTrait;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\ListModel;
@@ -38,6 +39,11 @@ class ModelField extends ListField
      * component / model / column_value / column_text / orderBy / orderDir XML
      * attributes. Results are cached per attribute combination for the request.
      *
+     * picker="states": the records by the one rule of the record pickers
+     * (RecordPickerPolicy), the published ones plainly, the unpublished ones
+     * marked, the archived and trashed ones only while the field holds them,
+     * marked. The product form's manufacturers and shipping methods.
+     *
      * @return array The option set keyed by '<model>-<value>'
      * @since  1.0.0
      */
@@ -46,6 +52,10 @@ class ModelField extends ListField
         [$componentName, $modelName, $columnValue, $columnText, $orderBy, $orderDir] = $this->modelArguments();
 
         $this->options = parent::getOptions();
+
+        if ((string) $this->getAttribute('picker') === 'states') {
+            return $this->pickerOptions(modelName: $modelName, columnValue: $columnValue, columnText: $columnText);
+        }
 
         $cacheKey = $componentName . '|' . $modelName . '|' . $columnValue . '|' . $columnText . '|' . $orderBy . '|' . $orderDir
             . '|' . (string) $this->getAttribute('state', '*');
@@ -123,6 +133,54 @@ class ModelField extends ListField
     }
 
     /**
+     * The options of a field that follows the one rule of the record pickers (picker="states"): every record of the
+     * model whatever its state, listed and marked by RecordPickerPolicy, a record the field does not hold and may not
+     * take drawn disabled.
+     *
+     * @param string $modelName The list model.
+     * @param string $columnValue The record property of the option's value.
+     * @param string $columnText The record property of the option's text.
+     *
+     * @return array The option set keyed by '<model>-<value>'
+     *
+     * @since  2.3.0
+     */
+    private function pickerOptions(string $modelName, string $columnValue, string $columnText): array
+    {
+        [$componentName, , , , $orderBy, $orderDir] = $this->modelArguments();
+        $records = $this->loadRecords(componentName: $componentName, modelName: $modelName, orderBy: $orderBy, orderDir: $orderDir, state: '*');
+
+        if ($records === null) {
+            $this->reportOptionsNotLoaded();
+
+            return $this->options;
+        }
+
+        $held = array_fill_keys(array_map('strval', array_filter((array) $this->value, static fn ($value): bool => \is_scalar($value) && (string) $value !== '')), true);
+
+        foreach ($records as $record) {
+            $value = (string) ($record->{$columnValue} ?? '');
+            $reason = RecordPickerPolicy::stateReason(
+                state: (int) ($record->state ?? 1),
+                publishUp: $record->publish_up ?? null,
+                publishDown: $record->publish_down ?? null,
+            );
+
+            if (!RecordPickerPolicy::lists(reason: $reason, held: isset($held[$value]))) {
+                continue;
+            }
+
+            $this->options[$modelName . '-' . $value] = [
+                'value' => $record->{$columnValue} ?? '',
+                'text' => RecordPickerPolicy::label(text: (string) ($record->{$columnText} ?? ''), reason: $reason),
+                'disable' => !RecordPickerPolicy::choosable(reason: $reason, held: isset($held[$value])),
+            ];
+        }
+
+        return $this->options;
+    }
+
+    /**
      * The options of the configured model, or null when they could not be loaded.
      *
      * @return array|null List of ['value' => ..., 'text' => ..., 'disable' => false], empty when there are none.
@@ -172,6 +230,40 @@ class ModelField extends ListField
      */
     protected function loadItems(string $componentName, string $modelName, string $columnValue, string $columnText, string $orderBy, string $orderDir, ?string $state = null): ?array
     {
+        $modelItems = $this->loadRecords(componentName: $componentName, modelName: $modelName, orderBy: $orderBy, orderDir: $orderDir, state: $state);
+
+        if ($modelItems === null) {
+            return null;
+        }
+
+        $items = [];
+
+        foreach ($modelItems as $modelItem) {
+            $items[] = [
+                'value' => $modelItem->{$columnValue} ?? '',
+                'text' => $modelItem->{$columnText} ?? '',
+                'disable' => false,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * The rows of the configured list model, of one state or of every state, in the order asked.
+     *
+     * @param string $componentName The component to boot (e.g. 'com_alfa')
+     * @param string $modelName The list model name to instantiate
+     * @param string $orderBy Column to order by
+     * @param string $orderDir Order direction ('ASC' or 'DESC')
+     * @param string|null $state The state of the records to read; the field's own (its state attribute) when omitted
+     *
+     * @return list<object>|null The rows; null when the model could not be created or its rows could not be loaded.
+     *
+     * @since  2.3.0
+     */
+    private function loadRecords(string $componentName, string $modelName, string $orderBy, string $orderDir, ?string $state = null): ?array
+    {
         try {
             $model = Models::factory($componentName)->createModel($modelName, 'Administrator');
 
@@ -198,20 +290,6 @@ class ModelField extends ListField
         }
 
         // A list model answers false when its query failed: not the same as no records.
-        if (!\is_array($modelItems)) {
-            return null;
-        }
-
-        $items = [];
-
-        foreach ($modelItems as $modelItem) {
-            $items[] = [
-                'value' => $modelItem->{$columnValue} ?? '',
-                'text' => $modelItem->{$columnText} ?? '',
-                'disable' => false,
-            ];
-        }
-
-        return $items;
+        return \is_array($modelItems) ? array_values($modelItems) : null;
     }
 }

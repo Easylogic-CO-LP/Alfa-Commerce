@@ -7,7 +7,7 @@
  * where a PATCH asks Edit.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. A request in another process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: a label, an unpublished category and a paused webhook of
  * the run's own, made over REST, and removed by id on every exit path (the label and the category through the API's own
  * delete, from the trash). No order and no checkout field is changed: an order's routes are asked of one that does not

@@ -36,7 +36,7 @@
  *   [IS12] ★ the REST resource's model refuses the same deletes with the sentence and the count the API answers 409
  *         with, and takes the confirmation from force.
  *   [IS13] ★ "only these" with no method chosen is refused by the forms' rule and by the writer; a list is never
- *         written naming a method that does not exist; an unpublished method of a list is offered to its form, marked.
+ *         written naming a method that does not exist; an unpublished method is offered to the form, marked.
  *   [IS14] the Products list's filters: limited to a method, limited to methods alone.
  *   [IS15] ★ the method's form says it before the save: under its status, shown while another status is chosen,
  *         how many products the change would leave with no published method, with the link to them; a method no list
@@ -90,6 +90,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
@@ -500,9 +501,10 @@ try {
         $stranded = $methodsOf([$onlyA, $any]);
         check('[IS9] ★ a cart of such a product beside one that ships with everything is offered nothing', $stranded['offered'], []);
         check('[IS9] ★ and the empty list\'s sentence names the limited product', str_contains($stranded['notice'], $nameOf($onlyA)), true);
-        $held = ItemShipments::heldUnpublished($db, [$a, $b]);
-        check('[IS13] ★ the unpublished method of a list is offered to its form, marked; the published one is not among the held',
-            [array_keys($held), (string) ($held[$a]->name ?? '')], [[$a], Text::sprintf('COM_ALFA_ITEM_SHIPMENTS_HELD_NOT_PUBLISHED', 'ALFA IS carrier A ' . $run)]);
+        $listed = ItemShipments::listed($db, [$a, $b]);
+        check('[IS13] ★ the unpublished method of a list is offered to its form, marked by the one rule of the pickers; the published one plainly',
+            [(string) ($listed[$a]->name ?? ''), (string) ($listed[$b]->name ?? '')],
+            [RecordPickerPolicy::label(text: 'ALFA IS carrier A ' . $run, reason: RecordPickerPolicy::UNPUBLISHED), 'ALFA IS carrier B ' . $run]);
         $on = $setState([$a], 1);
         check('[IS9] ★ published again at once, nothing is said and no list changed', [$on['done'], $toldOf($on['told'], $warning), $listOf($onlyA)], [true, false, [$a]]);
         $forgetMethodSet();
@@ -618,7 +620,7 @@ try {
 
         // [IS13] the rule of the forms and of the writer.
         check('[IS13] ★ "only these" with no method chosen is refused, with methods or as "all methods" it is not',
-            [ItemShipments::choiceRefusal(ItemShipments::ONLY, []), ItemShipments::choiceRefusal(ItemShipments::ONLY, [$e]), ItemShipments::choiceRefusal(ItemShipments::ALL, [])],
+            [ItemShipments::choiceRefusal($db, ItemShipments::ONLY, [], []), ItemShipments::choiceRefusal($db, ItemShipments::ONLY, [$e], []), ItemShipments::choiceRefusal($db, ItemShipments::ALL, [], [])],
             [Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'), null, null]);
         $threw = static function (callable $call): bool {
             try {

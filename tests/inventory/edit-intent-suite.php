@@ -114,6 +114,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -127,7 +128,6 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\ReconciliationIntent;
 use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -717,24 +717,10 @@ try {
 
     // WHO VOIDS. DocumentIssuer::void() asks the actor for Sales Documents:
     // Change State, and a guest holds no permission, so [V] and [P9] void as
-    // the first active Super User of the site. Only the user's id is read; the
-    // user is never changed, and the void records it on this suite's own
-    // document, which the teardown removes.
-    $voidActor = 0;
-
-    foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC")->loadColumn() ?: [] as $candidate) {
-        if (Access::check((int) $candidate, 'core.admin')) {
-            $voidActor = (int) $candidate;
-
-            break;
-        }
-    }
-
-    if ($voidActor <= 0) {
-        throw new RuntimeException(
-            'no active Super User on this site to void a document as: the fixture cannot be built.',
-        );
-    }
+    // a Super User of this run's own (OwnShop), removed at the end of the run;
+    // the void records it on this suite's own document, which the teardown
+    // removes.
+    $voidActor = OwnShop::superUser($db, 'edit-intent');
 
     /**
      * One order of this suite's own, carrying one line of the fixture product.

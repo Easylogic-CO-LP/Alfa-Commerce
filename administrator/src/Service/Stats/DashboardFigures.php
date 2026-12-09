@@ -149,7 +149,7 @@ final class DashboardFigures
         // A float from the component configuration, so it is interpolated
         // rather than bound; NULLIF keeps a stored 0 meaning "not set", which
         // is how the combination expression already read it.
-        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
         $itemThreshold = 'COALESCE(NULLIF(i.' . $db->quoteName('stock_low') . ', 0), ' . $global . ')';
         $unitThreshold = 'COALESCE(NULLIF(c.' . $db->quoteName('stock_low') . ', 0), NULLIF(i.'
             . $db->quoteName('stock_low') . ', 0), ' . $global . ')';

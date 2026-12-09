@@ -45,6 +45,8 @@ use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 
+require_once __DIR__ . '/SuiteRun.php';
+
 /**
  * The snapshot of one site and the judgement of two.
  *
@@ -137,9 +139,6 @@ final class InstallCompare
         // The background registry, only read; the counts are the suite's own.
         'background/pending-run-suite.php',
     ];
-
-    /** The longest a suite may run, in seconds, as the build runs allow it. */
-    public const SUITE_TIMEOUT = 900;
 
     // One site
 
@@ -760,13 +759,15 @@ final class InstallCompare
 
     /**
      * The structure of the site's Alfa tables (every table named <prefix>alfa_, and every table the package's install
-     * SQL names), keyed by name with #__ for the prefix. No AUTO_INCREMENT counter is read.
+     * SQL names), keyed by name with #__ for the prefix. No AUTO_INCREMENT counter is read. Of a table named as a
+     * language table (_xx_xx) it also keeps the columns that hold a value: the language sync keeps a column the release
+     * no longer makes only when dropping it would lose a value of the shop's, and drops it otherwise. No value is kept.
      *
      * @param DatabaseInterface $db The site's database.
      * @param string $prefix The site's table prefix.
      * @param string[] $named The tables the install SQL makes, with #__.
      *
-     * @return array<string, array{engine: string, collation: string, columns: array<string, array<string, mixed>>, keys: array<string, array<string, mixed>>, foreign: array<string, string>}>
+     * @return array<string, array{engine: string, collation: string, columns: array<string, array<string, mixed>>, keys: array<string, array<string, mixed>>, foreign: array<string, string>, filled?: list<string>}>
      */
     public static function tables(DatabaseInterface $db, string $prefix, array $named): array
     {
@@ -802,6 +803,18 @@ final class InstallCompare
                     'comment' => (string) $row['c_comment'],
                 ];
             }
+        }
+
+        foreach ($tables as $table => $structure) {
+            if ($structure['columns'] === [] || preg_match('~_[a-z]{2,3}_[a-z]{2,4}$~', $table) !== 1) {
+                continue;
+            }
+
+            $longest = $db->setQuery('SELECT ' . implode(', ', array_map(
+                static fn (string $column): string => 'COALESCE(MAX(CHAR_LENGTH(' . $db->quoteName($column) . ')), 0) AS ' . $db->quoteName($column),
+                array_keys($structure['columns']),
+            )) . ' FROM ' . $db->quoteName($table))->loadAssoc() ?: [];
+            $tables[$table]['filled'] = array_keys(array_filter($longest, static fn ($length): bool => (int) $length > 0));
         }
 
         $rows = $db->setQuery(
@@ -1042,7 +1055,7 @@ final class InstallCompare
 
     /**
      * Run one suite from the site's root and keep what decides it: its exit code, its last line and the labels of its
-     * failures, cleaned of the site's secrets.
+     * failures, cleaned of the site's secrets. It runs and is read as every suite run is ({@see SuiteRun}).
      *
      * @param string $root The site's root.
      * @param string $suite The suite, relative to the tests folder.
@@ -1059,57 +1072,20 @@ final class InstallCompare
             return ['state' => 'absent'];
         }
 
-        $log = (string) tempnam(sys_get_temp_dir(), 'alfa-compare-');
-        $process = proc_open([$php, $file], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $root);
+        $run = SuiteRun::run(command: [$php, $file], cwd: $root);
 
-        if (!\is_resource($process)) {
-            @unlink($log);
-
+        if (!$run['started']) {
             return ['state' => 'not started'];
         }
 
-        $started = time();
-        $code = -1;
-        $state = 'run';
+        $verdict = SuiteRun::verdict(code: $run['code'], output: $run['output'], timedOut: $run['timedOut']);
 
-        while (true) {
-            $status = proc_get_status($process);
-
-            if (!$status['running']) {
-                $code = (int) $status['exitcode'];
-
-                break;
-            }
-
-            if (time() - $started > self::SUITE_TIMEOUT) {
-                proc_terminate($process, 9);
-                $state = 'timed out';
-
-                break;
-            }
-
-            usleep(200000);
-        }
-
-        proc_close($process);
-        // Split at the line ends only: \R without the u flag also takes the byte 0x85, which ends a star and many
-        // Greek letters in UTF-8 (υ).
-        $lines = preg_split('~\r\n|\r|\n~', (string) file_get_contents($log)) ?: [];
-        @unlink($log);
-        $fails = [];
-        $last = '';
-
-        foreach ($lines as $line) {
-            if (preg_match('~^\s*FAIL\s+(.+)$~', $line, $match) === 1) {
-                $fails[] = mb_substr($scrub(trim($match[1])), 0, 200);
-            }
-
-            if (trim($line) !== '' && !str_starts_with(trim($line), 'fixture ids:')) {
-                $last = $line;
-            }
-        }
-
-        return ['state' => $state, 'code' => $code, 'last' => mb_substr($scrub(trim($last)), 0, 200), 'fails' => $fails];
+        return [
+            'state' => $run['timedOut'] ? 'timed out' : 'run',
+            'code' => $run['code'],
+            'last' => mb_substr($scrub($verdict['last']), 0, 200),
+            'fails' => array_map(static fn (string $label): string => mb_substr($scrub($label), 0, 200), $verdict['fails']),
+        ];
     }
 
     /**
@@ -1331,6 +1307,7 @@ final class InstallCompare
         $foreign = [];
         $left = [];
         $missing = [];
+        $kept = [];
 
         foreach (array_keys($c + $u) as $table) {
             if (isset($removed[$table])) {
@@ -1366,7 +1343,7 @@ final class InstallCompare
                 continue;
             }
 
-            [$errors, $remarks] = self::tableDifferences(table: $table, clean: $c[$table], updated: $u[$table]);
+            [$errors, $remarks, $held] = self::tableDifferences(table: $table, clean: $c[$table], updated: $u[$table], language: $language);
 
             if ($errors === []) {
                 $same++;
@@ -1374,6 +1351,7 @@ final class InstallCompare
 
             $differ = array_merge($differ, $errors);
             $notes = array_merge($notes, $remarks);
+            $kept = array_merge($kept, $held);
         }
 
         foreach (array_keys($installs) as $table) {
@@ -1387,6 +1365,7 @@ final class InstallCompare
         $add('database', $same === 0 ? 'fail' : 'ok', $same . ' tables of the package with the same structure on both sites');
         $missing === [] || $add('database', 'fail', 'tables the package installs that a site lacks', $missing);
         $differ === [] || $add('database', 'fail', 'structure that differs (clean, then updated)', $differ);
+        $kept === [] || $add('database', 'user', 'language columns the release no longer makes, kept by the update because they hold the shop\'s values (named in its maintenance log)', $kept);
         $left === [] ? $add('database', 'ok', 'no table the release drops is left (' . \count($removed) . ' listed)')
             : $add('database', 'fail', 'tables the release drops, still there', $left);
         $languages === [] || $add('database', 'note', 'tables of a language one site has and the other has not', $languages);
@@ -1395,19 +1374,23 @@ final class InstallCompare
     }
 
     /**
-     * How one table differs: the failures (engine, collation, columns, keys, foreign keys) and the notes (the order
-     * of the columns, their comments). The customers' details compare only id and id_user.
+     * How one table differs: the failures (engine, collation, columns, keys, foreign keys), the notes (the order of the
+     * columns, their comments) and, of a language table, the columns only the updated site has that hold a value: the
+     * language sync keeps such a column rather than lose the shop's values, and drops an empty one, so an empty one
+     * fails. The customers' details compare only id and id_user.
      *
      * @param string $table The table, with #__.
      * @param array<string, mixed> $clean The clean site's table.
      * @param array<string, mixed> $updated The updated site's table.
+     * @param bool $language Whether it is a language table of a base the package installs.
      *
-     * @return array{string[], string[]}
+     * @return array{string[], string[], string[]}
      */
-    private static function tableDifferences(string $table, array $clean, array $updated): array
+    private static function tableDifferences(string $table, array $clean, array $updated, bool $language = false): array
     {
         $errors = [];
         $notes = [];
+        $kept = [];
 
         foreach (['engine', 'collation'] as $field) {
             if ($clean[$field] !== $updated[$field]) {
@@ -1424,8 +1407,14 @@ final class InstallCompare
         }
 
         foreach (array_keys($cColumns + $uColumns) as $column) {
+            if ($language && !isset($cColumns[$column]) && \in_array($column, (array) ($updated['filled'] ?? []), true)) {
+                $kept[] = $table . '.' . $column;
+
+                continue;
+            }
+
             if (!isset($cColumns[$column], $uColumns[$column])) {
-                $errors[] = $table . '.' . $column . ': only on the ' . (isset($cColumns[$column]) ? 'clean' : 'updated') . ' site';
+                $errors[] = $table . '.' . $column . ': only on the ' . (isset($cColumns[$column]) ? 'clean' : 'updated') . ' site' . ($language && !isset($cColumns[$column]) ? ', holding no value' : '');
 
                 continue;
             }
@@ -1461,7 +1450,7 @@ final class InstallCompare
             }
         }
 
-        return [$errors, $notes];
+        return [$errors, $notes, $kept];
     }
 
     /**

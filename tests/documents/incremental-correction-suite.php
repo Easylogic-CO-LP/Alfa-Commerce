@@ -75,6 +75,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 // 2026-10-06 (SUITE-HAZARD-3): every id this run records is printed as it is
 // recorded, and its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
@@ -323,10 +324,7 @@ try {
         exit(0);
     }
 
-    $superId = (int) $db->setQuery(
-        "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
-          WHERE m.group_id = 8 ORDER BY u.id ASC LIMIT 1"
-    )->loadResult();
+    $superId = OwnShop::superUser($db, 'incremental-correction');
     // 2026-10-06 (SUITE-HAZARD-3, the owner's rule on test stock): the order
     // lines name a product of this run's own, an unpublished copy of the shop's
     // first product that manages no stock (tests/harness/OwnProduct.php): no

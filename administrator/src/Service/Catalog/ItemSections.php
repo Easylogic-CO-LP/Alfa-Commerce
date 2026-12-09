@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -305,6 +306,43 @@ final class ItemSections
         }
 
         return $refused;
+    }
+
+    /**
+     * The page sections a save would newly have a row replace that the Replaces picker does not offer
+     * ({@see PageSectionRecords::pickerReason()}, {@see RecordPickerPolicy}): one archived or in the trash, or one whose
+     * categories do not reach the categories the product has after the save, since the row would not show. A section
+     * a stored row replaces already is kept, whatever its state and the product's categories: it applies again by
+     * itself once they reach it. A section that does not exist is left to {@see self::refusedReplacements()}.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param mixed $posted The rows the save carries.
+     * @param array $stored The product's rows now ({@see self::rows()}).
+     * @param list<int> $categoryIds The categories the product has after the save.
+     *
+     * @return array<int, string> Section id => reason, in the posted order; empty when the save may go on.
+     *
+     * @since  2.3.0
+     */
+    public static function refusedNewReplacing(DatabaseInterface $db, mixed $posted, array $stored, array $categoryIds): array
+    {
+        $named = array_map(static fn (array $row): int => (int) ($row[self::REPLACES] ?? 0), self::list($posted));
+        $held = array_map(static fn (array $row): int => (int) ($row[self::REPLACES] ?? 0), $stored);
+
+        if (array_diff(array_filter($named), $held) === []) {
+            return [];
+        }
+
+        $sections = array_column(PageSectionRecords::every(db: $db), null, 'id');
+        $now = ActiveDateCondition::now();
+
+        return RecordPickerPolicy::refusedNew(
+            posted: $named,
+            stored: $held,
+            reasonOf: static fn (int $id): ?string => isset($sections[$id])
+                ? PageSectionRecords::pickerReason(section: $sections[$id], categoryIds: $categoryIds, now: $now)
+                : null,
+        );
     }
 
     /**

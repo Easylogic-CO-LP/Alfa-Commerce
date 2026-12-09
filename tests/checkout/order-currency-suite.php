@@ -79,6 +79,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
@@ -620,12 +621,7 @@ try {
     echo '  fixture: the customer was not made — ', $e->getMessage(), "\n";
 }
 
-$superId = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
-      WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id ASC",
-    0,
-    1,
-)->loadResult();
+$superId = OwnShop::superUser($db, 'order-currency');
 $super = $container->get(UserFactoryInterface::class)->loadUserById($superId);
 
 $factory  = $app->bootComponent('com_alfa')->getMVCFactory();

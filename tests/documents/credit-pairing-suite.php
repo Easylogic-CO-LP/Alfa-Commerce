@@ -88,6 +88,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -588,10 +589,7 @@ try {
         ]);
 
     // ══ the fixture shop: an identity, series, orders ═══════════════════════
-    $superId = (int) $db->setQuery(
-        "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
-          WHERE m.group_id = 8 ORDER BY u.id ASC LIMIT 1"
-    )->loadResult();
+    $superId = OwnShop::superUser($db, 'credit-pairing');
     // The orders' line is a product of the run's own: an unpublished copy of the shop's first product that tracks no
     // stock, so no storefront lists it and no line of the run reaches a shop product. The shop's product is only read.
     $shopItemId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();

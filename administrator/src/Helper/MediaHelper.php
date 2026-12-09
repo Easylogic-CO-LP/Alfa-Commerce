@@ -853,7 +853,7 @@ class MediaHelper
     public static function getUploadRoot(): string
     {
         $saveFolder = ltrim(
-            (string) ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'),
+            (string) ComponentHelper::getParams('com_alfa')->get('media_save_location', '/images/commerce'),
             '/',
         );
 
@@ -1037,14 +1037,14 @@ class MediaHelper
         // configuration
         $params = ComponentHelper::getParams('com_alfa');
 
-        $saveFolder = ltrim($params->get('media_save_location', 'images/commerce'), '/');
+        $saveFolder = ltrim($params->get('media_save_location', '/images/commerce'), '/');
         $absolutePath = JPATH_ROOT . '/' . $saveFolder;
 
         if (!Folder::exists($absolutePath)) {
             Folder::create($absolutePath);
         }
 
-        $urlDefaultThumbnail = trim($params->get('media_url_thumbnail', ''));
+        $urlDefaultThumbnail = trim($params->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp'));
         $allowedMimes = self::resolveAllowedMimes($params->get('media_mime'));
 
         $dropIndex = 0;
@@ -2069,7 +2069,7 @@ class MediaHelper
         $folders = [
             $mediaParams->get('file_path', 'images'),
             $mediaParams->get('image_path', 'images'),
-            ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'),
+            ComponentHelper::getParams('com_alfa')->get('media_save_location', '/images/commerce'),
         ];
         $siteRoot = realpath(JPATH_ROOT);
         $roots = [];
@@ -2106,7 +2106,10 @@ class MediaHelper
      */
     public static function thumbnailRefusals(array $mediaData): array
     {
-        $default = ltrim(trim((string) ComponentHelper::getParams('com_alfa')->get('media_url_thumbnail', '')), '/');
+        $default = ltrim(
+            trim((string) ComponentHelper::getParams('com_alfa')->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp')),
+            '/',
+        );
         $tiles = [];
 
         foreach ($mediaData as $id => $media) {
@@ -2436,8 +2439,8 @@ class MediaHelper
 
         // 3. Config
         $params = ComponentHelper::getParams('com_alfa');
-        $placeholderPath = trim($params->get('media_placeholder', ''));
-        $urlThumbnailPath = trim($params->get('media_url_thumbnail', ''));
+        $placeholderPath = trim($params->get('media_placeholder', 'media/com_alfa/images/placeholders/no-image.webp'));
+        $urlThumbnailPath = trim($params->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp'));
 
         // 4. Query
         $db = Factory::getContainer()->get('DatabaseDriver');

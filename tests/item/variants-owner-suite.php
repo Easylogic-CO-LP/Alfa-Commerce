@@ -80,6 +80,7 @@ use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -206,6 +207,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'variants-owner');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'VO' . $run);
@@ -229,9 +231,7 @@ $lastMove = static fn (int $item): int => (int) $db->setQuery(
 )->loadResult();
 
 try {
-    $super = (int) $db->setQuery(
-        "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id LIMIT 1",
-    )->loadResult();
+    $super = $runSuperUser;
     check('fixture: a Super User acts', $super > 0, true);
     $app->loadIdentity(new User($super));
 

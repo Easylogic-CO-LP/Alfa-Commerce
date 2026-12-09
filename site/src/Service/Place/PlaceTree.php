@@ -356,7 +356,7 @@ final class PlaceTree
     }
 
     /**
-     * The parent and state of these places and of every place above them, the tree CategoryPickerPolicy::placeReason()
+     * The parent and state of these places and of every place above them, the tree RecordPickerPolicy::placeReason()
      * reads: one read per level for the places not read yet.
      *
      * @param int[] $placeIds The places.
@@ -402,7 +402,7 @@ final class PlaceTree
      * The places the storefront offers, in tree order: each published country by its name in the language of the
      * request, followed by the published places inside it, at every depth, the places of one parent by their ordering,
      * then their name (the order of the Countries/Regions list, {@see \Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder}).
-     * A place under a place that is not published is not reached (the market rule of CategoryPickerPolicy). Read from
+     * A place under a place that is not published is not reached (the market rule of RecordPickerPolicy). Read from
      * the countries down, one read per level on the parent and state key, and kept for the request.
      *
      * @return list<object> Each with id, parent_id, depth (0 for a country) and name.

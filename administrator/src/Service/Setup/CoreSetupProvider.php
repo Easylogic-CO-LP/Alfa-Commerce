@@ -102,7 +102,7 @@ final class CoreSetupProvider
                 // The param carries the ISO-4217 NUMBER (`number` column): the
                 // contract of the Options field and of Pricing\Currency, never
                 // the row id.
-                $number = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 0);
+                $number = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 978);
 
                 return $number > 0 && self::exists(
                     table: '#__alfa_currencies',

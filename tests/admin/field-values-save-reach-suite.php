@@ -15,6 +15,7 @@
  *     product with a published value of it;
  *   - a value's code, its place in the list and the type's settings (a swatch) are in no product's rows: the storefront
  *     reads them as they are, and the catalogue's revision moves, so the filters' stored counts are made again;
+ *   - every value written or removed is announced to the extensions, whatever changed in it, once committed;
  *   - a value removed takes its cart selections and the related links that preselect it, which are in no product's
  *     rows; a value a product uses cannot be removed;
  *   - a value created is carried by no product.
@@ -40,6 +41,13 @@
  *         searchable, no product; made a filter, no product; made searchable, its products; unpublished from the list,
  *         its products when searchable and none when not.
  *   [VS12] ★ one save of several changes: the union of what each reaches, and nothing more.
+ *   [VS13] ★ each case on its own, its four parts apart: what is written, which products are rebuilt, whether the
+ *         catalogue's revision moves, what is announced. Every value written or removed is announced once its write
+ *         has committed (onAlfaCatalogEntityChanged, entity itemfieldvalue), the changes no product's rows are made of
+ *         included: its image, its swatch colour, a translation of its name, its code, its order, its state, its
+ *         creation and its removal, by the Values tab and by the field's deletion; a value of variants announces no
+ *         combination; nothing changed announces nothing; a save inside a caller's transaction is announced after the
+ *         caller's commit and never after its rollback.
  *
  * Joomla's administrator application, with a database that answers two languages and nothing else: on a site whose
  * database is MySQL (an installed copy), the site's own database server under a table prefix of the run's own (zreach,
@@ -124,7 +132,9 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 require \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
+use Alfa\Component\Alfa\Administrator\Event\Catalog\CatalogEntityChangedEvent;
 use Alfa\Component\Alfa\Administrator\Event\Catalog\CollectCatalogProjectionsEvent;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
@@ -315,18 +325,36 @@ $check('the filter rows hold each product\'s published values; 705 offers only G
     701 => [$navy], 702 => [$navy], 703 => [$navy], 704 => [$white], 705 => [], 706 => [$cotton], 707 => [],
 ]);
 
-/** Every product's marks cleared and its words written, the run's index emptied: what follows is the next save's. */
-$fresh = static function () use ($db, $recorder): void {
-    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('projection_dirty_at') . ' = NULL, ' . $db->quoteName('search_build') . ' = 1')->execute();
+// What the run's listeners hear, in the order heard: the entity changes announced, as [entity, ids, removed], and the
+// products whose combinations are announced changed.
+$heard = new ArrayObject();
+$combinationsHeard = new ArrayObject();
+$app->getDispatcher()->addListener('onAlfaCatalogEntityChanged', static function (CatalogEntityChangedEvent $event) use ($heard): void {
+    $heard[] = [$event->entity(), $event->ids(), $event->removed()];
+});
+$app->getDispatcher()->addListener('onAlfaCombinationsChanged', static function ($event) use ($combinationsHeard): void {
+    $combinationsHeard[] = (int) $event->getArgument('itemId');
+});
+
+/** Every product's marks cleared and its words written, the run's index emptied, nothing heard: what follows is the next save's. */
+/** A build of the search words no rebuild of the run writes: a product's words owed (0) or written again leave it. */
+$untouched = 2147483647;
+$fresh = static function () use ($db, $recorder, $heard, $combinationsHeard, $untouched): void {
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_items') . ' SET ' . $db->quoteName('projection_dirty_at') . ' = NULL, ' . $db->quoteName('search_build') . ' = ' . $untouched)->execute();
     $recorder->rebuilt = [];
+    $heard->exchangeArray([]);
+    $combinationsHeard->exchangeArray([]);
 };
 
-/** What the last save reached: the products marked owed or rebuilt at once, and the products whose words are owed. */
-$reached = static function () use ($db, $recorder): array {
+/**
+ * What the last save reached: the products marked owed or rebuilt at once, and the products whose words are owed or
+ * written again at once (a change that rebuilds its products now writes their words in the same run).
+ */
+$reached = static function () use ($db, $recorder, $untouched): array {
     $marked = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . $db->quoteName('projection_dirty_at') . ' IS NOT NULL')->loadColumn() ?: []);
     $products = array_values(array_unique(array_merge($marked, $recorder->rebuilt)));
     sort($products);
-    $words = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . $db->quoteName('search_build') . ' = 0 ORDER BY ' . $db->quoteName('id'))->loadColumn() ?: []);
+    $words = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . $db->quoteName('search_build') . ' <> ' . $untouched . ' ORDER BY ' . $db->quoteName('id'))->loadColumn() ?: []);
 
     return ['products' => $products, 'words' => $words];
 };
@@ -541,6 +569,104 @@ $save($several);
 $check('[VS12] ★ Navy renamed, Grey unpublished, White\'s code changed, the list reversed: Navy\'s products and Grey\'s, and their words; not White\'s', $reached(), [
     'products' => [701, 702, 703, 705], 'words' => [701, 702, 703, 705],
 ]);
+
+// [VS13]
+echo "VS13 each case on its own: what is written, which products are rebuilt, the caches, the notice\n";
+
+// The values announced as the run's listeners hear them: the entity, by its name, so a run of a build without it reads
+// what it announces instead of failing on a name it does not know.
+$entity = 'itemfieldvalue';
+$check('[VS13] the entity the values are announced as', [\defined(ItemFieldValueService::class . '::ENTITY') ? ItemFieldValueService::ENTITY : null], [$entity]);
+
+/** One change made on its own: what it wrote, which products it reached, whether the revision moved, what was heard. */
+$case = static function (callable $change) use ($fresh, $reached, $heard, $combinationsHeard): array {
+    $fresh();
+    $revision = CatalogueRevision::current();
+    $result = $change();
+
+    return [
+        'written' => [...$result->created, ...$result->changed, ...$result->removed],
+        'reached' => $reached(),
+        'revision' => CatalogueRevision::current() > $revision,
+        'heard' => $heard->getArrayCopy(),
+        'combinations' => $combinationsHeard->getArrayCopy(),
+    ];
+};
+$none = ['products' => [], 'words' => []];
+$navyProducts = ['products' => [701, 702, 703], 'words' => [701, 702, 703]];
+$colourValues = static fn (): ItemFieldValueService => ItemFieldValueService::of(fieldId: $colourId);
+
+// The values as the cases find them: Navy, published, carried by 701's combination, 702's option and 703's
+// specification; White, published, offered by 704, with no Greek name; the colour field searchable and published.
+ItemFieldValueService::of(fieldId: $colourId)->change(valueId: $navy, fields: ['name_en_gb' => 'Navy', 'state' => 1])->change(valueId: $white, fields: ['name_el_gr' => '', 'state' => 1])->save();
+
+$check('[VS13] ★ nothing changed: nothing written, no product, the revision where it was, nothing heard', $case(static fn () => $colourValues()->change(valueId: $navy, fields: ['name_en_gb' => 'Navy', 'state' => 1])->save()), [
+    'written' => [], 'reached' => $none, 'revision' => false, 'heard' => [], 'combinations' => [],
+]);
+$check('[VS13] ★ a value\'s image: White written; no product; the revision moved; White announced', $case(static fn () => $colourValues()->change(valueId: $white, fields: ['valueparams' => ['swatch_image' => 'images/snow.png']])->save()), [
+    'written' => [$white], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$white], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ the swatch colour: White written; no product; the revision moved; White announced', $case(static fn () => $colourValues()->change(valueId: $white, fields: ['valueparams' => ['swatch_image' => 'images/snow.png', 'swatch_colors' => ['swatch_colors0' => ['code' => '#fafafa', 'label' => 'Snow']]]])->save()), [
+    'written' => [$white], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$white], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ a translation of the name, the field in the search: White written; 704, which offers it, and its words; the revision moved; White announced', $case(static fn () => $colourValues()->change(valueId: $white, fields: ['name_el_gr' => 'Λευκό'])->save()), [
+    'written' => [$white], 'reached' => ['products' => [704], 'words' => [704]], 'revision' => true, 'heard' => [[$entity, [$white], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ a translation of the name, the field not in the search: Cotton written; no product; the revision moved; Cotton announced', $case(static fn () => ItemFieldValueService::of(fieldId: $materialId)->change(valueId: $cotton, fields: ['name_el_gr' => 'Οργανικό βαμβάκι'])->save()), [
+    'written' => [$cotton], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$cotton], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ the code: White written; no product; the revision moved; White announced', $case(static fn () => $colourValues()->change(valueId: $white, fields: ['code' => 'white'])->save()), [
+    'written' => [$white], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$white], false]], 'combinations' => [],
+]);
+$places = array_column(ItemFieldValueService::read(fieldId: $colourId), 'ordering', 'id');
+$check('[VS13] ★ the order, Navy and White changing places: both written; no product; the revision moved; both announced once', $case(static fn () => $colourValues()->change(valueId: $navy, fields: ['ordering' => $places[$white]])->change(valueId: $white, fields: ['ordering' => $places[$navy]])->save()), [
+    'written' => [$navy, $white], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$navy, $white], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ unpublished, a value of variants: Navy written; the products that carry it by a combination, an option and a specification, and their words; the revision moved; Navy announced; no combination announced', $case(static fn () => $colourValues()->change(valueId: $navy, fields: ['state' => 0])->save()), [
+    'written' => [$navy], 'reached' => $navyProducts, 'revision' => true, 'heard' => [[$entity, [$navy], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ published again: the same', $case(static fn () => $colourValues()->change(valueId: $navy, fields: ['state' => 1])->save()), [
+    'written' => [$navy], 'reached' => $navyProducts, 'revision' => true, 'heard' => [[$entity, [$navy], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ renamed, a value of variants: Navy written; its products and their words; the revision moved; Navy announced; no combination announced', $case(static fn () => $colourValues()->change(valueId: $navy, fields: ['name_en_gb' => 'Navy blue'])->save()), [
+    'written' => [$navy], 'reached' => $navyProducts, 'revision' => true, 'heard' => [[$entity, [$navy], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ the code of a value of variants: Navy written; no product, a combination is made of value ids; the revision moved; Navy announced', $case(static fn () => $colourValues()->change(valueId: $navy, fields: ['code' => 'navy'])->save()), [
+    'written' => [$navy], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$navy], false]], 'combinations' => [],
+]);
+$created = $case(static fn () => $colourValues()->create(fields: ['name_en_gb' => 'Teal', 'name_el_gr' => 'Πετρόλ', 'code' => 'teal', 'state' => 1])->save());
+$teal = $idOf($colourId, 'teal');
+$check('[VS13] ★ created: Teal written; no product; the revision moved; Teal announced', $created, [
+    'written' => [$teal], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$teal], false]], 'combinations' => [],
+]);
+$check('[VS13] ★ removed: Teal removed; no product; the revision moved; Teal announced removed', $case(static fn () => $colourValues()->remove(valueIds: [$teal])->save()), [
+    'written' => [$teal], 'reached' => $none, 'revision' => true, 'heard' => [[$entity, [$teal], true]], 'combinations' => [],
+]);
+
+// A field no product uses, with two values, deleted from the list.
+$size = $save(['name' => 'Size', 'name_en_gb' => 'Size', 'name_el_gr' => 'Μέγεθος', 'type' => 'choice', 'searchable' => 1, 'state' => 1, 'id' => 0,
+    'values' => ['values0' => $row('Small', 'Μικρό', 'small', 1), 'values1' => $row('Large', 'Μεγάλο', 'large', 1)]]);
+$sizes = [$idOf($size['id'], 'small'), $idOf($size['id'], 'large')];
+$fresh();
+$revision = CatalogueRevision::current();
+$ids = [$size['id']];
+$deleted = $fieldModel()->delete($ids);
+$check('[VS13] ★ the field deleted: its values gone; no product; the revision moved; its two values announced removed', [
+    $deleted, ItemFieldValueService::read(fieldId: $size['id']), $reached(), CatalogueRevision::current() > $revision, $heard->getArrayCopy(),
+], [true, [], $none, true, [[$entity, $sizes, true]]]);
+
+// A save inside a transaction of its caller: announced once the caller commits, and never when it rolls back.
+$fresh();
+$db->transactionStart(true);
+$colourValues()->change(valueId: $white, fields: ['code' => 'snow'])->save();
+$inside = $heard->getArrayCopy();
+TransactionState::commitLevel(db: $db);
+$check('[VS13] ★ inside a caller\'s transaction: nothing heard before its commit, White announced once after it', [$inside, $heard->getArrayCopy()], [[], [[$entity, [$white], false]]]);
+$fresh();
+$db->transactionStart(true);
+$colourValues()->change(valueId: $white, fields: ['code' => 'white'])->save();
+TransactionState::rollBackLevel(db: $db);
+$check('[VS13] ★ a caller\'s transaction rolled back: the code as it was, nothing heard', [$bytes($white)[0]['code'], $heard->getArrayCopy()], ['snow', []]);
 
 echo "\nfield values save reach: {$pass} passed, {$fail} failed\n";
 

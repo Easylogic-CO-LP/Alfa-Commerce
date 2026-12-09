@@ -67,6 +67,7 @@ use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -160,6 +161,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'places-guard');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'PG' . $run);
@@ -168,9 +170,7 @@ $fx->begin();
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $now = gmdate('Y-m-d H:i:s');
-    $operatorId = (int) $db->setQuery(
-        "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id LIMIT 1",
-    )->loadResult();
+    $operatorId = $runSuperUser;
     check('fixture: an operator to delete as', $operatorId > 0, true);
     $app->loadIdentity(new User($operatorId));
 

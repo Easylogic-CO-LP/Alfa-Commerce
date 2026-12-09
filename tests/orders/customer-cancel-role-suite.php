@@ -81,6 +81,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -138,10 +139,8 @@ if (!\is_array($column)) {
     exit(1);
 }
 
-// The operator: the first Super User, who may save and publish order statuses.
-$operatorId = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id LIMIT 1",
-)->loadResult();
+// The operator: a Super User of the run's own, who may save and publish order statuses.
+$operatorId = OwnShop::superUser($db, 'customer-cancel-role');
 
 if ($operatorId <= 0) {
     echo "  no Super User to act as; nothing run\n";

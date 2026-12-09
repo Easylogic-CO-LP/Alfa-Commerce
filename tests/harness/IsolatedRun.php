@@ -283,10 +283,27 @@ final class IsolatedRun
  * every form (it marks a product for its rebuild and dates the background work), a date some days on, and a read that
  * locks its rows (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE), which SQLite has no need of: one writer holds the whole
  * database for its transaction. A new record's key written as 0, as Joomla's Table writes it, takes the next number, as
- * MySQL's AUTO_INCREMENT gives it; SQLite would keep the 0.
+ * MySQL's AUTO_INCREMENT gives it; SQLite would keep the 0. A list joined with MySQL's comma separator (GROUP_CONCAT
+ * ... SEPARATOR ','), which is SQLite's own. A row written by its assignments (INSERT INTO ... SET). MySQL's equality
+ * that takes NULL as a value (<=>), SQLite's IS. A row skipped when its key is taken (INSERT IGNORE), SQLite's INSERT OR
+ * IGNORE. MySQL's named locks (GET_LOCK, RELEASE_LOCK, IS_FREE_LOCK, IS_USED_LOCK)
+ * are always free and always taken: the run is one connection, which no other process shares.
  */
 final class IsolatedSqlite extends SqliteDriver
 {
+    public function connect()
+    {
+        if ($this->connection) {
+            return;
+        }
+
+        parent::connect();
+        $this->connection->sqliteCreateFunction('GET_LOCK', static fn (mixed $name, mixed $wait): int => 1, 2);
+        $this->connection->sqliteCreateFunction('RELEASE_LOCK', static fn (mixed $name): int => 1, 1);
+        $this->connection->sqliteCreateFunction('IS_FREE_LOCK', static fn (mixed $name): int => 1, 1);
+        $this->connection->sqliteCreateFunction('IS_USED_LOCK', static fn (mixed $name): mixed => null, 1);
+    }
+
     public function insertObject($table, &$object, $key = null)
     {
         if (\is_string($key) && isset($object->$key) && (string) $object->$key === '0') {
@@ -302,8 +319,8 @@ final class IsolatedSqlite extends SqliteDriver
             '/DATE_ADD\((.+?), INTERVAL (.+?) DAY\)/',
             static fn (array $m): string => 'datetime(' . $m[1] . ", '+' || (" . $m[2] . ") || ' days')",
             (string) preg_replace(
-                ['/\bUTC_TIMESTAMP\b(\(\d*\))?/', '/\s+(FOR UPDATE|FOR SHARE|LOCK IN SHARE MODE)$/'],
-                ["strftime('%Y-%m-%d %H:%M:%f', 'now')", ''],
+                ['/\bUTC_TIMESTAMP\b(\(\d*\))?/', '/\s+(FOR UPDATE|FOR SHARE|LOCK IN SHARE MODE)$/', "/\\s+SEPARATOR\\s+','\\)/", '/\s<=>\s/', '/^INSERT IGNORE\b/'],
+                ["strftime('%Y-%m-%d %H:%M:%f', 'now')", '', ')', ' IS ', 'INSERT OR IGNORE'],
                 trim((string) parent::replacePrefix($sql, $prefix)),
             ),
         );
@@ -322,6 +339,13 @@ final class IsolatedSqlite extends SqliteDriver
 
         if (str_starts_with($sql, 'CREATE TABLE IF NOT EXISTS ')) {
             return (string) preg_replace(['/\s+UNSIGNED\b/', '/\)\s*ENGINE=\w+ DEFAULT CHARSET=\w+ COLLATE=\w+$/'], ['', ')'], $sql);
+        }
+
+        // A row written by its assignments, INSERT INTO t SET a = 1, b = 'x': said with its columns and values.
+        if (preg_match('/^INSERT INTO (\S+)\s+SET\s+(.*)$/s', $sql, $insert) === 1
+            && preg_match_all("/\\G\\s*(`\\w+`)\\s*=\\s*('(?:[^']|'')*'|[^,']+?)\\s*(?:,|$)/s", $insert[2], $pairs) > 0
+            && implode('', $pairs[0]) === $insert[2]) {
+            return 'INSERT INTO ' . $insert[1] . ' (' . implode(', ', $pairs[1]) . ') VALUES (' . implode(', ', $pairs[2]) . ')';
         }
 
         if (preg_match('/^(INSERT INTO \S+ \((`\w+`).*?\) VALUES \(.*\)) ON DUPLICATE KEY UPDATE (.*)$/s', $sql, $upsert) === 1) {

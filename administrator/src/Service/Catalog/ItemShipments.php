@@ -9,7 +9,6 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
-use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
@@ -254,29 +253,44 @@ final class ItemShipments
     }
 
     /**
-     * Why a posted choice is not saved, or null when it is: the chosen methods only, with no method chosen. Limiting a
-     * product to nothing is not a way to say every method, which has its own choice, so the save is refused and says
-     * which of the two to choose.
+     * Why a posted choice is not saved, or null when it is: the chosen methods only, with no method chosen, or with a
+     * method the form does not offer ({@see self::notOffered()}). Limiting a product to nothing is not a way to say
+     * every method, which has its own choice, so the save is refused and says which of the two to choose; a method the
+     * form does not offer is named with its state.
      *
+     * @param DatabaseInterface $db The database.
      * @param string $choice ALL, ONLY or AS_PRODUCT.
      * @param mixed $ids The chosen method ids, as posted.
+     * @param int[] $held The methods the unit's list holds now, [] for none.
      *
      * @since  2.3.0
      */
-    public static function choiceRefusal(string $choice, mixed $ids): ?string
+    public static function choiceRefusal(DatabaseInterface $db, string $choice, mixed $ids, array $held): ?string
     {
-        if ($choice !== self::ONLY || self::methodIds(\is_array($ids) ? $ids : []) !== []) {
+        if ($choice !== self::ONLY) {
             return null;
         }
 
-        return Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD');
+        $chosen = self::methodIds(\is_array($ids) ? $ids : []);
+
+        if ($chosen === []) {
+            return Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD');
+        }
+
+        $refused = self::notOffered(db: $db, shipmentIds: $chosen, held: $held);
+
+        return $refused === [] ? null : RecordPickerPolicy::refusalOf(
+            field: Text::_('COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY'),
+            refused: $refused,
+            names: array_map(static fn (object $method): string => $method->name, self::methods(db: $db)),
+        );
     }
 
     /**
-     * The shipping methods a unit's list holds that are not published now, by id, each with its name and its state:
-     * what the forms add to the published methods they offer, marked, so a save keeps a method the shop only
-     * unpublished and the operator sees it and may take it off. One statement; a method that no longer exists is
-     * not among them.
+     * The shipping methods a unit's form lists, by the one rule of the record pickers ({@see RecordPickerPolicy}): the
+     * published and unpublished methods, and the archived or trashed ones the unit's list holds, by id in the order of
+     * their names, each with its name followed by its state in words when it is not published, and its state. A save
+     * keeps what the list holds; the operator sees it and may take it off. One statement.
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $shipmentIds The methods the list holds.
@@ -285,19 +299,38 @@ final class ItemShipments
      *
      * @since  2.3.0
      */
-    public static function heldUnpublished(DatabaseInterface $db, array $shipmentIds): array
+    public static function listed(DatabaseInterface $db, array $shipmentIds): array
     {
-        $ids = self::methodIds($shipmentIds);
+        $held = array_fill_keys(self::methodIds($shipmentIds), true);
+        $listed = [];
 
-        if ($ids === []) {
-            return [];
+        foreach (self::methods(db: $db) as $id => $method) {
+            $reason = RecordPickerPolicy::stateReason(state: $method->state);
+
+            if (RecordPickerPolicy::lists(reason: $reason, held: isset($held[$id]))) {
+                $listed[$id] = (object) ['id' => $id, 'name' => RecordPickerPolicy::label(text: $method->name, reason: $reason), 'state' => $method->state];
+            }
         }
 
+        return $listed;
+    }
+
+    /**
+     * Every shipping method, whatever its state, by id in the order of their names, with its name in the request's
+     * language ('#' and its number for one without) and its state. One statement.
+     *
+     * @param DatabaseInterface $db The database.
+     *
+     * @return array<int, object{name: string, state: int}>
+     *
+     * @since  2.3.0
+     */
+    private static function methods(DatabaseInterface $db): array
+    {
         $query = $db->getQuery(true)
             ->select($db->quoteName(['a.id', 'a.state']))
             ->from($db->quoteName('#__alfa_shipments', 'a'))
-            ->whereIn($db->quoteName('a.id'), $ids)
-            ->where($db->quoteName('a.state') . ' <> 1');
+            ->order($db->quoteName('name') . ' ASC');
 
         MultilingualHelper::addMultilingualJoinToQuery(
             query:             $query,
@@ -308,30 +341,27 @@ final class ItemShipments
             fields:            ['name'],
         );
 
-        $held = [];
+        $methods = [];
 
         foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $held[(int) $row->id] = (object) [
-                'id' => (int) $row->id,
-                'name' => Text::sprintf('COM_ALFA_ITEM_SHIPMENTS_HELD_NOT_PUBLISHED', (string) ($row->name ?? '') !== '' ? (string) $row->name : '#' . (int) $row->id),
-                'state' => (int) $row->state,
-            ];
+            $methods[(int) $row->id] = (object) ['name' => (string) ($row->name ?? '') !== '' ? (string) $row->name : '#' . (int) $row->id, 'state' => (int) $row->state];
         }
 
-        return $held;
+        return $methods;
     }
 
     /**
-     * The methods of a list a write names that its form would not offer: an id that is no shipping method, or a method
-     * not published now that the unit's list does not hold already. The forms offer the published methods and keep the
-     * unpublished ones a list holds ({@see self::heldUnpublished()}); a write that names ids itself, the REST API's, is
-     * held to the same choice. One statement; none for an empty list.
+     * The methods of a list a write names that its form would not offer: an id that is no shipping method, or an
+     * archived or trashed method the unit's list does not hold already ({@see RecordPickerPolicy::offered()}). The
+     * forms list the same ({@see self::listed()}); a write that names ids itself, the REST API's, is held to the same
+     * choice. One statement; none for an empty list.
      *
      * @param DatabaseInterface $db The database.
      * @param int[] $shipmentIds The methods the write names.
      * @param int[] $held The methods the unit's list holds now, [] for none.
      *
-     * @return int[] The ids it cannot take, each once, in the order given.
+     * @return array<int, string> The ids it cannot take, each once, in the order given, with the reason
+     *                             (RecordPickerPolicy::MISSING for an id that is no shipping method).
      *
      * @since  2.3.0
      */
@@ -343,21 +373,13 @@ final class ItemShipments
             return [];
         }
 
-        $states = array_map('intval', KeyedColumn::read(
-            db: $db,
-            query: $db->getQuery(true)
-                ->select($db->quoteName(['id', 'state']))
-                ->from($db->quoteName('#__alfa_shipments'))
-                ->whereIn($db->quoteName('id'), $ids),
-            key: 'id',
-            column: 'state',
-        ));
-        $held = self::methodIds($held);
+        $reasons = RecordPickerPolicy::reasonsOf(db: $db, table: '#__alfa_shipments', ids: $ids);
 
-        return array_values(array_filter(
-            $ids,
-            static fn (int $id): bool => !isset($states[$id]) || ($states[$id] !== 1 && !\in_array($id, $held, true)),
-        ));
+        return RecordPickerPolicy::refusedNew(
+            posted: $ids,
+            stored: self::methodIds($held),
+            reasonOf: static fn (int $id): ?string => \array_key_exists($id, $reasons) ? $reasons[$id] : RecordPickerPolicy::MISSING,
+        );
     }
 
     /**
@@ -389,7 +411,7 @@ final class ItemShipments
 
             // "The chosen methods only" with none chosen is not "every method": a restriction that names nothing
             // is never stored as no restriction. The forms ask first (choiceRefusal()); nothing is saved.
-            throw new RuntimeException((string) self::choiceRefusal(choice: self::ONLY, ids: []));
+            throw new RuntimeException(Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'));
         }
 
         if ($choice === self::ALL) {

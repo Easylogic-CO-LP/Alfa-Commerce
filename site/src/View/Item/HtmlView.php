@@ -27,6 +27,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
@@ -180,7 +181,7 @@ class HtmlView extends BaseHtmlView
             layout: $this->getLayout(),
         );
         // The grid's columns, through the same chain; the grid draws them as a class, 2 to 4.
-        $this->imagesGridColumns = min(4, max(2, (int) $this->chosen(key: 'images_grid_columns', param: 'item_images_grid_columns', default: '2')));
+        $this->imagesGridColumns = min(4, max(2, (int) $this->chosen(key: 'images_grid_columns', param: 'item_images_grid_columns')));
         $this->manufacturersTpl = SlotResolver::resolve(
             value: $this->chosen(key: 'manufacturers', param: 'item_manufacturers_layout'),
             view: 'item',
@@ -210,7 +211,7 @@ class HtmlView extends BaseHtmlView
         // THE PAGE SECTIONS under the two columns: how they are drawn, one of three presentations of the same
         // collection, through the page's chain. Not on the buy-form reload: like the related products, they sit
         // after the product's container, which is all a variant change replaces.
-        $sectionsMode = $this->chosen(key: 'sections', param: 'item_sections', default: 'stacked');
+        $sectionsMode = $this->chosen(key: 'sections', param: 'item_sections');
 
         if (RequestScalar::cmd($input, 'tmpl', '') !== '') {
             $this->sectionsMode = '';
@@ -339,27 +340,27 @@ class HtmlView extends BaseHtmlView
      * (see display()).
      *
      * @param string $key The key in the product's and the category's Layouts.
-     * @param string $param The page option that holds the menu item's and the Options' choice.
-     * @param string $default What the page has when no level sets it.
+     * @param string $param The page option that holds the menu item's and the Options' choice; where neither sets it,
+     *                      the Options form's default.
      * @param string $categoryKey The key in the category's Layouts, where it differs from the product's.
      *
      * @since  2.3.0
      */
-    private function chosen(string $key, string $param, string $default = '', string $categoryKey = ''): string
+    private function chosen(string $key, string $param, string $categoryKey = ''): string
     {
         $category = (int) ($this->item->id_category_default ?? 0);
 
         foreach ([
             ((array) ($this->item->layouts ?? []))[$key] ?? null,
             ((array) ($this->item->categories[$category]['layouts'] ?? []))[$categoryKey ?: $key] ?? null,
-            $this->params->get($param),
+            $this->params->get($param, ComponentOptions::defaults()[$param] ?? null),
         ] as $value) {
             if ($value !== null && $value !== '') {
                 return (string) $value;
             }
         }
 
-        return $default;
+        return '';
     }
 
     /**

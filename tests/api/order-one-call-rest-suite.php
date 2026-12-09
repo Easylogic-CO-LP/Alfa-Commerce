@@ -5,7 +5,7 @@
  * KEEPS, as the 2.3.0 changelog says. Each arm names the entries it proves in their own words, in short.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token, mail off in that process
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that process
  * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the run's
  * own: two products (copies of a shop product that tracks no stock, OwnProduct), two order statuses (published, as an
  * order may only open in a published one, with no role, no recipient and nothing e-mailed), two payment methods

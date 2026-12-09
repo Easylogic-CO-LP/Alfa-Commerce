@@ -125,7 +125,7 @@ class MediaController extends BaseController
         $params = ComponentHelper::getParams('com_alfa');
 
         // default url thumbnail
-        $urlDefaultThumbnail = trim($params->get('media_url_thumbnail', ''));
+        $urlDefaultThumbnail = trim($params->get('media_url_thumbnail', 'media/com_alfa/images/placeholders/url.webp'));
 
         $media = new stdClass();
 

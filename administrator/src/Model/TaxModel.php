@@ -18,7 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncOutcome;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
@@ -232,7 +232,7 @@ class TaxModel extends AlfaAdminModel
         // Step 1: save the main tax row
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category);
         // one the record already holds is kept. Refused before anything is written.
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
             recordId:     (int) ($data['id'] ?? 0),
             posted:       (array) ($data['categories'] ?? []),
             table:        '#__alfa_tax_categories',

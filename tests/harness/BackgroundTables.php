@@ -15,8 +15,19 @@
  * there by what names them: its products, rules or orders, through rowsOf() or its own reads, after its teardown or its
  * rollback. Every other table of the census is still judged by its count.
  *
+ * Joomla also fills registries of its own the first time a feature of it is used on a site (FIRST_USE): on a site
+ * laid fresh for the run they move under any suite, on a site in use they never move again. Such a table is not left
+ * out by its name: a move of it is Joomla's own first-use registration, the environment, only when it only gained rows
+ * and the table that would hold the feature's own work did not move; anything else of it is judged by its count.
+ *
+ * census() reads every table of the site but its sessions, row counts only, on the connection given (a second one, so
+ * it reads what is committed); judge() compares two censuses this way.
+ *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
- *   if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) { ... }
+ *   $before = BackgroundTables::census(db: $oracle, prefix: $p);
+ *   ...
+ *   $census = BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $oracle, prefix: $p), prefix: $p);
+ *   // $census['moved'] and $census['left'] count; $census['firstUse'] lines are printed as ENV; $census['busy'] a note
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -55,6 +66,22 @@ final class BackgroundTables
         // Joomla's scheduler and the staff's own actions on the site.
         'scheduler_logs',
         'action_logs',
+    ];
+
+    /**
+     * Joomla's registries filled on the first use of a feature, without the site's prefix: each with the table that
+     * holds the feature's own work, which a first-use registration leaves as it was.
+     *
+     * Smart Search: the Content - Smart Search plugin loads the finder plugins on a content event of any component
+     * (onContentAfterSave, onContentAfterDelete, a change of state), and each finder plugin registers its content type
+     * when it is made (Joomla\Component\Finder\Administrator\Indexer\Adapter::__construct(), through
+     * Helper::addContentType() when the type is missing). On a site where nothing loaded them before, the first such
+     * event of a run adds one row per finder plugin; an indexed record would be a link.
+     *
+     * @var array<string, string>
+     */
+    public const FIRST_USE = [
+        'finder_types' => 'finder_links',
     ];
 
     /**
@@ -132,6 +159,77 @@ final class BackgroundTables
         ksort($left);
 
         return $left;
+    }
+
+    /**
+     * Every table of the site but its sessions, with its rows: the census a suite takes before and after its run.
+     *
+     * @param DatabaseInterface $db The connection to read on: a second one, which reads what is committed.
+     * @param string $prefix The site's table prefix.
+     *
+     * @return array<string, int> By table name, with the prefix.
+     */
+    public static function census(DatabaseInterface $db, string $prefix): array
+    {
+        $out = [];
+
+        foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: [] as $table) {
+            if (!str_contains((string) $table, 'session')) {
+                $out[(string) $table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName((string) $table))->loadResult();
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Two censuses compared: the tables whose rows moved, the tables of the run left, Joomla's own first-use
+     * registrations ({@see self::FIRST_USE}) and the tables the shop writes on its own that moved.
+     *
+     * A first-use registration is a table of FIRST_USE that only gained rows while its feature's table was there before
+     * and after with the same rows: its line names both, by #__ and their counts, never a row. Any other move of it is
+     * in 'moved'.
+     *
+     * @param array<string, int> $before The census before the run, by table.
+     * @param array<string, int> $after The census after it.
+     * @param string $prefix The site's table prefix.
+     *
+     * @return array{moved: array<string, array{0: int, 1: int|null}>, left: list<string>, firstUse: list<string>, busy: string}
+     *         moved: table => [rows before, rows after or null when gone]; left: the tables only the second census has.
+     */
+    public static function judge(array $before, array $after, string $prefix): array
+    {
+        $moved = [];
+        $firstUse = [];
+        $named = static fn (string $table): string => '#__' . self::bare(table: $table, prefix: $prefix);
+
+        foreach ($before as $table => $count) {
+            $table = (string) $table;
+            $now = $after[$table] ?? null;
+
+            if ($now === $count || self::owns(table: $table, prefix: $prefix)) {
+                continue;
+            }
+
+            $work = self::FIRST_USE[self::bare(table: $table, prefix: $prefix)] ?? null;
+            $workTable = $work === null ? '' : (str_starts_with($table, '#__') ? '#__' : $prefix) . $work;
+
+            if ($work !== null && $now !== null && $now > $count && isset($before[$workTable], $after[$workTable]) && $before[$workTable] === $after[$workTable]) {
+                $firstUse[] = $named($table) . ' from ' . $count . ' to ' . $now . ': Joomla\'s own registry, filled on the first use of its feature ('
+                    . $named($workTable) . ' held ' . $after[$workTable] . ' rows before and after)';
+
+                continue;
+            }
+
+            $moved[$table] = [$count, $now];
+        }
+
+        return [
+            'moved' => $moved,
+            'left' => array_values(array_diff(array_keys($after), array_keys($before))),
+            'firstUse' => $firstUse,
+            'busy' => self::movedLine(before: $before, after: $after, prefix: $prefix),
+        ];
     }
 
     /**

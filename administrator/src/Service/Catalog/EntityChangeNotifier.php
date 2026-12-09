@@ -18,7 +18,7 @@ use Joomla\CMS\Log\Log;
 use Throwable;
 
 /**
- * Announces that auxiliary catalogue entity rows (categories, manufacturers) changed.
+ * Announces that auxiliary catalogue entity rows (categories, manufacturers, item field values) changed.
  *
  * THE SIBLING OF {@see VisibilityNotifier}, upholding the same rule for a different
  * band of state: **no catalogue state may change without an event-producing path.**
@@ -31,7 +31,9 @@ use Throwable;
  * else. Which plugin groups are loaded to hear it and what happens when nobody
  * listens live here, so a new emission point cannot get either subtly different.
  * Today's emission points: category/manufacturer save, delete, state change, inline
- * rename, and the tools backfill. Batch reparenting deliberately does NOT emit: it
+ * rename, and the tools backfill; every write of item field values
+ * (ItemFieldValueService: the Values tab, the REST API, a write built in code, a field's
+ * deletion), after its outermost commit. Batch reparenting deliberately does NOT emit: it
  * changes tree position, not the name/description/state a materialised copy carries.
  *
  * Notification NEVER fails a save: the catalogue is the source of truth and has
@@ -45,7 +47,7 @@ final class EntityChangeNotifier
      * Announce changed (or removed) entity rows.
      *
      * @param string $entity Entity kind: `category` | `manufacturer` (the
-     *                       SearchEntity backed values).
+     *                       SearchEntity backed values) | `itemfieldvalue`.
      * @param int[] $ids Changed row ids in the entity's own table domain.
      * @param bool $removed True when the rows were deleted (they can no longer be
      *                      re-read); false for every other change.

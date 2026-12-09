@@ -44,6 +44,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
@@ -153,12 +154,7 @@ final class DisputeKit
         $this->db = Factory::getContainer()->get('DatabaseDriver');
         $this->p = $this->db->getPrefix();
         $this->run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
-        $superId = (int) $this->db->setQuery(
-            "SELECT u.id FROM `{$this->p}users` u JOIN `{$this->p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
-            0,
-            1,
-        )->loadResult();
-        $this->super = new User($superId);
+        $this->super = new User(OwnShop::superUser($this->db, 'disputes'));
         $app->loadIdentity($this->super);
         $this->currency = Currency::getDefault();
         $shopItem = (int) $this->db->setQuery(

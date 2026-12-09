@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\Layout\LayoutHelper;
@@ -24,7 +24,7 @@ use Joomla\CMS\Session\Session;
  * THE MARKET PICKER (the rule forms, the payment and shipping methods, the carrier zones, the country field's
  * settings): the places the storefront offers, each country followed by the published places inside it, read from the
  * published countries down ({@see PlaceTree::offered()}); a place the field already holds stays, named with the state
- * it or a place above it is in ("Crete (unpublished)"), the market rule of CategoryPickerPolicy.
+ * it or a place above it is in ("Crete (unpublished)"), the market rule of RecordPickerPolicy.
  *
  * THE PARENT PICKER (allStates="true", a place's own parent): every country of the shop, whatever its state, by name,
  * and the parent the place has, labelled with the places above it; as staff type, the places of every depth and state
@@ -99,7 +99,7 @@ class PlacesField extends ListField
             foreach ($missing as $id) {
                 $options[] = (object) [
                     'value' => (string) $id,
-                    'text' => CategoryPickerPolicy::placeLabel(text: $names[$id] ?? ('#' . $id), reason: CategoryPickerPolicy::placeReason(id: $id, tree: $tree)),
+                    'text' => RecordPickerPolicy::placeLabel(text: $names[$id] ?? ('#' . $id), reason: RecordPickerPolicy::placeReason(id: $id, tree: $tree)),
                     'disable' => false,
                 ];
             }

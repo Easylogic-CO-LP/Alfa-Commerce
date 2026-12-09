@@ -218,7 +218,7 @@ trait ReadsCatalogBodies
      * inherit, as the product, all or only) and shipments, the methods of only. shipments alone is read as its scope:
      * [] every method, ids only these, and for a variant null as the product; the read gives both, so what a client
      * reads it can send back. The form's checks: only with no method is refused, and each method must be one the form
-     * offers, a published shipping method or one not published now that the list holds already
+     * offers, a published or unpublished shipping method, or an archived or trashed one the list holds already
      * ({@see ItemShipments::notOffered()}). Nothing sent, nothing changes.
      *
      * @param array $body The body.
@@ -269,7 +269,7 @@ trait ReadsCatalogBodies
         $refused = ItemShipments::notOffered(db: Factory::getContainer()->get(DatabaseInterface::class), shipmentIds: $chosen, held: $held);
 
         if ($refused !== []) {
-            return [[], [new Refusal(code: 'not_offered', sentence: Text::sprintf('COM_ALFA_API_ITEM_SHIPMENTS_NOT_OFFERED', implode(', ', $refused)), pointer: $pointer . '/shipments')]];
+            return [[], [new Refusal(code: 'not_offered', sentence: Text::sprintf('COM_ALFA_API_ITEM_SHIPMENTS_NOT_OFFERED', implode(', ', array_keys($refused))), pointer: $pointer . '/shipments')]];
         }
 
         return [['shipments_scope' => $scope, 'shipments' => $chosen], []];

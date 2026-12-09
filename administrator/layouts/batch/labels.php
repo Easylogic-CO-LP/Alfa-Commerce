@@ -9,11 +9,14 @@
  * The Products list's batch of labels: the labels to give the checked products and the labels to take off them, two
  * pickers of the shop's labels (the Labels screen), as the manufacturers picker beside them, and where the labels to
  * give sit on these products: a place on the card, a place on the product page and a corner of the image, each "as
- * the label" unless chosen (ItemModel::batch(), ItemLabels::place()).
+ * the label" unless chosen (ItemModel::batch(), ItemLabels::place()). By the one rule of the record pickers
+ * (RecordPickerPolicy), the labels to give are the ones a new choice may take, an unpublished one or one outside its
+ * dates marked; the labels to take off are every label, an archived or trashed one marked too.
  */
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelSlots;
@@ -21,10 +24,16 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
-$options = [];
+$options = ['label_add' => [], 'label_remove' => []];
 
 foreach (Labels::all() as $id => $record) {
-    $options[] = HTMLHelper::_('select.option', (int) $id, $record->label->name . ($record->state === 1 ? '' : ' (' . Text::_('JUNPUBLISHED') . ')'));
+    $reason = RecordPickerPolicy::stateReason(state: $record->state, publishUp: $record->publish_up, publishDown: $record->publish_down);
+    $option = HTMLHelper::_('select.option', (int) $id, RecordPickerPolicy::label(text: $record->label->name, reason: $reason));
+    $options['label_remove'][] = $option;
+
+    if (RecordPickerPolicy::offered($reason)) {
+        $options['label_add'][] = $option;
+    }
 }
 
 $cardSlots = [HTMLHelper::_('select.option', '', Text::_('COM_ALFA_LABEL_CORNER_AS_LABEL'))];
@@ -57,7 +66,7 @@ foreach (['label_add' => 'COM_ALFA_BATCH_LABEL_ADD_LABEL', 'label_remove' => 'CO
         <joomla-field-fancy-select>
             <?php echo HTMLHelper::_(
                 'select.genericlist',
-                $options,
+                $options[$command],
                 'batch[' . $command . '][]',
                 [
                     'id' => 'batch-' . $command,

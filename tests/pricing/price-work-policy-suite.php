@@ -71,6 +71,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -138,6 +139,7 @@ $census = static function () use ($oracle, $like): array {
 
     return $out;
 };
+$runSuperUser = OwnShop::superUser($db, 'price-work-policy');
 $before = $census();
 
 // [WP1] The standard numbers, read before any fixture.
@@ -150,11 +152,7 @@ check('[WP1] the contexts counted are those of the sets not retired, at least on
 check('[WP1] the units a request may write in every context are the rows over the contexts, at least one', [$standard->units(1), $standard->units(2), $standard->units(3), $standard->units(5000)], [2000, 1000, 666, 1]);
 
 // The operator: a super user.
-$super = (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id WHERE m.group_id = 8 AND u.block = 0 ORDER BY m.user_id",
-    0,
-    1,
-)->loadResult();
+$super = $runSuperUser;
 $app->loadIdentity(new User($super));
 
 $category = (int) $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 1)->loadResult();

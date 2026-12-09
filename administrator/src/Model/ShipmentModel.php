@@ -19,9 +19,9 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\LocksMethodTypeTrait;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
@@ -302,12 +302,12 @@ class ShipmentModel extends AlfaAdminModel
 
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category);
         // one the record already holds is kept. Refused before anything is written.
-        $categoryRefusal = CategoryPickerPolicy::refusalForSave(
+        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
             recordId:     (int) ($data['id'] ?? 0),
             posted:       (array) ($data['categories'] ?? []),
             table:        '#__alfa_shipment_categories',
             recordColumn: 'shipment_id',
-        ) ?? CategoryPickerPolicy::refusalForSave(
+        ) ?? RecordPickerPolicy::categoryRefusalForSave(
             recordId:     (int) ($data['id'] ?? 0),
             posted:       (array) ($data['excluded_categories'] ?? []),
             table:        '#__alfa_shipment_excluded_categories',

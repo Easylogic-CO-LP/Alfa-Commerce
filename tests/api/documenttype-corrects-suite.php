@@ -65,6 +65,7 @@ $_SERVER['REMOTE_ADDR']    = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
@@ -282,11 +283,7 @@ try {
         $ids[$alias] = $id;
     }
 
-    $superId = (int) $oracle->setQuery(
-        "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id ASC",
-        0,
-        1,
-    )->loadResult();
+    $superId = OwnShop::superUser($db, 'documenttype-corrects');
     $super = $container->get(UserFactoryInterface::class)->loadUserById($superId);
 
     $apiFactory = new ApiMVCFactory('Alfa\\Component\\Alfa');

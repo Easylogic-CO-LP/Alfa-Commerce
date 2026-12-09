@@ -15,7 +15,8 @@
  *   [IC3] ★ on snapshots made by hand: an extension's version, row or schema version that differs fails, a switch
  *         the site set is its own; a column's type or default, a key, an engine, a table the release drops fail; the
  *         order of the columns and a comment are notes; a language table both sites have is compared as any
- *         other, a language's table on one site is a note, another extension's table the site's own, the customers'
+ *         other, but for a column only the updated site has that holds the shop's values, which the update keeps and
+ *         is the site's own (an empty one fails), a language's table on one site is a note, another extension's table the site's own, the customers'
  *         detail columns are not compared; an Option the update lacks or one the release no longer has fails, a
  *         changed value is the site's own and never printed, a module's or a plugin's row from its first install is a
  *         note; a seeded row missing fails, one the shop may delete is its own; against the site before the update, a
@@ -357,11 +358,15 @@ $u['schema']['#__alfa_gone'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_items_price_index_prev'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_names_el_gr'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_names_de_de']['columns']['name'] = $column(2, 'varchar(255)', 'YES', 'NULL');
+// Two columns the release no longer makes, left by an earlier one: the update kept the one holding the shop's values.
+$u['schema']['#__alfa_names_de_de']['columns']['alias'] = $column(3, 'varchar(255)', 'NO', "''");
+$u['schema']['#__alfa_names_de_de']['columns']['meta_title'] = $column(4, 'varchar(255)', 'NO', "''");
+$u['schema']['#__alfa_names_de_de']['filled'] = ['id', 'name', 'alias'];
 $u['schema']['#__alfa_payments_other_logs'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_names_ab_logs'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_user_info']['columns']['surname'] = $column(4, 'varchar(40)', 'YES', 'NULL');
 unset($u['schema']['#__alfa_user_info']['columns']['phone']);
-$check('[IC3] ★ the tables: a type, a default, a key and an engine that differ and a table the release drops fail, in a language table both sites have too; the column order and a comment are notes; a language\'s table on one site and the previous price index are notes, another extension\'s table (one named as a language\'s that is none) the site\'s own; the customers\' detail columns are left alone', $lines(InstallCompare::judge(clean: $base, updated: $u), 'database', true), [
+$check('[IC3] ★ the tables: a type, a default, a key and an engine that differ and a table the release drops fail, in a language table both sites have too, where a column only the updated site has is the site\'s own when it holds values, the update having kept it, and fails when empty; the column order and a comment are notes; a language\'s table on one site and the previous price index are notes, another extension\'s table (one named as a language\'s that is none) the site\'s own; the customers\' detail columns are left alone', $lines(InstallCompare::judge(clean: $base, updated: $u), 'database', true), [
     'ok 6 tables of the package with the same structure on both sites',
     'fail structure that differs (clean, then updated)',
     '    #__alfa_a: engine InnoDB, MyISAM',
@@ -370,6 +375,9 @@ $check('[IC3] ★ the tables: a type, a default, a key and an engine that differ
     '    #__alfa_a key idx_name: {"unique":false,"type":"BTREE","columns":["name"]}, {"unique":false,"type":"BTREE","columns":["name","state"]}',
     '    #__alfa_names_de_de.name: nullable "NO", "YES"',
     '    #__alfa_names_de_de.name: default "\'\'", "NULL"',
+    '    #__alfa_names_de_de.meta_title: only on the updated site, holding no value',
+    'user language columns the release no longer makes, kept by the update because they hold the shop\'s values (named in its maintenance log)',
+    '    #__alfa_names_de_de.alias',
     'fail tables the release drops, still there',
     '    #__alfa_gone (updated site)',
     'note tables of a language one site has and the other has not',

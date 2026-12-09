@@ -42,7 +42,7 @@
  *
  * Fixtures: a category of this run's own with three categories inside it, three manufacturers and four products in it,
  * made inside one transaction that is rolled back; the products through the real product model, the others by SQL with
- * their names. The operator is the first Super User; the refusals are read as a guest.
+ * their names. The operator is a Super User of the run's own; the refusals are read as a guest.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/featured-suite.php
  *
@@ -89,6 +89,7 @@ use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -182,6 +183,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'featured');
 $before = $census();
 $tables = ['#__alfa_items', '#__alfa_categories', '#__alfa_manufacturers'];
 
@@ -244,11 +246,7 @@ $same = ['after' => 'state', 'install' => true, 'update' => true, 'key_install' 
 check('[FE1] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS and NEW_KEYS state the same column and key', $stated, array_fill_keys($tables, $same));
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
-$operatorId = (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0 WHERE m.group_id = 8 ORDER BY m.user_id",
-    0,
-    1,
-)->loadResult();
+$operatorId = $runSuperUser;
 
 if ($operatorId <= 0) {
     echo "\nThe site needs a Super User to act as; it has none.\n";

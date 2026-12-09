@@ -85,6 +85,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Api\View\Items\JsonapiView as ItemsApiView;
 use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
@@ -102,6 +103,7 @@ use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
@@ -174,6 +176,7 @@ $census = static function () use ($oracle, $p): array {
     return $out;
 };
 
+$runSuperUser = OwnShop::superUser($db, 'item-labels');
 $before = $census();
 $defaultKey = MultilingualHelper::normaliseTag(tag: MultilingualHelper::getDefaultLanguageTag());
 $otherKey = $defaultKey === 'en_gb' ? 'el_gr' : 'en_gb';
@@ -348,7 +351,7 @@ Labels::forget();
 check('[LB4] the New label as the Options set it', [Labels::newLabel()->name, Labels::newLabel()->bg, Labels::newLabel()->corner->value, Labels::newLabel()->itemSlot], ['Fresh', '#1d4ed8', 'top-right', 'title']);
 $params->set(Labels::PARAM_NEW_LABEL, null);
 Labels::forget();
-check('[LB4] until the Options are saved once, the New label says New', Labels::newLabel()->name, Labels::NEW_NAME);
+check('[LB4] until the Options are saved once, the New label is the Options form\'s default', Labels::newLabel()->name, ComponentOptions::defaults()[Labels::PARAM_NEW_LABEL]['name']);
 $params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'title', 'corner' => 'top-right']);
 Labels::forget();
 
@@ -766,7 +769,7 @@ if (isset($result['notShown'])) {
     }
 }
 
-// [LB12] The item form as the REST API builds and filters it, as the API application, with the first active Super User:
+// [LB12] The item form as the REST API builds and filters it, as the API application, with a Super User of the run's own:
 // the product's publish_up and its own labels' periods in the shapes a REST client sends them. Nothing is saved.
 echo "\na REST write's dates\n";
 $apiApp = $container->get(\Joomla\CMS\Application\ApiApplication::class);
@@ -774,11 +777,7 @@ $restDates = ['error' => null];
 $ownForm = null;
 
 try {
-    $superId = (int) $db->setQuery(
-        "SELECT u.id FROM `{$p}users` u INNER JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id",
-        0,
-        1,
-    )->loadResult();
+    $superId = $runSuperUser;
     Factory::$application = $apiApp;
     $apiApp->loadLanguage($english);
     $apiApp->loadIdentity(new User($superId));

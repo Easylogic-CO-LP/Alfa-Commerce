@@ -66,6 +66,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
@@ -315,12 +316,7 @@ $shopCurrency = Currency::getDefault();
 // The customer the fixture orders are placed for, and whose total [RC19] reads: an account of this run alone, made
 // once the teardown is registered (below), never an account of the shop's.
 $memberId     = 0;
-$superId      = (int) $db->setQuery(
-    "SELECT u.id FROM `{$p}users` u JOIN `{$p}user_usergroup_map` m ON m.user_id = u.id
-      WHERE m.group_id = 8 AND u.block = 0 ORDER BY u.id ASC",
-    0,
-    1,
-)->loadResult();
+$superId      = OwnShop::superUser($db, 'refund-reversal-chargeback');
 $super  = new User($superId);
 // The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
 // the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is

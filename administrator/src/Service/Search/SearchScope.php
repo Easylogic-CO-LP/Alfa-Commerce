@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Search;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Joomla\CMS\Component\ComponentHelper;
 use Throwable;
 
@@ -117,9 +118,9 @@ final class SearchScope
     /**
      * Read the merchant's declaration from the component configuration.
      *
-     * Never throws. An unreadable configuration degrades to the documented defaults
-     * rather than failing a storefront search or aborting a rebuild mid-flight.
-     *
+     * A part the Options do not hold is read as their form's default. Never throws: an
+     * unreadable configuration degrades to the documented defaults rather than failing a
+     * storefront search or aborting a rebuild mid-flight.
      *
      * @since  2.0.0
      */
@@ -127,14 +128,18 @@ final class SearchScope
     {
         try {
             $params = ComponentHelper::getParams('com_alfa');
+            $read = static fn (string $part): bool => (bool) $params->get(
+                self::PARAM_KEYS[$part],
+                ComponentOptions::defaults()[self::PARAM_KEYS[$part]],
+            );
 
             return new self(
-                aliases:       (bool) $params->get(self::PARAM_KEYS[self::PART_ALIASES], 1),
-                manufacturers: (bool) $params->get(self::PARAM_KEYS[self::PART_MANUFACTURERS], 1),
-                categories:    (bool) $params->get(self::PARAM_KEYS[self::PART_CATEGORIES], 0),
-                shortDesc:     (bool) $params->get(self::PARAM_KEYS[self::PART_SHORT_DESC], 0),
-                fullDesc:      (bool) $params->get(self::PARAM_KEYS[self::PART_FULL_DESC], 0),
-                metaText:      (bool) $params->get(self::PARAM_KEYS[self::PART_META_TEXT], 0),
+                aliases:       $read(self::PART_ALIASES),
+                manufacturers: $read(self::PART_MANUFACTURERS),
+                categories:    $read(self::PART_CATEGORIES),
+                shortDesc:     $read(self::PART_SHORT_DESC),
+                fullDesc:      $read(self::PART_FULL_DESC),
+                metaText:      $read(self::PART_META_TEXT),
             );
         } catch (Throwable $e) {
             return new self();

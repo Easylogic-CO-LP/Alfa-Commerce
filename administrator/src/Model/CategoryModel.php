@@ -25,9 +25,9 @@ use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
@@ -278,15 +278,15 @@ class CategoryModel extends AlfaAdminModel
         }
 
         // A NEW parent must be available: not archived or trashed, and not inside an archived or trashed category
-        // (CategoryPickerPolicy). A parent the category already has is kept, whatever its state.
+        // (RecordPickerPolicy). A parent the category already has is kept, whatever its state.
         if ($parentId > 0 && $parentId !== $oldParentId) {
-            $parentRefused = CategoryPickerPolicy::refusedNew(posted: [$parentId], stored: []);
+            $parentRefused = RecordPickerPolicy::refusedNewCategories(posted: [$parentId], stored: []);
 
             if ($parentRefused !== []) {
                 $this->setError(Text::sprintf(
                     'COM_ALFA_CATEGORY_PARENT_REFUSED',
-                    CategoryPickerPolicy::label(
-                        text:   CategoryPickerPolicy::names(ids: [$parentId])[$parentId] ?? '#' . $parentId,
+                    RecordPickerPolicy::label(
+                        text:   RecordPickerPolicy::categoryNames(ids: [$parentId])[$parentId] ?? '#' . $parentId,
                         reason: $parentRefused[$parentId],
                     ),
                 ));
@@ -693,7 +693,7 @@ class CategoryModel extends AlfaAdminModel
         $tree = array_map(static fn (array $node): array => ['parent' => $node['parent_id'], 'state' => $node['state']], $nodes);
 
         if (!$isRoot && (!\in_array((int) ($nodes[$targetId]['state'] ?? -99), [0, 1], true)
-            || !CategoryPickerPolicy::offered(CategoryPickerPolicy::reason(id: $targetId, tree: $tree)))) {
+            || !RecordPickerPolicy::offered(RecordPickerPolicy::categoryReason(id: $targetId, tree: $tree)))) {
             $this->setError(new BatchRefusedException(refusals: [
                 new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_CATEGORY_BATCH_PARENT_INVALID'), pointer: '/batch/parent_id'),
             ]));

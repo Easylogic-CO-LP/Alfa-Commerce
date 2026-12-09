@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
@@ -44,13 +45,29 @@ use Throwable;
  * is not removed: the save is refused with how many products use it. Removing a value takes with it everything that
  * names it: its translations, the cart selections that chose it and the links that preselect it.
  *
- * save() writes every step in one transaction, in the order given, or nothing. A change writes only the fields that
- * differ from what the value holds, and a value with none is not written. A product is owed a rebuild of its catalogue
- * (to the catalogue job) only when what its rows are made of changes ({@see self::reach()}): a value it carries
- * published or unpublished, renamed while the field's values are in the search, or removed. The code, the order and
- * the type's settings of a value are in no product's rows; the storefront reads them as they are, and every save that
- * writes moves the catalogue's revision, so the filters' stored counts are made again. The caller checks its own
- * permission.
+ * save() writes every step in one transaction, in the order given, or nothing. A save decides four things apart, each
+ * on what it wrote:
+ *
+ *   - the data: a change writes only the fields that differ from what the value holds, and a value with none is not
+ *     written ({@see self::differs()});
+ *   - the indexes: a product is owed a rebuild of its catalogue rows (to the catalogue job, its search words owed at
+ *     once) only when what its rows are made of changes ({@see self::reach()}): a value it carries published or
+ *     unpublished, renamed while the field's values are in the search, or removed. The code, the order and the type's
+ *     settings of a value (a swatch's colour or image) are in no product's rows;
+ *   - the caches: every save that writes moves the catalogue's revision (CatalogueRevision) after its commit, so a
+ *     figure stored from the storefront's lists (the filters' counts, and the names, order and settings of the values
+ *     they show) is made again. The storefront reads a value's names, code, order and settings as they are;
+ *   - the notice: every value written is announced once the outermost transaction has committed, and never after a
+ *     rollback, as onAlfaCatalogEntityChanged with the entity {@see self::ENTITY}: the values created or changed,
+ *     whatever changed in them, and apart the values removed ({@see self::cascade()}, which the field's deletion
+ *     removes its values through too). An extension that keeps a copy of values hears every change of one, the changes
+ *     no index of the shop is made of included; an index an extension registers for products
+ *     (onCollectCatalogProjections) hears the products whose rows are rebuilt, as the shop's own indexes do.
+ *
+ * The caches and the notice go together ({@see self::announce()}): the notifier moves the revision with each change it
+ * announces.
+ *
+ * A save that writes nothing does none of these. The caller checks its own permission.
  *
  * @api CHANGE CATALOGUE: create, change or remove an item field's values with the Values tab's rules.
  *
@@ -64,6 +81,14 @@ final class ItemFieldValueService
      * @since  2.3.0
      */
     public const CODE_PATTERN = '/^[a-z0-9_-]{1,64}$/';
+
+    /**
+     * The entity the values are announced as, onAlfaCatalogEntityChanged's entity(): an item field's value, by its id
+     * (#__alfa_item_field_values).
+     *
+     * @since  2.3.0
+     */
+    public const ENTITY = 'itemfieldvalue';
 
     /**
      * The steps, in the order given: op (create, change or remove), id, fields, pointer.
@@ -235,14 +260,15 @@ final class ItemFieldValueService
                 $items = array_merge($items, self::itemsCarrying(db: $db, valueIds: $rowsReached));
                 $words = array_merge($words, self::itemsCarrying(db: $db, valueIds: $wordsReached));
 
-                // Owed with the change, so a search reads those products live until their words are written again.
+                // The indexes: the words owed with the change, so a search reads those products live until they are
+                // written again; the products' rows owed after the commit, below.
                 if ($words !== []) {
                     WordIndex::owe(itemIds: array_values(array_unique($words)));
                 }
 
-                if ($created !== [] || $changed !== [] || $removed !== []) {
-                    CatalogueRevision::moved(db: $db);
-                }
+                // The caches and the notice: the values written, whatever changed in them, once the outermost
+                // transaction commits (those removed are announced by cascade()).
+                self::announce(db: $db, valueIds: array_values(array_unique([...$created, ...$changed])), removed: false);
 
                 TransactionState::commitLevel(db: $db);
             } catch (Throwable $e) {
@@ -750,7 +776,8 @@ final class ItemFieldValueService
     /**
      * Remove values with everything that names them: the products' uses (none, once refusals() passed; the field's
      * own deletion removes them with it), the cart selections that chose them, the value rows and their texts, and the
-     * related links that preselect them.
+     * related links that preselect them. They are announced removed once the outermost transaction commits
+     * ({@see self::announce()}).
      *
      * @internal The field's deletion removes its values through it, after its own check of their use.
      *
@@ -779,6 +806,33 @@ final class ItemFieldValueService
 
         // Related links that preselect a removed value go with it.
         RelatedItems::forgetValues(db: $db, valueIds: $valueIds);
+
+        // The caches and the notice of the values removed, once the outermost transaction commits.
+        self::announce(db: TransactionState::driver(db: $db), valueIds: $valueIds, removed: true);
+    }
+
+    /**
+     * The caches and the notice of values written or removed, once the connection's outermost transaction has
+     * committed, and never after a rollback: at once when none is open. The values are announced as
+     * onAlfaCatalogEntityChanged, entity {@see self::ENTITY}, through {@see EntityChangeNotifier}, which moves the
+     * catalogue's revision with every change it announces, so a figure stored from the storefront's lists is made
+     * again: the save does not move it apart.
+     *
+     * @param DatabaseDriver $db The connection the values were written on.
+     * @param list<int> $valueIds The values.
+     * @param bool $removed Whether they were removed.
+     *
+     * @since  2.3.0
+     */
+    private static function announce(DatabaseDriver $db, array $valueIds, bool $removed): void
+    {
+        if ($valueIds === []) {
+            return;
+        }
+
+        PostCommit::defer(db: $db, label: 'item field values announced', work: static function () use ($valueIds, $removed): void {
+            EntityChangeNotifier::changed(entity: self::ENTITY, ids: $valueIds, removed: $removed);
+        });
     }
 
     /**

@@ -16,7 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
@@ -36,7 +36,7 @@ class CategoriesField extends ListField
      * is set on a self-referential picker, disables the current node and its
      * descendants to prevent a category from becoming its own parent (cycle).
      *
-     * In the administrator a categories picker follows CategoryPickerPolicy: a
+     * In the administrator a categories picker follows RecordPickerPolicy: a
      * category that is archived or trashed, or that sits inside an archived or
      * trashed category, is listed only while the field already holds it, and
      * every state other than published (its own or its parents') is named after
@@ -118,7 +118,7 @@ class CategoriesField extends ListField
         }
 
         // Every node's parent and state, for the picker rule's walk up the tree.
-        $tree = $stateRule ? CategoryPickerPolicy::treeOf(rows: $categories) : [];
+        $tree = $stateRule ? RecordPickerPolicy::categoryTreeOf(rows: $categories) : [];
 
         foreach ($categories as $category) {
             // Subtree scope: skip everything outside the current category's subtree
@@ -169,9 +169,9 @@ class CategoriesField extends ListField
                 continue;
             }
 
-            $reason = $stateRule ? CategoryPickerPolicy::reason(id: (int) $category->id, tree: $tree) : null;
+            $reason = $stateRule ? RecordPickerPolicy::categoryReason(id: (int) $category->id, tree: $tree) : null;
 
-            if ($stateRule && !CategoryPickerPolicy::lists(reason: $reason, held: isset($held[(int) $category->id]))) {
+            if ($stateRule && !RecordPickerPolicy::lists(reason: $reason, held: isset($held[(int) $category->id]))) {
                 continue;
             }
 
@@ -201,7 +201,7 @@ class CategoriesField extends ListField
 
             $this->options['cat-' . $category->id] = [
                 'value' => $category->id,
-                'text' => $stateRule ? CategoryPickerPolicy::label(text: (string) $text, reason: $reason) : $text,
+                'text' => $stateRule ? RecordPickerPolicy::label(text: (string) $text, reason: $reason) : $text,
                 'disable' => $disableCurrent,
             ];
         }

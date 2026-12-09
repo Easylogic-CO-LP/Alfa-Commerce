@@ -6,7 +6,7 @@
  * shipment plugins' actions, a customer's Credit tab and saved addresses.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as the shop's first active Super User with its API token. The orders are the disputes
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. The orders are the disputes
  * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed for the run's own
  * customer with the kit's product of the run's own, which tracks no stock and has no variants, so a line added or a
  * document issued takes no shop stock; the rest is the run's own and removed by id on every exit path: a customer (a

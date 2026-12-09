@@ -381,7 +381,7 @@ class CombinationsController extends ApiController
         array_push($warnings, ...$fieldWarnings);
         $write->with(fields: $fields);
 
-        // The variant's own shipping list, a method not published now taken only when its list holds it already.
+        // The variant's own shipping list, an archived or trashed method taken only when its list holds it already.
         $held = $combinationId > 0
             ? (ItemShipments::forItems(Factory::getContainer()->get(DatabaseInterface::class), [$itemId])[$itemId]->combinations[$combinationId] ?? [])
             : [];

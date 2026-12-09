@@ -3721,6 +3721,16 @@ class com_alfaInstallerScript extends InstallerScript
                 '0d486cc355567c87cf9974cb0d4f7a4e23dc5e00e34ce0e7610bfbce7791b288',
                 '2892b2627707874939189683e366bd9046c7842c5908b7b5e68103a4fce8a2c0',
             ],
+            // The rule of the category pickers became the one rule of every record picker, RecordPickerPolicy. The
+            // copies the releases installed (2.1.1 and 2.1.2, 2.1.4, 2.2.0, 2.2.1), and the copy earlier builds of 2.3.0
+            // installed (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/src/Service/Catalog/CategoryPickerPolicy.php' => [
+                '6c79e045be8bb9ae27ef7b03cdbe21ff43a2f2b99b717cd0853f6c2c693c8e1f',
+                'c8ef05dfab0667bd30809a852152e5763b1dc16e456da5e1d0abf91a3cd07b43',
+                '56a1db79dcce878790b8501bd81856b9aba60fee2c497679b705738684194a1e',
+                '2babb01b7407ba44331ca0f43abf861523053e8576dab76d284cf7cf35d1d674',
+                '3ea6bed2f4117a370fd5449bdab1a4ed3cfdf26fa07bf07b9a40f0336792a6ca',
+            ],
             // Files only earlier builds of 2.3.0 installed, on test sites, that the release does not ship. No published
             // release installed them, so a site updated from one has none of them; where a build left them, the update
             // removes them while they are as that build installed them. The copies those builds installed
