@@ -22,15 +22,17 @@
  *         field is as it was.
  *   [FD7] ★ inside a transaction already open, a field whose column would be removed is refused, and nothing changes.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables); a registry Joomla fills on the first use of a feature (Smart
- *         Search's content types, on a site laid fresh) is printed as ENV when it only gained rows and the
- *         feature's own table did not move.
+ *         own meanwhile (harness BackgroundTables), and no table of the run is left: the stand-in and the probe are
+ *         dropped, and a table only the second count has is named; a registry Joomla fills on the first use of a
+ *         feature (Smart Search's content types, on a site laid fresh) is printed as ENV when it only gained rows and
+ *         the feature's own table did not move.
  *
- * Fixtures: the run's own checkout fields, written directly, and a stand-in for the customers' details
- * (#__alfa_user_info_fd<run>: an id per address, and the run's columns) that the model is pointed at, so that no
- * schema change touches the shop's own table. A schema change commits by itself, so the run holds no transaction:
- * every fixture is removed at the end, whatever failed. Both connections wait for a table at most 30 seconds, so a
- * delete that waits longer fails here instead of holding the run.
+ * Fixtures: the run's own checkout fields, written directly, hidden in every section (no checkout shows them, so the
+ * suite runs on any site), and a stand-in for the customers' details (#__alfa_user_info_fd<run>: an id per address,
+ * and the run's columns) that the model is pointed at, so that no schema change touches the shop's own table. A
+ * schema change commits by itself, so the run holds no transaction: every fixture is removed at the end, whatever
+ * failed. Both connections wait for a table at most 30 seconds, so a delete that waits longer fails here instead of
+ * holding the run.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/checkout-field-delete-suite.php
  *
