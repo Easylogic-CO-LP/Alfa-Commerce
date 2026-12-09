@@ -533,6 +533,7 @@
             <item>The help of a category's and a manufacturer's Featured, and of a label's place on the card, speak of a module set to show only the featured ones and of the modules that show the shop's cards, and no longer name the Alfa Catalog module.</item>
             <item>The guided tour's two steps about the cart's menu item, and the help of The cart shows, of a label's Filterable, of the shop's search words (Tools) and of the search engines' note (Options), speak of a module that shows the cart or the filters and of a search box, and no longer of the cart, filters or search module.</item>
             <item>An updated shop's item fields' Filterable column carries the comment a fresh install gives it, Offered as a filter on the storefront, where it named the filters module; the column is otherwise unchanged. The labels' Filterable column's comment names no module either.</item>
+            <item>When the database cannot say the columns of a language's table, reading a record's texts in that language is now an error that names the table. Before, the failed read was taken for a table with no texts, so the names read empty, or in the default language, with nothing to say why. Try on a product, for one, now says the rule could not be tried and writes the error to the log, where it answered with the rule's name empty.</item>
         </change>
     </changelog>
     <changelog>

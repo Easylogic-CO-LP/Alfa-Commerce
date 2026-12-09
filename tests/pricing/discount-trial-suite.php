@@ -27,6 +27,9 @@
  *         (for every rule that does not apply alone); and no arm is left without a reason.
  *   [DT7] the answer as the popup shows it: the sentence of each kind, the reasons written as text, a note of the
  *         variants the rule leaves out.
+ *   [DT8] ★ a language whose texts cannot be read: the columns of its table cannot be read, and the trial stops with
+ *         an error that names the table, never an answer that takes its texts for missing (the rule's name then
+ *         empty, or another language's).
  *
  * Joomla's administrator application. On a site whose database is MySQL (an installed copy), the site's own database
  * server, as the shop has it: the run makes its tables under a table prefix of its own (ztrial, six letters and digits
@@ -283,8 +286,8 @@ if (array_diff($tables, $made) !== []) {
     exit(2);
 }
 
-// Joomla's own tables, as far as the trial reads them, and the texts of the two languages. On MySQL in its utf8mb4, as
-// Joomla makes its own.
+// Joomla's own tables, as far as the trial reads them, and the texts of the languages: the shop's two, and a third whose
+// columns DT8 cannot read. On MySQL in its utf8mb4, as Joomla makes its own.
 $own = $onSite ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
 
 foreach ([
@@ -293,6 +296,7 @@ foreach ([
     'CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `asset_id` INTEGER, `lang_code` TEXT, `title` TEXT, `title_native` TEXT, `sef` TEXT, `image` TEXT, `description` TEXT, `metakey` TEXT, `metadesc` TEXT, `sitename` TEXT, `published` INTEGER, `access` INTEGER, `ordering` INTEGER)' . $own,
     'CREATE TABLE `#__alfa_discounts_en_gb` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)' . $own,
     'CREATE TABLE `#__alfa_discounts_el_gr` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_discounts_fr_fr` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)' . $own,
     'CREATE TABLE `#__alfa_items_en_gb` (`id_item` INTEGER, `name` TEXT, `alias` TEXT)' . $own,
     'CREATE TABLE `#__alfa_items_el_gr` (`id_item` INTEGER, `name` TEXT, `alias` TEXT)' . $own,
     'CREATE TABLE `#__alfa_item_fields_en_gb` (`id_item_field` INTEGER, `name` TEXT)' . $own,
@@ -522,6 +526,40 @@ $check('[DT7] the answer of one that does not says what the visitor pays, its re
     str_contains($refused, 'data-discount-trial-lowers="0"'), str_contains($refused, 'The visitor pays 50,00€.'),
     str_contains($refused, '&lt;b&gt;It names&lt;/b&gt; no one.'), str_contains($refused, 'It leaves out these variants of the product: #502.'),
 ], [true, true, true, true]);
+
+// [DT8]
+echo "DT8 a language whose texts cannot be read\n";
+// The database refuses to say the columns of the third language's table, as SQLite before 3.16 refuses the statement
+// that says them, while the table itself is read as any other: the trial is the first to ask for them.
+$publish([1]);
+$french = $db->replacePrefix('#__alfa_discounts_fr_fr');
+$db->setMonitor(new class ($french) implements \Joomla\Database\QueryMonitorInterface {
+    public function __construct(private string $table)
+    {
+    }
+
+    public function startQuery(string $sql, ?array $boundParams = null): void
+    {
+        if (preg_match('/^(SHOW COLUMNS FROM `|SELECT name FROM pragma_table_info\(\')' . preg_quote($this->table, '/') . '[`\']/', $sql) === 1) {
+            throw new \RuntimeException('The database cannot say the columns of ' . $this->table . '.');
+        }
+    }
+
+    public function stopQuery(): void
+    {
+    }
+});
+
+try {
+    $unread = DiscountTrial::run(db: $db, discountId: 1, itemId: 101, visitor: $visitorOf(0), visitorName: 'Not logged in', language: 'fr_fr');
+    $stopped = ['answered', $unread['lowers'], $unread['named']];
+} catch (\RuntimeException $e) {
+    $stopped = ['stopped', str_contains($e->getMessage(), 'Could not read the columns of "' . $french . '"')];
+} finally {
+    $db->setMonitor(null);
+}
+
+$check('[DT8] ★ the columns of its table cannot be read: the trial stops with an error that names the table, and does not answer as if the language had no texts', $stopped, ['stopped', true]);
 
 echo "\ndiscount trial: {$pass} passed, {$fail} failed\n";
 

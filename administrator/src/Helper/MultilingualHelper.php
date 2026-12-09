@@ -1566,6 +1566,8 @@ class MultilingualHelper
      *
      * @return string The resolved join alias (e.g. "en_gb").
      *
+     * @throws RuntimeException When the table list, or the columns of a language table joined, cannot be read.
+     *
      * @since  1.0.0
      */
     public static function addMultilingualJoinToQuery(
@@ -4161,9 +4163,12 @@ class MultilingualHelper
      * Column names of a (prefix-expanded) table, cached per request per table.
      *
      * Used by addMultilingualJoinToQuery to skip a translatable field whose
-     * per-language column has not been materialised yet. A read failure yields an
-     * empty list, so the caller treats every field as absent and emits placeholders
-     * rather than throwing.
+     * per-language column has not been materialised yet. A read that fails is an
+     * error, as the table list's is: a list that could not be read says nothing of
+     * which columns exist, and taking it for none answered every text of the table
+     * as empty, a rule's name among them, with nothing to show why.
+     *
+     * @throws RuntimeException When the columns cannot be read.
      *
      * @since  2.0.0
      */
@@ -4175,7 +4180,11 @@ class MultilingualHelper
             try {
                 $cache[$table] = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
             } catch (Throwable $e) {
-                $cache[$table] = [];
+                throw new RuntimeException(
+                    '[MultilingualHelper::fetchColumnList] Could not read the columns of "' . $table . '": '
+                    . ErrorText::of($e),
+                    previous: $e,
+                );
             }
         }
 
