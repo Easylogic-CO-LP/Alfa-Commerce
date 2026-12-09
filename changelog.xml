@@ -540,6 +540,7 @@
             <item>A column the language sync adds to a language's table is read in the same request: the table's columns read before it are read again. Before, the rest of the request took the new column for one that is not there.</item>
             <item>A payment or a shipment of an order keeps the name of its method as it is when the row is written; when that name cannot be read, the write now stops with the error, where the row kept an empty name for good. A document type's name that cannot be read is an error too, where the document took a name made from the type's alias in its place.</item>
             <item>A message that names a record, such as the one saying another product already uses an alias, still names it by its number when its name cannot be read, and now writes why to the log, where it said nothing of it.</item>
+            <item>The names of a document type that a notification carries, one in each language, are an error when the database cannot read them, as the type's name in a document is, where the notification named the type by a name made from its alias.</item>
         </change>
     </changelog>
     <changelog>

@@ -187,11 +187,14 @@ final class DocumentHelper
     /**
      * A type's label as a notification's parameter ({@see NotificationText}): the registry row's names in every content
      * language, else the shipped key of a core type (COM_ALFA_DOCTYPE_<LAST_SEGMENT>), else the humanised last alias
-     * segment, as {@see self::typeLabel()} chooses them. Each reader reads it in their language.
+     * segment, as {@see self::typeLabel()} chooses them. Each reader reads it in their language. A language without its
+     * tables yet has no name there; names that cannot be read are an error, not a label made up in their place.
      *
      * @param string $docType The type alias.
      *
      * @return array<string, mixed>|string
+     *
+     * @throws RuntimeException When the type's names cannot be read ({@see MultilingualHelper::getMultilingualData()}).
      *
      * @since  2.1.4
      */
@@ -201,14 +204,10 @@ final class DocumentHelper
         $names = [];
 
         if ($row !== null) {
-            try {
-                foreach (MultilingualHelper::getMultilingualDataFlat((int) $row->id, 'id_document_type', '#__alfa_document_types') as $field => $value) {
-                    if (str_starts_with((string) $field, 'name_') && (string) $value !== '') {
-                        $names[substr((string) $field, 5)] = (string) $value;
-                    }
+            foreach (MultilingualHelper::getMultilingualDataFlat((int) $row->id, 'id_document_type', '#__alfa_document_types') as $field => $value) {
+                if (str_starts_with((string) $field, 'name_') && (string) $value !== '') {
+                    $names[substr((string) $field, 5)] = (string) $value;
                 }
-            } catch (Throwable) {
-                // Aux tables absent (pre-sync installs): fall through.
             }
         }
 

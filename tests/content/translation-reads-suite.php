@@ -32,6 +32,8 @@
  *   [TR8] ★ the two readers that kept an empty name: a payment's method name in the ledger, and a document type's
  *         label, are an error when the read is refused, not an empty name stored with the payment or a label made up
  *         from the type's alias.
+ *   [TR9] ★ a document type's names as a notification carries them (DocumentHelper::typeText()): a refused read is an
+ *         error that names the table, not a name made up from the type's alias in their place.
  *
  * Joomla's administrator application. On a site whose database is MySQL (an installed copy), the site's own database
  * server: the run makes its tables under a table prefix of its own (ztrans, six letters and digits of its own, and _)
@@ -480,6 +482,21 @@ $check(
     '[TR8] read again: the method\'s name and the type\'s',
     [$methodName->invoke(null, 'Payment', 1), DocumentHelper::typeLabel('sales.invoice', 'en-GB')],
     ['Bank transfer', 'Invoice of sale'],
+);
+
+echo "\n[TR9] a document type's names in a notification\n";
+$fresh();
+$refuse('/^SELECT\s+\*\s+FROM\s+`' . $table('alfa_document_types_en_gb') . '`/');
+$check(
+    '[TR9] ★ the names read refused: an error that names the table, not a name made up from the type\'s alias',
+    $outcome(static fn (): array|string => DocumentHelper::typeText('sales.invoice'), [$table('alfa_document_types_en_gb')]),
+    ['thrown', true],
+);
+$refuse(null);
+$check(
+    '[TR9] read again: its name in English, the language it has one in',
+    DocumentHelper::typeText('sales.invoice'),
+    ['ml' => ['en_gb' => 'Invoice of sale']],
 );
 
 echo "\n" . str_repeat('=', 70) . "\ntranslation reads: {$pass} passed, {$fail} failed\n";
