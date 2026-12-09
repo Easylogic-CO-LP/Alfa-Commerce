@@ -18,6 +18,13 @@
  *   [DN3] ★ the New label's help names no place of the label: the item model draws no line of places under it, and
  *         the words of that line are gone.
  *   [DN4] the line under New until, the product's state now, stands apart from the help: a line of its own, set off.
+ *   [DN5] ★ no key of the storefront's com_alfa.ini is one the administrator's com_alfa.ini holds with other words. A
+ *         screen that loads both files shows the words of the one loaded last, so a second wording of a key replaces
+ *         the first: the administrator's sort choices read as the storefront's on the screens that load the site's
+ *         file for its sort choices. Where the two sides need two texts they are two keys.
+ *   [DN6] ★ no label, help, hint or choice of an administrator's form is copied into the storefront's com_alfa.ini
+ *         unless a file of the storefront names it (the component's site folder, the package's modules and
+ *         plugins): an administrator's screen loads the administrator's file, and the copy only replaced its words.
  *
  * Reads files only: nothing is written.
  *
@@ -155,6 +162,51 @@ $check(
     str_contains($model, "'<span class=\"d-block mt-1 fst-italic\">' . htmlspecialchars(\$line, ENT_QUOTES, 'UTF-8') . '</span>'"),
     true,
 );
+
+echo "\nDN5 one wording for a key both files hold\n";
+$componentFiles = array_values(array_filter($iniFiles, static fn (string $path): bool => basename($path) === 'com_alfa.ini'));
+$adminFile = array_values(array_filter($componentFiles, static fn (string $path): bool => (bool) preg_match('#/administrator/languages?/en-GB/com_alfa\.ini$#', $path)))[0] ?? '';
+$siteFile = array_values(array_filter($componentFiles, static fn (string $path): bool => $path !== $adminFile))[0] ?? '';
+$adminWords = $adminFile !== '' ? (array) (parse_ini_file($adminFile, false, INI_SCANNER_RAW) ?: []) : [];
+$siteWords = $siteFile !== '' ? (array) (parse_ini_file($siteFile, false, INI_SCANNER_RAW) ?: []) : [];
+$check('[DN5] the two files of the component are read', [\count($adminWords) > 1000, \count($siteWords) > 100], [true, true]);
+$check(
+    '[DN5] ★ no key of the site\'s file has other words in the administrator\'s file',
+    array_keys(array_filter(array_intersect_key($siteWords, $adminWords), static fn (string $text, string $key): bool => $text !== (string) $adminWords[$key], ARRAY_FILTER_USE_BOTH)),
+    [],
+);
+
+echo "\nDN6 no copy of an administrator's form words in the site's file\n";
+$formKeys = [];
+
+foreach (array_merge([$admin . '/config.xml'], glob($admin . '/forms/*.xml') ?: []) as $path) {
+    $xml = (string) file_get_contents($path);
+    preg_match_all('/\s(?:label|description|hint)="([A-Z][A-Z0-9_]+)"|<option\b[^>]*>\s*([A-Z][A-Z0-9_]+)\s*<\/option>/', $xml, $found);
+    $formKeys += array_fill_keys(array_filter(array_merge($found[1], $found[2])), true);
+}
+
+$storefrontNames = '';
+$folders = array_merge([$site], array_column($own, 'folder'));
+
+foreach ($folders as $folder) {
+    if (!is_dir($folder)) {
+        continue;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS | FilesystemIterator::FOLLOW_SYMLINKS)) as $file) {
+        if (\in_array($file->getExtension(), ['php', 'xml', 'js'], true)) {
+            $storefrontNames .= (string) file_get_contents($file->getPathname()) . "\n";
+        }
+    }
+}
+
+$copies = array_keys(array_filter(
+    array_intersect_key($siteWords, $formKeys),
+    static fn (string $key): bool => preg_match('/\b' . preg_quote($key, '/') . '\b/', $storefrontNames) !== 1,
+    ARRAY_FILTER_USE_KEY,
+));
+$check('[DN6] the administrator\'s forms and the storefront\'s files are read', [\count($formKeys) > 1000, \strlen($storefrontNames) > 100000], [true, true]);
+$check('[DN6] ★ no form word of the administrator is copied into the site\'s file without a storefront reader', $copies, []);
 
 echo "\ndescriptions with no example: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

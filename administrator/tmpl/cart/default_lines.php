@@ -83,7 +83,7 @@ $popupUrl = static fn (int $lineId): string => Route::_(sprintf(
         <table class="table table-striped mb-0 align-middle builder-statement fold">
             <thead>
                 <tr>
-                    <th><?php echo Text::_('COM_ALFA_CART_TABLE_NAME'); ?></th>
+                    <th><?php echo Text::_('COM_ALFA_PRODUCT'); ?></th>
                     <th class="text-center"><?php echo Text::_('COM_ALFA_CART_TABLE_QUANTITY'); ?></th>
                     <th class="text-end"><?php echo Text::_('COM_ALFA_CART_BUILDER_COL_UNIT_EXCL'); ?></th>
                     <th class="text-end"><?php echo Text::_('COM_ALFA_CART_BUILDER_COL_UNIT_INCL'); ?></th>
@@ -252,7 +252,7 @@ $popupUrl = static fn (int $lineId): string => Route::_(sprintf(
                             <div class="text-muted text-decoration-line-through small">
                                 <?php echo $this->escape(Money::of($shipping->cost, $snapshot->currency)->format()); ?>
                             </div>
-                            <strong class="text-success"><?php echo Text::_('COM_ALFA_FREE_SHIPPING'); ?></strong>
+                            <strong class="text-success"><?php echo Text::_('COM_ALFA_CARTRULE_ACTION_FREE_SHIPPING'); ?></strong>
                         <?php elseif ($shipping->benefit === 'partial') : ?>
                             <div class="text-muted text-decoration-line-through small">
                                 <?php echo $this->escape(Money::of($shipping->cost, $snapshot->currency)->format()); ?>
@@ -306,7 +306,7 @@ $popupUrl = static fn (int $lineId): string => Route::_(sprintf(
     <div class="col-auto">
         <label class="form-label" for="builder-coupon"><?php echo Text::_('COM_ALFA_CART_COUPON_LABEL'); ?></label>
         <input type="text" class="form-control" id="builder-coupon" name="code"
-               placeholder="<?php echo Text::_('COM_ALFA_CART_COUPON_PLACEHOLDER'); ?>" required>
+               placeholder="<?php echo Text::_('COM_ALFA_CART_COUPON_LABEL'); ?>" required>
     </div>
     <div class="col-auto">
         <button type="submit" class="btn btn-secondary"><?php echo Text::_('COM_ALFA_CART_COUPON_APPLY'); ?></button>
