@@ -6,22 +6,24 @@
  * Build 72's comparison of a new shop with an updated one: the statuses' en-GB table, which the install SQL makes,
  * held its two names NULL by default on the new shop, where the language sync makes them '' and NOT NULL, as it made
  * them on the updated shop; and the checkout fields' en-GB table of the updated shop, made before 2.0.0, held a meta
- * title and a meta description no release has. The language sync now gives every language table the columns the
- * release makes (MultilingualHelper::alignLangSchema(), from SyncHelper::syncLanguageSchema()), and the install SQL
- * writes each language column as the sync does.
+ * title and a meta description no release has (build 73: the item fields' en-GB table an alias). The language sync now
+ * leaves every language table with exactly the columns the release makes (MultilingualHelper::alignLangSchema(), from
+ * SyncHelper::syncLanguageSchema()), with no list of names, and the install SQL writes each language column as the
+ * sync does.
  *
  *   [LA1] ★ a name NULL by default becomes VARCHAR(255) NOT NULL DEFAULT '', its empty values '' first; a description
  *         that is a VARCHAR becomes LONGTEXT NULL; a column already right is not touched, in MySQL's words and
  *         MariaDB's
- *   [LA2] ★ a column the release dropped goes from every language table of its base, whatever its language; a column
- *         the release does not name stays (a plugin's), and so does a dropped name the base still declares
+ *   [LA2] ★ a column the release does not make goes from every language table of its base, whatever its language,
+ *         when it holds no value; one holding a value of the shop's is kept as it is and named in the result and the
+ *         maintenance log, and so is one of the table's primary key; a column the base declares stays
  *   [LA3] ★ a name holding a text longer than 255 characters is kept as it is and named, never cut
  *   [LA4] run again: nothing changes
  *   [LA5] another base's language tables, and the base itself, are not touched
  *   [LA6] inside an open transaction: refused before any change, nothing changes
- *   [LA7] the language sync runs it for every base it makes language tables of, with the columns
- *         REMOVED_LANGUAGE_COLUMNS names for it: the checkout fields' meta title and meta description, which no form
- *         declares
+ *   [LA7] the language sync runs it for every base it makes language tables of, with the key and the fields it makes
+ *         them with, and names no column of its own: the checkout fields' meta title and meta description, which no
+ *         form declares, go as any other column the release does not make
  *   [LA8] ★ the install SQL writes each column of its language tables as the language sync makes it
  *
  * A database of its own in memory: nothing connects, nothing is written.
@@ -98,8 +100,8 @@ final class LanguageTables extends MysqliDriver
     public array $ran = [];
 
     /**
-     * @param array<string, array{cols: array<string, array{0: string, 1: string, 2: ?string}>, rows: list<array<string, ?string>>}> $tables
-     *        Table => its columns (column => [COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT]) and rows.
+     * @param array<string, array{cols: array<string, array{0: string, 1: string, 2: ?string, 3?: string}>, rows: list<array<string, ?string>>}> $tables
+     *        Table => its columns (column => [COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY]) and rows.
      */
     public function __construct(public array $tables)
     {
@@ -132,8 +134,8 @@ final class LanguageTables extends MysqliDriver
         preg_match("/TABLE_NAME = '(\\w+)'/", (string) $this->sql, $m);
         $out = [];
 
-        foreach ($this->tables[$m[1] ?? '']['cols'] ?? [] as $name => [$type, $nullable, $default]) {
-            $out[] = ['COLUMN_NAME' => $name, 'COLUMN_TYPE' => $type, 'IS_NULLABLE' => $nullable, 'COLUMN_DEFAULT' => $default];
+        foreach ($this->tables[$m[1] ?? '']['cols'] ?? [] as $name => $column) {
+            $out[] = ['COLUMN_NAME' => $name, 'COLUMN_TYPE' => $column[0], 'IS_NULLABLE' => $column[1], 'COLUMN_DEFAULT' => $column[2], 'COLUMN_KEY' => $column[3] ?? ''];
         }
 
         return $out;
@@ -226,7 +228,7 @@ $log = new LogLines();
 Log::setInstance($log);
 
 /** One run of the alignment over these tables: what it returned, ran and logged, and the tables after it. */
-$align = static function (LanguageTables $db, string $base, array $fields, array $removed = [], int $depth = 0) use ($log): array {
+$align = static function (LanguageTables $db, string $base, string $key, array $fields, int $depth = 0) use ($log): array {
     $container = new \Joomla\DI\Container();
     $container->share('DatabaseDriver', $db);
     Factory::$container = $container;
@@ -236,7 +238,7 @@ $align = static function (LanguageTables $db, string $base, array $fields, array
     $log->lines = [];
 
     try {
-        $summary = MultilingualHelper::alignLangSchema(tableName: $base, fields: $fields, removed: $removed);
+        $summary = MultilingualHelper::alignLangSchema(tableName: $base, primaryColumnName: $key, fields: $fields);
     } catch (RuntimeException $e) {
         $summary = ['refused' => str_contains($e->getMessage(), 'open transaction')];
     }
@@ -267,7 +269,8 @@ $shop = static fn (): LanguageTables => new LanguageTables([
         'name_customer' => ['varchar(255)', 'NO', "''"],
     ], 'rows' => [['id_orderstatus' => '1', 'name' => 'Σε αναμονή', 'email_positions_customer' => null, 'name_customer' => '']]],
     'jos_alfa_form_fields' => ['cols' => ['id' => ['int(11) unsigned', 'NO', null], 'meta_title' => ['varchar(255)', 'YES', null]], 'rows' => []],
-    // Made before 2.0.0: a meta title and description no release has, a description made VARCHAR, a plugin's column.
+    // Made before 2.0.0: a meta title and description no release has, both empty, a description made VARCHAR, and a
+    // column no release makes that holds a value of the shop's.
     'jos_alfa_form_fields_en_gb' => ['cols' => [
         'id_formfield' => ['int(11) unsigned', 'NO', null],
         'name' => ['varchar(255)', 'NO', ''],
@@ -277,11 +280,13 @@ $shop = static fn (): LanguageTables => new LanguageTables([
         'meta_desc' => ['text', 'YES', null],
         'plugin_hint' => ['varchar(255)', 'NO', ''],
     ], 'rows' => [['id_formfield' => '1', 'name' => 'Full name', 'field_label' => $long, 'field_description' => 'Help', 'meta_title' => '', 'meta_desc' => null, 'plugin_hint' => 'kept']]],
-    // A language no longer published: its table is aligned all the same.
+    // A language no longer published: its table is aligned all the same. An empty column no release makes is part of
+    // its primary key.
     'jos_alfa_form_fields_de_de' => ['cols' => [
-        'id_formfield' => ['int(11) unsigned', 'NO', null],
+        'id_formfield' => ['int(11) unsigned', 'NO', null, 'PRI'],
         'name' => ['varchar(255)', 'NO', ''],
         'meta_title' => ['varchar(255)', 'NO', ''],
+        'legacy_key' => ['int(11)', 'NO', null, 'PRI'],
     ], 'rows' => []],
     // Another base whose name begins the same.
     'jos_alfa_form_fields_usergroups' => ['cols' => ['field_id' => ['int(11)', 'NO', null], 'meta_title' => ['varchar(255)', 'YES', null]], 'rows' => []],
@@ -291,7 +296,7 @@ $shop = static fn (): LanguageTables => new LanguageTables([
 // ── LA1 ─────────────────────────────────────────────────────────────────────
 echo "LA1 a column of another definition takes the language tables' own\n";
 $statusFields = ['name', 'name_customer', 'email_positions_customer'];
-$run = $align($shop(), '#__alfa_orders_statuses', $statusFields);
+$run = $align($shop(), '#__alfa_orders_statuses', 'id_orderstatus', $statusFields);
 $check('[LA1] ★ the names become VARCHAR(255) NOT NULL DEFAULT \'\', their empty values \'\' first; the positions stay LONGTEXT NULL',
     [$run['tables']['jos_alfa_orders_statuses_en_gb']['cols'], array_column($run['tables']['jos_alfa_orders_statuses_en_gb']['rows'], 'name'), array_column($run['tables']['jos_alfa_orders_statuses_en_gb']['rows'], 'name_customer')],
     [['id_orderstatus' => ['int(11) unsigned', 'NO', null], 'name' => ['varchar(255)', 'NO', ''], 'email_positions_customer' => ['longtext', 'YES', null], 'name_customer' => ['varchar(255)', 'NO', '']], ['Pending', ''], ['', 'Sent']]);
@@ -300,16 +305,20 @@ $check('[LA1] ★ said in the result and the maintenance log, each column of eac
     [['aligned' => ['jos_alfa_orders_statuses_en_gb.name', 'jos_alfa_orders_statuses_en_gb.name_customer'], 'dropped' => [], 'kept' => []], 2, []]);
 
 // ── LA2, LA3 ────────────────────────────────────────────────────────────────
-echo "LA2 a column the release dropped goes, from every language\n";
+echo "LA2 a column the release does not make goes, from every language, unless a value would be lost\n";
 $fieldFields = ['name', 'field_label', 'field_description'];
-$run = $align($shop(), '#__alfa_form_fields', $fieldFields, ['meta_title', 'meta_desc']);
-$check('[LA2] ★ the meta title and description go from the en-GB and the de-DE tables; the plugin\'s column stays',
-    [array_keys($run['tables']['jos_alfa_form_fields_en_gb']['cols']), array_keys($run['tables']['jos_alfa_form_fields_de_de']['cols']), $run['summary']['dropped']],
-    [['id_formfield', 'name', 'field_label', 'field_description', 'plugin_hint'], ['id_formfield', 'name'], ['jos_alfa_form_fields_en_gb.meta_title', 'jos_alfa_form_fields_en_gb.meta_desc', 'jos_alfa_form_fields_de_de.meta_title']]);
-$declared = $align($shop(), '#__alfa_form_fields', [...$fieldFields, 'meta_title'], ['meta_title']);
-$check('[LA2] a dropped name the base still declares stays, in every language',
+$run = $align($shop(), '#__alfa_form_fields', 'id_formfield', $fieldFields);
+$check('[LA2] ★ the empty meta title and description go from the en-GB and the de-DE tables; the column holding the shop\'s value and the one of the primary key stay',
+    [array_keys($run['tables']['jos_alfa_form_fields_en_gb']['cols']), array_keys($run['tables']['jos_alfa_form_fields_de_de']['cols']), $run['summary']['dropped'], $run['tables']['jos_alfa_form_fields_en_gb']['rows'][0]['plugin_hint']],
+    [['id_formfield', 'name', 'field_label', 'field_description', 'plugin_hint'], ['id_formfield', 'name', 'legacy_key'], ['jos_alfa_form_fields_en_gb.meta_title', 'jos_alfa_form_fields_en_gb.meta_desc', 'jos_alfa_form_fields_de_de.meta_title'], 'kept']);
+$named = static fn (array $run, string $column): int => \count(array_filter($run['log'], static fn (string $line): bool => str_contains($line, '"' . $column . '"') && str_contains($line, 'no longer has the column')));
+$check('[LA2] ★ each column kept is named in the result and once in the maintenance log; each dropped one is logged',
+    [$run['summary']['kept'], $named($run, 'plugin_hint'), $named($run, 'legacy_key'), \count(array_filter($run['log'], static fn (string $line): bool => str_contains($line, '] Dropped column') && str_contains($line, 'held no value')))],
+    [['jos_alfa_form_fields_en_gb.plugin_hint', 'jos_alfa_form_fields_en_gb.field_label', 'jos_alfa_form_fields_de_de.legacy_key'], 1, 1, 3]);
+$declared = $align($shop(), '#__alfa_form_fields', 'id_formfield', [...$fieldFields, 'meta_title']);
+$check('[LA2] a column the base declares stays, in every language',
     [isset($declared['tables']['jos_alfa_form_fields_en_gb']['cols']['meta_title']), array_keys($declared['tables']['jos_alfa_form_fields_de_de']['cols']), $declared['summary']['dropped'] ?? null],
-    [true, ['id_formfield', 'name', 'meta_title'], []]);
+    [true, ['id_formfield', 'name', 'meta_title', 'legacy_key'], ['jos_alfa_form_fields_en_gb.meta_desc']]);
 $check('[LA2] the description that was a VARCHAR becomes LONGTEXT NULL, its text kept',
     [$run['tables']['jos_alfa_form_fields_en_gb']['cols']['field_description'], $run['tables']['jos_alfa_form_fields_en_gb']['rows'][0]['field_description']],
     [['longtext', 'YES', null], 'Help']);
@@ -317,17 +326,17 @@ $check('[LA2] the description that was a VARCHAR becomes LONGTEXT NULL, its text
 echo "LA3 a longer text is never cut\n";
 $check('[LA3] ★ a label of 300 characters keeps its column as it is and its text whole, and is named in the result and the log',
     [$run['tables']['jos_alfa_form_fields_en_gb']['cols']['field_label'], mb_strlen($run['tables']['jos_alfa_form_fields_en_gb']['rows'][0]['field_label']), $run['summary']['kept'], \count(array_filter($run['log'], static fn (string $line): bool => str_contains($line, 'field_label') && str_contains($line, 'longer than 255')))],
-    [['varchar(1000)', 'NO', ''], 300, ['jos_alfa_form_fields_en_gb.field_label'], 1]);
+    [['varchar(1000)', 'NO', ''], 300, ['jos_alfa_form_fields_en_gb.plugin_hint', 'jos_alfa_form_fields_en_gb.field_label', 'jos_alfa_form_fields_de_de.legacy_key'], 1]);
 
 // ── LA4, LA5 ────────────────────────────────────────────────────────────────
 echo "LA4 run again\n";
 $db = $shop();
-$align($db, '#__alfa_orders_statuses', $statusFields);
-$align($db, '#__alfa_form_fields', $fieldFields, ['meta_title', 'meta_desc']);
-$again = [$align($db, '#__alfa_orders_statuses', $statusFields), $align($db, '#__alfa_form_fields', $fieldFields, ['meta_title', 'meta_desc'])];
-$check('[LA4] nothing more changes: no statement but the reads, the long label still kept and named',
+$align($db, '#__alfa_orders_statuses', 'id_orderstatus', $statusFields);
+$align($db, '#__alfa_form_fields', 'id_formfield', $fieldFields);
+$again = [$align($db, '#__alfa_orders_statuses', 'id_orderstatus', $statusFields), $align($db, '#__alfa_form_fields', 'id_formfield', $fieldFields)];
+$check('[LA4] nothing more changes: no statement but the reads, the columns kept still kept and named',
     [array_values(array_filter([...$again[0]['ran'], ...$again[1]['ran']], static fn (string $sql): bool => !str_starts_with($sql, 'SELECT'))), $again[0]['summary']['aligned'], $again[1]['summary']['dropped'], $again[1]['summary']['kept']],
-    [[], [], [], ['jos_alfa_form_fields_en_gb.field_label']]);
+    [[], [], [], ['jos_alfa_form_fields_en_gb.plugin_hint', 'jos_alfa_form_fields_en_gb.field_label', 'jos_alfa_form_fields_de_de.legacy_key']]);
 
 echo "LA5 nothing of another base\n";
 $check('[LA5] the base table, the usergroups table and the field groups\' language table are as they were',
@@ -336,7 +345,7 @@ $check('[LA5] the base table, the usergroups table and the field groups\' langua
 
 // ── LA6 ─────────────────────────────────────────────────────────────────────
 echo "LA6 inside an open transaction\n";
-$run = $align($shop(), '#__alfa_orders_statuses', $statusFields, [], 1);
+$run = $align($shop(), '#__alfa_orders_statuses', 'id_orderstatus', $statusFields, 1);
 $check('[LA6] refused before any change: nothing ran but the reads, the table as it was',
     [$run['summary'], array_values(array_filter($run['ran'], static fn (string $sql): bool => !str_starts_with($sql, 'SELECT'))), $run['tables']['jos_alfa_orders_statuses_en_gb']],
     [['refused' => true], [], $shop()->tables['jos_alfa_orders_statuses_en_gb']]);
@@ -346,9 +355,9 @@ echo "LA7 the language sync runs it\n";
 $sync = (string) file_get_contents((string) (new ReflectionClass(SyncHelper::class))->getFileName());
 $body = substr($sync, (int) strpos($sync, 'public static function syncLanguageSchema('), 4000);
 $form = (string) file_get_contents($locate('administrator/forms/formfield.xml', 'administrator/components/com_alfa/forms/formfield.xml'));
-$check('[LA7] every base the sync makes language tables of is aligned in the same loop, with the columns REMOVED_LANGUAGE_COLUMNS names for it',
-    [preg_match('/foreach \(\$schema as \$table => \$definition\) \{.*?ensureLangSchema\(.*?\+ MultilingualHelper::alignLangSchema\(\s*tableName: \$table,\s*fields:\s+\$definition\[\'fields\'\],\s*removed:\s+self::REMOVED_LANGUAGE_COLUMNS\[\$table\] \?\? \[\],/s', $body), SyncHelper::REMOVED_LANGUAGE_COLUMNS],
-    [1, ['#__alfa_form_fields' => ['meta_title', 'meta_desc']]]);
+$check('[LA7] every base the sync makes language tables of is aligned in the same loop, with its key and its fields, and no column named by the sync',
+    [preg_match('/foreach \(\$schema as \$table => \$definition\) \{.*?ensureLangSchema\(.*?\+ MultilingualHelper::alignLangSchema\(\s*tableName:\s+\$table,\s*primaryColumnName: \$definition\[\'pk\'\],\s*fields:\s+\$definition\[\'fields\'\],\s*\);/s', $body), \defined(SyncHelper::class . '::REMOVED_LANGUAGE_COLUMNS')],
+    [1, false]);
 $check('[LA7] no form declares the checkout fields\' meta title or description', [str_contains($form, 'name="meta_title"'), str_contains($form, 'name="meta_desc"')], [false, false]);
 
 // ── LA8 ─────────────────────────────────────────────────────────────────────
