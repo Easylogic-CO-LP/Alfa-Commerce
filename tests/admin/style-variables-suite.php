@@ -50,6 +50,11 @@
  *         above carries.
  *   [SV10] ★ an update empties the filters' Checkbox Disabled Color where it still holds the old default (#cccccc)
  *         that no one ever saw, and leaves a colour of the shop's own, the other settings and other modules alone.
+ *   [SV11] ★ the filters' Secondary text says exactly where it shows: each place its words name takes its text colour
+ *         from the setting (the reset links, the price labels, the arrow buttons that apply a price or a discount, the
+ *         results button while it cannot be pressed, a group's empty message, and the count of further colours that
+ *         the colour field type's chip draws), every rule that takes it is one of them, and a list's Show more link
+ *         keeps the text's colour, as the words say (the build 67 walk found the words naming it).
  *
  * Joomla's administrator application, with no database: the forms load from this copy's files and each field is
  * drawn as the module's and the component's edit screens draw it.
@@ -1592,6 +1597,104 @@ $check('[SV10] the old default is the manifest\'s no more: the setting stores no
     (string) (simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'))->xpath('//field[@name="checkbox_color_disabled"]')[0]['default'] ?? 'none'),
 ], [['mod_alfa_filters' => ['checkbox_color_disabled' => '#cccccc']], '']);
 $check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\);\s*\$this->dropUnseenDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
+
+// SV11
+echo "SV11 the filters' Secondary text: each place its words name takes its colour, and those are all the places that do\n";
+
+/**
+ * The places the words of the filters' Secondary text name, each as the rules that colour it: the selector's end, as
+ * the stylesheet writes it. The count of further colours is drawn by the colour field type's chip, inside the
+ * module's control.
+ */
+$mutedPlaces = [
+    'the reset links' => ['/\.af-reset-all$/', '/\.af-fieldset-header \.af-reset$/', '/\.af-price-reset$/'],
+    'the price labels' => ['/\.af-price-label$/'],
+    'the arrow buttons that apply a price or a discount' => ['/\.af-price-search button\[type=\'button\'\]$/', '/\.af-discount-amount button$/', '/\.af-discount-percent button$/'],
+    'the results button while it cannot be pressed' => ['/\.af-show-results:disabled$/'],
+    'a group\'s message when it has no options' => ['/\.af-group-empty$/'],
+    'the number beside a colour\'s swatch when it holds more colours than the swatch can show' => ['/\.af-chip-more$/'],
+];
+$filtersStrings = parse_ini_file($moduleFile('mod_alfa_filters', 'language/en-GB/mod_alfa_filters.ini'), false, INI_SCANNER_RAW) ?: [];
+$mutedWords = (string) ($filtersStrings[(string) $element($styleForms['mod_alfa_filters'], 'style_muted')[0]['description']] ?? '');
+$chipLayout = (string) file_get_contents(($installed ? $docroot : $component) . '/plugins/alfa-item-fields/choice/tmpl/facet-chip.php');
+
+// The variables the setting reaches through the stylesheet's own, and the rules that take their text colour from one.
+$feeds = [];
+
+foreach ($sheets['mod_alfa_filters'] as $rule) {
+    foreach ($rule['declarations'] as [$property, $value]) {
+        if (str_starts_with($property, '--') && preg_match_all('/var\(\s*(--[\w-]+)/', $value, $references) > 0) {
+            foreach ($references[1] as $reference) {
+                $feeds[$reference][] = $property;
+            }
+        }
+    }
+}
+
+$reached = array_fill_keys($styleForms['mod_alfa_filters']['fields']['style_muted'], true);
+$queue = array_keys($reached);
+
+while ($queue !== []) {
+    foreach ($feeds[array_shift($queue)] ?? [] as $next) {
+        if (!isset($reached[$next])) {
+            $reached[$next] = $queue[] = $next;
+        }
+    }
+}
+
+// The subcategory toggle reads the setting only behind its own Subcategory Toggle colour, which is never empty (the
+// dispatcher's default stands for it), so the toggle never shows the Secondary text.
+$toggleOwn = preg_match("/get\\('subcategory_toggle_color', '#[0-9a-fA-F]{3,6}'\\)/", $filtersDispatcher) === 1
+    && (bool) array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => \in_array(['--alfa-filters-toggle-color', 'var(--mod-alfa-filters-subcategory-toggle-color, var(--alfa-filters-text-secondary))'], $rule['declarations'], true));
+$coloured = [];
+
+foreach ($sheets['mod_alfa_filters'] as $rule) {
+    foreach ($rule['declarations'] as [$property, $value]) {
+        if ($property !== 'color' || preg_match('/^var\(\s*(--[\w-]+)/', $value, $reference) !== 1 || !isset($reached[$reference[1]])) {
+            continue;
+        }
+
+        foreach ($selectorsOf($rule['selector']) as $selector) {
+            if (!($reference[1] === '--alfa-filters-toggle-color' && $toggleOwn)) {
+                $coloured[] = $selector;
+            }
+        }
+    }
+}
+
+$unnamed = [];
+$uncoloured = [];
+$undrawn = [];
+
+foreach ($mutedPlaces as $words => $patterns) {
+    if (!str_contains($mutedWords, $words)) {
+        $unnamed[] = $words;
+    }
+
+    foreach ($patterns as $pattern) {
+        if (preg_grep($pattern, $coloured) === []) {
+            $uncoloured[] = $words . ' ' . $pattern;
+        }
+
+        preg_match_all('/\.([\w-]+)/', $pattern, $classes);
+
+        foreach ($classes[1] as $class) {
+            if (!$draws($class, $markups['mod_alfa_filters']) && !$draws($class, $chipLayout)) {
+                $undrawn[] = $words . ' .' . $class;
+            }
+        }
+    }
+}
+
+$check('[SV11] ★ the words name each place, and each place\'s rule takes its text colour from the setting (through the stylesheet\'s own variables)', [$unnamed, $uncoloured], [[], []]);
+$check('[SV11] ★ the places that take their text colour from the setting are all named in the words (the subcategory toggle aside: its own colour, never empty, stands before it)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
+$check('[SV11] each place is drawn: by the module, or the count by the colour field type\'s chip', [$undrawn, str_contains($chipLayout, 'class="af-chip-more"')], [[], true]);
+$moreRules = array_values(array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => preg_match('/\.af-more$/', $rule['selector']) === 1));
+$check('[SV11] ★ a list\'s Show more link keeps the text\'s colour, and the words say so and name no show-more link among the places', [
+    array_values(array_filter(array_merge(...array_map(static fn (array $rule): array => $rule['declarations'], $moreRules)), static fn (array $declaration): bool => $declaration[0] === 'color')),
+    str_contains($mutedWords, 'A list\'s Show more link keeps the colour of the text.'),
+    preg_match('/show-more|show more link,|Show more link,/i', $mutedWords),
+], [[['color', 'var(--alfa-filters-text)']], true, 0]);
 
 echo "\nstyle variables: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
