@@ -10,7 +10,9 @@
  *
  *   [DN1] ★ no help of a field of the component, its modules or its plugins gives an example (the payment and the
  *         shipping plugins aside, whose words their own lane keeps): no "example", "e.g.", "for instance", "such as",
- *         "(say".
+ *         "(say". The extensions are the package's own, as the component's manifest lists them (on a site the
+ *         installed alfa.xml, read by InstallCompare::package()), with the en-GB files their manifests list: another
+ *         extension the site holds is not judged.
  *   [DN2] ★ the product's New label and New until helps are short, at most 50 words each, name no setting's path in
  *         the Options and give no date or number of days.
  *   [DN3] ★ the New label's help names no place of the label: the item model draws no line of places under it, and
@@ -38,6 +40,7 @@ $_SERVER['SCRIPT_NAME'] = '/index.php';
 $_SERVER['REQUEST_METHOD'] = 'GET';
 
 require_once JPATH_BASE . '/includes/defines.php';
+require_once __DIR__ . '/../harness/InstallCompare.php';
 
 $pass = 0;
 $fail = 0;
@@ -63,33 +66,35 @@ $inRepository = is_file($repository . '/administrator/forms/item.xml');
 $admin = $inRepository ? $repository . '/administrator' : JPATH_ADMINISTRATOR . '/components/com_alfa';
 $site = $inRepository ? $repository . '/site' : JPATH_SITE . '/components/com_alfa';
 
-$xmlGlobs = [$admin . '/config.xml', $admin . '/forms/*.xml', $site . '/tmpl/*/*.xml'];
-$iniGlobs = [$admin . '/languages/en-GB/*.ini', $site . '/languages/en-GB/*.ini'];
-
-if ($inRepository) {
-    array_push($xmlGlobs, $repository . '/modules/*/*.xml', $repository . '/modules/*/forms/*.xml', $repository . '/plugins/*/*/*.xml',
-        $repository . '/plugins/*/*/params/*.xml', $repository . '/plugins/*/*/forms/*.xml');
-    array_push($iniGlobs, $repository . '/modules/*/language/en-GB/*.ini', $repository . '/plugins/*/*/language/en-GB/*.ini');
-} else {
-    array_push($xmlGlobs, JPATH_SITE . '/modules/mod_alfa_*/*.xml', JPATH_SITE . '/modules/mod_alfa_*/forms/*.xml', JPATH_SITE . '/modules/mod_easy_articles/*.xml',
-        JPATH_SITE . '/modules/mod_easy_articles/forms/*.xml', JPATH_PLUGINS . '/alfa-*/*/*.xml', JPATH_PLUGINS . '/alfa-*/*/params/*.xml',
-        JPATH_PLUGINS . '/system/alfasync/*.xml');
-    array_push($iniGlobs, JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa*.ini', JPATH_ADMINISTRATOR . '/language/en-GB/plg_*alfa*.ini',
-        JPATH_SITE . '/language/en-GB/com_alfa*.ini', JPATH_SITE . '/language/en-GB/mod_alfa_*.ini', JPATH_SITE . '/language/en-GB/mod_easy_articles*.ini',
-        JPATH_SITE . '/modules/*/language/en-GB/*.ini', JPATH_PLUGINS . '/*/*/language/en-GB/*.ini');
-}
-
 /** Whether a path belongs to the payment or the shipping plugins, whose words another lane keeps. */
 $elsewhere = static fn (string $path): bool => (bool) preg_match('#/plugins/alfa-(payments|shipments)/|plg_alfa-(payments|shipments)_#', $path);
 
+// The package's own extensions and language files, as the component's manifest lists them: on a site the installed
+// alfa.xml (InstallCompare::package()), in the repository the alfa.xml at its root. Only their forms and their en-GB
+// files are judged, never another extension the site holds.
+$root = $inRepository ? $repository : JPATH_ROOT;
+
+try {
+    $own = InstallCompare::ownExtensions(root: $root, repository: $inRepository);
+    $iniFiles = InstallCompare::ownLanguageFiles(root: $root, repository: $inRepository);
+} catch (RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(2);
+}
+
+$xmlGlobs = [$admin . '/config.xml', $admin . '/forms/*.xml', $site . '/tmpl/*/*.xml'];
+
+foreach ($own as $extension) {
+    array_push($xmlGlobs, $extension['folder'] . '/*.xml', $extension['folder'] . '/forms/*.xml', $extension['folder'] . '/params/*.xml');
+}
+
+$iniFiles = array_values(array_filter(array_unique($iniFiles), static fn (string $path): bool => !$elsewhere($path)));
+$missing = array_values(array_filter($iniFiles, static fn (string $path): bool => !is_file($path)));
+
 $words = [];
 
-foreach ($iniGlobs as $glob) {
-    foreach (glob($glob) ?: [] as $path) {
-        if (!$elsewhere($path)) {
-            $words += (array) (parse_ini_file($path, false, INI_SCANNER_RAW) ?: []);
-        }
-    }
+foreach ($iniFiles as $path) {
+    $words += (array) (parse_ini_file($path, false, INI_SCANNER_RAW) ?: []);
 }
 
 $helps = [];
@@ -117,7 +122,8 @@ if (\count($helps) < 100 || $model === '') {
     exit(2);
 }
 
-echo 'DN1 no example (' . \count($helps) . " helps read)\n";
+echo 'DN1 no example (' . \count($helps) . ' helps read, from ' . \count($iniFiles) . " files of the package)\n";
+$check('[DN1] the package\'s en-GB files, as its manifests list them, are where they install', $missing, []);
 $check(
     '[DN1] ★ no help of a field gives an example',
     array_keys(array_filter($helps, static fn (string $text): bool => preg_match('/\b(examples?|for instance|such as)\b|\be\.g\.|\(say\b/i', $text) === 1)),

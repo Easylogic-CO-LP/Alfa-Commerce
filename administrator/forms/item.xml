@@ -53,10 +53,14 @@
         <!-- Four-valued enum resolved by StockVisibilityPolicy: -1 inherits the
              shop-wide setting, 0 none, 1 notify button, 2 hide when out of stock.
              This option list also drives the per-combination override select
-             (ItemFieldsAdminHelper::getCombinationOverrideDescriptors). -->
+             (ItemFieldsAdminHelper::getCombinationOverrideDescriptors).
+             variant_description: a field's help in a variant's window, where an empty
+             value or a choice means the product's setting first; read by that function
+             and by the window's text fields. -->
         <field name="stock_action" type="list"
                label="COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION"
                description="COM_ALFA_FORM_DESC_ITEM_STOCK_ACTION"
+               variant_description="COM_ALFA_COMBINATION_DESC_STOCK_ACTION"
                multiple="false"
                default="-1">
             <option value="-1">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_CONFIGURATION</option>
@@ -176,6 +180,7 @@
                 inputmode="decimal"
                 label="COM_ALFA_FORM_LBL_ITEM_QUANTITY_MAX"
                 description="COM_ALFA_FORM_DESC_ITEM_QUANTITY_MAX"
+                variant_description="COM_ALFA_COMBINATION_DESC_QUANTITY_MAX"
         />
         <field
                 name="quantity_step"
@@ -194,6 +199,7 @@
         <field name="backorder" type="list"
                label="COM_ALFA_FORM_LBL_ITEM_BACKORDER"
                description="COM_ALFA_FORM_DESC_ITEM_BACKORDER"
+               variant_description="COM_ALFA_COMBINATION_DESC_BACKORDER"
                useglobal="true"
                showon="manage_stock:1">
             <option value="deny">COM_ALFA_CONFIG_INVENTORY_BACKORDER_DENY</option>
@@ -204,6 +210,7 @@
         <field name="min_qty" type="number" min="0"
                label="COM_ALFA_FORM_LBL_ITEM_MIN_QTY"
                description="COM_ALFA_FORM_DESC_ITEM_MIN_QTY"
+               variant_description="COM_ALFA_COMBINATION_DESC_MIN_QTY"
                useglobal="true"
                showon="manage_stock:1"/>
 
@@ -238,13 +245,15 @@
                cols="30" rows="3" editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText"
                label="COM_ALFA_FORM_LBL_ITEM_LOW_STOCK_MESSAGE"
                description="COM_ALFA_FORM_DESC_ITEM_LOW_STOCK_MESSAGE"
+               variant_description="COM_ALFA_COMBINATION_DESC_LOW_STOCK_MESSAGE"
                showon="stock_low!:"/>
 
         <field name="stock_zero_message" type="MultilingualEditor"
                multilingual_table="#__alfa_items" multilingual_pk="id_item"
                cols="30" rows="3" editor="|" buttons="true" filter="Joomla\CMS\Component\ComponentHelper::filterText"
                label="COM_ALFA_FORM_LBL_ITEM_ZERO_STOCK_MESSAGE"
-               description="COM_ALFA_FORM_DESC_ITEM_ZERO_STOCK_MESSAGE"/>
+               description="COM_ALFA_FORM_DESC_ITEM_ZERO_STOCK_MESSAGE"
+               variant_description="COM_ALFA_COMBINATION_DESC_ZERO_STOCK_MESSAGE"/>
     </fieldset>
 
     <fieldset>

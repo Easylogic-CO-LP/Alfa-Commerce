@@ -281,6 +281,11 @@ class ItemFieldsAdminHelper
      *    deliberately ignores (core showon.js crashes on missing targets), so
      *    the rule has to be applied to the descriptor list itself.
      *
+     * A field's help is its `variant_description` where the item form gives one, else its `description`: where an
+     * empty value, or a choice, means something else for a variant (the product's setting first, not the shop's), the
+     * product's help would be untrue in the variant's window. The stock action's choice that follows the shop is named
+     * as on the product form ({@see self::stockActionGlobalText()}).
+     *
      * @param bool $virtual Whether the parent item needs no shipping.
      *
      * @return array<string, object> name => descriptor
@@ -335,11 +340,21 @@ class ItemFieldsAdminHelper
                 // Field type without options: fine.
             }
 
+            if ($name === 'stock_action') {
+                $global = self::stockActionGlobalText(options: $options);
+
+                foreach ($options as $option) {
+                    if ($global !== null && (int) $option->value === StockVisibilityPolicy::ACTION_INHERIT) {
+                        $option->text = $global;
+                    }
+                }
+            }
+
+            $help = (string) $field->getAttribute('variant_description', '') ?: (string) $field->getAttribute('description', '');
             $built[$name] = (object) [
                 'name' => $name,
                 'label' => Text::_((string) $field->getAttribute('label', $name)),
-                'description' => ((string) $field->getAttribute('description', '') !== '')
-                    ? Text::_((string) $field->getAttribute('description')) : '',
+                'description' => $help !== '' ? Text::_($help) : '',
                 'type' => $type,
                 'multilingual' => $multilingual,
                 'cast' => $cast,
@@ -354,6 +369,31 @@ class ItemFieldsAdminHelper
         $descriptors[$shape] = $built;
 
         return $built;
+    }
+
+    /**
+     * The words of the stock action's choice that follows the shop's setting ({@see StockVisibilityPolicy::ACTION_INHERIT},
+     * -1), naming that setting as Joomla's own "Use Global (x)" does: the same on the product form and in a variant's
+     * window, where the choice skips the product and follows the shop too.
+     *
+     * @param array<object{value: string, text: string}> $options The stock action's choices, their words translated or
+     *                                                             their language keys.
+     *
+     * @return string|null The words, or null when no choice is the shop's setting.
+     *
+     * @since  2.3.0
+     */
+    public static function stockActionGlobalText(array $options): ?string
+    {
+        $global = (string) (new StockVisibilityPolicy())->globalAction();
+
+        foreach ($options as $option) {
+            if ((string) $option->value === $global) {
+                return Text::sprintf('JGLOBAL_USE_GLOBAL_VALUE', Text::_((string) $option->text));
+            }
+        }
+
+        return null;
     }
 
     /**
