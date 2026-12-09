@@ -34,13 +34,16 @@
  *        naming a cancellation status, no holder: that status takes the role, the value goes and every other Option
  *        stays; a second run finds nothing; a value naming a status outside the cancelled family sets no role and goes;
  *        a status that holds the role already keeps it and the value goes.
- *   [T1] nothing of the run is left: the statuses, their count and the Options read as before.
+ *   [T1] no shop row was changed: the shop's statuses, their count and the Options read as before on a connection of
+ *        their own, and ProcessSeam::untouched() counts no change of the run's.
  *
- * Every write happens inside one transaction that is rolled back at the end, the role of the shop's own holder
- * included (InnoDB tables only, as every table touched is). The statuses of the run are made through the order status
- * model, as the edit screen and the REST API make them, named in the default content language; the language table
- * and its column are made sure of before the transaction, so no schema change runs inside it. No order is written:
- * the verdict is asked of an order read into memory. No mail, no stock.
+ * No shop row is written, not even for a moment: the order statuses, their names, their recipients and the
+ * extensions table (the Options) are this process's copies (harness/ProcessSeam.php), made before the first write,
+ * and every write of the run lands there, the role taken from the shop's own holder included; the copies go with the
+ * connection. The statuses of the run are made through the order status model, as the edit screen and the REST API
+ * make them, named in the default content language; the language table and its column are made sure of before the
+ * copies are made. The operator is a Super User of the run's own (harness/OwnShop.php). No order is written: the
+ * verdict is asked of an order read into memory. No mail, no stock.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/customer-cancel-role-suite.php
  *
@@ -71,17 +74,17 @@ use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Service\Setup\CustomerCancelRoleUpdate;
 use Alfa\Component\Alfa\Site\Service\Order\CustomerCancel;
 use Joomla\CMS\Application\AdministratorApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -103,6 +106,8 @@ $app->createExtensionNamespaceMap();
 
 $db = TransactionState::driver($container->get('DatabaseDriver'));
 $p = $db->getPrefix();
+// The shop's tables as committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -149,13 +154,13 @@ if ($operatorId <= 0) {
 
 $app->loadIdentity(new User($operatorId));
 
-/** The statuses as the run compares them before and after. */
-$statuses = static fn (): array => $db->setQuery(
+/** The shop's statuses as the run compares them before and after, read on the census's connection. */
+$statuses = static fn (): array => $oracle->setQuery(
     "SELECT id, state, is_initial, is_cancelled, is_completed, is_customer_cancel, customer_can_cancel FROM `{$p}alfa_orders_statuses` ORDER BY id",
 )->loadAssocList() ?: [];
 
-/** The Options exactly as stored. */
-$optionsRaw = static fn (): string => (string) $db->setQuery(
+/** The shop's Options exactly as stored, read on the census's connection. */
+$optionsRaw = static fn (): string => (string) $oracle->setQuery(
     "SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'",
 )->loadResult();
 
@@ -170,10 +175,11 @@ $row = static fn (int $id): array => array_map('intval', (array) $db->setQuery(
 )->loadAssoc());
 
 $count = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders_statuses`")->loadResult();
+$shopCount = static fn (): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders_statuses`")->loadResult();
 
 $statusesBefore = $statuses();
 $optionsBefore = $optionsRaw();
-$countBefore = $count();
+$countBefore = $shopCount();
 $holdersBefore = $holders();
 
 echo '  the shop\'s holder of the role: ', $holdersBefore === [] ? 'none' : '#' . implode(', #', $holdersBefore), "\n\n";
@@ -261,10 +267,16 @@ $check('[F2] and those of the Options field are gone', [
 ], [false, false, false, false]);
 
 // The statuses of the run are named in the default content language. Its table and column are made sure of here,
-// before the transaction: schema work inside it would commit it.
+// before the copies are made: a copy is made of the table as it is.
 $tag = MultilingualHelper::getDefaultLanguageTag();
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
 MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_orders_statuses', primaryColumnName: 'id_orderstatus', data: ['name_' . $tag => 'Customer cancel role suite']);
+
+// Every table the run writes is this process's copy from here on: the statuses, their names (listed before any copy
+// exists, as a listing never shows a copy), the recipients a status save rewrites, and the extensions table, whose
+// Options row the update's step writes. What the process read of them before is read again.
+ProcessSeam::engage($db, 'alfa_orders_statuses', 'alfa_orderstatus_recipients', 'extensions', ...array_keys(ProcessSeam::languageTables($db, 'alfa_orders_statuses')));
+OrderStatusHelper::clearCache();
 
 $refusal = Text::_('COM_ALFA_ORDERSTATUS_SAVE_CUSTOMER_CANCEL_NEEDS_CANCELLED');
 
@@ -339,8 +351,6 @@ $verdict = static fn (int $statusId): string => $verdictFor->invoke(
     (object) ['id' => 0, 'id_user' => $operatorId, 'id_order_status' => $statusId, 'state' => 1],
     $operatorId,
 );
-
-$db->transactionStart();
 
 try {
     // U1: the role on a cancellation status
@@ -430,17 +440,14 @@ try {
     $fail++;
     echo '  FAIL the run stopped: ', \get_class($e), ': ', $e->getMessage(), ' (', basename($e->getFile()), ':', $e->getLine(), ")\n";
 } finally {
-    // Teardown: every write of the run goes with the transaction, then the copies this process keeps are read again.
-    TransactionState::rollBackLevel(db: $db);
-    ComponentOptions::forgetCachedRecords();
-    ComponentHelper::getComponent('com_alfa')->setParams(new Registry(ComponentOptions::stored(db: $db)));
-    OrderStatusHelper::clearCache();
+    // Every write of the run is in this process's copies, which go with its connection.
     $app->loadIdentity(new User(0));
 }
 
-$check('[T1] the statuses are as they were, the shop\'s holder of the role included', $statuses(), $statusesBefore);
-$check('[T1] as many statuses as before', $count(), $countBefore);
-$check('[T1] the Options are as they were, byte for byte', $optionsRaw(), $optionsBefore);
+$check('[T1] the shop\'s statuses are as they were, its holder of the role included', $statuses(), $statusesBefore);
+$check('[T1] as many statuses in the shop as before', $shopCount(), $countBefore);
+$check('[T1] the shop\'s Options are as they were, byte for byte', $optionsRaw(), $optionsBefore);
+$check('[T1] no shop row was changed: every write of the run was in this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);
