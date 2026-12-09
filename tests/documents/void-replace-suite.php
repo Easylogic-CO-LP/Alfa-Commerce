@@ -7273,7 +7273,8 @@ try {
      * The bell's notices keyed by one payment row, as the bell shows them to this run's reader, whose language the
      * sentences below are written in. A notice keeps its group as a language key and its title and message as keys
      * with their parameters, beside a copy in the shop's default administrator language, and the bell says them in
-     * the reader's language (NotificationText).
+     * the reader's language (NotificationText). Read in this process's copy of the bells, where the ledger raises them
+     * (ProcessSeam); the shop's bells hold none of the run's ([TS]).
      */
     $noticeRD = static fn (int $rowId): array => array_map(
         static fn (object $row): array => [
@@ -7283,9 +7284,9 @@ try {
             'message'      => NotificationText::message($row),
             'url'          => (string) $row->url,
         ],
-        $oracle->setQuery(
+        $db->setQuery(
             "SELECT severity, notify_group, title, title_key, message, message_key, text_domain, text_args, url FROM `{$p}alfa_notifications` WHERE dedup_key = "
-            . $oracle->quote('payments.refund.unreconciled.' . $rowId)
+            . $db->quote('payments.refund.unreconciled.' . $rowId)
         )->loadObjectList() ?: [],
     );
     $escRD = static fn (string $sentence): string => htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8');

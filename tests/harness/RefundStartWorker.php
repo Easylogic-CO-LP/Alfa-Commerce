@@ -21,7 +21,8 @@
  *   update    row, order, status: a staff status change through PaymentLedger::update()
  *   holdorder order, seconds: holds the order's row lock (SELECT ... FOR UPDATE) that long, then commits; answers
  *             {phase: held} once it holds it
- *   notices   keys: each key's notification as it stands in this process's copies of the bells and the queue
+ *   notices   keys, prefixes: each key's notification, and each one whose key begins with a prefix
+ *             (NotificationHelper::keys()), as it stands in this process's copies of the bells and the queue
  *             (JournalNotices::row(), null for none), which the suite never reads: answers {rows: {key: row|null}}
  *   exit
  * The answer: {op, outcome, reason, id, t0, t1, error}. Nothing is printed but the answers.
@@ -53,6 +54,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
 \DebugMonitorOff::apply();
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Factory;
@@ -250,9 +252,14 @@ while (($line = fgets(STDIN)) !== false) {
 
             case 'notices':
                 $out['rows'] = [];
+                $keys = array_map('strval', (array) ($in['keys'] ?? []));
 
-                foreach ((array) ($in['keys'] ?? []) as $key) {
-                    $out['rows'][(string) $key] = JournalNotices::row($db, (string) $key);
+                foreach ((array) ($in['prefixes'] ?? []) as $prefix) {
+                    $keys = [...$keys, ...NotificationHelper::keys((string) $prefix)];
+                }
+
+                foreach (array_unique($keys) as $key) {
+                    $out['rows'][$key] = JournalNotices::row($db, $key);
                 }
 
                 $out['outcome'] = 'read';
