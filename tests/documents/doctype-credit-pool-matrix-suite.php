@@ -44,11 +44,13 @@
  *
  * NOTHING HERE TOUCHES THE SHOP. The document types, the two series, the order,
  * the product the order names and the documents are all this suite's own, the
- * order lands in a status that notifies nobody and issues nothing by itself, and
- * every row is removed on every exit path, including a fatal, through
+ * order lands in a status of the run's own that notifies nobody and issues
+ * nothing by itself (OwnStatuses, in this process's copies), and every row is
+ * removed on every exit path, including a fatal, through
  * register_shutdown_function. The product is a copy of a shop product made by
  * the harness (OwnProduct) that manages no stock; the shop's product is only
- * read.
+ * read. The census counts every table of the site on a connection of its own
+ * (BackgroundTables).
  *
  * [C8*]/[C9*] drive DocumentIssuer::issue() directly, the one service the
  * order screen, auto-issue and the RMA workflow all call. issue() asks the one
@@ -98,6 +100,8 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 CliSessionRow::watch();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -195,8 +199,8 @@ $badIndependentFl   = 'creditmatrix.bad_independent_fluent';
 $badFamily          = 'creditmatrix.bad_family';
 
 // The aux translation tables of the registry, discovered rather than assumed: no
-// fixture declares a `name`, so saveTranslations() never runs — but a future
-// fixture that did would leak into tables no census watches.
+// fixture declares a `name`, so saveTranslations() never runs; the teardown
+// sweeps them all the same.
 $auxTables = $db->setQuery(
     'SELECT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
     . ' AND TABLE_NAME LIKE ' . $db->quote($p . 'alfa_document_types%')
@@ -204,25 +208,9 @@ $auxTables = $db->setQuery(
 )->loadColumn() ?: [];
 
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table this suite can write, including the ones the gate's own census
-// cannot see, so "cleanup proven" is proven here rather than assumed.
-$touched = array_merge([
-    $p . 'alfa_document_types', $p . 'alfa_document_series', $p . 'alfa_documents',
-    $p . 'alfa_document_items', $p . 'alfa_document_taxes',
-    $p . 'alfa_orders', $p . 'alfa_order_items', $p . 'alfa_order_activity_log', $p . 'alfa_user_info',
-    $p . 'alfa_inventory_operations', $p . 'alfa_inventory_effect_outbox', $p . 'alfa_notifications',
-    $p . 'alfa_customer_credit_accounts', $p . 'alfa_customer_credit_transactions',
-], array_map('strval', $auxTables));
-
-$census = static function () use ($observer, $touched): array {
-    $counts = [];
-
-    foreach ($touched as $table) {
-        $counts[$table] = (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
+// Every table of the site, on the other connection, which never counts this
+// process's copies, so "cleanup proven" is proven here rather than assumed.
+$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $p);
 
 $before = $census();
 
@@ -556,18 +544,10 @@ try {
     )->loadAssoc() ?: []);
 
     // ══ 2. THE ORDER THE DOCUMENTS HANG OFF ════════════════════════════════
-    // A status that notifies nobody, issues nothing of its own and grants
-    // nothing: an issues_doc_rules status would auto-issue a SECOND document
-    // this suite does not account for.
-    $plain = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
+    // A status of the run's own that notifies nobody, issues nothing of its own
+    // and grants nothing (OwnStatuses): an issues_doc_rules status would
+    // auto-issue a SECOND document this suite does not account for.
+    $plain = OwnStatuses::make($db, 'doctype-credit-pool-matrix quiet');
 
     // The order names a product of the run's own: a copy of the shop's first
     // published, priced product that manages no stock. The shop's product is
@@ -1100,22 +1080,10 @@ try {
 } finally {
     $teardown();
 
-    $after = $census();
-    $destroyed = [];
-    $leftBehind = [];
-
-    foreach ($after as $table => $count) {
-        $delta = $count - $before[$table];
-
-        if ($delta < 0) {
-            $destroyed[$table] = $delta;
-        } elseif ($delta > 0) {
-            $leftBehind[$table] = $delta;
-        }
-    }
-
-    $check('[T-destroyed] the suite destroyed nothing that was there before it', $destroyed, []);
-    $check('[T-clean] the suite left nothing of its own behind', $leftBehind, []);
+    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+    $check('[T-clean] the suite destroyed nothing that was there before it and left nothing of its own behind: every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    BackgroundTables::say(judged: $counted, arm: 'T-clean');
+    $check('[T-clean] no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
     $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
     $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
