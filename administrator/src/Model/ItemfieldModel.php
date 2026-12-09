@@ -76,6 +76,11 @@ class ItemfieldModel extends AlfaAdminModel
      * - delete() returns before parent::delete() on an empty id batch and when the
      *   combination-bound guard vetoes the batch: nothing reached the table, so
      *   the delete bracket fires only for batches that actually delete.
+     * - the after-save events bracket the field's own row: its Values tab is written
+     *   after them (ItemFieldValueService), and the values written are announced on
+     *   their own once committed (onAlfaCatalogEntityChanged, entity itemfieldvalue), as
+     *   the values a REST write or a write built in code changes are. A field's deletion
+     *   announces its values removed the same way.
      */
 
     /**

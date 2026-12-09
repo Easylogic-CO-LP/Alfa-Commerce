@@ -19,7 +19,11 @@ use Joomla\CMS\Event\AbstractEvent;
  * `onAlfaCatalogEntityChanged`, emitted through
  * {@see \Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier}
  * whenever category or manufacturer rows are created, renamed, re-described,
- * state-changed or deleted. A search engine that materialises these rows as entity
+ * state-changed or deleted, and whenever an item field's values are created, changed
+ * in any way (a name in any language, the code, the state, the order, the type's
+ * settings such as a swatch's colour or image) or removed (entity `itemfieldvalue`,
+ * {@see \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService::ENTITY},
+ * after the outermost commit of the write). A search engine that materialises these rows as entity
  * documents is the obvious consumer, but the event is deliberately about
  * the CATALOGUE fact, not about search: a cache, a feed or an ERP bridge may listen
  * with equal right.
@@ -41,10 +45,12 @@ class CatalogEntityChangedEvent extends AbstractEvent
     /**
      * What kind of catalogue entity the ids belong to.
      *
-     * The values are the {@see \Alfa\Component\Alfa\Administrator\Service\Search\SearchEntity}
-     * backed values (`category` | `manufacturer`), the one entity vocabulary, but the
-     * event deliberately carries the STRING: a listener that predates a future entity
-     * kind must be able to read (and ignore) it without an enum case existing.
+     * `category` | `manufacturer` (the
+     * {@see \Alfa\Component\Alfa\Administrator\Service\Search\SearchEntity} backed values) and
+     * `itemfieldvalue` (an item field's value, which no search engine materialises as a
+     * document of its own). The event deliberately carries the STRING: a listener that
+     * predates a future entity kind must be able to read (and ignore) it without an enum
+     * case existing.
      *
      * @return string e.g. "category".
      *

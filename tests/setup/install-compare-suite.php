@@ -14,14 +14,14 @@
  *         one the update changed fails.
  *   [IC3] ★ on snapshots made by hand: an extension's version, row or schema version that differs fails, a switch
  *         the site set is its own; a column's type or default, a key, an engine, a table the release drops fail; the
- *         order of the columns and a comment are notes; a language's table on one site is a note, another
- *         extension's table the site's own, the customers' detail columns are not compared; a default setting the
+ *         order of the columns and a comment are notes; a language table both sites have is compared as any
+ *         other, a language's table on one site is a note, another extension's table the site's own, the customers' detail columns are not compared; a default setting the
  *         update lacks or one the release no longer has fails, a changed value is the site's own and never printed;
  *         a seeded row missing fails, one the shop may delete is its own; a guided tour missing fails; a suite whose
  *         result differs fails, one that fails alike is a note, one not on a site is a note of the environment.
  *   [IC4] ★ a suite of the run's own that prints the database's name, user and host, the site's root and a prefixed
- *         table: the result kept carries none of them, its exit code and its count line, and the label of its
- *         failure.
+ *         table: the result kept carries none of them, its exit code and its count line, and the labels of its
+ *         failures whole, a star and Greek letters too.
  *   [IC5] ★ the command, end to end, on two laid sites whose database cannot be reached: it reads the files, names
  *         the database's error by its class and code only, prints none of the configuration's words and fails.
  * Needs Joomla's classes (the installer's parent class, the database factory): no database. The laid sites are in
@@ -283,12 +283,15 @@ $table = static fn (array $columns, array $keys = []): array => [
 $base = [
     'package' => $package,
     'lists' => ['removedTables' => ['#__alfa_gone']] + $noLists,
-    'installTables' => ['#__alfa_a', '#__alfa_names_en_gb', '#__alfa_user_info', '#__alfa_meta', '#__alfa_currencies', '#__alfa_form_fields'],
+    'installTables' => ['#__alfa_a', '#__alfa_names', '#__alfa_names_en_gb', '#__alfa_user_info', '#__alfa_meta', '#__alfa_currencies', '#__alfa_form_fields'],
     'seededTables' => ['#__alfa_meta', '#__alfa_currencies', '#__alfa_form_fields'],
     'files' => ['app' => ['components/com_alfa/a.php' => 'h'], 'overrides' => [], 'obsoleteFolders' => [], 'removedPluginFolders' => []],
     'schema' => [
         '#__alfa_a' => $table(['id' => $column(1, 'int(11) unsigned', 'NO', null, 'auto_increment'), 'name' => $column(2, 'varchar(10)', 'YES', 'NULL'), 'state' => $column(3, 'tinyint(1)', 'NO', '1')], ['idx_name' => ['unique' => false, 'type' => 'BTREE', 'columns' => ['name']]]),
+        '#__alfa_names' => $table(['id' => $column(1, 'int(11)')]),
         '#__alfa_names_en_gb' => $table(['id' => $column(1, 'int(11)')]),
+        // A language table the language tables' mechanism makes, of a content language both sites have.
+        '#__alfa_names_de_de' => $table(['id' => $column(1, 'int(11)'), 'name' => $column(2, 'varchar(255)', 'NO', "''")]),
         '#__alfa_user_info' => $table(['id' => $column(1, 'int(11)'), 'id_user' => $column(2, 'int(11)'), 'phone' => $column(3, 'varchar(20)', 'YES', 'NULL')]),
         '#__alfa_meta' => $table(['id' => $column(1, 'int(11)')]),
         '#__alfa_currencies' => $table(['id' => $column(1, 'int(11)')]),
@@ -298,6 +301,10 @@ $base = [
         'component|com_alfa||0' => ['type' => 'component', 'element' => 'com_alfa', 'folder' => '', 'client_id' => 1, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 0, 'version' => '2.3.0',
             'params' => ['list_limit' => md5('"20"'), 'shop_name' => md5('"Shop"')]],
         'plugin|standard|alfa-payments|0' => ['type' => 'plugin', 'element' => 'standard', 'folder' => 'alfa-payments', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0', 'params' => []],
+        'module|mod_alfa_cart||0' => ['type' => 'module', 'element' => 'mod_alfa_cart', 'folder' => '', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0',
+            'params' => ['animation' => md5('"zoomIn"'), 'togglerColor' => md5('""')]],
+        'plugin|alfasync|system|0' => ['type' => 'plugin', 'element' => 'alfasync', 'folder' => 'system', 'client_id' => 0, 'protected' => 0, 'locked' => 0, 'enabled' => 1, 'access' => 1, 'version' => '2.3.0',
+            'params' => ['debug_log' => md5('"0"')]],
     ], 'removed' => []],
     'schemaVersion' => '2.3.0',
     'seeded' => [
@@ -306,6 +313,7 @@ $base = [
         '#__alfa_form_fields' => ['1' => ['field_name' => md5('name')], '3' => ['field_name' => md5('phone')]],
     ],
     'tours' => ['com_alfa.orders', 'com_alfa.products'],
+    'languages' => ['de_de', 'el_gr', 'en_gb'],
     'suites' => ['setup/a-suite.php' => ['state' => 'run', 'code' => 0, 'last' => 'a: 3 passed, 0 failed', 'fails' => []]],
 ];
 $check('[IC3] two snapshots alike: nothing fails, nothing is named as the site\'s own', [
@@ -344,21 +352,26 @@ $u['schema']['#__alfa_currencies']['columns']['id']['comment'] = 'the id';
 $u['schema']['#__alfa_gone'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_items_price_index_prev'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_names_el_gr'] = $table(['id' => $column(1, 'int(11)')]);
+$u['schema']['#__alfa_names_de_de']['columns']['name'] = $column(2, 'varchar(255)', 'YES', 'NULL');
 $u['schema']['#__alfa_payments_other_logs'] = $table(['id' => $column(1, 'int(11)')]);
+$u['schema']['#__alfa_names_ab_logs'] = $table(['id' => $column(1, 'int(11)')]);
 $u['schema']['#__alfa_user_info']['columns']['surname'] = $column(4, 'varchar(40)', 'YES', 'NULL');
 unset($u['schema']['#__alfa_user_info']['columns']['phone']);
-$check('[IC3] ★ the tables: a type, a default, a key and an engine that differ and a table the release drops fail; the column order and a comment are notes; a language\'s table and the previous price index are notes, another extension\'s table the site\'s own; the customers\' detail columns are left alone', $lines(InstallCompare::judge(clean: $base, updated: $u), 'database', true), [
-    'ok 5 tables of the package with the same structure on both sites',
+$check('[IC3] ★ the tables: a type, a default, a key and an engine that differ and a table the release drops fail, in a language table both sites have too; the column order and a comment are notes; a language\'s table on one site and the previous price index are notes, another extension\'s table (one named as a language\'s that is none) the site\'s own; the customers\' detail columns are left alone', $lines(InstallCompare::judge(clean: $base, updated: $u), 'database', true), [
+    'ok 6 tables of the package with the same structure on both sites',
     'fail structure that differs (clean, then updated)',
     '    #__alfa_a: engine InnoDB, MyISAM',
     '    #__alfa_a.name: type "varchar(10)", "varchar(20)"',
     '    #__alfa_a.state: default "1", "0"',
     '    #__alfa_a key idx_name: {"unique":false,"type":"BTREE","columns":["name"]}, {"unique":false,"type":"BTREE","columns":["name","state"]}',
+    '    #__alfa_names_de_de.name: nullable "NO", "YES"',
+    '    #__alfa_names_de_de.name: default "\'\'", "NULL"',
     'fail tables the release drops, still there',
     '    #__alfa_gone (updated site)',
     'note tables of a language one site has and the other has not',
     '    #__alfa_names_el_gr (only on the updated site)',
     'user Alfa tables no part of the package installs: another extension\'s, not compared',
+    '    #__alfa_names_ab_logs (only on the updated site)',
     '    #__alfa_payments_other_logs (only on the updated site)',
     'note column order and comments, and transitional tables (not counted)',
     '    #__alfa_a: its columns stand in another order',
@@ -370,20 +383,33 @@ $u = $base;
 unset($u['extensions']['rows']['component|com_alfa||0']['params']['list_limit']);
 $u['extensions']['rows']['component|com_alfa||0']['params']['old_setting'] = md5('"1"');
 $u['extensions']['rows']['component|com_alfa||0']['params']['shop_name'] = md5('"My shop"');
+// A module's row and a plugin's from the release the site was first installed from: a setting it never had, one the
+// release no longer has, a default of then; a plugin's value the site set.
+unset($u['extensions']['rows']['module|mod_alfa_cart||0']['params']['animation']);
+$u['extensions']['rows']['module|mod_alfa_cart||0']['params']['cache'] = md5('"1"');
+$u['extensions']['rows']['module|mod_alfa_cart||0']['params']['togglerColor'] = md5('"#ffffff"');
+$u['extensions']['rows']['plugin|alfasync|system|0']['params']['debug_log'] = md5('"1"');
+$u['extensions']['rows']['plugin|alfasync|system|0']['params']['old_key'] = md5('"1"');
 unset($u['seeded']['#__alfa_currencies']['4'], $u['seeded']['#__alfa_form_fields']['3']);
 $u['seeded']['#__alfa_currencies']['2']['name'] = md5('my dirham');
 $u['seeded']['#__alfa_currencies']['99'] = ['code' => md5('XXX'), 'name' => md5('mine')];
 $u['seeded']['#__alfa_meta']['prices.windows_announced_until']['value'] = md5('2026-12-10 08:00:00');
 $u['tours'] = ['com_alfa.orders'];
 $settings = InstallCompare::judge(clean: $base, updated: $u);
-$check('[IC3] ★ the settings: a default the update lacks and one the release no longer has fail, a changed value is the site\'s own; a seeded row missing fails, a checkout field the shop deleted, an edited row and rows the shop added are its own, the installer\'s own rows change freely; a guided tour missing fails', $lines($settings, 'settings', true), [
+$check('[IC3] ★ the settings: an Option the update lacks and one the release no longer has fail, a changed value is the site\'s own; a module\'s or a plugin\'s row from its first install is named, a plugin\'s value the site set is its own; a seeded row missing fails, a checkout field the shop deleted, an edited row and rows the shop added are its own, the installer\'s own rows change freely; a guided tour missing fails', $lines($settings, 'settings', true), [
     'ok 0 settings of the package\'s extensions with the same value on both sites',
-    'fail default settings the updated site lacks',
+    'fail default Options the updated site lacks',
     '    component|com_alfa||0: list_limit',
-    'fail settings the release no longer has, still stored on the updated site',
+    'fail Options the release no longer has, still stored on the updated site',
     '    component|com_alfa||0: old_setting',
     'user settings whose value the site changed (values not shown)',
     '    component|com_alfa||0: shop_name',
+    '    plugin|alfasync|system|0: debug_log',
+    'note settings of a module\'s or a plugin\'s row from the release each site was first installed from (Joomla writes them at the first install only; one a site does not hold behaves as its default, as the settings defaults gate proves)',
+    '    module|mod_alfa_cart||0: animation (only on the clean site)',
+    '    module|mod_alfa_cart||0: cache (only on the updated site)',
+    '    module|mod_alfa_cart||0: togglerColor (another value)',
+    '    plugin|alfasync|system|0: old_key (only on the updated site)',
     'ok 3 seeded rows the same on both sites',
     'fail rows the installer seeds that the updated site lacks: the update did not add them, or the shop deleted them',
     '    #__alfa_currencies 4',
@@ -401,7 +427,7 @@ $check('[IC3] ★ the report prints no value of a setting or a row, only their n
     str_contains($report, md5('"My shop"')) || str_contains($report, md5('my dirham')) || str_contains($report, 'My shop'),
     str_contains($report, "NOT COMPARED, BY DESIGN\n  - ids:"),
     (string) preg_replace('~^.*\n(clean against update: [^\n]+)\n$~s', '$1', $report),
-], [false, true, 'clean against update: 9 passed, 4 failed; 4 the site\'s own (named, kept); 1 notes']);
+], [false, true, 'clean against update: 9 passed, 4 failed; 4 the site\'s own (named, kept); 2 notes']);
 
 $u = $base;
 $c = $base;
@@ -428,13 +454,14 @@ $suiteRoot = $laid[0];
 $write($suiteRoot, 'administrator/components/com_alfa/tests/ic/leak-suite.php', "<?php\n"
     . "echo \"  ok    [L1] one\\n\";\n"
     . "echo \"  FAIL  [L2] the schema {$secrets['db']} of {$secrets['user']} with {$secrets['password']} at 127.0.0.1 holds icx_alfa_items under \" . getcwd() . \"/images\\n\";\n"
-    . "echo \"leak: 1 passed, 1 failed\\n\";\necho \"fixture ids: 7\\n\";\nexit(1);\n");
+    . "echo \"  FAIL  [L3] \u{2605} a label with a star and Greek, υπάρχει\\n\";\n"
+    . "echo \"leak: 1 passed, 2 failed\\n\";\necho \"fixture ids: 7\\n\";\nexit(1);\n");
 $scrub = InstallCompare::scrubber(secrets: [$secrets['password'], $secrets['user'], $secrets['db'], '127.0.0.1:1', '127.0.0.1'], prefix: 'icx_', root: (string) realpath($suiteRoot));
-$check('[IC4] ★ the run keeps the exit code, the count line and the failure\'s label, with no secret, no root and #__ for the prefix; a suite the site lacks is absent', [
+$check('[IC4] ★ the run keeps the exit code, the count line and the failures\' labels whole (a star and Greek letters too), with no secret, no root and #__ for the prefix; a suite the site lacks is absent', [
     InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/leak-suite.php', php: PHP_BINARY, scrub: $scrub),
     InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/none-suite.php', php: PHP_BINARY, scrub: $scrub),
 ], [
-    ['state' => 'run', 'code' => 1, 'last' => 'leak: 1 passed, 1 failed', 'fails' => ['[L2] the schema [hidden] of [hidden] with [hidden] at [hidden] holds #__alfa_items under <site>/images']],
+    ['state' => 'run', 'code' => 1, 'last' => 'leak: 1 passed, 2 failed', 'fails' => ['[L2] the schema [hidden] of [hidden] with [hidden] at [hidden] holds #__alfa_items under <site>/images', "[L3] \u{2605} a label with a star and Greek, υπάρχει"]],
     ['state' => 'absent'],
 ]);
 

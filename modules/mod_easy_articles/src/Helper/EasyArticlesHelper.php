@@ -415,7 +415,11 @@ final class EasyArticlesHelper
         // One entry per module and query; the cache keeps languages apart itself.
         $cache->modeparams = md5(serialize([$moduleId, $categoryIds, $source, $limit, $ordering]));
 
-        $items = ModuleHelper::moduleCache((object) ['id' => $moduleId, 'module' => 'mod_easy_articles'], $params, $cache);
+        // Joomla keeps the entry for the module's cache_time, and for the site's own cache time where the module holds
+        // none (the copy the installer makes holds no settings): such a module keeps it for the manifest's default.
+        $cacheParams = clone $params;
+        $cacheParams->def('cache_time', 900);
+        $items = ModuleHelper::moduleCache((object) ['id' => $moduleId, 'module' => 'mod_easy_articles'], $cacheParams, $cache);
 
         return \is_array($items) ? $items : [];
     }

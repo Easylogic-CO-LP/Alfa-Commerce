@@ -1907,10 +1907,10 @@ WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_orders_statuses`);
 -- seed ships with readable names out of the box.
 CREATE TABLE IF NOT EXISTS `#__alfa_orders_statuses_en_gb` (
   `id_orderstatus` int(11) UNSIGNED NOT NULL,
-  `name` varchar(255) DEFAULT NULL,
+  `name` varchar(255) NOT NULL DEFAULT '',
   `email_positions_customer` longtext DEFAULT NULL,
   `email_positions_admin` longtext DEFAULT NULL,
-  `name_customer` varchar(255) DEFAULT NULL,
+  `name_customer` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`id_orderstatus`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

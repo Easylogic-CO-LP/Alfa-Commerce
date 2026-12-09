@@ -28,8 +28,8 @@ use Throwable;
  * begins included); a save, a state change or a delete of a product, a category, a manufacturer, an item field, a
  * label or a discount rule through the administrator ({@see self::changedFor()}, from AlfaAdminModel); a change of the
  * products' visibility (VisibilityNotifier) or of categories and manufacturers (EntityChangeNotifier) from any other
- * path; a write of an item field's values (ItemFieldValueService, whose names, order and settings the filters show);
- * and products owed a rebuild (ProjectionManager). Stock has its own number, the inventory version
+ * path; a write of an item field's values, whose names, order and settings the filters show (ItemFieldValueService,
+ * through EntityChangeNotifier, which announces them); and products owed a rebuild (ProjectionManager). Stock has its own number, the inventory version
  * ({@see \Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService::inventoryVersion()}), which
  * a reader takes beside this one.
  *
