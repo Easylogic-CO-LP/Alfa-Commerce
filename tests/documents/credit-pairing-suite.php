@@ -89,6 +89,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -206,7 +207,7 @@ $run = substr(bin2hex(random_bytes(4)), 0, 8);
 $provider = 'alfa-tests.creditpairing';
 $state = [
     'orders' => [], 'userinfo' => [], 'documents' => [], 'series' => [], 'types' => [], 'typeIds' => [],
-    'statuses' => [], 'users' => [], 'merchantTypes' => [],
+    'users' => [], 'merchantTypes' => [],
 ];
 $seriesCodes = [];
 $torn = false;
@@ -220,7 +221,7 @@ $record = static function (string $bucket, $id, string $what) use (&$state): int
     }
 
     $state[$bucket][] = FixtureIds::id([
-        'orders' => 'alfa_orders', 'statuses' => 'alfa_orders_statuses', 'series' => 'alfa_document_series', 'users' => 'users',
+        'orders' => 'alfa_orders', 'series' => 'alfa_document_series', 'users' => 'users',
         'userinfo' => 'alfa_user_info', 'documents' => 'alfa_documents', 'types' => 'alfa_document_types',
     ][$bucket] ?? $bucket, $id);
 
@@ -311,7 +312,6 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
     $guarded(static fn () => $delete('alfa_user_info', 'id', $state['userinfo']));
     $guarded(static fn () => $delete('user_usergroup_map', 'user_id', $state['users']));
     $guarded(static fn () => $delete('users', 'id', $state['users']));
-    $guarded(static fn () => $delete('alfa_orders_statuses', 'id', $state['statuses']));
     $guarded(static fn () => $delete('alfa_document_series', 'id', $state['series']));
 
     // The codes carry this run's suffix: a series whose id was never captured.
@@ -594,9 +594,9 @@ try {
     // stock, so no storefront lists it and no line of the run reaches a shop product. The shop's product is only read.
     $shopItemId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
     $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]) : 0;
-    $quietStatus = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses` WHERE state = 1 AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = '' ORDER BY id ASC LIMIT 1"
-    )->loadResult();
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
+    // the status tables, never in one of the shop's.
+    $quietStatus = OwnStatuses::make($db, 'credit-pairing quiet');
 
     if ($superId <= 0 || $itemId <= 0 || $quietStatus <= 0) {
         $skipped('[DP4]-[DP24]', 'this install lacks a Super User, an item or a status that issues nothing');
@@ -1081,7 +1081,6 @@ try {
     };
     $rulesBefore = $shopRules();
     $answers = [];
-    ProcessSeam::engage($db, 'alfa_orders_statuses');
     $db->transactionStart();
 
     try {
@@ -1089,28 +1088,17 @@ try {
         // transaction only; the statuses of this run carry the rules.
         ProcessSeam::update('alfa_orders_statuses', ['issues_doc_rules' => null], ['state' => 1]);
         $check('[SH1] the shop\'s statuses are silenced in this process only: no shop row changed', ProcessSeam::untouched(), []);
-        $publish = static function (?array $rules, int $published = 1) use ($db, $record): int {
-            $row = (object) [
-                'color' => '#333333', 'bg_color' => '#eeeeee', 'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0,
-                'is_completed' => 0, 'notify_customer' => 0, 'email_layout_customer' => '', 'email_layout_admin' => '',
-                'issues_doc_rules' => $rules === null ? null : json_encode($rules), 'issues_delivery_note' => 0,
-                'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0,
-                'documents_require_paid' => 0, 'state' => $published, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
-                'modified_by' => 0, 'ordering' => 0,
-            ];
-            $db->insertObject('#__alfa_orders_statuses', $row, 'id');
-
-            return $record('statuses', $row->id ?? 0, 'status');
-        };
-        $setRules = static function (int $statusId, ?array $rules) use ($db, $p): void {
+        // A status of the run's own (OwnStatuses), in this process's copies, issuing by the rules given; these are
+        // written inside the transaction and go with it.
+        $publish = static fn (?array $rules, int $published = 1): int => OwnStatuses::make($db, 'credit-pairing rules ' . $run, [
+            'issues_doc_rules' => $rules === null ? null : (string) json_encode($rules), 'state' => $published, 'stock_operation' => 1,
+        ]);
+        $setRules = static function (int $statusId, ?array $rules): void {
             if ($statusId <= 0) {
                 throw new \RuntimeException('no status of this run to set rules on: the run stops here.');
             }
 
-            $db->setQuery(
-                "UPDATE `{$p}alfa_orders_statuses` SET issues_doc_rules = "
-                . ($rules === null ? 'NULL' : $db->quote(json_encode($rules))) . ' WHERE id = ' . $statusId
-            )->execute();
+            ProcessSeam::update('alfa_orders_statuses', ['issues_doc_rules' => $rules === null ? null : (string) json_encode($rules)], ['id' => $statusId]);
         };
 
         $first = $publish($byBuyer);
@@ -1487,7 +1475,6 @@ $check('[T1] every table the teardown names holds nothing of this run, read thro
         )),
         'userinfo'       => $left('alfa_user_info', 'id', $state['userinfo']),
         'users'          => $left('users', 'id', $state['users']) + $left('user_usergroup_map', 'user_id', $state['users']),
-        'statuses'       => $left('alfa_orders_statuses', 'id', $state['statuses']),
         'series'         => $left('alfa_document_series', 'id', $state['series']) + ($seriesCodes === [] ? 0 : (int) $oracle->setQuery(
             "SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE code IN (" . implode(',', array_map([$oracle, 'quote'], $seriesCodes)) . ')'
         )->loadResult()),
@@ -1497,7 +1484,7 @@ $check('[T1] every table the teardown names holds nothing of this run, read thro
     ],
     [
         'documents' => 0, 'document_items' => 0, 'document_taxes' => 0, 'inventory' => 0, 'effect_outbox' => 0,
-        'orders' => 0, 'order_tables' => 0, 'userinfo' => 0, 'users' => 0, 'statuses' => 0, 'series' => 0,
+        'orders' => 0, 'order_tables' => 0, 'userinfo' => 0, 'users' => 0, 'series' => 0,
         'types' => 0, 'type_names' => 0,
     ]);
 
