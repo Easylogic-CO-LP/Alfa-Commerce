@@ -13,7 +13,7 @@
  * through pagination. So empty controls are disabled for the duration of the submit.
  *
  * BOUND TO A LIFECYCLE, NOT TO A MOMENT. This behaviour used to be an inline script that ran
- * once on DOMContentLoaded and captured the form node it found. The filters module re-renders
+ * once on DOMContentLoaded and captured the form node it found. A filters module re-renders
  * the listing by replacing `#alfa-app`'s innerHTML, which destroys that node: from the first
  * dynamic filter apply onward the replacement form had no override at all, and every search
  * submitted from it published the six empty parameters again. `joomla:updated` is the CMS's
@@ -35,12 +35,12 @@
  * filtering, the filters sitting beside the results. Otherwise the page glides there in one
  * movement (glide()), instantly under prefers-reduced-motion. On a page the server marked the region takes the focus
  * without scrolling, so keyboard and screen-reader users land on the results and hear the region's name, the
- * pagination's count. After the filters module's swap the focus stays on the control the shopper is on (a ticked
+ * pagination's count. After a filters module's swap the focus stays on the control the shopper is on (a ticked
  * option, in the panel or in the column beside the results); the module tells a screen reader the new count through
  * its own status line. The header's height is the template's --alfa-scroll-offset when the template sets it; when it
  * does not, it is measured (Alfa.headerOffset(), header-offset.js) on every frame of the movement, so a header that
  * folds while the page goes down, or comes back while it goes up, is followed as it changes and the movement ends
- * right under what stays of it, with no correction afterwards. It runs once for each new result set: after the
+ * right under what stays of it, with no correction afterwards. It runs once for each new result set: after a
  * filters module's swap (`alfa:results:updated`), and on a page the server marked (`data-results-reveal`: a later page
  * reached by its link, a submitted filter), once its layout is final (the window's load), unless the shopper came back
  * to that page by a reload or the back button. Never on `joomla:updated` alone or on a card's reload: a variant or a
@@ -160,7 +160,7 @@
      * stands above it in the page's flow (not sticky, not fixed, not beside it) and is close enough that the region's
      * top still lands in view with it (no lower than 40% of the window's height under the header); otherwise the region
      * itself. The form of the same listing: inside the shop's root the region is in (.alfa-app, the class every part of
-     * the shop is drawn under; on the component's page its wrapper, which the filters module replaces as a whole).
+     * the shop is drawn under; on the component's page its wrapper, which a filters module replaces as a whole).
      *
      * @param {Element} region The results region.
      * @param {number}  header The header's height as measured now (Alfa.headerOffset()).

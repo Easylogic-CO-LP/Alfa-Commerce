@@ -24,7 +24,7 @@ use Joomla\CMS\Pagination\Pagination;
  * into every href the object emits. That is harmless while the request IS the page, and wrong
  * the moment the same view is rendered for something else.
  *
- * The filter modules re-render this listing at `?tmpl=component` to swap the results in place, so
+ * A filters module re-renders this listing at `?tmpl=component` to swap the results in place, so
  * every page link came back carrying it, and one click dropped the shopper on the bare component
  * template: no header, no menu, no filter panel.
  *

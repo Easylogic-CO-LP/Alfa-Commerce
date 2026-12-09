@@ -43,7 +43,7 @@
                 <option value="0">JNO</option>
             </field>
 
-            <!-- Bar on, facets off: the usual shape when mod_alfa_filters already
+            <!-- Bar on, facets off: the usual shape when a filters module already
                  shows the facets in a sidebar and the inline bar would repeat them. -->
             <field
                     name="show_items_field_facets"

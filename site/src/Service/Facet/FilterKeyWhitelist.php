@@ -39,7 +39,7 @@ use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
  *
  * Why the list is keyed on the model class
  * Never on the view and never on the route. The AJAX facet endpoint
- * (`modules/mod_alfa_filters/src/Helper/AlfaFiltersHelper.php:233-237`) builds the site
+ * of a filters module builds the site
  * ItemsModel with `ignore_request => false` on a URL that is `option=com_ajax`, has NO view at
  * all, and carries an Itemid belonging to a different menu. A view-keyed or route-keyed list
  * would silently kill every AJAX facet refresh on the site.
@@ -74,7 +74,7 @@ use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
  *     overwrites it from the TOP-LEVEL `category_id` request var immediately after
  *     `parent::populateState()`. It stays a fully working INTERNAL state key; only the URL form
  *     is refused. This list governs the request branch only, never programmatic `setState()`.
- *   - `featured` on ManufacturersModel and CategoriesModel: the catalogue module's tabs set it
+ *   - `featured` on ManufacturersModel and CategoriesModel: a module's tabs set it
  *     through `setState()`, and the Manufacturers menu item's Only featured through the page's
  *     options; no page of theirs narrows to the featured ones from its address.
  *     The products listing takes it (its menu item's preset and a module's View all link).

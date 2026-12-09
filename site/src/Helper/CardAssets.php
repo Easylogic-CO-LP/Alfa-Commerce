@@ -17,7 +17,7 @@ use Joomla\CMS\WebAsset\WebAssetManager;
 
 /**
  * The one list of the shop's files a product card needs on a page, by Alfa Commerce's web asset names: what a category
- * page, a product page's related products, the catalogue modules and an extension that draws the shop's cards in a
+ * page, a product page's related products, a module that shows them and an extension that draws the shop's cards in a
  * text all load, so a card looks and works the same wherever it stands. The Web Asset Manager loads each once on a
  * page, however often it is asked.
  *

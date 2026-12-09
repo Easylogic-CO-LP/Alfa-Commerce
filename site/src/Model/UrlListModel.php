@@ -493,7 +493,7 @@ abstract class UrlListModel extends ListModel
         // NOT parent::getPagination(). Core's Pagination constructor copies an allow-list of
         // REQUEST vars (format, option, controller, view, layout, task, template, templateStyle,
         // tmpl, tpl, id, Itemid) into every page link it builds (setUrlParamsFromRequest(),
-        // @since 5.2.0). The filter modules re-render this listing at ?tmpl=component, so every
+        // @since 5.2.0). A filters module re-renders this listing at ?tmpl=component, so every
         // page link came back carrying it and one click dropped the shopper on the bare component
         // template. AlfaPagination declares its base instead; see self::getLinkBase().
         //
@@ -707,9 +707,9 @@ abstract class UrlListModel extends ListModel
      * The third one is the whole point. getPagination() emits a list as `implode(',', ...)`, so a
      * one-element list is emitted WITHOUT a comma and comes back indistinguishable from a scalar;
      * the string branch below only ever split on a comma, so state held "337" and every reader
-     * typed to an array broke on it: `mod_alfa_filters/tmpl/default_filters.php:193` fataled
-     * ("Argument #2 ($activeCategories) must be of type array, string given") and :203 the same
-     * for `manufacturer`. That URL is not exotic: it is the site's OWN page-2 href after ticking
+     * typed to an array broke on it: a filters module's template fataled
+     * ("Argument #2 ($activeCategories) must be of type array, string given") and again a few lines
+     * on for `manufacturer`. That URL is not exotic: it is the site's OWN page-2 href after ticking
      * a single category. Shape can never decide this: "337" and "shirt" are the same shape, so
      * the FORM decides it: a field carrying `multiple="true"` is a list, always. See
      * {@see self::isListFilter()}. Scalar filters (search, price_min, on_sale ...) are untouched.

@@ -414,7 +414,7 @@
 
                 <!-- A PRICE OF ZERO, AS THE SHOPPER READS IT. Read through
                      PriceDisplay: the product's price, a line's unit and total,
-                     the subtotal and the total, on the storefront, in the cart
+                     the subtotal and the total, on the storefront, in a cart
                      module, the order e-mails and the documents. The figure
                      itself stays zero everywhere, the REST API included. -->
                 <field name="zero_price_display" type="list" default="show"
@@ -487,7 +487,7 @@
             </fieldset>
 
             <!-- THE CART SHOWS: which amounts the cart page with its checkout
-                 summary, the cart module and the added-to-cart card show, read
+                 summary, a cart module and the added-to-cart card show, read
                  through CartShows. Display only: the cart, the placement and the
                  order carry every amount. -->
             <fieldset name="cart_shows" label="COM_ALFA_CONFIG_FIELDSET_CART_SHOWS"

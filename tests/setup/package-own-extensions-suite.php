@@ -17,6 +17,10 @@
  *         named like ours that the manifest does not bundle, and a plugin of another group, are not.
  *   [OE3] ★ the installed Alfa extensions: a module is Alfa's by an Alfa\ namespace, as a plugin of another group is;
  *         a module named mod_alfa of another namespace is not, nor one whose namespace only begins with the letters.
+ *   [OE4] ★ the words: no file of the core (its code, forms, layouts, media, language and SQL; the manifest and the
+ *         installer script are the package's own list) writes the code name of a module the manifest bundles, and no
+ *         comment of its code, forms, layouts or media speaks of one as the cart, filters, catalogue, search or
+ *         articles module.
  *
  * Joomla's administrator application on SQLite in memory, with the manifest where Joomla installs it
  * (administrator/components/com_alfa/alfa.xml). The log lines go to a folder of the run's own, removed at the end.
@@ -119,6 +123,7 @@ require JPATH_LIBRARIES . '/bootstrap.php';
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
+use Alfa\Component\Alfa\Administrator\Service\Maintenance\SchemaRecreator;
 use Alfa\Module\AlfaSearch\Site\Helper\AlfaSearchHelper;
 use Joomla\CMS\Log\Log;
 
@@ -235,6 +240,62 @@ $check('[OE3] the component and the plugins as before: the alfa group\'s plugin 
     array_filter($listed, static fn (array $entry): bool => $entry['type'] !== 'module'),
 )), ['com_alfa', 'plg_alfapayments_standard', 'plg_system_alfasync']);
 $check('[OE3] the extensions\' code names no module', preg_match('/mod_alfa/', (string) file_get_contents($adminSrc . '/Service/ClearData/ClearDataExtensions.php')), 0);
+
+echo "\nOE4 the words\n";
+
+// The core's own files: in the repository its four folders; on a site where Joomla put them, with the language files.
+$roots = $installed
+    ? [JPATH_ADMINISTRATOR . '/components/com_alfa', JPATH_SITE . '/components/com_alfa', JPATH_API . '/components/com_alfa', JPATH_ROOT . '/media/com_alfa']
+    : [$component . '/administrator', $component . '/site', $component . '/api', $component . '/media'];
+$files = [];
+
+foreach ($roots as $root) {
+    if (!is_dir($root)) {
+        continue;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = str_replace('\\', '/', $file->getPathname());
+
+        if (\in_array($file->getExtension(), ['php', 'xml', 'js', 'css', 'ini', 'sql', 'json'], true)
+            && !str_contains($path, '/tests/') && !\in_array($file->getFilename(), ['alfa.xml', 'script.php'], true)) {
+            $files[] = $path;
+        }
+    }
+}
+
+foreach ([JPATH_ADMINISTRATOR . '/language/en-GB', JPATH_SITE . '/language/en-GB'] as $folder) {
+    foreach ($installed ? (glob($folder . '/com_alfa*.ini') ?: []) : [] as $file) {
+        $files[] = $file;
+    }
+}
+
+$modules = array_values(array_map(
+    static fn (array $extension): string => $extension['element'],
+    array_filter(SchemaRecreator::bundled(), static fn (array $extension): bool => $extension['type'] === 'module'),
+));
+$named = [];
+$spoken = [];
+
+foreach ($files as $file) {
+    $text = (string) file_get_contents($file);
+    $where = substr($file, \strlen($installed ? JPATH_ROOT : $component) + 1);
+
+    foreach ($modules as $element) {
+        if (stripos($text, $element) !== false) {
+            $named[] = $where . ': ' . $element;
+        }
+    }
+
+    if (!\in_array(pathinfo($file, PATHINFO_EXTENSION), ['ini', 'sql'], true)
+        && preg_match('/\bthe (?:cart|search|filters?|catalogue|catalog|mini-cart|articles) modules?\b/i', $text, $said) === 1) {
+        $spoken[] = $where . ': ' . $said[0];
+    }
+}
+
+$check('[OE4] the core\'s files are read, and the manifest bundles modules', [\count($files) > 1000, \count($modules) > 0], [true, true]);
+$check('[OE4] ★ no file of the core writes the code name of a module the manifest bundles', $named, []);
+$check('[OE4] ★ no comment of the code, forms, layouts or media speaks of one as the cart, filters, catalogue, search or articles module', $spoken, []);
 
 // The run's own log files, then its folder.
 foreach (['mod_alfa_search.php'] as $file) {

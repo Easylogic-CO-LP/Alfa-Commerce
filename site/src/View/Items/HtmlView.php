@@ -339,7 +339,7 @@ class HtmlView extends BaseHtmlView
 
         // Whether the inline filter panel shows here (global default, overridable per
         // menu item). OFF by default: most storefronts surface filters through
-        // mod_alfa_filters, and a listing rendering both would show them twice.
+        // a filters module, and a listing rendering both would show them twice.
         $this->showFilters = (bool) $this->params->get('show_items_filters', 0);
 
         // Whether that panel's Filter Options section opens by itself while the listing
@@ -1046,7 +1046,7 @@ class HtmlView extends BaseHtmlView
         // Anything but no tmpl, `index` and `offline` (forced back to index.php while online)
         // renders chrome-less: templates/alfa declares no parent, so an unknown value falls
         // through to templates/system, whose index.php just includes its own component.php.
-        // Not a redirect: tmpl is the filter modules' AJAX transport. The card reload
+        // Not a redirect: tmpl is a filters module's AJAX transport. The card reload
         // (layout=item) never reaches here: display() returns before _prepareDocument().
         $tmpl = RequestScalar::cmd($this->app->getInput(), 'tmpl', '');
 

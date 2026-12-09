@@ -37,7 +37,7 @@ use Throwable;
  * boundary publishes the semantic result ({@see CatalogSearchPayload}); each surface renders
  * it however it likes.
  *
- * WHICH MEANS A PRESENTATION PACKAGE STILL KEEPS ITS OWN RENDER TRANSPORT: `mod_alfa_search`
+ * WHICH MEANS A PRESENTATION PACKAGE STILL KEEPS ITS OWN RENDER TRANSPORT: a search module
  * continues to answer `com_ajax` with its own HTML dropdown, and an installed engine's module will
  * do the same with its own markup. That is NOT the duplication the architecture warns about:
  * duplicated SEARCH LOGIC is the hazard, and it is now impossible, because every path goes

@@ -709,7 +709,7 @@ class PriceResult
      * share as it is. With no discount the two are the same amount and the share is 0.
      *
      * One method feeds every surface that states the percent: the price block of the product page, of the product
-     * lists' cards, of the cart and of the cart module (layouts/item/price.php), the price index's discount_percent
+     * lists' cards, of the cart and of a cart module (layouts/item/price.php), the price index's discount_percent
      * that the saving filter and sort read, the catalogue search payload, and an order line's stored
      * discount_percent.
      *

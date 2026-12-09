@@ -1,7 +1,7 @@
 /**
  * Alfa Commerce: the quantity stepper.
  *
- * Its own file because it is shared: the item page uses it, and so does the cart
+ * Its own file because it is shared: the item page uses it, and so does a cart
  * module, which renders on pages where the component never does. Depending on
  * general.css there would drag the whole storefront's layout onto a contact page.
  *

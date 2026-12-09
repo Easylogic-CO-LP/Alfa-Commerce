@@ -20,7 +20,7 @@ use Alfa\Component\Alfa\Site\Service\Cart\HydratedCart;
 /**
  * The carriers' answers of this request, one per shipping method per cart state.
  *
- * ONE QUESTION, ONE ANSWER. A carrier is asked its price for every reading of the cart: the cart module and the cart
+ * ONE QUESTION, ONE ANSWER. A carrier is asked its price for every reading of the cart: a cart module and the cart
  * page of one request, the offer list and the totals, placement's test of the chosen method and its pricing. A carrier
  * with an outside service would be called for each. The dispatch asks this store first and puts the question to the
  * carrier only for a state not asked yet in this request; nothing is kept between requests.

@@ -19,7 +19,7 @@ defined('_JEXEC') or die;
  * Which amounts the cart shows the shopper, and whether it offers the coupon field: the one reader of the six switches
  * in the component Options (Cart, The cart shows), each on by default.
  *
- * The cart page with its checkout summary, the cart module and the added-to-cart card read them here. Line price is
+ * The cart page with its checkout summary, a cart module and the added-to-cart card read them here. Line price is
  * a line's price, discount and total; Subtotal is the subtotal row and the discount row under it; Shipping is the
  * shipping row; Tax is a line's tax and the tax row; Total is the total row with the fees and the cart rules that
  * lead to it. With every amount switch off the cart lists its lines and their quantities only. Coupon field is the

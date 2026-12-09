@@ -1850,7 +1850,7 @@ class PackageHelper
      *
      * @param string $installRoot Joomla installation root.
      * @param string $destRoot Working directory.
-     * @param string $module Module name (e.g. "mod_alfa_cart").
+     * @param string $module The module's element.
      *
      *
      * @since  1.0.0

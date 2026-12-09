@@ -530,6 +530,7 @@
             <item>The error record (administrator/logs/com_alfa_errors.php) finds where in Alfa Commerce's code an error passed among the folders of the component, of the plugins of the alfa groups and of the plugins and modules the package installs, read from the package's manifest, and no longer by their names: a module of another maker whose name begins with mod_alfa is not taken for Alfa Commerce's code.</item>
             <item>The search module registers its own log, administrator/logs/mod_alfa_search.php, before it writes an error line; Alfa Commerce registers only its own logs.</item>
             <item>Easy Articles writes the errors of articles or subcategories it could not read to its own log, administrator/logs/mod_easy_articles.php, registering it before it writes. Before, no log of its own was registered, so the lines reached no file of their own.</item>
+            <item>The help of a category's and a manufacturer's Featured, and of a label's place on the card, speak of a module set to show only the featured ones and of the modules that show the shop's cards, and no longer name the Alfa Catalog module.</item>
         </change>
     </changelog>
     <changelog>

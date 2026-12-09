@@ -589,7 +589,7 @@ class ItemsModel extends AlfaListModel
         }
 
         // Item-field value filter (Size, Color, ...)
-        // The SAME contract the storefront and mod_alfa_filters use:
+        // The SAME contract the storefront and a filters module use:
         // filter[fields][<id>][] -> AND across fields, OR within a field, over the
         // shared projection. Reusing it is what lets "used by 12 items" on a field
         // be a link straight into this grid, and what guarantees the admin count

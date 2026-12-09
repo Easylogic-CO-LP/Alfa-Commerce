@@ -172,7 +172,7 @@
 }
 
 /* The quantity stepper moved to stepper.css, which this stylesheet depends on
-   through the asset registry: the cart module needs it without the rest of this file. */
+   through the asset registry: a cart module needs it without the rest of this file. */
 
 /* THE SLIDER ARROW: one look for every slider of the shop, the listing card's images (card-slider.js) and the
    product's gallery (item.js): a plain chevron button, rectangular, its corners the storefront's radius token, no

@@ -32,7 +32,7 @@ use UnexpectedValueException;
  * products, categories and manufacturers (with per-entity caps, per-entity failure
  * isolation and engine-discovered completions) is a CAPABILITY. A module is a
  * LOCATION: somewhere on a page that a capability gets rendered into. While this logic
- * lived inside `mod_alfa_search`, every other surface that wanted the same behaviour had
+ * lived inside a search module, every other surface that wanted the same behaviour had
  * exactly two options, and both were wrong: reimplement it, or reach into a module and
  * inherit its parameters, its language keys and its layout path. The storefront filter
  * input and an installed engine's own search module are both such surfaces.
