@@ -427,7 +427,7 @@ try {
             (string) $form->getFieldAttribute('new_until', 'type'),
             (string) $form->getFieldAttribute('new_until', 'showon'),
             (string) $form->getFieldAttribute('new_until', 'filter'),
-            html_entity_decode(strip_tags((string) preg_replace('/^.*<span class="d-block">/s', '', (string) $form->getFieldAttribute('new_until', 'description'))), ENT_QUOTES, 'UTF-8'),
+            html_entity_decode(strip_tags((string) preg_replace('/^.*<span class="d-block[^"]*">/s', '', (string) $form->getFieldAttribute('new_until', 'description'))), ENT_QUOTES, 'UTF-8'),
         ];
     };
     $forms = ['apple' => $formOf($pApple), 'plain' => $formOf($pPlainOld), 'unsaved' => $formOf(0)];

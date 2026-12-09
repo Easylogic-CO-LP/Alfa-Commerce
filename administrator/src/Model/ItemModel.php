@@ -82,7 +82,6 @@ use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
-use Alfa\Component\Alfa\Site\Service\Catalog\LabelSlots;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
@@ -687,7 +686,7 @@ class ItemModel extends AlfaAdminModel
         $this->applyLowStockVisibility(form: $form);
         $this->applyStockActionGlobalLabel(form: $form);
         $this->showShopStockMessages(form: $form);
-        $this->placeNewLabel(form: $form);
+        $this->offerNewLabelCorner(form: $form);
         $this->describeNewUntil(form: $form);
         $this->showQuantityRulesExactly(form: $form);
 
@@ -832,37 +831,24 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * States where the New label sits, as the Options set it, on the product's Labels tab.
+     * Offers the New label's corner on the product's Labels tab only while the label sits in the image somewhere.
      *
-     * The label's places are the shop's (Options, General, Products), so the three choices name them under the field,
-     * and the corner is offered only while the label sits in the image somewhere, its first choice naming the corner
-     * it keeps. A product's corner stays stored while the field is not offered.
+     * The label's places are the shop's (Options, General, Products) and may change with the display settings, the
+     * layout or the template, so the product's New choice names none of them. The corner's first choice names the
+     * corner the label keeps. A product's corner stays stored while the field is not offered.
      *
      * @param Form $form The item form to adjust in place.
      *
      * @since  2.3.0
      */
-    private function placeNewLabel(Form $form): void
+    private function offerNewLabelCorner(Form $form): void
     {
-        $name = ItemLabels::NEW_COLUMN;
-
-        // A form the model already handed out keeps its line: it is not added twice.
-        if ((string) $form->getFieldAttribute(name: $name, attribute: 'type') === '' || (string) $form->getFieldAttribute(name: $name, attribute: 'translateDescription') === 'false') {
+        // A form the model already handed out without the field keeps it out.
+        if ((string) $form->getFieldAttribute(name: 'new_label_corner', attribute: 'type') === '') {
             return;
         }
 
         $label = Labels::newLabel();
-        $place = static fn (bool $shown, string $slot): string => $shown && LabelSlots::text($slot) !== ''
-            ? Text::_(LabelSlots::text($slot))
-            : Text::_('COM_ALFA_LABEL_SLOT_NONE');
-
-        $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
-            . '<span class="d-block">' . htmlspecialchars(Text::sprintf(
-                'COM_ALFA_ITEM_NEW_LABEL_PLACES',
-                $place($label->shownOn(true), $label->slotFor(true)->value),
-                $place($label->shownOn(false), $label->slotFor(false)->value),
-            ), ENT_QUOTES, 'UTF-8') . '</span>');
-        $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
 
         if ($label->inImage()) {
             $form->setFieldAttribute(name: 'new_label_corner', attribute: 'inherit', value: $label->corner->value);
@@ -874,6 +860,8 @@ class ItemModel extends AlfaAdminModel
     /**
      * States under New until what the product counts as new for without a date of its own: the days its categories
      * give it (as last written on it, CategoryNewDays), else the shop's (Options, General, Products), else none.
+     *
+     * The line is the product's state now, not a description of the field, so it stands on a line of its own, set apart.
      *
      * @param Form $form The item form to adjust in place.
      *
@@ -905,7 +893,7 @@ class ItemModel extends AlfaAdminModel
         };
 
         $form->setFieldAttribute(name: $name, attribute: 'description', value: Text::_((string) $form->getFieldAttribute(name: $name, attribute: 'description'))
-            . '<span class="d-block">' . htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . '</span>');
+            . '<span class="d-block mt-1 fst-italic">' . htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . '</span>');
         $form->setFieldAttribute(name: $name, attribute: 'translateDescription', value: 'false');
     }
 
