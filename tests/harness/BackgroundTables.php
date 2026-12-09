@@ -13,7 +13,8 @@
  * WHAT A SUITE DOES WITH IT. Its census still reads these tables, but the comparison leaves them out (owns()) and says
  * in one line which of them moved meanwhile (movedLine()). A suite that writes in one of them itself judges its own rows
  * there by what names them: its products, rules or orders, through rowsOf() or its own reads, after its teardown or its
- * rollback. Every other table of the census is still judged by its count.
+ * rollback. Every other table of the census is still judged by its count. planted() proves such a check on the shop's
+ * own tables: a row of each kind the run's rows give rise to, written there for a moment, turns it red.
  *
  * Joomla also fills registries of its own the first time a feature of it is used on a site (FIRST_USE): on a site
  * laid fresh for the run they move under any suite, on a site in use they never move again. Such a table is not left
@@ -95,6 +96,17 @@ final class BackgroundTables
     ];
 
     /**
+     * Columns of these tables whose id does not name what the column's name says, by table without the prefix:
+     * Joomla's action log names by item_id the row of whatever its line speaks of (an article, a product, a category, a
+     * user), so an id of the run's there may be another extension's row. A run's lines there are read by their user.
+     *
+     * @var array<string, list<string>>
+     */
+    private const ANY_KIND = [
+        'action_logs' => ['item_id'],
+    ];
+
+    /**
      * Whether a census leaves a table out: one the shop writes on its own while a suite runs.
      *
      * @param string $table The table's name: in full, with Joomla's #__ placeholder, or without a prefix.
@@ -125,7 +137,7 @@ final class BackgroundTables
     /**
      * The rows of a run still in these tables, counted by the ids that name them: for each table that has one of the
      * columns given, how many rows hold one of the run's ids there. A table with none of the run's rows is left out,
-     * so an empty answer is a clean run.
+     * so an empty answer is a clean run. A column that names a row of any kind (ANY_KIND) is not read.
      *
      * @param DatabaseInterface $db A connection that reads what is committed (the census's second connection).
      * @param string $prefix The site's table prefix.
@@ -152,7 +164,9 @@ final class BackgroundTables
             . ' AND TABLE_NAME IN (' . implode(',', $tables) . ')'
             . ' AND COLUMN_NAME IN (' . implode(',', array_map(static fn (string $column): string => $db->quote($column), array_keys($ids))) . ')',
         )->loadRowList() ?: [] as [$table, $column]) {
-            $columns[(string) $table][] = (string) $column;
+            if (!\in_array((string) $column, self::ANY_KIND[self::bare(table: (string) $table, prefix: $prefix)] ?? [], true)) {
+                $columns[(string) $table][] = (string) $column;
+            }
         }
 
         $left = [];
@@ -321,5 +335,51 @@ final class BackgroundTables
         }
 
         return $moved === [] ? '' : 'written by the shop meanwhile, not judged by their count: ' . implode(', ', $moved);
+    }
+
+    /**
+     * A suite's check of what its run left, proven on the shop's own tables: for each kind of row the run's rows give
+     * rise to, one row naming the run is written in its table, the check is read with it there and again once it is
+     * taken away. The check must name the table with the row and must not name it without.
+     *
+     * Each row goes at once, by every value it was written with, whatever the check does. The connection must commit
+     * at once: no transaction open on it, no copy of these tables held on it (ProcessSeam).
+     *
+     * @param DatabaseInterface $db The connection the rows are written on.
+     * @param callable(): array<string, mixed> $left The suite's check: what of the run it finds left, by table name
+     *                                                with the site's prefix; empty when nothing.
+     * @param array<string, array<string, int|string>> $rows By table, with Joomla's #__ placeholder: the row to write.
+     *
+     * @return array<string, string> The tables the check did not prove, by #__ name: 'not found' (the row was there and
+     *                               the check did not name the table) or 'still named' (the row was gone and the check
+     *                               named the table). Empty when the check found every row and let it go.
+     */
+    public static function planted(DatabaseInterface $db, callable $left, array $rows): array
+    {
+        $missed = [];
+
+        foreach ($rows as $table => $row) {
+            $name = $db->replacePrefix((string) $table);
+            $planted = (object) $row;
+            $db->insertObject((string) $table, $planted);
+
+            try {
+                $found = \array_key_exists($name, $left());
+            } finally {
+                $db->setQuery('DELETE FROM ' . $db->quoteName((string) $table) . ' WHERE ' . implode(' AND ', array_map(
+                    static fn (string $column, int|string $value): string => $db->quoteName($column) . ' = ' . $db->quote((string) $value),
+                    array_keys($row),
+                    $row,
+                )))->execute();
+            }
+
+            if (!$found) {
+                $missed[(string) $table] = 'not found';
+            } elseif (\array_key_exists($name, $left())) {
+                $missed[(string) $table] = 'still named';
+            }
+        }
+
+        return $missed;
     }
 }

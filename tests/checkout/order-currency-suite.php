@@ -41,15 +41,19 @@
  *          read before the first fixture and after the last)
  *   [OCZ]  nothing is left behind
  *
- * Every row is the run's own and is removed by id on every exit path: two
- * quiet order statuses, one disposable currency, one disposable customer with
+ * Every row is the run's own and is removed by id on every exit path: one
+ * disposable currency, one disposable customer with
  * wallet money, a sales and a credit document type with one numbering series
  * each, registered after every type the shop has, and orders with one line on
  * an item id no catalogue row holds. An order is made malformed by a raw
  * UPDATE of a fixture, never of a shop order, with the value the schema still
  * admits (0, or an id that names no currency row). No shop document series is
  * read or written, no email is sent, no stock moves. The orders carry the
- * fixture marker the gate's leak census reads.
+ * fixture marker the gate's leak census reads. Their two quiet statuses are the
+ * run's own, in this process's copies of the status tables
+ * (harness/OwnStatuses.php), and the staff verbs act as the run's own Super
+ * User (harness/OwnShop.php), made before the first count. [OCZ] counts every
+ * table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * Run against a real install, as the site user, while no other suite writes:
  *
@@ -80,6 +84,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
@@ -135,7 +140,6 @@ use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
@@ -177,14 +181,9 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// A second connection: what another request can see is what is committed.
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+// A second connection: what another request can see is what is committed, and the real tables, never this process's
+// copies.
+$oracle = BackgroundTables::second();
 
 // How deep in a transaction the connection is: a run that dies inside a ledger
 // write must not have its teardown rolled back with it.
@@ -243,36 +242,12 @@ $outcome = static function (\Closure $f) use ($short): array {
 
 echo "Every order names its currency, and nothing answers for one that does not\n", str_repeat('=', 74), "\n\n";
 
-// ── census: every table this run can write ──────────────────────────────────
-$tables = [
-    'alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_order_downloads',
-    'alfa_order_shipments', 'alfa_order_shipment_items', 'alfa_order_cart_rule', 'alfa_order_contributions',
-    'alfa_notifications', 'alfa_orders_statuses', 'alfa_currencies', 'alfa_inventory_operations',
-    'alfa_inventory_movements', 'alfa_inventory_effect_outbox', 'alfa_customer_credit_transactions',
-    'alfa_customer_credit_accounts', 'alfa_documents', 'alfa_document_items', 'alfa_document_taxes',
-    'alfa_document_series', 'alfa_document_types', 'alfa_items', 'alfa_items_prices', 'alfa_user_info', 'users',
-    // An order created or moved is told to the shop's webhook receivers: a row of the outgoing queue for each.
-    'alfa_outbound_deliveries',
-];
+// The staff verbs act as the run's own Super User, made before the first count and before this process holds a copy
+// of any table.
+$superId = OwnShop::superUser($db, 'order-currency');
 
-foreach (['alfa_action_once'] as $optional) {
-    if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}{$optional}'")->loadResult() !== '') {
-        $tables[] = $optional;
-    }
-}
-
-$census = static function () use ($oracle, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        // The run's own Super User is not counted (BackgroundTables::rows()): it is made after the first count and
-        // taken away when the run ends.
-        $counts[$table] = BackgroundTables::rows(db: $oracle, table: $p . $table, prefix: $p);
-    }
-
-    return $counts;
-};
-
+// ── census: every table of the site, on the second connection, which never counts this process's copies ─────────────
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 // When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
 // id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
@@ -283,7 +258,7 @@ $tag = strtolower($run);
 
 // ── teardown, registered before the first fixture row ───────────────────────
 $owned = [
-    'orders' => [], 'statuses' => [], 'currencies' => [], 'users' => [], 'series' => [], 'types' => [],
+    'orders' => [], 'currencies' => [], 'users' => [], 'series' => [], 'types' => [],
     'items' => [], 'prices' => [], 'documents' => [],
 ];
 $seriesCodes = ['OCS' . $run, 'OCC' . $run];
@@ -416,10 +391,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
         $exec("DELETE FROM `{$p}alfa_currencies` WHERE id = " . (int) $currencyId);
     }
 
-    foreach ($owned['statuses'] as $statusId) {
-        $exec("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = " . (int) $statusId);
-    }
-
     // The run's own session row: a refused write queues its message, which
     // starts the command-line session and records it.
     try {
@@ -467,39 +438,11 @@ $logged = static function (string $needle) use (&$orderLog): array {
 };
 
 // ═══ FIXTURES ═══════════════════════════════════════════════════════════════
-// The statuses go in first: the status helpers and the stock policy read a
-// process-wide cache, and a status inserted after their first read would be
-// invisible to them. Both are quiet: nothing notifies, issues, grants,
-// requires payment or moves stock.
+// The statuses go in first, outside any transaction: two quiet ones of the run's own (OwnStatuses), in this process's
+// copies of the status tables. Nothing notifies, issues, grants, requires payment or moves stock.
 $now = gmdate('Y-m-d H:i:s');
-
-$makeStatus = static function () use ($db, $now, &$owned): int {
-    $status = (object) [
-        'color'                  => '#000000',
-        'bg_color'               => '#ffffff',
-        'stock_operation'        => 0,
-        'is_initial'             => 0,
-        'is_cancelled'           => 0,
-        'is_completed'           => 0,
-        'notify_customer'        => 0,
-        'issues_doc_rules'       => '',
-        'issues_delivery_note'   => 0,
-        'attach_document_pdf'    => 0,
-        'requires_paid'          => 0,
-        'allow_unpaid_exception' => 0,
-        'grants_downloads'       => 0,
-        'documents_require_paid' => 0,
-        'state'                  => 1,
-        'modified'               => $now,
-    ];
-    $db->insertObject('#__alfa_orders_statuses', $status, 'id');
-    $owned['statuses'][] = FixtureIds::id('alfa_orders_statuses', (int) $status->id);
-
-    return (int) $status->id;
-};
-
-$statusA = $makeStatus();
-$statusB = $makeStatus();
+$statusA = OwnStatuses::make($db, 'order-currency quiet A ' . $run);
+$statusB = OwnStatuses::make($db, 'order-currency quiet B ' . $run);
 
 // The document types next: DocumentHelper caches the registry on first read.
 // Registered after every type the shop has, so the product never picks one of
@@ -624,7 +567,6 @@ try {
     echo '  fixture: the customer was not made — ', $e->getMessage(), "\n";
 }
 
-$superId = OwnShop::superUser($db, 'order-currency');
 $super = $container->get(UserFactoryInterface::class)->loadUserById($superId);
 
 $factory  = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -3107,7 +3049,7 @@ $teardown();
 $left = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
 $in   = implode(',', $orders !== [] ? $orders : [0]);
 
-$check('[OCZ] the run\'s orders and everything under them, its documents, its customer and wallet rows, its product and prices, its currency, its statuses, its document types and series and its session row are gone',
+$check('[OCZ] the run\'s orders and everything under them, its documents, its customer and wallet rows, its product and prices, its currency, its document types and series and its session row are gone',
     [
         'orders'    => $left("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id IN ({$in})"),
         'children'  => $left("SELECT (SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order IN ({$in}))
@@ -3121,25 +3063,18 @@ $check('[OCZ] the run\'s orders and everything under them, its documents, its cu
                                    + (SELECT COUNT(*) FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$member})"),
         'catalogue' => $left("SELECT (SELECT COUNT(*) FROM `{$p}alfa_items` WHERE sku = 'OC-{$run}')
                                    + (SELECT COUNT(*) FROM `{$p}alfa_currencies` WHERE name = 'Order currency {$run}')"),
-        'statuses'  => $left("SELECT COUNT(*) FROM `{$p}alfa_orders_statuses` WHERE id IN ({$statusA}, {$statusB})"),
         'documents' => $left("SELECT (SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias LIKE 'ordercur.sales.{$tag}%')
                                    + (SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE code IN ('OCS{$run}', 'OCC{$run}'))"),
         'session'   => $sessionId === '' ? 0 : $left("SELECT COUNT(*) FROM `{$p}session` WHERE session_id = " . $oracle->quote($sessionId)),
     ],
-    ['orders' => 0, 'children' => 0, 'marker' => 0, 'customer' => 0, 'catalogue' => 0, 'statuses' => 0, 'documents' => 0, 'session' => 0]);
+    ['orders' => 0, 'children' => 0, 'marker' => 0, 'customer' => 0, 'catalogue' => 0, 'documents' => 0, 'session' => 0]);
 
-$after = $census();
-$drift = [];
-
-foreach ($before as $table => $count) {
-    if (($after[$table] ?? -1) !== $count) {
-        $drift[$table] = ['before' => $count, 'after' => $after[$table] ?? -1];
-    }
-}
-
-$check('[OCZ] every table the run can write holds exactly the rows it did (' . \count($before) . ' tables)', $drift, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[OCZ] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'OCZ');
 $check('[OCZ] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[OCZ] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[OCZ] no shop row was changed: the run\'s two statuses lived in this process only', ProcessSeam::untouched(), []);
 
 $check('[OC9] ★ no order on this install is without a currency: the whole table, read before the run\'s first fixture and again after its last, holds no order whose currency is empty or names no currency row',
     ['before' => $missingAtStart, 'after' => $missingCurrency(), 'orders' => $ordersAtStart > 0],

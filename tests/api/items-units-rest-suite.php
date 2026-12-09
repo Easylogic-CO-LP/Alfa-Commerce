@@ -13,8 +13,11 @@
  * stock, one not). The image is fetched by the shop from its own public address (Uri::root(): the configuration's
  * live_site, else https://alfa.demosites.gr/, the demo's), a picture the package ships; every file and thumbnail the
  * fetch stored is removed after. The
- * shop's own products and locations are only read. Everything is removed by id on every exit path, every table is
- * counted again after, and every inventory table must read as it did.
+ * shop's own products and locations are only read. Everything is removed by id on every exit path, with what the shop
+ * derives from it: the products' search words and price index rows (OwnProduct::cleanup()), the delayed run of the
+ * shop's checks their saves owed (DelayedRuns), and the lines the API's writes left in Joomla's action log, which go
+ * with the run's user (ApiCall::close()). Every table is counted again after, and every inventory table must read as
+ * it did.
  *
  *   [IU0]  the fixtures were made
  *   [IU1]  ★ a product that tracks stock and holds none reads stock 0 and available_quantity 0, not null; one that
@@ -51,9 +54,11 @@
  *          fetch answers 422 at its pointer with the product's id in meta.id, the product saved with everything else
  *          the request sent
  *   [IU10] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and no search word of the run's products is there; no file the fetch
- *          stored is left; every inventory table reads as it did; no delayed run of the shop's checks the run's writes
- *          owed is left
+ *          held, counted on a second connection, no table of the run is left, and no search word of the run's
+ *          products is there; no line of the run's user is left in the action log, which the count leaves out; no file
+ *          the fetch stored is left; every inventory table reads as it did; no delayed run of the shop's checks the
+ *          run's writes owed is left; a search word of the run's product and a line of the run's user, each left behind
+ *          for a moment, turn it red
  *
  * Not proved here: the permissions the routes ask (Items: Edit for the units, Items: View for the list): the run's
  * user is a Super User.
@@ -102,7 +107,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -127,11 +131,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -153,20 +154,8 @@ function check(string $what, $got, $want): void
 
 echo "A product's stock, prices and images over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 // When the run began: a committed write of the run's (a product's stock, its prices) can owe the shop's checks a
@@ -585,28 +574,25 @@ try {
 
 // [IU10]
 check('[IU10] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$countBefore, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [IU10] {$busy}\n";
-}
-
-check('[IU10] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'IU10');
+check('[IU10] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
+// log (and a price context of it, which none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[IU10] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
 // The search words the shop wrote for the run's products, which its saves owed: gone with the products.
 $runIds = implode(',', array_map('intval', array_filter($runItems)));
 check('[IU10] no search word of the run\'s products is left', $runIds === '' ? 0 : $count("SELECT COUNT(*) FROM `{$p}alfa_search_words` WHERE item_id IN ({$runIds})"), 0);
 check('[IU10] no file the fetch stored is left in the save folder', array_values(array_diff($pictureFiles(), $picturesBefore)), []);
 check('[IU10] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[IU10] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('[IU10] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\nitems units rest: {$pass} passed, {$fail} failed\n";
 

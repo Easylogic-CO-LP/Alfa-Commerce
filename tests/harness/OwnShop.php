@@ -20,12 +20,18 @@
  * still there. cleanup() is queued to run at the end of the process that made the first one, after every other
  * shutdown function, so a run that stops early leaves none behind; a run that is killed prints their ids.
  *
+ * A CUSTOMER. customer() makes a user of the run's own as superUser() does, in the group com_users puts a user who
+ * registers in (registeredGroup()): the account a suite gives its own order, and signs in as by its id, where the
+ * suites read the site's first active user. It is listed with the run's users (users()), counted out of a census and
+ * taken away with them, and never among its Super Users (superUsers()), so nothing that needs a Super User of the run
+ * accepts it.
+ *
  * GROUPS. A group a suite needs is made by ProcessSeam::group(), in this process's copy of the group tree: storing a
  * group in the shop's tree renumbers the whole tree. A group of the site's own is read, never named by its number:
  * superUsersGroup() the one the root grants core.admin, registeredGroup() the one com_users puts a user who registers
- * in, for a customer a suite makes. The user is made in the shop's own tables, so a process the
- * suite starts (an API request) knows it too; it is refused while this process holds a copy of the users or of their
- * groups, where the shop's row would not be seen: make it before ProcessSeam::engage().
+ * in, a customer's. Each user is made in the shop's own tables, so a process the suite starts (an API request, a page)
+ * knows it too; it is refused while this process holds a copy of the users or of their groups, where the shop's row
+ * would not be seen: make it before ProcessSeam::engage().
  *
  * WHO CALLS IT. A suite that acts as a Super User, and ApiCall, whose token is this user's:
  *
@@ -71,7 +77,7 @@ final class OwnShop
      */
     public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', 'users' => 'id'];
 
-    /** @var array<int, true> The users this run made and has not removed. */
+    /** @var array<int, string> The users this run made and has not removed, each 'super' or 'customer'. */
     private static array $users = [];
 
     /** @var int|null The process that queued the cleanup. */
@@ -90,11 +96,43 @@ final class OwnShop
      */
     public static function superUser(DatabaseInterface $db, string $tag): int
     {
+        return self::make(db: $db, tag: $tag, kind: 'super');
+    }
+
+    /**
+     * A customer of this run's own: a registered user, in the group com_users puts a user who registers in.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     * @param string $tag The run's tag, carried in the user's name and username.
+     *
+     * @return int The user's id.
+     *
+     * @throws RuntimeException When com_users names no group for a user who registers, or this process holds a copy of
+     *                          the users or of their groups.
+     */
+    public static function customer(DatabaseInterface $db, string $tag): int
+    {
+        return self::make(db: $db, tag: $tag, kind: 'customer');
+    }
+
+    /**
+     * A user of this run's own, in the Super Users group or in the registration group.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     * @param string $tag The run's tag, carried in the user's name and username.
+     * @param string $kind 'super' or 'customer'.
+     *
+     * @return int The user's id.
+     */
+    private static function make(DatabaseInterface $db, string $tag, string $kind): int
+    {
+        $who = $kind === 'super' ? 'the Super User' : 'the customer';
+
         if (class_exists('ProcessSeam', false) && (ProcessSeam::holds('users') || ProcessSeam::holds('user_usergroup_map'))) {
-            throw new RuntimeException('OwnShop: this process holds a copy of the users or their groups; make the Super User before ProcessSeam::engage()');
+            throw new RuntimeException('OwnShop: this process holds a copy of the users or their groups; make ' . $who . ' before ProcessSeam::engage()');
         }
 
-        $group = self::superUsersGroup(db: $db);
+        $group = $kind === 'super' ? self::superUsersGroup(db: $db) : self::registeredGroup();
         $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
         $unique = $name . '-' . bin2hex(random_bytes(4));
         $user = (object) [
@@ -115,10 +153,10 @@ final class OwnShop
         $id = (int) $user->id;
 
         if ($id <= 0) {
-            throw new RuntimeException('OwnShop: the Super User was not made');
+            throw new RuntimeException('OwnShop: ' . $who . ' was not made');
         }
 
-        self::$users[$id] = true;
+        self::$users[$id] = $kind;
         FixtureIds::id('users', $id);
         ShopChanges::actedAs($id);
         self::queue();
@@ -227,6 +265,16 @@ final class OwnShop
     public static function users(): array
     {
         return array_keys(self::$users);
+    }
+
+    /**
+     * The Super Users this run made and has not removed (superUser()), without its customers.
+     *
+     * @return list<int>
+     */
+    public static function superUsers(): array
+    {
+        return array_keys(array_filter(self::$users, static fn (string $kind): bool => $kind === 'super'));
     }
 
     /**

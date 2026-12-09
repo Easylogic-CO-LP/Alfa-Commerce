@@ -21,12 +21,15 @@
  *         note of the order into the credit account are refused with the sentence that says the account was deleted
  *         (never as a guest's order), and the balance stays 25.00.
  *   [AD9] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables), and no table of the run is left; nor is a line of the run's Super
+ *         User or of the deleted account in the action log, which the count leaves out, or a task of the run's order;
+ *         a line of the run's Super User left behind for a moment turns it red
  *
  * Fixtures: a Joomla account of the run's own (Registered), its customer profile, two saved addresses, an order of
  * its own naming the second (no lines), a cart with one line of no product, a one-time key, and 30.00 added and 5.00
  * deducted on its credit account. Mail is off. Everything is removed by id on every exit path; no shop stock is read
- * or moved.
+ * or moved. What Joomla's action log wrote of the deletion, as the run's Super User, goes with that user
+ * (ApiCall::close()); the account is named by no rule, method or price row, so the deletion raises no bell.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/account-deletion-suite.php
  *
@@ -68,7 +71,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -99,11 +101,8 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -125,20 +124,8 @@ function check(string $what, $got, $want): void
 
 echo "A customer's account deleted: the addresses go, the credit stays and reads\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'AD' . strtoupper(bin2hex(random_bytes(3)));
@@ -150,6 +137,8 @@ $app->loadIdentity(new User($api->userId));
 
 // The run's rows, removed by id on every exit path; the run's order is also kept for the census after the teardown.
 $owned = ['user' => 0, 'addresses' => [], 'order' => 0, 'cart' => 0];
+// The run's account, kept after the teardown for [AD9].
+$runAccount = 0;
 $orders = [];
 $teardown = static function () use (&$owned, $db, $p, $since): void {
     $user = (int) $owned['user'];
@@ -206,7 +195,7 @@ try {
         'registerDate' => $now, 'params' => '{}',
     ];
     $db->insertObject('#__users', $account, 'id');
-    $owned['user'] = $user = (int) $account->id;
+    $owned['user'] = $runAccount = $user = (int) $account->id;
     $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$user}, " . OwnShop::registeredGroup() . ")")->execute();
 
     $db->setQuery("INSERT INTO `{$p}alfa_users` (id_user, note) VALUES ({$user}, " . $db->quote($run . ' note') . ')')->execute();
@@ -338,23 +327,18 @@ try {
 }
 
 // [AD9]
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $rows) {
-    if (($after[$key] ?? null) !== $rows && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$rows, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [AD9] {$busy}\n";
-}
-
-check('[AD9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'AD9');
+check('[AD9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the lines of the run's Super User and
+// of the deleted account in the action log (and a price context of either, which nothing here makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => array_values(array_filter([$api->userId, $runAccount]))]);
+check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log', $runLeft(), []);
 check('[AD9] no task of the run\'s order is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
+check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log', [
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_users', 'user_id' => $api->userId]]),
+], [[]]);
 
 echo "\naccount deletion: {$pass} passed, {$fail} failed\n";
 

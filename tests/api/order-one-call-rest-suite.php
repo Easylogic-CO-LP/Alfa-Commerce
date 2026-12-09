@@ -14,7 +14,11 @@
  * not), and for the update arms a required delivery field of the run's own, made by POST as small-parity-rest-suite
  * SP24 makes checkout fields; it is published for the arms that need it and removed with its column right after them.
  * Every order is a guest's at test@easylogic.gr, placed in a status of the run's own with "silent": true. Everything is
- * removed by id on every exit path, every table is counted again after, and every inventory table must read as it did.
+ * removed by id on every exit path, with what the shop derives from it: the products' search words and price index
+ * rows (OwnProduct::cleanup()), the delayed run of the shop's checks the run's writes owed (DelayedRuns), and the lines
+ * the API's writes left in Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed
+ * for the run's writes stays in the copies of its tables this process and its requests hold (ProcessSeam). Every
+ * table is counted again after, and every inventory table must read as it did.
  *
  *   [OC0]  the fixtures were made
  *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
@@ -77,8 +81,12 @@
  *          alone, 0.00 and 0.00 with another rate) on a method whose shipping is taxed is accepted and takes the tax
  *          that applies, with its rate
  *   [OC20] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection; the run's column is gone from the customers' table; every inventory
- *          table reads as it did; no delayed run of the shop's checks the run's writes owed is left
+ *          held, counted on a second connection, and no table of the run is left; no line of the run's user is left in
+ *          the action log, which the count leaves out; the run's column is gone from the customers' table; every
+ *          inventory table reads as it did; no delayed run of the shop's checks the run's writes owed is left; no shop
+ *          row was changed: the run's two order statuses lived in this process's copies of the status tables
+ *          (harness/OwnStatuses.php) and in its requests', which adopt them; a search word of the run's product and a
+ *          line of the run's user, each left behind for a moment, turn it red
  *
  * Not proved here, each proved elsewhere: an update changes only the fields it sends (order-parity-rest-suite OP12),
  * filter[changed_since] on the orders (order-api-coupons-sync-suite S1), meta.reconciliation on the orders
@@ -112,6 +120,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
@@ -123,7 +132,6 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -149,10 +157,8 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: it reads what is committed, in the real tables, never this process's copies.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -174,21 +180,13 @@ function check(string $what, $got, $want): void
 
 echo "An order created in one call, changed, paid and shipped over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
+// The REST client acts as the run's own Super User (ApiCall, OwnShop), made before the first count and before this
+// process holds a copy of any table.
+$api = ApiCall::open($db, (string) $app->get('secret'));
+register_shutdown_function(static fn () => $api->close());
 
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
-
+// Every table's row count, on the second connection.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 // When the run began: a committed write of the run's (an order's lines, a parcel) can owe the shop's checks a delayed
 // run that no id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
@@ -196,8 +194,6 @@ $since = DelayedRuns::since(db: $db);
 $run = 'OC' . strtoupper(bin2hex(random_bytes(3)));
 $tag = strtolower($run);
 $logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-$api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
 $languages = array_map(static fn (string $one): string => MultilingualHelper::normaliseTag(tag: $one), MultilingualHelper::getLanguageTags());
 
 /** The language tables of a record kind: <table>_<language> holding its key. */
@@ -211,7 +207,6 @@ $languageTables = static function (string $table, string $key) use ($db): array 
     }));
 };
 $fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
-$statusTexts = $languageTables('alfa_orders_statuses', 'id_orderstatus');
 $paymentTexts = $languageTables('alfa_payments', 'id_payment');
 $shipmentTexts = $languageTables('alfa_shipments', 'id_shipment');
 $taxTexts = $languageTables('alfa_taxes', 'id_tax');
@@ -243,7 +238,7 @@ $orderTables = array_values(array_filter(
 
 $logs = [];
 // The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['orders' => [], 'addresses' => [], 'fields' => [], 'statuses' => [], 'payments' => [], 'shipments' => [], 'taxes' => [], 'currencies' => []];
+$owned = ['orders' => [], 'addresses' => [], 'fields' => [], 'payments' => [], 'shipments' => [], 'taxes' => [], 'currencies' => []];
 
 /**
  * One request as a REST client sends it, its PHP problems kept. An order a create made is the run's whatever the
@@ -297,7 +292,7 @@ $dropFields = static function () use (&$owned, $db, $p, $fieldTexts, $runColumns
 
 // The task engine's attention notice, which a failed e-mail of the run raises: removed after only when it was not up.
 $attentionBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
-$teardown = static function () use (&$owned, $db, $p, $statusTexts, $paymentTexts, $shipmentTexts, $taxTexts, $orderTables, $logSince, $since, $api, $attentionBefore, $dropFields, $run, $nameColumn): void {
+$teardown = static function () use (&$owned, $db, $p, $paymentTexts, $shipmentTexts, $taxTexts, $orderTables, $logSince, $since, $api, $attentionBefore, $dropFields, $run, $nameColumn): void {
     $logged = [];
     // The run's orders: every one a create answered, and any that names the run, whatever its create answered.
     $orders = array_values(array_unique(array_filter(array_merge(
@@ -405,17 +400,6 @@ $teardown = static function () use (&$owned, $db, $p, $statusTexts, $paymentText
 
     $owned['taxes'] = [];
 
-    foreach (array_map('intval', $owned['statuses']) as $status) {
-        foreach ($statusTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_orderstatus = {$status}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$status}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_orders_statuses` WHERE id = {$status}")->execute();
-    }
-
-    $owned['statuses'] = [];
-
     if ($owned['currencies'] !== []) {
         $db->setQuery("DELETE FROM `{$p}alfa_currencies` WHERE id IN (" . implode(',', array_map('intval', $owned['currencies'])) . ')')->execute();
         $owned['currencies'] = [];
@@ -498,21 +482,10 @@ $warnings = static fn (array $answer): array => array_values(array_map(
 ));
 $events = static fn (int $orderId, string $event): int => $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = " . $oracle->quote($event));
 
-try {
-    // An order status of the run's own: published (an order opens and moves only in a published one), no role, no
-    // stock operation, no document, nobody e-mailed, named in every language.
-    $quietStatus = static function (string $label) use ($db, $nameRows, $statusTexts, $run, &$owned): int {
-        $status = (object) ['color' => '#ffffff', 'bg_color' => '#345678', 'stock_operation' => 0, 'is_initial' => 0, 'is_cancelled' => 0, 'is_completed' => 0,
-            'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0, 'email_layout_customer' => 'emails.order.default',
-            'email_layout_admin' => 'emails.order.default', 'issues_doc_rules' => '[]', 'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
-            'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
-            'modified_by' => 0, 'ordering' => 0];
-        $db->insertObject('#__alfa_orders_statuses', $status, 'id');
-        $owned['statuses'][] = $id = (int) $status->id;
-        $nameRows($statusTexts, ['id_orderstatus' => $id, 'name' => $run . ' ' . $label, 'name_customer' => $run . ' ' . $label]);
+// The run's first product, kept after the teardown for [OC20].
+$runItem = 0;
 
-        return $id;
-    };
+try {
     // A Standard payment method of the run's own, unpublished: staff record its payments, no customer is offered it.
     $paymentMethod = static function (string $label) use ($db, $nameRows, $paymentTexts, $run, &$owned): int {
         $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 0];
@@ -564,8 +537,11 @@ try {
         return $id;
     };
 
-    $q1 = $quietStatus('opened');
-    $q2 = $quietStatus('moved');
+    // Two order statuses of the run's own (OwnStatuses, quiet): published (an order opens and moves only in a published
+    // one), no role, no stock operation, no document, nobody e-mailed, named in every language; in this process's
+    // copies, which each request's process adopts (ApiCall).
+    $q1 = OwnStatuses::make($db, $run . ' opened');
+    $q2 = OwnStatuses::make($db, $run . ' moved');
     $payOne = $paymentMethod('pay one');
     $payTwo = $paymentMethod('pay two');
     // A category no product is in: the run's tax is scoped to it, so it reaches no product's price.
@@ -597,7 +573,7 @@ try {
         throw new RuntimeException('the shop has no published, priced, shipped product without combinations or options to copy');
     }
 
-    $one = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
+    $one = $runItem = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
     $two = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
 
     foreach ([$one => $run . ' product one', $two => $run . ' product two'] as $item => $name) {
@@ -1088,25 +1064,24 @@ try {
 
 // [OC20]
 check('[OC20] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$countBefore, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [OC20] {$busy}\n";
-}
-
-check('[OC20] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'OC20');
+check('[OC20] nothing of the run is left: every table holds exactly the rows it held, and no table of this run is left (' . \count($before) . ' read on a second connection)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[OC20] the run\'s column is gone from the customers\' table', $runColumns(), []);
 check('[OC20] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[OC20] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('[OC20] no shop row was changed: the run\'s two statuses lived in this process and its requests\' only', ProcessSeam::untouched(), []);
+// What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
+// process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
+// none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
 

@@ -83,12 +83,18 @@
  *     the operator changed.
  *
  * NOTHING HERE TOUCHES A MERCHANT ROW. Every product, field, combination,
- * price, discount, status, series, order and line is this run's own, created
- * below and removed by id in the teardown; so is the blocked, passwordless
- * account each cold-pricing drive is run under, removed as that drive ends.
- * The status notifies nobody and the series is this run's, so no mail is sent
- * and no real document number is used. The census at the end reads through a
- * SECOND connection.
+ * price, discount, series, order and line is this run's own, created below
+ * and removed by id in the teardown; so is the blocked, passwordless account
+ * each cold-pricing drive is run under, removed as that drive ends. The status
+ * is the run's own too, in this process's copies of the status tables
+ * (harness/OwnStatuses.php), and the staff verbs act as the run's own Super
+ * User (harness/OwnShop.php), made before the first count. The status notifies
+ * nobody and the series is this run's, so no mail is sent and no real document
+ * number is used. The census at the end reads through a SECOND connection: the
+ * run's rows by id, and every table of the site counted before the first
+ * fixture and after the teardown (harness/BackgroundTables.php). The runner's
+ * tables are this process's copies, so the run's rows there are read on this
+ * connection, and a bell left in the copy on purpose is found ([T1]).
  *
  * Run from the docroot:
  *
@@ -116,6 +122,8 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
@@ -181,17 +189,9 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // THE ORACLE HAS ITS OWN CONNECTION. "Committed" is only provable by a reader
-// that shares no transaction with the writer.
-$other = (new \Joomla\Database\DatabaseFactory())->getDriver(
-    (string) $app->get('dbtype'),
-    [
-        'host' => (string) $app->get('host'),
-        'user' => (string) $app->get('user'),
-        'password' => (string) $app->get('password'),
-        'database' => (string) $app->get('db'),
-        'prefix' => (string) $app->get('dbprefix'),
-    ],
-);
+// that shares no transaction with the writer, and it reads the real tables,
+// never this process's copies.
+$other = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -338,7 +338,7 @@ $tag = 'ALFA-LE-' . strtoupper($run);
 $created = [
     'torn' => false,
     'users' => [],
-    'orders' => [], 'statuses' => [], 'series' => [], 'userinfo' => [], 'documents' => [],
+    'orders' => [], 'series' => [], 'userinfo' => [], 'documents' => [],
     'items' => [], 'fields' => [], 'values' => [], 'combos' => [], 'categories' => [],
     'prices' => [], 'discounts' => [], 'locations' => [],
 ];
@@ -477,7 +477,6 @@ $teardown = static function () use ($since, $db, $p, &$created, $langTables, $ta
     $sweep("DELETE FROM `{$p}users` WHERE id IN ({$users}) AND username LIKE " . $db->quote(strtolower($tag) . '.cold.%'));
 
     $sweep("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . $ids($created['userinfo']) . ')');
-    $sweep("DELETE FROM `{$p}alfa_orders_statuses` WHERE id IN (" . $ids($created['statuses']) . ')');
     $sweep("DELETE FROM `{$p}alfa_document_series` WHERE id IN (" . $ids($created['series']) . ')');
 
     $discounts = $ids($created['discounts']);
@@ -621,6 +620,11 @@ $splitAt = static function (int $grossMinor, int $rateThousandths): int {
 };
 
 $superId = OwnShop::superUser($db, 'order-line-edit');
+
+// Every table of the site, counted on the second connection before the first fixture and before this process holds a
+// copy of any table; counted again after the teardown ([T1]).
+$census = static fn (): array => BackgroundTables::census(db: $other, prefix: $p);
+$censusBefore = $census();
 
 $servedCategory = (int) $db->setQuery(
     "SELECT i.id_category_default FROM `{$p}alfa_items` i
@@ -881,20 +885,11 @@ try {
     $now = gmdate('Y-m-d H:i:s');
 
     // ══ FIXTURES ═════════════════════════════════════════════════════════════
-    // THE STATUS GOES IN FIRST. StockPolicy reads a process-wide status cache,
-    // so a status inserted after the first read would be invisible to it. It
-    // RESERVES (stock_operation 1): an edit converges holds, and nothing is
-    // physically deducted.
-    $status = (object) [
-        'color' => '#ffffff', 'bg_color' => '#333333', 'stock_operation' => 1, 'is_initial' => 0,
-        'is_cancelled' => 0, 'is_completed' => 0, 'notify_customer' => 0, 'issues_doc_rules' => null,
-        'issues_delivery_note' => 0, 'attach_document_pdf' => 0, 'requires_paid' => 0,
-        'allow_unpaid_exception' => 0, 'grants_downloads' => 0, 'documents_require_paid' => 0,
-        'state' => 1, 'created_by' => 0, 'modified' => $now, 'modified_by' => 0, 'ordering' => 9000,
-    ];
-    $db->insertObject('#__alfa_orders_statuses', $status, 'id');
-    $created['statuses'][] = FixtureIds::id('alfa_orders_statuses', (int) $status->id);
-    $statusId = (int) $status->id;
+    // THE STATUS GOES IN FIRST, outside any transaction: a quiet one of the
+    // run's own (OwnStatuses), in this process's copies of the status tables,
+    // after the shop's in their order. It RESERVES (stock_operation 1): an edit
+    // converges holds, and nothing is physically deducted.
+    $statusId = OwnStatuses::make($db, 'order-line-edit reserving ' . $tag, ['stock_operation' => 1, 'ordering' => 9000]);
 
     $category = (object) [
         'parent_id' => 0, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}',
@@ -6508,7 +6503,6 @@ foreach ([
     'alfa_documents' => 'id_order IN (' . $ids($created['orders']) . ')',
     'alfa_document_items' => 'id_document IN (' . $ids($created['documents']) . ')',
     'alfa_document_series' => 'id IN (' . $ids($created['series']) . ')',
-    'alfa_orders_statuses' => 'id IN (' . $ids($created['statuses']) . ')',
     'alfa_user_info' => 'id IN (' . $ids($created['userinfo']) . ')',
     'users' => 'id IN (' . $ids($created['users']) . ') OR username LIKE ' . $other->quote(strtolower($tag) . '.cold.%'),
     'user_usergroup_map' => 'user_id IN (' . $ids($created['users']) . ')',
@@ -6567,16 +6561,56 @@ foreach (['combos' => 'id_item_combination', 'items' => 'id_item', 'values' => '
     }
 }
 
-foreach ($named as [$table, $where]) {
-    $count = (int) $other->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
+// The runner's tables (its queue, the work it owes, its bells) are this process's
+// copies once the status is held (harness/ProcessSeam.php): the run's rows there
+// live in the copies, where the teardown removes them, so they are read on this
+// connection; the shop's own table is read on the second, for none of the run's.
+$residue = static function (array $named) use ($db, $other, $p): array {
+    $found = [];
 
-    if ($count !== 0) {
-        $left[$table] = ($left[$table] ?? 0) + $count;
+    foreach ($named as [$table, $where]) {
+        $readers = ProcessSeam::holds($table) ? ['copy of ' . $table => $db, $table => $other] : [$table => $other];
+
+        foreach ($readers as $key => $reader) {
+            $count = (int) $reader->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
+
+            if ($count !== 0) {
+                $found[$key] = ($found[$key] ?? 0) + $count;
+            }
+        }
     }
+
+    return $found;
+};
+
+foreach ($residue($named) as $table => $count) {
+    $left[$table] = ($left[$table] ?? 0) + $count;
 }
 
-$check('[T1] census through a second connection: no row of this run survives', $left, []);
+$check('[T1] census through a second connection, and of this process\'s copies: no row of this run survives', $left, []);
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+$check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[T1] no shop row was changed: the run\'s status lived in this process only', ProcessSeam::untouched(), []);
+
+// The read of the copies finds what the teardown would leave there: one bell of
+// the run's first order, written to the copy of the bells, is counted, then removed.
+$firstOrder = (int) (array_values(array_filter(array_map('intval', $created['orders'])))[0] ?? 0);
+
+if (ProcessSeam::holds('alfa_notifications') && $firstOrder > 0) {
+    $leftBefore = $residue($named);
+    $probe = ProcessSeam::insert('alfa_notifications', ['dedup_key' => 'order:' . $firstOrder, 'created' => gmdate('Y-m-d H:i:s')]);
+    $leftWith = $residue($named);
+    ProcessSeam::delete('alfa_notifications', ['id' => $probe]);
+    $check(
+        '[T1] a bell of the run\'s order left in this process\'s copy turns the census red',
+        [$leftWith['copy of alfa_notifications'] ?? 0, $leftWith['alfa_notifications'] ?? 0, $residue($named)],
+        [($leftBefore['copy of alfa_notifications'] ?? 0) + 1, $leftBefore['alfa_notifications'] ?? 0, $leftBefore],
+    );
+} else {
+    $skipped('[T1] the read of the copies', 'the run made no order, or holds no copy of the bells');
+}
 
 // ══ [T2] a teardown that has nothing to remove writes nothing ════════════════
 // 2026-10-02 (HYGIENE-2 H9). The teardown is entered once more with every list

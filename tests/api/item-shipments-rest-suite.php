@@ -18,7 +18,9 @@
  * customer (A and B published, C archived, D not published), an unpublished category and an unpublished product of the run's own
  * made over REST (not tracking stock, so no stock or price is told to anyone), and a variant field of the run's with two
  * values and the product's two combinations of them. Everything is removed by id on every exit path, the product and the
- * category through the API's own delete.
+ * category through the API's own delete, with what the shop derives from them: the product's search words and price
+ * index rows go with its delete, the delayed run of the shop's checks its saves owed is withdrawn (DelayedRuns), and the
+ * lines the API's writes left in Joomla's action log go with the run's user (ApiCall::close()).
  *
  *   [IR1] ★ the reads: the product's shipments_scope all and shipments []; each combination's inherit and null, in the
  *         product's read and on the combinations' route
@@ -31,7 +33,9 @@
  *         read back on the route and in the product's read; refused as the product's are
  *   [IR6] ★ a product's write that carries a variant's list in its combinations is refused at its pointer, nothing saved
  *   [IR7] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it held,
- *         read on a second connection
+ *         read on a second connection, and no table of the run is left; nor is a line of the run's user in the action
+ *         log or a delayed run its writes owed, which the count leaves out; a search word of the run's product and a line
+ *         of the run's user, each left behind for a moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/item-shipments-rest-suite.php
  *
@@ -67,7 +71,6 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -88,11 +91,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -114,20 +114,8 @@ function check(string $what, $got, $want): void
 
 echo "A product's and a variant's shipping list over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 // When the run began: a committed save or delete of a product owes the shop's setup checklist a delayed run that no id
@@ -164,6 +152,8 @@ $ask = static function (string $method, string $route, ?array $body = null, bool
 // The run's rows, removed by id on every exit path: the product and the category through the API's own delete, the
 // rest by the ids recorded here. An empty list skips its statement.
 $owned = ['methods' => [], 'item' => 0, 'category' => 0, 'field' => 0, 'values' => [], 'combinations' => [], 'user' => $api->userId];
+// The run's product, kept after the teardown for [IR7].
+$runItem = 0;
 $teardown = static function () use (&$owned, $db, $p, $nameTables, $languages, $since, $began, $ask): void {
     try {
         $item = (int) $owned['item'];
@@ -308,7 +298,7 @@ try {
         'prices' => [['id' => 0, 'value' => '10.00', 'currency_id' => $currency, 'quantity_start' => 1]],
     ]);
     $item = (int) ($made['json']['data']['id'] ?? 0);
-    $owned['item'] = $item;
+    $owned['item'] = $runItem = $item;
 
     // A fixture that was not made stops the run: nothing is written for an id that is not the run's.
     if ($owned['category'] <= 0 || $item <= 0) {
@@ -465,23 +455,20 @@ try {
 
 // [IR7]
 check('[IR7] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [IR7] {$busy}\n";
-}
-
-check('[IR7] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'IR7');
+check('[IR7] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
+// log (and a price context of it, which none of its writes makes).
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[IR7] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
 check('[IR7] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('[IR7] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
+        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
+    BackgroundTables::planted(db: $db, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[], []]);
 
 echo "\nitem shipments rest: {$pass} passed, {$fail} failed\n";
 
