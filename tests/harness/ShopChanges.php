@@ -14,7 +14,8 @@
  * names the product, the user and the time and never counted as a failure, only when all of these hold:
  *
  *   - no row of it names a record of the run (a product, variant, location, order or user the run made, as
- *     FixtureIds and OwnProduct recorded them);
+ *     FixtureIds and OwnProduct recorded them; a task names the record it is about by its subject_type and
+ *     subject_id);
  *   - it carries the name of the user who made it (created_by or modified_by, or checked_out for one who opened it
  *     to edit), dated inside the run's window (created, modified, checked_out_time);
  *   - every such user is a real user, one that existed before the run, and none is a user the run acted as
@@ -67,6 +68,13 @@ final class ShopChanges
         'location_id' => 'alfa_inventory_locations', 'order_id' => 'alfa_orders', 'id_order' => 'alfa_orders',
         'created_by' => 'users', 'modified_by' => 'users', 'id_user' => 'users', 'user_id' => 'users',
     ];
+
+    /**
+     * Per kind of record a task is about (alfa_tasks: subject_type, with the record's id in subject_id), the table
+     * FixtureIds records that record under: the kinds the core names a task's subject by (TaskRequest::about()).
+     * tests/setup/shop-changes-suite.php [SC9] reads the core's code and fails when it names another.
+     */
+    public const SUBJECTS = ['order' => 'alfa_orders'];
 
     /** @var array<int, true> Users the run acted as, said by the base (OwnShop, ApiCall) or by a suite. */
     private static array $actors = [];
@@ -324,7 +332,8 @@ final class ShopChanges
     }
 
     /**
-     * The column of a row that names a record the run made, and the record; null when none does.
+     * The column of a row that names a record the run made, and the record; null when none does. A task names the
+     * record it is about by two columns, its kind and its id (SUBJECTS).
      *
      * @param array<string, mixed> $row The row.
      */
@@ -334,6 +343,12 @@ final class ShopChanges
             if (isset($row[$column]) && \in_array((string) $row[$column], self::recorded($records), true)) {
                 return $column . ' names ' . $records . ' ' . $row[$column] . ', a record the run made';
             }
+        }
+
+        $records = self::SUBJECTS[(string) ($row['subject_type'] ?? '')] ?? null;
+
+        if ($records !== null && isset($row['subject_id']) && \in_array((string) $row['subject_id'], self::recorded($records), true)) {
+            return 'subject_type and subject_id name ' . $records . ' ' . $row['subject_id'] . ', a record the run made';
         }
 
         return null;
