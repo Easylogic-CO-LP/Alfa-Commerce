@@ -76,6 +76,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 // 2026-10-06 (SUITE-HAZARD-3): every id this run records is printed as it is
 // recorded, and its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
@@ -331,7 +332,9 @@ try {
     // storefront lists it and no line of the run reaches a shop product.
     $shopItem = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
     $itemId = $shopItem > 0 ? OwnProduct::copyOf($db, $shopItem, 'ICOR' . strtoupper($run), columns: ['state' => 0]) : 0;
-    $quietStatus = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders_statuses` ORDER BY id ASC LIMIT 1")->loadResult();
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
+    // the status tables, never in one of the shop's.
+    $quietStatus = OwnStatuses::make($db, 'incremental-correction quiet');
     // The fixture types' own default series, the only series of each.
     $salesSeries = $creditSeries = 0;
 
@@ -2973,6 +2976,7 @@ try {
         ]);
     $check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
     $check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+    $check('[T1] no shop row changed: the run\'s status was this process\'s copies alone', ProcessSeam::untouched(), []);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
