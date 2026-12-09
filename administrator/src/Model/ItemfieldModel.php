@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemFieldValueService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -130,6 +131,7 @@ class ItemfieldModel extends AlfaAdminModel
 
         $folder = AlfaHelper::addPluginForm(form: $form, data: (array) $data, values: (array) ($item->params ?? []), type: 'itemfields');
         self::addValueSettings(form: $form, folder: $folder);
+        self::describeRowOnce(form: $form);
 
         if ($id > 0) {
             $form->setFieldAttribute('type', 'readonly', 'true');
@@ -152,6 +154,12 @@ class ItemfieldModel extends AlfaAdminModel
             stateKey: 'com_alfa.edit.itemfield.data',
             recordId: (int) $this->getState($this->getName() . '.id'),
         );
+
+        // A save refused because the list left out values products use kept the post without them: they are back, after
+        // the posted rows, so the next save keeps the rest of what was typed.
+        if ($data !== [] && \is_array($data['values'] ?? null)) {
+            $data['values'] = self::withValuesInUse(fieldId: (int) ($data['id'] ?? 0), rows: $data['values']);
+        }
 
         if (empty($data)) {
             if ($this->item === null) {
@@ -203,12 +211,13 @@ class ItemfieldModel extends AlfaAdminModel
 
     /**
      * A value as a row of the Values tab holds it: the id, the name in each content language ({language: name}), the
-     * code ('' for none) and the field type's settings of the value. The inverse of {@see self::serviceFields()}.
+     * code ('' for none), whether it is published and the field type's settings of the value. The inverse of
+     * {@see self::serviceFields()}.
      *
-     * @param array{id: int, code: ?string, params: array, translations: array<string, array{name: string, alias: string}>} $value
+     * @param array{id: int, code: ?string, state: int, params: array, translations: array<string, array{name: string, alias: string}>} $value
      *        A value as {@see ItemFieldValueService::read()} gives it.
      *
-     * @return array{id: int, name: array<string, string>, code: string, valueparams: array}
+     * @return array{id: int, name: array<string, string>, code: string, state: int, valueparams: array}
      *
      * @since  2.3.0
      */
@@ -218,17 +227,17 @@ class ItemfieldModel extends AlfaAdminModel
             'id' => $value['id'],
             'name' => array_map(static fn (array $text): string => $text['name'], $value['translations']),
             'code' => (string) ($value['code'] ?? ''),
+            'state' => (int) $value['state'],
             'valueparams' => $value['params'],
         ];
     }
 
     /**
      * A row of the Values tab as the value's fields {@see ItemFieldValueService} writes: its name in each language
-     * (name_en_gb), its code and the field type's settings when the row has them, and its place in the list. A value
-     * keeps its published state; a new one is published. Null for a new row with no name in any language, a blank row
-     * that is not saved.
+     * (name_en_gb), its code, whether it is published and the field type's settings when the row has them, and its
+     * place in the list. Null for a new row with no name in any language, a blank row that is not saved.
      *
-     * @param array $row The row as the form's filter gives it: id (0 for a new one), name, code, valueparams.
+     * @param array $row The row as the form's filter gives it: id (0 for a new one), name, code, state, valueparams.
      * @param int $ordering Its place in the list.
      *
      * @return array<string, mixed>|null
@@ -251,6 +260,10 @@ class ItemfieldModel extends AlfaAdminModel
 
         if (\array_key_exists('code', $row)) {
             $fields['code'] = trim((string) $row['code']);
+        }
+
+        if (\array_key_exists('state', $row)) {
+            $fields['state'] = $row['state'];
         }
 
         if (isset($row['valueparams']) && \is_array($row['valueparams'])) {
@@ -304,6 +317,127 @@ class ItemfieldModel extends AlfaAdminModel
         foreach ($file->xpath('/form/fields[@name="valueparams"]') ?: [] as $settings) {
             $target->appendChild($target->ownerDocument->importNode(dom_import_simplexml($settings), true));
         }
+    }
+
+    /**
+     * What each part of a value's row is, said once above the Values tab's list: for every field of the row that has a
+     * description (the name, the code, the published switch, the field type's settings), a Joomla note with the
+     * field's own label and description before the list, and the description hidden in the rows, which then show only
+     * their labels and inputs. A form asked for again keeps the notes it holds.
+     *
+     * @param Form $form The field's form, the type's settings already in the row.
+     *
+     * @since  2.3.0
+     */
+    private static function describeRowOnce(Form $form): void
+    {
+        $xml = $form->getXml();
+        $list = $xml->xpath('//fieldset[@name="values"]/field[@name="values"]')[0] ?? null;
+        $row = $list === null ? null : ($list->xpath('form')[0] ?? null);
+
+        if ($row === null) {
+            return;
+        }
+
+        $before = dom_import_simplexml($list);
+
+        foreach ($row->xpath('field[@description] | fields/field[@description] | fields/fieldset/field[@description]') ?: [] as $field) {
+            $note = 'values_about_' . $field['name'];
+
+            if ($xml->xpath('//fieldset[@name="values"]/field[@name="' . $note . '"]') !== []) {
+                continue;
+            }
+
+            $field['hiddenDescription'] = 'true';
+            $element = $before->ownerDocument->createElement('field');
+
+            foreach (['name' => $note, 'type' => 'note', 'label' => (string) $field['label'], 'description' => (string) $field['description']] as $attribute => $value) {
+                $element->setAttribute($attribute, $value);
+            }
+
+            $before->parentNode->insertBefore($element, $before);
+        }
+    }
+
+    /**
+     * A kept list with the stored values it leaves out that products use put back after its rows, in their order: they
+     * cannot be removed, so the save that left them out was refused, and the list the form shows again holds them.
+     *
+     * @param int $fieldId The field; 0 for a new one, which has no stored values.
+     * @param array $rows The kept rows.
+     *
+     * @return list<array>
+     *
+     * @since  2.3.0
+     */
+    private static function withValuesInUse(int $fieldId, array $rows): array
+    {
+        $rows = array_values(array_map(static fn (mixed $row): array => (array) $row, $rows));
+        $leftOut = $fieldId > 0 ? self::leftOut(storedIds: array_column(ItemFieldValueService::read(fieldId: $fieldId), 'id'), rows: $rows) : [];
+        $inUse = ItemFieldValueService::usage(valueIds: $leftOut)['ids'];
+
+        return $inUse === [] ? $rows : array_merge($rows, array_map(self::formRow(...), ItemFieldValueService::read(fieldId: $fieldId, valueIds: $inUse)));
+    }
+
+    /**
+     * The Values tab's list as one write of the field's values ({@see ItemFieldValueService}, the one way values are
+     * written): the stored values the list leaves out removed, then the rows in their posted order, changed or created
+     * ({@see self::serviceFields()}: a new row without a name in any language is a blank row and skipped).
+     *
+     * @param int $fieldId The field; 0 for one not saved yet, for the write's judgement only.
+     * @param list<array> $rows The subform's rows: id (0 for a new one), name ({language: name}), code, state,
+     *        valueparams.
+     * @param list<int> $removed The stored values the list leaves out.
+     *
+     * @since  2.3.0
+     */
+    private static function valuesWrite(int $fieldId, array $rows, array $removed): ItemFieldValueService
+    {
+        $write = ItemFieldValueService::of(fieldId: $fieldId);
+
+        if ($removed !== []) {
+            $write->remove(valueIds: $removed);
+        }
+
+        $ordering = 0;
+
+        foreach ($rows as $row) {
+            $fields = self::serviceFields(row: $row, ordering: $ordering);
+
+            if ($fields === null) {
+                continue;
+            }
+
+            $valueId = (int) ($row['id'] ?? 0);
+            $valueId > 0 ? $write->change(valueId: $valueId, fields: $fields) : $write->create(fields: $fields);
+            $ordering++;
+        }
+
+        return $write;
+    }
+
+    /**
+     * Why the Values tab's list cannot be saved, judged before anything of the field is written, or null when it can: a
+     * value it leaves out that products use (it cannot be removed), or a row the values' rules refuse (a code malformed
+     * or taken, a setting that is not an object).
+     *
+     * @param int $fieldId The field; 0 for a new one.
+     * @param list<array> $rows The subform's rows.
+     * @param list<int> $removed The stored values the list leaves out.
+     *
+     * @since  2.3.0
+     */
+    private static function valuesRefusal(int $fieldId, array $rows, array $removed): ?string
+    {
+        $usage = ItemFieldValueService::usage(valueIds: $removed);
+
+        if ($usage['ids'] !== []) {
+            return Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_DELETE_IN_USE', \count($usage['ids']), $usage['items']);
+        }
+
+        $sentences = array_map(static fn (Refusal $refusal): string => $refusal->sentence, self::valuesWrite(fieldId: $fieldId, rows: $rows, removed: $removed)->check());
+
+        return $sentences === [] ? null : implode(' ', array_values(array_unique($sentences)));
     }
 
     /**
@@ -374,6 +508,23 @@ class ItemfieldModel extends AlfaAdminModel
             return false;
         }
 
+        // The Values tab's list, which its subform posts whole (with no row, its empty input); a write that leaves it out, a
+        // REST one, keeps the values as they are. It is judged before anything is written: a refused list refuses the
+        // whole save, and Joomla keeps what was typed for the form, which shows it again with the reason.
+        $values = \is_array($data['values'] ?? null) ? array_values(array_map(static fn (mixed $row): array => (array) $row, $data['values'])) : null;
+        $removed = [];
+
+        if ($values !== null) {
+            $removed = $isNew ? [] : self::leftOut(storedIds: array_column(ItemFieldValueService::read(fieldId: (int) $data[$key]), 'id'), rows: $values);
+            $valuesRefusal = self::valuesRefusal(fieldId: $isNew ? 0 : (int) $data[$key], rows: $values, removed: $removed);
+
+            if ($valuesRefusal !== null) {
+                $this->setError($valuesRefusal);
+
+                return false;
+            }
+        }
+
         // Whether the field was searchable before this save: its values leave the products' search words when it stops
         // being so.
         $wasSearchable = !$isNew && $this->searchableAmong(fieldIds: [(int) $data[$key]]);
@@ -397,10 +548,12 @@ class ItemfieldModel extends AlfaAdminModel
         // empty selection must NOT write a zero-id placeholder row.
         AlfaHelper::setAssocsToDb($currentId, $data['categories'] ?? [], '#__alfa_item_field_categories', 'item_field_id', 'category_id', false);
 
-        // The Values tab's list, which its subform posts whole (with no row, its empty input): saved when the save
-        // carries it. A write that leaves it out, a REST one, keeps the values as they are.
-        if (\is_array($data['values'] ?? null)) {
-            $this->saveValues(fieldId: $currentId, rows: $data['values']);
+        // The list, judged above, written. Refused here only when the values changed in between (another save): the field
+        // is saved, and the reason is said.
+        if ($values !== null) {
+            foreach (self::valuesWrite(fieldId: $currentId, rows: $values, removed: $removed)->save()->refusals as $refusal) {
+                $app->enqueueMessage($refusal->sentence, 'error');
+            }
         }
 
         // Search fan-out: a value rename or a searchable toggle changes the search
@@ -425,73 +578,6 @@ class ItemfieldModel extends AlfaAdminModel
         }
 
         return true;
-    }
-
-    /**
-     * The Values tab's list saved through the one way values are written ({@see ItemFieldValueService}): the rows in
-     * their posted order ({@see self::serviceFields()}: a new row without a name in any language is a blank row and
-     * skipped), and the stored values the list leaves out removed. A removed value a product still uses is kept,
-     * placed after the posted rows in the order it had, and the operator is told why; the rest of the list is saved.
-     * The field's row is already saved when this runs, so a refusal of the list leaves the field as saved and says why
-     * the values were not.
-     *
-     * @param int $fieldId The owning field id.
-     * @param array $rows The subform's rows: id (0 for a new one), name ({language: name}), code, valueparams.
-     *
-     * @since  2.0.0
-     */
-    protected function saveValues(int $fieldId, array $rows): void
-    {
-        $rows = array_values(array_map(static fn (mixed $row): array => (array) $row, $rows));
-        $deletedIds = self::leftOut(storedIds: array_column(ItemFieldValueService::read(fieldId: $fieldId), 'id'), rows: $rows);
-        $refusedIds = [];
-
-        // A value that forms a variant, an option or a specification is not removed here: removing the whole field is
-        // refused for the same reason, so the tab refuses the bound values one by one and saves the rest.
-        if ($deletedIds !== []) {
-            $usage = ItemFieldValueService::usage(valueIds: $deletedIds);
-
-            if ($usage['ids'] !== []) {
-                $refusedIds = $usage['ids'];
-                $deletedIds = array_values(array_diff($deletedIds, $refusedIds));
-
-                Factory::getApplication()->enqueueMessage(Text::sprintf('COM_ALFA_ITEMFIELD_VALUE_DELETE_IN_USE', \count($refusedIds), $usage['items']), 'error');
-            }
-        }
-
-        $write = ItemFieldValueService::of(fieldId: $fieldId);
-
-        if ($deletedIds !== []) {
-            $write->remove(valueIds: $deletedIds);
-        }
-
-        $ordering = 0;
-
-        foreach ($rows as $row) {
-            $valueId = (int) ($row['id'] ?? 0);
-            $fields = self::serviceFields(row: $row, ordering: $ordering);
-
-            if ($fields === null) {
-                continue;
-            }
-
-            $valueId > 0 ? $write->change(valueId: $valueId, fields: $fields) : $write->create(fields: $fields);
-            $ordering++;
-        }
-
-        // A kept value's place in the list is gone (it was removed there): it goes last, in its previous relative
-        // order, where the message telling why it is still here says to look.
-        if ($refusedIds !== []) {
-            foreach (ItemFieldValueService::read(fieldId: $fieldId, valueIds: $refusedIds) as $kept) {
-                $write->change(valueId: $kept['id'], fields: ['ordering' => $ordering++]);
-            }
-        }
-
-        $result = $write->save();
-
-        foreach ($result->refusals as $refusal) {
-            Factory::getApplication()->enqueueMessage($refusal->sentence, 'error');
-        }
     }
 
     /**
