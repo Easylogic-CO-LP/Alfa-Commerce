@@ -6,38 +6,41 @@
  * The state is read as it is, in the database and on disk: true on a shop updated long ago and right after an update in
  * the install and update gate. Each arm names the changelog entry it proves.
  *
- *   [U1] ★ entry 65: every Options setting the Options form gives a default (config.xml) is stored in the Options, but
- *        Products of an unpublished category, whose absence is its default (Hidden) by design; and the installer's
- *        defaults, read from the form (ComponentOptions::defaults()), hold each such setting with the form's default,
- *        media_mime as the list of image types its empty form default means, and the Options with no field
- *        (ComponentOptions::NOT_ON_FORM) beside them.
- *   [U2] ★ entry 5: Address, City and Postcode are each at most one checkout field (the field of that role, or a field
- *        of the shop's own with that name), and one that is there has its #__alfa_user_info column, on every shop.
- *        Whether each is there is the shop's history, not the code's: the update adds a field once, on the update from
- *        a version below 2.3.0 to a shop that has none, and staff may delete it afterwards. A shop without one is said,
- *        not judged; only a clean install or update proves the fields are there (the final gate's lanes cf220, cf221,
- *        cf220own and cffresh), and setup/address-fields-update-suite.php proves they are a new shop's fields.
- *   [U3] ★ entry 155: every product, category and manufacturer with a name in a language has a web address there; and
- *        in each language no two records of one scope (a category's parent; every product; every manufacturer) are
- *        routed by the same address (their own there, else the default language's), as a save makes it. A record is
- *        named by its id alone.
- *   [U4] ★ entry 100: #__alfa_items_prices.value and override_value are DECIMAL(24,8).
- *   [U5] ★ entry 386: the stock movements hold no transfer_id column and no key on it, no transfer headers table is
- *        left, and the code of the REST API names no transfer_id.
- *   [U6] ★ entry 4: the price index built again after the update, one arm for both moments. While the build runs
- *        (right after the update): the storefront reads the previous index, no switch is recorded, the catalogue job is
- *        queued or running, and Tools > Rebuild catalogue projections says how far it is. Once it has switched (later),
- *        or with no build at all: every pricing context holds a row covering now for every product it is written for,
- *        with no gap in time (the switch's own completeness count).
- *   [U7] ★ entries 385 and 387: the installer refuses Joomla 6.1.4, Joomla 7.0.0, PHP 8.2.29 and an update from Alfa
- *        Commerce 2.1.4 (told to update to 2.2.1 first), each before anything changes, and lets Joomla 6.2.0 or a later
- *        Joomla 6, PHP 8.3 and an update from 2.2.0 or 2.2.1 through; the site holds no update file of a release before
- *        2.2.0.
- *   [U8] ★ entry 51: the order lines hold the exact figures of a piece, exact_base_unit_tax_incl,
- *        exact_reference_unit_tax_incl and exact_final_unit_tax_incl, as DECIMAL(24,8) that may be NULL, in that order
- *        after stated_unit_tax_incl; every line with whole-line money and a quantity holds all three (the update fills
- *        a line written before them from its money over its quantity, and every writer writes them since), and a line
- *        without whole-line money holds none, never guessed. A line that breaks either is named by its id.
+ *   [U1] ★ (changelog: every Options setting stored with its default) every Options setting the Options form gives a
+ *        default (config.xml) is stored in the Options, but Products of an unpublished category, whose absence is its
+ *        default (Hidden) by design; and the installer's defaults, read from the form (ComponentOptions::defaults()),
+ *        hold each such setting with the form's default, media_mime as the list of image types its empty form default
+ *        means, and the Options with no field (ComponentOptions::NOT_ON_FORM) beside them.
+ *   [U2] ★ (changelog: the Address, City or Postcode field a checkout lacks) Address, City and Postcode are each at
+ *        most one checkout field (the field of that role, or a field of the shop's own with that name), and one that is
+ *        there has its #__alfa_user_info column, on every shop. Whether each is there is the shop's history, not the
+ *        code's: the update adds a field once, on the update from a version below 2.3.0 to a shop that has none, and
+ *        staff may delete it afterwards. A shop without one is said, not judged; only a clean install or update proves
+ *        the fields are there (the final gate's lanes cf220, cf221, cf220own and cffresh), and
+ *        setup/address-fields-update-suite.php proves they are a new shop's fields.
+ *   [U3] ★ (changelog: a web address in every language with a name) every product, category and manufacturer with a
+ *        name in a language has a web address there; and in each language no two records of one scope (a category's
+ *        parent; every product; every manufacturer) are routed by the same address (their own there, else the default
+ *        language's), as a save makes it. A record is named by its id alone.
+ *   [U4] ★ (changelog: prices stored exactly as typed, to eight decimals) #__alfa_items_prices.value and override_value
+ *        are DECIMAL(24,8).
+ *   [U5] ★ (changelog: the stock movements lose transfer_id) the stock movements hold no transfer_id column and no key
+ *        on it, no transfer headers table is left, and the code of the REST API names no transfer_id.
+ *   [U6] ★ (changelog: the price index built again by the update) the price index built again after the update, one arm
+ *        for both moments. While the build runs (right after the update): the storefront reads the previous index, no
+ *        switch is recorded, the catalogue job is queued or running, and Tools > Rebuild catalogue projections says how
+ *        far it is. Once it has switched (later), or with no build at all: every pricing context holds a row covering
+ *        now for every product it is written for, with no gap in time (the switch's own completeness count).
+ *   [U7] ★ (changelog: requires Joomla 6.2; an update starts from 2.2.0) the installer refuses Joomla 6.1.4, Joomla
+ *        7.0.0, PHP 8.2.29 and an update from Alfa Commerce 2.1.4 (told to update to 2.2.1 first), each before anything
+ *        changes, and lets Joomla 6.2.0 or a later Joomla 6, PHP 8.3 and an update from 2.2.0 or 2.2.1 through; the
+ *        site holds no update file of a release before 2.2.0.
+ *   [U8] ★ (changelog: the exact price of one piece on an order line) the order lines hold the exact figures of a
+ *        piece, exact_base_unit_tax_incl, exact_reference_unit_tax_incl and exact_final_unit_tax_incl, as DECIMAL(24,8)
+ *        that may be NULL, in that order after stated_unit_tax_incl; every line with whole-line money and a quantity
+ *        holds all three (the update fills a line written before them from its money over its quantity, and every
+ *        writer writes them since), and a line without whole-line money holds none, never guessed. A line that breaks
+ *        either is named by its id.
  *
  * How [U7] asks. The Alfa Commerce floor is asked of the pure check the installer itself calls,
  * AlfaVersion::of($installed)->atLeast(UPDATE_FLOOR), with 2.1.4, 2.2.0, 2.2.1 and 2.3.0. Joomla and PHP have no pure
@@ -145,7 +148,7 @@ echo "An install or an update leaves the state the changelog describes\n" . str_
 $tables = $db->getTableList();
 
 // [U1] The Options.
-echo "\nthe Options (entry 65)\n";
+echo "\nthe Options (changelog: every Options setting stored with its default)\n";
 
 try {
     $form = simplexml_load_file($admin . '/config.xml');
@@ -186,7 +189,7 @@ try {
 }
 
 // [U2] The address fields.
-echo "\nthe checkout's address fields (entry 5)\n";
+echo "\nthe checkout's address fields (changelog: the Address, City or Postcode field a checkout lacks)\n";
 
 try {
     $userColumns = array_change_key_case($db->getTableColumns('#__alfa_user_info', true));
@@ -225,7 +228,7 @@ try {
 }
 
 // [U3] The web addresses.
-echo "\nthe web addresses (entry 155)\n";
+echo "\nthe web addresses (changelog: a web address in every language with a name)\n";
 
 try {
     $defaultTag = MultilingualHelper::getDefaultLanguageTag();
@@ -277,7 +280,7 @@ try {
 }
 
 // [U4] The price columns.
-echo "\nthe price columns (entry 100)\n";
+echo "\nthe price columns (changelog: prices stored exactly as typed, to eight decimals)\n";
 
 try {
     $types = $db->setQuery(
@@ -293,7 +296,7 @@ try {
 }
 
 // [U5] The transfers.
-echo "\nthe stock movements without transfers (entry 386)\n";
+echo "\nthe stock movements without transfers (changelog: the stock movements lose transfer_id)\n";
 
 try {
     $movements = $db->quote($db->replacePrefix('#__alfa_inventory_movements'));
@@ -333,7 +336,7 @@ try {
 }
 
 // [U6] The price index.
-echo "\nthe price index after the update (entry 4)\n";
+echo "\nthe price index after the update (changelog: the price index built again by the update)\n";
 
 try {
     // The job is read before the flag: a build that switches between the two reads is judged as switched, never as a
@@ -393,7 +396,7 @@ try {
 }
 
 // [U7] The installer's refusals.
-echo "\nthe installer's refusals (entries 385 and 387)\n";
+echo "\nthe installer's refusals (changelog: requires Joomla 6.2; an update starts from 2.2.0)\n";
 
 try {
     if (!class_exists('com_alfaInstallerScript', false)) {
@@ -529,7 +532,7 @@ try {
 }
 
 // [U8] The exact figures of an order line's piece.
-echo "\nthe exact figures of an order line's piece (entry 51)\n";
+echo "\nthe exact figures of an order line's piece (changelog: the exact price of one piece on an order line)\n";
 
 try {
     $lines = $db->replacePrefix('#__alfa_order_items');

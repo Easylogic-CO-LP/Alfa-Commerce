@@ -1,8 +1,8 @@
 <?php
 
 /**
- * A PRODUCT'S STOCK, PRICES AND IMAGES ARE WRITTEN AND READ OVER REST AS THE CHANGELOG SAYS: row 107 of the 2.3.0
- * changelog's REST proofs.
+ * A PRODUCT'S STOCK, PRICES AND IMAGES ARE WRITTEN AND READ OVER REST AS THE 2.3.0 CHANGELOG SAYS. Each arm names
+ * the entries it proves in their own words, in short.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as the shop's first active Super User with its API token, mail off in that process
@@ -17,36 +17,39 @@
  * counted again after, and every inventory table must read as it did.
  *
  *   [IU0]  the fixtures were made
- *   [IU1]  ★ row 107, entry 99: a product that tracks stock and holds none reads stock 0 and available_quantity 0,
- *          not null; one that tracks no stock and holds none reads null
- *   [IU2]  ★ row 107, entry 95: stock as an object or a list, inventory_stock as a list or a single value or keyed by
- *          anything but the shop's location ids, answers 422 naming the shape, on an update and on a create; nothing
- *          is written
- *   [IU3]  ★ row 107, entry 290: the read carries prices_state (32 hexadecimal digits); an update with the prices and
- *          the state read is written; the same state sent after the prices changed is refused 409 with the
- *          changelog's sentence and nothing of it saved; prices_state on a create, without prices, or in another
- *          shape 422
- *   [IU4]  ★ row 107, entry 291: PATCH v1/alfa/items/units answers each unit on its own, in the request's order: 200
- *          with prices_state, stock and available_quantity for each unit written (stock at a location, prices with
- *          the state read), the status and the pointer for each refused (a unit named twice, a product not current, a
- *          product that does not exist, an id that is not one, a key a unit does not take, a unit not an object); the
- *          units written are written
- *   [IU5]  ★ row 107, entry 291: a unit's stale prices_state 409 at /units/0/prices_state, nothing of it saved;
- *          stock with inventory_stock 422; a body that is not a list of 1 to 100 units (none, an empty list, an
- *          object, 101 units, a key beside units) refused 422 whole, nothing written
- *   [IU6]  ★ row 107, entry 202: a stock move marks commerce_changed_at and leaves modified as it was; the read and
- *          the list carry commerce_changed_at; filter[changed_since] lists the products changed at or after the bound
- *          (UTC without a zone, its own zone with one) and leaves the others out; a bound that is not a date 400
- *   [IU7]  ★ row 107, entry 366: GET v1/alfa/stockprices lists the run's rows (one per product without combinations,
- *          a trashed one left out) with sku, gtin, state, the stock figures and the selling price gross and net;
- *          page[after] from links.next continues after the last row, each row once; page[limit] up to 1,000, 1,001
- *          400; a key that is not one 400; filter[changed_since] keeps the products changed since
- *   [IU8]  ★ row 107, entry 91: DELETE from the trash of a product holding stock answers 409 with the reason (the
- *          shop's sentence naming the product and its stock), not 500; the product stays
- *   [IU9]  ★ row 107, entry 203: a media row {"type": "image", "url": ...} is fetched and stored as an upload is (the
- *          catalogue folder, a thumbnail, the dominant colour), the row keeping the address (source_url) and its
- *          hash; the same address again is not fetched again; an address the shop may not fetch answers 422 at its
- *          pointer with the product's id in meta.id, the product saved with everything else the request sent
+ *   [IU1]  ★ a product that tracks stock and holds none reads stock 0 and available_quantity 0, not null; one that
+ *          tracks no stock and holds none reads null
+ *   [IU2]  ★ (changelog: stock in a shape the product does not take answers 422) stock as an object or a list,
+ *          inventory_stock as a list or a single value or keyed by anything but the shop's location ids, answers 422
+ *          naming the shape, on an update and on a create; nothing is written
+ *   [IU3]  ★ (changelog: prices_state on a product's read) the read carries prices_state (32 hexadecimal digits); an
+ *          update with the prices and the state read is written; the same state sent after the prices changed is
+ *          refused 409 with the changelog's sentence and nothing of it saved; prices_state on a create, without prices,
+ *          or in another shape 422
+ *   [IU4]  ★ PATCH v1/alfa/items/units answers each unit on its own, in the request's order: 200 with prices_state,
+ *          stock and available_quantity for each unit written (stock at a location, prices with the state read), the
+ *          status and the pointer for each refused (a unit named twice, a product not current, a product that does not
+ *          exist, an id that is not one, a key a unit does not take, a unit not an object); the units written are
+ *          written
+ *   [IU5]  ★ (changelog: PATCH v1/alfa/items/units) a unit's stale prices_state 409 at /units/0/prices_state, nothing
+ *          of it saved; stock with inventory_stock 422; a body that is not a list of 1 to 100 units (none, an empty
+ *          list, an object, 101 units, a key beside units) refused 422 whole, nothing written
+ *   [IU6]  ★ (changelog: the products whose stock or prices changed since a time) a stock move marks
+ *          commerce_changed_at and leaves modified as it was; the read and the list carry commerce_changed_at;
+ *          filter[changed_since] lists the products changed at or after the bound (UTC without a zone, its own zone
+ *          with one) and leaves the others out; a bound that is not a date 400
+ *   [IU7]  ★ GET v1/alfa/stockprices lists the run's rows (one per product without combinations, a trashed one left
+ *          out) with sku, gtin, state, the stock figures and the selling price gross and net; page[after] from
+ *          links.next continues after the last row, each row once; page[limit] up to 1,000, 1,001 400; a key that is
+ *          not one 400; filter[changed_since] keeps the products changed since
+ *   [IU8]  ★ (changelog: deleting from the trash a product that holds stock answers 409) DELETE from the trash of a
+ *          product holding stock answers 409 with the reason (the shop's sentence naming the product and its stock),
+ *          not 500; the product stays
+ *   [IU9]  ★ (changelog: a product's image given by its address) a media row {"type": "image", "url": ...} is fetched
+ *          and stored as an upload is (the catalogue folder, a thumbnail, the dominant colour), the row keeping the
+ *          address (source_url) and its hash; the same address again is not fetched again; an address the shop may not
+ *          fetch answers 422 at its pointer with the product's id in meta.id, the product saved with everything else
+ *          the request sent
  *   [IU10] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, and no search word of the run's products is there; no file the fetch
  *          stored is left; every inventory table reads as it did; no delayed run of the shop's checks the run's writes
@@ -391,7 +394,7 @@ try {
     // [IU1] The stock a product with no stock record reads.
     $emptyRead = $attributes($ask('GET', 'v1/alfa/items/' . $emptyTracked));
     $untrackedRead = $attributes($ask('GET', 'v1/alfa/items/' . $emptyUntracked));
-    check('[IU1] ★ row 107, entry 99: a product that tracks stock and holds none reads stock 0 and available_quantity 0, not null; one that tracks no stock reads null', [
+    check('[IU1] ★ a product that tracks stock and holds none reads stock 0 and available_quantity 0, not null; one that tracks no stock reads null', [
         $asFigure($keyed($emptyRead, 'stock')), $asFigure($keyed($emptyRead, 'available_quantity')), $keyed($untrackedRead, 'stock'), $keyed($untrackedRead, 'available_quantity'),
     ], [0.0, 0.0, null, null]);
 
@@ -413,7 +416,7 @@ try {
     }
 
     $created = $ask('POST', 'v1/alfa/items', $named($run . ' shape') + ['sku' => $run . '-shape', 'state' => 0, 'stock' => ['a' => '1']]);
-    check('[IU2] ★ row 107, entry 95: stock and inventory_stock in a shape the product does not take answer 422 naming the shape; nothing written', [
+    check('[IU2] ★ (changelog: stock in a shape the product does not take answers 422) stock and inventory_stock in a shape the product does not take answer 422 naming the shape; nothing written', [
         $got, $created['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE sku = " . $oracle->quote($run . '-shape')), $stockRows($tracked), $itemColumn($tracked, 'modified'),
     ], [array_fill_keys(array_keys($shapes), [422, true]), 422, 0, 0, $modified]);
 
@@ -423,7 +426,7 @@ try {
     $written = $ask('PATCH', $route, ['prices' => $price('17.30'), 'prices_state' => $state0]);
     $state1 = (string) ($attributes($ask('GET', $route))['prices_state'] ?? '');
     $stale = $ask('PATCH', $route, ['prices' => $price('18.40'), 'prices_state' => $state0]);
-    check('[IU3] ★ row 107, entry 290: the read carries prices_state; prices sent with the state read are written; the same state after they changed 409 with the sentence, nothing saved', [
+    check('[IU3] ★ (changelog: prices_state on a product\'s read) the read carries prices_state; prices sent with the state read are written; the same state after they changed 409 with the sentence, nothing saved', [
         preg_match('/^[0-9a-f]{32}$/D', $state0), $written['status'], $state1 !== $state0 && preg_match('/^[0-9a-f]{32}$/D', $state1) === 1, $stale['status'], $title($stale),
         $priceValues($priced), (string) ($attributes($ask('GET', $route))['prices_state'] ?? ''),
     ], [1, 200, true, 409, 'prices: the product\'s prices changed since you read them (prices_state). Read it again. Nothing was saved.', [17.3], $state1]);
@@ -433,7 +436,7 @@ try {
         'without prices' => $ask('PATCH', $route, ['prices_state' => $state1]),
         'in another shape' => $ask('PATCH', $route, ['prices' => $price('19.50'), 'prices_state' => 'not-a-state']),
     ];
-    check('[IU3] ★ entry 290: prices_state on a create, without prices, or in another shape 422 at prices_state; nothing saved', [
+    check('[IU3] ★ (changelog: prices_state on a product\'s read) prices_state on a create, without prices, or in another shape 422 at prices_state; nothing saved', [
         array_map(static fn (array $answer): array => [$answer['status'], str_starts_with($title($answer), 'prices_state: ')], $stateRefusals),
         $count("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE sku = " . $oracle->quote($run . '-state')), $priceValues($priced),
     ], [array_fill_keys(array_keys($stateRefusals), [422, true]), 0, [17.3]]);
@@ -455,14 +458,14 @@ try {
         round((float) ($one['stock'] ?? -1), 4), round((float) ($one['available_quantity'] ?? -1), 4),
     ], \array_slice($answers, 0, 2));
     $refused = array_map(static fn (array $one): array => [(int) ($one['status'] ?? 0), (string) ($one['pointer'] ?? '')], \array_slice($answers, 2));
-    check('[IU4] ★ row 107, entry 291: each unit answered on its own in order; the two written 200 with prices_state, stock and available_quantity', [
+    check('[IU4] ★ (changelog: PATCH v1/alfa/items/units) each unit answered on its own in order; the two written 200 with prices_state, stock and available_quantity', [
         $batch['status'], \count($answers), $written,
     ], [200, 8, [[200, '/units/0', true, 4.0, 4.0], [200, '/units/1', true, 0.0, 0.0]]]);
-    check('[IU4] ★ entry 291: the refused answered with their status at their pointer: named twice, not current, no such product, not an id, a key not taken, not an object', $refused, [
+    check('[IU4] ★ (changelog: PATCH v1/alfa/items/units) the refused answered with their status at their pointer: named twice, not current, no such product, not an id, a key not taken, not an object', $refused, [
         [422, '/units/2'], [404, '/units/3/item_id'], [404, '/units/4/item_id'], [422, '/units/5/item_id'], [422, '/units/6/colour'], [422, '/units/7'],
     ]);
     $state2 = (string) ($answers[1]['prices_state'] ?? '');
-    check('[IU4] ★ entry 291: the units written are written: the stock at the location, the prices replaced; the trashed product\'s stock as it was', [
+    check('[IU4] ★ (changelog: PATCH v1/alfa/items/units) the units written are written: the stock at the location, the prices replaced; the trashed product\'s stock as it was', [
         $asFigure($keyed($attributes($ask('GET', 'v1/alfa/items/' . $tracked)), 'stock')), $held($tracked), $priceValues($priced),
         (string) ($attributes($ask('GET', $route))['prices_state'] ?? ''), $held($trashed),
     ], [4.0, 4.0, [12.0], $state2, 3.0]);
@@ -470,7 +473,7 @@ try {
     // [IU5] A stale state, both kinds of stock, and bodies refused whole.
     $staleUnit = $units($ask('PATCH', 'v1/alfa/items/units', ['units' => [['item_id' => $priced, 'prices' => $price('13.00'), 'prices_state' => $state1]]]));
     $both = $units($ask('PATCH', 'v1/alfa/items/units', ['units' => [['item_id' => $tracked, 'stock' => '1', 'inventory_stock' => [(string) $location => '1']]]]));
-    check('[IU5] ★ row 107, entry 291: a unit\'s stale prices_state 409 at /units/0/prices_state, nothing of it saved; stock with inventory_stock 422', [
+    check('[IU5] ★ (changelog: PATCH v1/alfa/items/units) a unit\'s stale prices_state 409 at /units/0/prices_state, nothing of it saved; stock with inventory_stock 422', [
         [(int) ($staleUnit[0]['status'] ?? 0), (string) ($staleUnit[0]['pointer'] ?? '')], $priceValues($priced),
         [(int) ($both[0]['status'] ?? 0), (string) ($both[0]['pointer'] ?? '')], $asFigure($keyed($attributes($ask('GET', 'v1/alfa/items/' . $tracked)), 'stock')),
     ], [[409, '/units/0/prices_state'], [12.0], [422, '/units/0/inventory_stock'], 4.0]);
@@ -483,7 +486,7 @@ try {
         '101 units' => $ask('PATCH', 'v1/alfa/items/units', ['units' => $many]),
         'a key beside units' => $ask('PATCH', 'v1/alfa/items/units', ['units' => [['item_id' => $tracked, 'inventory_stock' => [(string) $location => '9']]], 'dry_run' => true]),
     ];
-    check('[IU5] ★ entry 291: a body that is not a list of 1 to 100 units refused 422 whole, nothing written', [
+    check('[IU5] ★ (changelog: PATCH v1/alfa/items/units) a body that is not a list of 1 to 100 units refused 422 whole, nothing written', [
         array_map(static fn (array $answer): array => [$answer['status'], str_starts_with($title($answer), 'units: ')], $wholes),
         $asFigure($keyed($attributes($ask('GET', 'v1/alfa/items/' . $tracked)), 'stock')),
     ], [array_fill_keys(array_keys($wholes), [422, true]), 4.0]);
@@ -498,14 +501,14 @@ try {
         return array_map(static fn (array $row): int => (int) $row['id'], (array) ($ask('GET', 'v1/alfa/items?filter[changed_since]=' . rawurlencode($bound) . '&filter[sku]=' . rawurlencode($skuOf($item)))['json']['data'] ?? []));
     };
     $trackedRead = $attributes($ask('GET', 'v1/alfa/items/' . $tracked));
-    check('[IU6] ★ row 107, entry 202: a stock move marks commerce_changed_at (read on the product) and leaves modified as it was', [
+    check('[IU6] ★ (changelog: the products whose stock or prices changed since a time) a stock move marks commerce_changed_at (read on the product) and leaves modified as it was', [
         (int) ($moved[0]['status'] ?? 0), \is_string($trackedRead['commerce_changed_at'] ?? null) && $trackedRead['commerce_changed_at'] !== '',
         $count("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id = {$tracked} AND commerce_changed_at >= " . $oracle->quote(str_replace(['T', 'Z'], [' ', ''], $bound))),
         $itemColumn($tracked, 'modified'),
     ], [200, true, 1, $modified]);
     $badBound = $ask('GET', 'v1/alfa/items?filter[changed_since]=yesterday');
     $listRow = (array) (($ask('GET', 'v1/alfa/items?filter[sku]=' . rawurlencode($skuOf($tracked)))['json']['data'] ?? [])[0]['attributes'] ?? []);
-    check('[IU6] ★ entry 202: filter[changed_since] lists the product changed at or after the bound and leaves out the one changed before, in UTC and in a bound\'s own zone; the list carries commerce_changed_at; a bound that is not a date 400', [
+    check('[IU6] ★ (changelog: the products whose stock or prices changed since a time) filter[changed_since] lists the product changed at or after the bound and leaves out the one changed before, in UTC and in a bound\'s own zone; the list carries commerce_changed_at; a bound that is not a date 400', [
         $listed($bound, $tracked), $listed($bound, $priced), $listed('2001-01-01T02:00:00+02:00', $priced), $listed('2001-01-01T02:00:01+02:00', $priced),
         \array_key_exists('commerce_changed_at', $listRow), $badBound['status'],
     ], [[$tracked], [], [$priced], [], true, 400]);
@@ -520,7 +523,7 @@ try {
     [, $nextRows] = $nextQuery === '' ? [[], []] : $stockprices($nextQuery);
     $nextKeys = array_keys($nextRows);
     $nextItem = (int) explode(':', (string) ($nextKeys[0] ?? '0:0'))[0];
-    check('[IU7] ★ row 107, entry 366: the run\'s product listed after the key before it, with its sku, gtin, state, stock figures; links.next continues after it, the row not again', [
+    check('[IU7] ★ (changelog: GET v1/alfa/stockprices) the run\'s product listed after the key before it, with its sku, gtin, state, stock figures; links.next continues after it, the row not again', [
         $firstPage['status'], array_keys($firstRows), [$row['sku'] ?? 'absent', \is_string($row['gtin'] ?? null), $row['state'] ?? 'absent', $row['manage_stock'] ?? 'absent'],
         [$asFigure($keyed($row, 'stock')), $asFigure($keyed($row, 'available_quantity'))], \array_key_exists('price', $row) && \array_key_exists('changed_at', $row),
         str_contains(rawurldecode($next), 'page[after]=' . $tracked . ':0'), $nextItem > $tracked, \in_array($tracked . ':0', $nextKeys, true),
@@ -528,13 +531,13 @@ try {
 
     [, $runRows] = $stockprices('page[after]=' . rawurlencode($start) . '&page[limit]=1000');
     $pricedRow = $runRows[$priced . ':0'] ?? [];
-    check('[IU7] ★ entry 366: the trashed product left out; the priced one\'s selling price gross and net in the shop\'s currency', [
+    check('[IU7] ★ (changelog: GET v1/alfa/stockprices) the trashed product left out; the priced one\'s selling price gross and net in the shop\'s currency', [
         isset($runRows[$priced . ':0']), isset($runRows[$trashed . ':0']), \is_array($pricedRow['price'] ?? null),
         is_numeric(($pricedRow['price'] ?? [])['gross'] ?? null) && is_numeric(($pricedRow['price'] ?? [])['net'] ?? null), ($pricedRow['price'] ?? [])['currency'] ?? 'absent',
     ], [true, false, true, true, $currencyCode]);
 
     [$changedPage, $changedRows] = $stockprices('page[after]=' . rawurlencode($start) . '&page[limit]=1000&filter[changed_since]=' . rawurlencode($bound));
-    check('[IU7] ★ entry 366: filter[changed_since] keeps the product changed since; page[limit] 1,000 taken, 1,001 and a key that is not one 400, and a bound that is not a date 400', [
+    check('[IU7] ★ (changelog: GET v1/alfa/stockprices) filter[changed_since] keeps the product changed since; page[limit] 1,000 taken, 1,001 and a key that is not one 400, and a bound that is not a date 400', [
         $changedPage['status'], isset($changedRows[$tracked . ':0']), isset($changedRows[$priced . ':0']),
         $ask('GET', 'v1/alfa/stockprices?page[limit]=1001')['status'], $ask('GET', 'v1/alfa/stockprices?page[after]=first')['status'],
         $ask('GET', 'v1/alfa/stockprices?filter[changed_since]=yesterday')['status'],
@@ -544,7 +547,7 @@ try {
     // open reservation and no pending stock effect.
     $notZero = $count("SELECT COUNT(*) FROM `{$p}alfa_inventory_stock` WHERE item_id = {$trashed} AND quantity <> 0");
     $deleted = $ask('DELETE', 'v1/alfa/items/' . $trashed);
-    check('[IU8] ★ row 107, entry 91: DELETE from the trash of a product holding stock answers 409 with the reason, not 500; the product and its stock stay', [
+    check('[IU8] ★ (changelog: deleting from the trash a product that holds stock answers 409) DELETE from the trash of a product holding stock answers 409 with the reason, not 500; the product and its stock stay', [
         $notZero > 0, $deleted['status'], $says($title($deleted), 'COM_ALFA_ITEM_DELETE_STOCK_HELD', [$trashed, $notZero, InventoryAvailabilityService::formatQuantity(value: 0.0), 0, 0]),
         $count("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id = {$trashed}"), $held($trashed),
     ], [true, 409, true, 1, 3.0]);
@@ -560,7 +563,7 @@ try {
     $fetched = $ask('PATCH', $route, ['media' => [['type' => 'image', 'url' => $imageUrl, 'alt' => $run]]]);
     $stored = $media();
     $one = (array) ($stored[0] ?? []);
-    check('[IU9] ★ row 107, entry 203: an image given by its address is fetched and stored as an upload: in the catalogue folder, with a thumbnail and its colour, the row keeping the address and its hash', [
+    check('[IU9] ★ (changelog: a product\'s image given by its address) an image given by its address is fetched and stored as an upload: in the catalogue folder, with a thumbnail and its colour, the row keeping the address and its hash', [
         $fetched['status'], $title($fetched), \count($stored), (string) ($one['type'] ?? ''), str_starts_with(ltrim((string) ($one['path'] ?? ''), '/'), $saveFolder . '/'),
         is_file(JPATH_ROOT . '/' . ltrim((string) ($one['path'] ?? ''), '/')), (string) ($one['thumbnail'] ?? '') !== '' && is_file(JPATH_ROOT . '/' . ltrim((string) $one['thumbnail'], '/')),
         (string) ($one['color'] ?? '') !== '', (string) ($one['source_url'] ?? ''), (string) ($one['source_url_hash'] ?? ''),
@@ -569,7 +572,7 @@ try {
     $again = $ask('PATCH', $route, ['media' => [['type' => 'image', 'url' => $imageUrl, 'alt' => $run]]]);
     $refusedUrl = 'http://127.0.0.1/media/com_alfa/images/placeholders/no-image.webp';
     $notFetched = $ask('PATCH', $route, ['stock_low' => 7, 'media' => [['type' => 'image', 'url' => $refusedUrl]]]);
-    check('[IU9] ★ entry 203: the same address again is not fetched again; an address the shop may not fetch 422 at its pointer, the id in meta.id, the product saved with the rest', [
+    check('[IU9] ★ (changelog: a product\'s image given by its address) the same address again is not fetched again; an address the shop may not fetch 422 at its pointer, the id in meta.id, the product saved with the rest', [
         $again['status'], \count($media()), $notFetched['status'], (string) ($notFetched['json']['errors'][0]['source']['pointer'] ?? ''),
         str_starts_with($title($notFetched), '/media/0/url: the image at ' . $refusedUrl), (int) ($notFetched['json']['meta']['id'] ?? 0), round((float) $itemColumn($priced, 'stock_low'), 2),
     ], [200, 1, 422, '/media/0/url', true, $priced, 7.0]);

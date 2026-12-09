@@ -10,7 +10,8 @@
  * session, and com_content's MVC factory for the Articles model.
  *
  *   [EA1] ★ no file of the module names Alfa\ or com_alfa: its code, layouts, templates, scripts, styles, manifest and
- *         language files.
+ *         language files, each read where Joomla puts it by the module's manifest (on a site its media in
+ *         media/mod_easy_articles and its language in language/<tag>), none of them missing.
  *   [EA2] ★ with Alfa Commerce absent (Joomla lists no com_alfa, and every Alfa\ class is refused as on a site without
  *         it), Joomla boots the module through its own service provider on an article page, and its dispatcher runs to
  *         its end: the article read is recorded in the visitor's session, the module with nothing to list draws
@@ -82,23 +83,58 @@ echo "Easy Articles needs nothing of Alfa Commerce\n" . str_repeat('=', 70) . "\
 
 // EA1
 echo "EA1 no file of the module names Alfa Commerce\n";
+// The module's files, where Joomla puts them by its manifest: its folders and the manifest in modules/, its media in
+// media/<destination>, its language in the site's language/<tag>; in this repository all are in the module's folder.
+$manifest = simplexml_load_file($module . '/mod_easy_articles.xml');
+$places = [$module . '/mod_easy_articles.xml'];
+
+foreach ($manifest->files->children() as $part) {
+    $places[] = $module . '/' . $part;
+}
+
+foreach ($manifest->media->children() as $part) {
+    $places[] = ($installed ? $docroot . '/media/' . $manifest->media['destination'] : $module . '/' . $manifest->media['folder']) . '/' . $part;
+}
+
+foreach ($manifest->languages->children() as $part) {
+    $places[] = $installed ? $docroot . '/language/' . $part['tag'] . '/' . basename((string) $part) : $module . '/' . $manifest->languages['folder'] . '/' . $part;
+}
+
+// On a site, the module's words in every other language installed there are its files too.
+foreach ($installed ? (glob($docroot . '/language/*/mod_easy_articles*.ini') ?: []) : [] as $more) {
+    $places[] = $more;
+}
+
 $files = 0;
 $named = [];
+$absent = [];
+$short = static fn (string $path): string => str_starts_with($path, $docroot . '/') ? substr($path, \strlen($docroot) + 1)
+    : (str_starts_with($path, $component . '/') ? substr($path, \strlen($component) + 1) : $path);
 
-foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($module, FilesystemIterator::SKIP_DOTS)) as $file) {
-    if (!$file->isFile() || preg_match('/\.(gz|png|jpe?g|gif|webp|svg|woff2?)$/', $file->getFilename()) === 1) {
+foreach (array_unique($places) as $place) {
+    $found = is_dir($place) ? new RecursiveIteratorIterator(new RecursiveDirectoryIterator($place, FilesystemIterator::SKIP_DOTS)) : (is_file($place) ? [new SplFileInfo($place)] : []);
+
+    if ($found === []) {
+        $absent[] = $short($place);
+
         continue;
     }
 
-    $files++;
-    $text = (string) file_get_contents($file->getPathname());
+    foreach ($found as $file) {
+        if (!$file->isFile() || preg_match('/\.(gz|png|jpe?g|gif|webp|svg|woff2?)$/', $file->getFilename()) === 1) {
+            continue;
+        }
 
-    if (preg_match_all('/Alfa\\\\|com_alfa/', $text, $found) > 0) {
-        $named[substr($file->getPathname(), \strlen($module) + 1)] = \count($found[0]);
+        $files++;
+        $text = (string) file_get_contents($file->getPathname());
+
+        if (preg_match_all('/Alfa\\\\|com_alfa/', $text, $alfa) > 0) {
+            $named[$short($file->getPathname())] = \count($alfa[0]);
+        }
     }
 }
 
-$check('[EA1] the module\'s files are read: its code, layouts, templates, media, manifest and language (' . $files . ' files)', $files > 20, true);
+$check('[EA1] the module\'s files are read where Joomla puts them: its code, layouts, templates, manifest, media and language (' . $files . ' files)', [$absent, $files > 20], [[], true]);
 $check('[EA1] ★ none names Alfa\\ or com_alfa', $named, []);
 
 // The site's configuration as this run names it: a database no one listens on, so nothing reaches one.

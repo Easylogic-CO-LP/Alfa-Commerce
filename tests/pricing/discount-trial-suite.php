@@ -27,10 +27,17 @@
  *         (for every rule that does not apply alone); and no arm is left without a reason.
  *   [DT7] the answer as the popup shows it: the sentence of each kind, the reasons written as text, a note of the
  *         variants the rule leaves out.
+ *   [DT8] ★ a language whose texts cannot be read: the columns of its table cannot be read, and the trial stops with
+ *         an error that names the table, never an answer that takes its texts for missing (the rule's name then
+ *         empty, or another language's).
  *
- * Joomla's administrator application on SQLite in memory: the component's own tables from its install SQL, and the
- * three statements of MySQL's the engine's path speaks (SHOW TABLES, SHOW COLUMNS, DATE_ADD with INTERVAL) said in
- * SQLite's words by the suite's database. No shop is touched and no stock moves.
+ * Joomla's administrator application. On a site whose database is MySQL (an installed copy), the site's own database
+ * server, as the shop has it: the run makes its tables under a table prefix of its own (ztrial, six letters and digits
+ * of its own, and _) from the component's install SQL as MySQL runs it, and drops them when it ends; tables a stopped
+ * run left are dropped first. No table of the shop is read or written and no stock moves. In this repository, SQLite
+ * 3.16 or later in memory: the component's own tables from its install SQL, and the three statements of MySQL's the
+ * engine's path speaks (SHOW TABLES, SHOW COLUMNS, DATE_ADD with INTERVAL) said in SQLite's words by the suite's
+ * database.
  *
  *   php tests/pricing/discount-trial-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/discount-trial-suite.php
@@ -57,10 +64,19 @@ $adminSrc = $installed ? $component . '/src' : $component . '/administrator/src'
 $siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
 $adminLayouts = $installed ? $component . '/layouts' : $component . '/administrator/layouts';
 $installSql = $installed ? $component . '/sql/install.mysql.utf8.sql' : $component . '/administrator/sql/install.mysql.utf8.sql';
-$adminLanguage = $installed ? $component . '/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
+// Joomla installs the component's language in the administrator's language folder, not in the component's own.
+$adminLanguage = $installed ? $docroot . '/administrator/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
+// An installed copy runs on the site's own database server when the site's database is MySQL.
+$siteConfig = $docroot . '/configuration.php';
+$onSite = $installed && is_file($siteConfig) && preg_match('/\\$dbtype\\s*=\\s*[\'"](mysqli|mysql|pdomysql)[\'"]/i', (string) file_get_contents($siteConfig)) === 1;
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+    exit(2);
+}
+
+if (!is_file($adminLanguage)) {
+    fwrite(STDERR, "The administrator's language file is not at {$adminLanguage}: the words cannot be read.\n");
     exit(2);
 }
 
@@ -69,8 +85,15 @@ if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpa
     exit(2);
 }
 
-if (!class_exists(PDO::class) || !\in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+if (!$onSite && (!class_exists(PDO::class) || !\in_array('sqlite', PDO::getAvailableDrivers(), true))) {
     fwrite(STDERR, "PHP's pdo_sqlite is needed: the shop is made on SQLite in memory.\n");
+    exit(2);
+}
+
+// SHOW COLUMNS is said by SQLite's pragma_table_info(), which SQLite has from 3.16 on: an older one fails it, and the
+// trial's reads with it.
+if (!$onSite && version_compare((string) (new PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), '3.16.0', '<')) {
+    fwrite(STDERR, "SQLite 3.16 or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info().\n");
     exit(2);
 }
 
@@ -91,25 +114,23 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 
 echo "A discount rule's Try on a product\n" . str_repeat('=', 70) . "\n";
 
-final class JConfig
-{
-    public $dbtype = 'sqlite';
-    public $host = '';
-    public $user = '';
-    public $password = '';
-    public $db = ':memory:';
-    public $dbprefix = 'x_';
-    public $secret = 'discount-trial-suite';
-    public $live_site = '';
-    public $debug = false;
-    public $session_handler = 'none';
-    public $lifetime = 15;
-    public $offset = 'UTC';
-    public $caching = 0;
-    public $cache_handler = 'file';
-    public $error_reporting = 'default';
-    public $sitename = 'Shop';
-    public $access = 1;
+// The run's configuration: on a site the site's own, for its database server, with the values below set over it.
+$settings = ['secret' => 'discount-trial-suite', 'live_site' => '', 'debug' => false, 'session_handler' => 'none', 'lifetime' => 15,
+    'offset' => 'UTC', 'caching' => 0, 'cache_handler' => 'file', 'error_reporting' => 'default', 'sitename' => 'Shop', 'access' => 1];
+
+if ($onSite) {
+    require $siteConfig;
+} else {
+    // In this repository no site's database is reached: SQLite in memory, made below.
+    final class JConfig
+    {
+        public $dbtype = 'sqlite';
+        public $host = '';
+        public $user = '';
+        public $password = '';
+        public $db = ':memory:';
+        public $dbprefix = 'x_';
+    }
 }
 
 $_SERVER['HTTP_HOST'] = 'shop.example';
@@ -165,9 +186,50 @@ final class TrialSqlite extends \Joomla\Database\Sqlite\SqliteDriver
     }
 }
 
-$db = new TrialSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
+// Joomla, its configuration with the run's values over it.
+$container = \Joomla\CMS\Factory::getContainer();
+$config = $container->get('config');
 
-// The component's own tables, from its install SQL, in SQLite's words: no keys, comments or engine options.
+foreach ($settings as $name => $value) {
+    $config->set($name, $value);
+}
+
+if ($onSite) {
+    // The site's database server, connected as Joomla connects the site, under the run's own table prefix.
+    $prefix = 'ztrial' . bin2hex(random_bytes(3)) . '_';
+    $config->set('dbprefix', $prefix);
+    $db = $container->get(\Joomla\Database\DatabaseInterface::class);
+    $runTables = static fn (string $pattern): array => array_values(array_filter(
+        $db->getTableList(),
+        static fn (string $table): bool => preg_match($pattern, $table) === 1,
+    ));
+    $drop = static function (array $names) use ($db): void {
+        foreach ($names as $name) {
+            $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
+        }
+    };
+
+    // The tables of a run that was stopped before it ended, then this run's when it ends, however it ends.
+    try {
+        $drop($runTables('/^ztrial[0-9a-f]{6}_/'));
+    } catch (\Throwable $e) {
+        fwrite(STDERR, "The site's database cannot be reached: " . \Alfa\Component\Alfa\Administrator\Helper\ErrorText::of($e) . "\n");
+        exit(2);
+    }
+
+    register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
+} else {
+    $db = new TrialSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
+    $resources = new ReflectionProperty(\Joomla\DI\Container::class, 'resources');
+    $resources->setValue($container, [\Joomla\Database\DatabaseInterface::class => new \Joomla\DI\ContainerResource(
+        $container,
+        $db,
+        \Joomla\DI\ContainerResource::SHARE | \Joomla\DI\ContainerResource::PROTECT,
+    )] + $resources->getValue($container));
+}
+
+// The component's own tables, from its install SQL: on MySQL its own statements, on SQLite in SQLite's words (no keys,
+// comments or engine options).
 $tables = [
     'alfa_discounts', 'alfa_discount_categories', 'alfa_discount_manufacturers', 'alfa_discount_places', 'alfa_discount_usergroups',
     'alfa_discount_users', 'alfa_discount_items', 'alfa_discount_excluded_items', 'alfa_discount_excluded_categories',
@@ -179,7 +241,15 @@ $tables = [
 preg_match_all('/CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)` \((.*?)\n\)[^;]*;/s', (string) file_get_contents($installSql), $found, PREG_SET_ORDER);
 $made = [];
 
-foreach ($found as [, $table, $body]) {
+// On MySQL, the statements split as Joomla's installer splits the file, comments left out.
+foreach ($onSite ? \Joomla\Database\DatabaseDriver::splitSql((string) file_get_contents($installSql)) : [] as $statement) {
+    if (preg_match('/^CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)`/', trim($statement), $named) === 1 && \in_array($named[1], $tables, true)) {
+        $db->setQuery(rtrim(trim($statement), ';'))->execute();
+        $made[] = $named[1];
+    }
+}
+
+foreach ($onSite ? [] : $found as [, $table, $body]) {
     if (!\in_array($table, $tables, true)) {
         continue;
     }
@@ -216,17 +286,21 @@ if (array_diff($tables, $made) !== []) {
     exit(2);
 }
 
-// Joomla's own tables, as far as the trial reads them, and the texts of the two languages.
+// Joomla's own tables, as far as the trial reads them, and the texts of the languages: the shop's two, and a third whose
+// columns DT8 cannot read. On MySQL in its utf8mb4, as Joomla makes its own.
+$own = $onSite ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+
 foreach ([
-    'CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `title` TEXT)',
-    'CREATE TABLE `#__viewlevels` (`id` INTEGER PRIMARY KEY, `title` TEXT, `ordering` INTEGER, `rules` TEXT)',
-    'CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `asset_id` INTEGER, `lang_code` TEXT, `title` TEXT, `title_native` TEXT, `sef` TEXT, `image` TEXT, `description` TEXT, `metakey` TEXT, `metadesc` TEXT, `sitename` TEXT, `published` INTEGER, `access` INTEGER, `ordering` INTEGER)',
-    'CREATE TABLE `#__alfa_discounts_en_gb` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)',
-    'CREATE TABLE `#__alfa_discounts_el_gr` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)',
-    'CREATE TABLE `#__alfa_items_en_gb` (`id_item` INTEGER, `name` TEXT, `alias` TEXT)',
-    'CREATE TABLE `#__alfa_items_el_gr` (`id_item` INTEGER, `name` TEXT, `alias` TEXT)',
-    'CREATE TABLE `#__alfa_item_fields_en_gb` (`id_item_field` INTEGER, `name` TEXT)',
-    'CREATE TABLE `#__alfa_item_field_values_en_gb` (`id_item_field_value` INTEGER, `name` TEXT)',
+    'CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `title` TEXT)' . $own,
+    'CREATE TABLE `#__viewlevels` (`id` INTEGER PRIMARY KEY, `title` TEXT, `ordering` INTEGER, `rules` TEXT)' . $own,
+    'CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `asset_id` INTEGER, `lang_code` TEXT, `title` TEXT, `title_native` TEXT, `sef` TEXT, `image` TEXT, `description` TEXT, `metakey` TEXT, `metadesc` TEXT, `sitename` TEXT, `published` INTEGER, `access` INTEGER, `ordering` INTEGER)' . $own,
+    'CREATE TABLE `#__alfa_discounts_en_gb` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_discounts_el_gr` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_discounts_fr_fr` (`id_discount` INTEGER, `name` TEXT, `name_customer` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_items_en_gb` (`id_item` INTEGER, `name` TEXT, `alias` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_items_el_gr` (`id_item` INTEGER, `name` TEXT, `alias` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_item_fields_en_gb` (`id_item_field` INTEGER, `name` TEXT)' . $own,
+    'CREATE TABLE `#__alfa_item_field_values_en_gb` (`id_item_field_value` INTEGER, `name` TEXT)' . $own,
     // Joomla's groups as a shop has them: Wholesale and Retail under Registered.
     "INSERT INTO `#__usergroups` VALUES (1, 0, 1, 12, 'Public'), (9, 1, 2, 3, 'Guest'), (2, 1, 4, 9, 'Registered'), (10, 2, 5, 6, 'Wholesale'), (11, 2, 7, 8, 'Retail'), (8, 1, 10, 11, 'Super Users')",
     "INSERT INTO `#__viewlevels` VALUES (1, 'Public', 0, '[1]'), (2, 'Registered', 2, '[2,8]'), (5, 'Guest', 1, '[9]')",
@@ -237,13 +311,6 @@ foreach ([
 }
 
 // Joomla on that database.
-$container = \Joomla\CMS\Factory::getContainer();
-$resources = new ReflectionProperty(\Joomla\DI\Container::class, 'resources');
-$resources->setValue($container, [\Joomla\Database\DatabaseInterface::class => new \Joomla\DI\ContainerResource(
-    $container,
-    $db,
-    \Joomla\DI\ContainerResource::SHARE | \Joomla\DI\ContainerResource::PROTECT,
-)] + $resources->getValue($container));
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
@@ -459,6 +526,40 @@ $check('[DT7] the answer of one that does not says what the visitor pays, its re
     str_contains($refused, 'data-discount-trial-lowers="0"'), str_contains($refused, 'The visitor pays 50,00€.'),
     str_contains($refused, '&lt;b&gt;It names&lt;/b&gt; no one.'), str_contains($refused, 'It leaves out these variants of the product: #502.'),
 ], [true, true, true, true]);
+
+// [DT8]
+echo "DT8 a language whose texts cannot be read\n";
+// The database refuses to say the columns of the third language's table, as SQLite before 3.16 refuses the statement
+// that says them, while the table itself is read as any other: the trial is the first to ask for them.
+$publish([1]);
+$french = $db->replacePrefix('#__alfa_discounts_fr_fr');
+$db->setMonitor(new class ($french) implements \Joomla\Database\QueryMonitorInterface {
+    public function __construct(private string $table)
+    {
+    }
+
+    public function startQuery(string $sql, ?array $boundParams = null): void
+    {
+        if (preg_match('/^(SHOW COLUMNS FROM `|SELECT name FROM pragma_table_info\(\')' . preg_quote($this->table, '/') . '[`\']/', $sql) === 1) {
+            throw new \RuntimeException('The database cannot say the columns of ' . $this->table . '.');
+        }
+    }
+
+    public function stopQuery(): void
+    {
+    }
+});
+
+try {
+    $unread = DiscountTrial::run(db: $db, discountId: 1, itemId: 101, visitor: $visitorOf(0), visitorName: 'Not logged in', language: 'fr_fr');
+    $stopped = ['answered', $unread['lowers'], $unread['named']];
+} catch (\RuntimeException $e) {
+    $stopped = ['stopped', str_contains($e->getMessage(), 'Could not read the columns of "' . $french . '"')];
+} finally {
+    $db->setMonitor(null);
+}
+
+$check('[DT8] ★ the columns of its table cannot be read: the trial stops with an error that names the table, and does not answer as if the language had no texts', $stopped, ['stopped', true]);
 
 echo "\ndiscount trial: {$pass} passed, {$fail} failed\n";
 

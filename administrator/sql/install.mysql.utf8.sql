@@ -1361,7 +1361,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
   `list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot on the card; empty = not shown on cards',
   `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page; empty = not shown on the product page',
   `corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the label sits in when its slot is the image: top-left, top-right, bottom-left or bottom-right',
-  `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filters module, a menu item''s preset filters, the REST API''s filter[label])',
+  `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filter panel of a products page, a module that shows the filters, a menu item''s preset filters, the REST API''s filter[label])',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,

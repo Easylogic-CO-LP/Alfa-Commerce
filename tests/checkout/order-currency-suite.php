@@ -2879,6 +2879,9 @@ try {
         'administrator/components/com_alfa/src/Service/Pricing/PriceAudit.php'      => 'catalogue price rows',
         'administrator/components/com_alfa/src/View/Priceaudit/HtmlView.php'        => 'catalogue price rows',
         'administrator/components/com_alfa/src/View/Items/HtmlView.php'             => 'catalogue price rows',
+        // A discount rule's Try on a product has no order: it asks what a visitor pays now, as the price check does,
+        // the storefront pricing a guest at no place in the shop's currency.
+        'administrator/components/com_alfa/src/Service/Pricing/DiscountTrial.php'   => 'catalogue price rows',
         // The currency list: the default currency cannot be unpublished or removed.
         'administrator/components/com_alfa/src/Model/CurrencyModel.php'            => 'the shop default itself',
         // The wallet is held in the shop's currency.
@@ -2932,7 +2935,7 @@ try {
     $expected = array_keys($classified);
     sort($expected);
 
-    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-eight classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
+    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-nine classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
         ['unclassified' => array_values(array_diff($found, $expected)), 'gone' => array_values(array_diff($expected, $found))],
         ['unclassified' => [], 'gone' => []]);
 

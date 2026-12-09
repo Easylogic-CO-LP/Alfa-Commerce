@@ -14,65 +14,76 @@
  * What it cannot say: how the code behaves in a shop (when an event is announced, what a listener's write does). The
  * suite named beside an arm proves that part where one does.
  *
- *   [DC1]  ★ row 39, entries 183, 381: onAlfaPricesChanged has the cause of a price period beginning
- *          (PricesChangedEvent::CAUSE_WINDOW, window) and of a prepared generation's switch (CAUSE_SET, set).
- *   [DC2]  ★ row 39, entry 349: PriceContributionBuilder::suppliesBase() is public and chains; PriceContribution
- *          carries suppliesBase, false by default, and withSource() keeps it.
- *   [DC3]  ★ row 39, entry 383: PriceSettings::ALIASES is gone; PriceSettings::make()->show() and hide() take each
- *          figure's one name and refuse a former synonym, or a name written with capitals, spaces or hyphens, with an
- *          InvalidArgumentException that lists the seven names.
- *   [DC4]  ★ row 39, entry 389: ProjectionInterface declares syncItemsOrFail(array $itemIds) and
- *          deleteForItems(array $itemIds), and every projection the component ships implements both.
- *   [DC5]  ★ row 39, entry 367: the price index holds one row per pricing context, product, combination and period:
- *          the install SQL makes #__alfa_price_contexts and keys #__alfa_items_price_index by (context_id, item_id,
- *          combination_id, valid_from), its context_id a pricing context's.
- *   [DC6]  ★ row 50, entry 382: a storefront event draws only through its places: no event of the component that
- *          offers a place (a public method answering a SurfaceBuilder) has setLayout(), setLayoutData(),
- *          setLayoutPluginType() or setLayoutPluginName(), its own or inherited, and the places the entry names are
- *          there: paymentMethods() and shipmentMethods() on the product page and in the cart, orderProcess(),
- *          orderComplete(), and buyForm() of a field's product page and list events.
- *   [DC7]  ★ row 50, entry 344: a product field changes the add to cart area through setCartLayout() and
- *          setCartChildLayout(), each chaining, on the field events of the product page and of the list.
- *   [DC8]  ★ row 50, entries 370, 74, 273: the shipping plugin's onOrderAfterPlace event hands over the parcel core
- *          recorded (getShipmentId(): int); ShipmentsPlugin offers shipmentUpdate(int), shipmentByReference(string)
- *          and settleAttempt(); the parcel's update builder stages plugin data (pluginData(), removePluginData()) and
- *          saves its verdict against the status it expects (saveVerdict(string)). What shipmentByReference() finds is
- *          proven by orders/shipment-reference-suite.php.
- *   [DC9]  ★ row 50, entry 379: CartService::read() and summary() refuse every mode that may create a cart (Mutable,
- *          Fresh) with an InvalidArgumentException before they read anything, and Current and Named may not create.
- *   [DC10] ★ row 50, entry 27: the cart view hands an order page's payment block to its template as gatewayBlock and
- *          sets no event for a template to read.
- *   [DC11] ★ row 65, entries 384, 24: InventoryService has no receive(), transfer() or expireDueReservations() and
- *          keeps adjust(); InventoryCommands is there; there is no InventoryTransferredEvent and nothing names
- *          onInventoryTransferred; the three before-events say they run inside the transaction of the work that
- *          moves the stock.
- *   [DC12] ★ row 101, entries 25, 26, 29: Storage::root(), PageCache::excludeResponse() and
- *          CatalogueRevision::current() are public and static; the site items model gives getFacetKey(),
- *          getFacetStamp(), FACET_STATES and getAvailableDiscounts(). Entry 28 (hint_from) is proven by
- *          modules/module-title-suite.php [MT1].
- *   [DC13] ★ row 101, entries 356, 348, 345: there is no TargetedHandlersInterface, getTargetedHandlers() or
- *          TARGETED_EVENTS in the component or its bundled plugins; TransactionState::driver() takes a
- *          DatabaseInterface and answers a DatabaseDriver; System - Alfa Commerce Sync names no
- *          onAlfaProductAfterSave.
- *   [DC14] ★ row 123, entry 368: the payment, shipping and field action events have no setModalTitle() or
- *          getModalTitle(); PaymentResponseEvent, PaymentWebhookEvent, ShipmentResponseEvent and ShipmentWebhookEvent
- *          have no getOrder(); PluginAction has no modal() or hasResponseLayout(), and no response_layout,
- *          modal_title or modal_size.
- *   [DC15] ★ row 123, entries 369, 388: EmailService has no sendForStatusChange() and has deliverForStatus();
- *          ItemFieldsAdminHelper has no getShowonStateMap() and has getShowonDisplay().
- *   [DC16] ★ row 123, entry 390: AlfaInstallerGate has no refusal() and has rangeRefusal(); every Alfa plugin and
- *          module the component's manifest bundles declares <alfacore min="2.3" max="2.3"/>.
- *   [DC17] ★ row 29, entries 350, 357: an unpriced PriceResult says so (isPriced() false, pricedFrom() the quantity
- *          from which a price applies) and its money getters throw instead of answering zero; the site items model's
- *          applyPriceIndexJoin() takes a second parameter, bool $pricedOnly = false.
- *   [DC18] ★ rows 105 and 107, entries 165, 164: Transition::leavesCancelledFamily(), PaymentLedger::staffSettle(),
- *          LinePricing::fromPayload() and the administrator's ItemModel::withoutUnsentStock() are public.
- *   [DC19] ★ rows 9, 38, 54, 60, entries 263, 214, 205, 362: RelatedResolveEvent gives itemId(), links() and limit();
- *          Currency::published() is public and static; AppliedCartRule carries lineShares, and RuleLineShare is a
- *          class; BundledLibraries names PDF and PHONE and answers unavailable() and available().
- *   [DC20] ★ row 80, entry 391: a field's display layout is read as the layout picker stores it: <template>:<layout>
- *          from that template's override, _:<layout> from the plugin's own layouts, and a bare layout name is not
- *          read (the default layout is drawn), on layout files of the run's own.
+ *   [DC1]  ★ (changelog: onAlfaPricesChanged when a price period begins; onAlfaPricesChanged without the rows the index
+ *          prepares) onAlfaPricesChanged has the cause of a price period beginning (PricesChangedEvent::CAUSE_WINDOW,
+ *          window) and of a prepared generation's switch (CAUSE_SET, set).
+ *   [DC2]  ★ PriceContributionBuilder::suppliesBase() is public and chains; PriceContribution carries suppliesBase,
+ *          false by default, and withSource() keeps it.
+ *   [DC3]  ★ (changelog: price builder names, former synonyms refused) PriceSettings::ALIASES is gone;
+ *          PriceSettings::make()->show() and hide() take each figure's one name and refuse a former synonym, or a name
+ *          written with capitals, spaces or hyphens, with an InvalidArgumentException that lists the seven names.
+ *   [DC4]  ★ (changelog: ProjectionInterface's syncItemsOrFail() and deleteForItems()) ProjectionInterface declares
+ *          syncItemsOrFail(array $itemIds) and deleteForItems(array $itemIds), and every projection the component ships
+ *          implements both.
+ *   [DC5]  ★ (changelog: one price index row per pricing context) the price index holds one row per pricing context,
+ *          product, combination and period: the install SQL makes #__alfa_price_contexts and keys
+ *          #__alfa_items_price_index by (context_id, item_id, combination_id, valid_from), its context_id a pricing
+ *          context's.
+ *   [DC6]  ★ (changelog: a plugin draws on the storefront only through a place) a storefront event draws only through
+ *          its places: no event of the component that offers a place (a public method answering a SurfaceBuilder) has
+ *          setLayout(), setLayoutData(), setLayoutPluginType() or setLayoutPluginName(), its own or inherited, and the
+ *          places the entry names are there: paymentMethods() and shipmentMethods() on the product page and in the
+ *          cart, orderProcess(), orderComplete(), and buyForm() of a field's product page and list events.
+ *   [DC7]  ★ (changelog: setCartLayout() and setCartChildLayout()) a product field changes the add to cart area through
+ *          setCartLayout() and setCartChildLayout(), each chaining, on the field events of the product page and of the
+ *          list.
+ *   [DC8]  ★ (changelog: Alfa Commerce records a new order's parcel itself; a parcel's settle writes the plugin data;
+ *          ShipmentsPlugin::shipmentByReference()) the shipping plugin's onOrderAfterPlace event hands over the parcel
+ *          core recorded (getShipmentId(): int); ShipmentsPlugin offers shipmentUpdate(int),
+ *          shipmentByReference(string) and settleAttempt(); the parcel's update builder stages plugin data
+ *          (pluginData(), removePluginData()) and saves its verdict against the status it expects
+ *          (saveVerdict(string)). What shipmentByReference() finds is proven by orders/shipment-reference-suite.php.
+ *   [DC9]  ★ (changelog: CartService::read() and summary() refuse a mode that creates) CartService::read() and
+ *          summary() refuse every mode that may create a cart (Mutable, Fresh) with an InvalidArgumentException before
+ *          they read anything, and Current and Named may not create.
+ *   [DC10] ★ (changelog: an order page override draws gatewayBlock) the cart view hands an order page's payment block
+ *          to its template as gatewayBlock and sets no event for a template to read.
+ *   [DC11] ★ (changelog: InventoryService::receive(), transfer() and expireDueReservations() removed; the
+ *          onInventoryBefore events run inside the transaction) InventoryService has no receive(), transfer() or
+ *          expireDueReservations() and keeps adjust(); InventoryCommands is there; there is no
+ *          InventoryTransferredEvent and nothing names onInventoryTransferred; the three before-events say they run
+ *          inside the transaction of the work that moves the stock.
+ *   [DC12] ★ Storage::root(), PageCache::excludeResponse() and CatalogueRevision::current() are public and static; the
+ *          site items model gives getFacetKey(), getFacetStamp(), FACET_STATES and getAvailableDiscounts(). The entry
+ *          on MultilingualText's hint_from is proven by modules/module-title-suite.php [MT1].
+ *   [DC13] ★ (changelog: an event addressed to one plugin alone; no onAlfaProductAfterSave in the Sync plugin) there is
+ *          no TargetedHandlersInterface, getTargetedHandlers() or TARGETED_EVENTS in the component or its bundled
+ *          plugins; TransactionState::driver() takes a DatabaseInterface and answers a DatabaseDriver; System - Alfa
+ *          Commerce Sync names no onAlfaProductAfterSave.
+ *   [DC14] ★ (changelog: the methods deprecated in 2.2.1 removed) the payment, shipping and field action events have no
+ *          setModalTitle() or getModalTitle(); PaymentResponseEvent, PaymentWebhookEvent, ShipmentResponseEvent and
+ *          ShipmentWebhookEvent have no getOrder(); PluginAction has no modal() or hasResponseLayout(), and no
+ *          response_layout, modal_title or modal_size.
+ *   [DC15] ★ (changelog: EmailService::sendForStatusChange() removed; getShowonStateMap() removed) EmailService has no
+ *          sendForStatusChange() and has deliverForStatus(); ItemFieldsAdminHelper has no getShowonStateMap() and has
+ *          getShowonDisplay().
+ *   [DC16] ★ (changelog: AlfaInstallerGate::refusal() removed) AlfaInstallerGate has no refusal() and has
+ *          rangeRefusal(); every Alfa plugin and module the component's manifest bundles declares <alfacore min="2.3"
+ *          max="2.3"/>.
+ *   [DC17] ★ (changelog: PriceResult::isPriced(); applyPriceIndexJoin() with pricedOnly) an unpriced PriceResult says
+ *          so (isPriced() false, pricedFrom() the quantity from which a price applies) and its money getters throw
+ *          instead of answering zero; the site items model's applyPriceIndexJoin() takes a second parameter, bool
+ *          $pricedOnly = false.
+ *   [DC18] ★ (changelog: Transition, PaymentLedger and LinePricing hold the REST verbs' rules)
+ *          Transition::leavesCancelledFamily(), PaymentLedger::staffSettle(), LinePricing::fromPayload() and the
+ *          administrator's ItemModel::withoutUnsentStock() are public.
+ *   [DC19] ★ (changelog: onAlfaRelatedResolve; an applied cart rule carries lineShares) RelatedResolveEvent gives
+ *          itemId(), links() and limit(); Currency::published() is public and static; AppliedCartRule carries
+ *          lineShares, and RuleLineShare is a class; BundledLibraries names PDF and PHONE and answers unavailable() and
+ *          available().
+ *   [DC20] ★ (changelog: a field's display layout read as the picker stores it) a field's display layout is read as the
+ *          layout picker stores it: <template>:<layout> from that template's override, _:<layout> from the plugin's own
+ *          layouts, and a bare layout name is not read (the default layout is drawn), on layout files of the run's own.
  *
  * It runs in the repository and on a site alike: in the repository the classes are beside it, on a site in the
  * component's folders. A part it cannot find stops the run with one line naming it.
@@ -220,8 +231,8 @@ namespace {
 
     // == [DC1] the causes of onAlfaPricesChanged =============================================================
     $prices = $admin . 'Event\\Catalog\\PricesChangedEvent';
-    $check('[DC1] PricesChangedEvent::CAUSE_WINDOW is window, a price period that begins (entry 183)', \defined($prices . '::CAUSE_WINDOW') ? \constant($prices . '::CAUSE_WINDOW') : null, 'window');
-    $check('[DC1] PricesChangedEvent::CAUSE_SET is set, a prepared generation switched in (entry 381)', \defined($prices . '::CAUSE_SET') ? \constant($prices . '::CAUSE_SET') : null, 'set');
+    $check('[DC1] PricesChangedEvent::CAUSE_WINDOW is window, a price period that begins (changelog: onAlfaPricesChanged when a price period begins)', \defined($prices . '::CAUSE_WINDOW') ? \constant($prices . '::CAUSE_WINDOW') : null, 'window');
+    $check('[DC1] PricesChangedEvent::CAUSE_SET is set, a prepared generation switched in (changelog: onAlfaPricesChanged without the rows the index prepares)', \defined($prices . '::CAUSE_SET') ? \constant($prices . '::CAUSE_SET') : null, 'set');
 
     // == [DC2] a contribution that is the whole price ========================================================
     $builder = $site . 'Service\\Pricing\\PriceContributionBuilder';
@@ -381,12 +392,12 @@ namespace {
 
     // == [DC8] the parcel core records, and the plugin's part ================================================
     $shipments = $admin . 'Plugin\\ShipmentsPlugin';
-    $check('[DC8] OrderAfterPlaceEvent::getShipmentId() hands the parcel core recorded (entry 370)', $method($admin . 'Event\\Shipments\\OrderAfterPlaceEvent', 'getShipmentId'), ['public', false, 'int']);
-    $check('[DC8] ShipmentsPlugin::shipmentUpdate(int) gives the parcel\'s update builder (entry 370)', [$method($shipments, 'shipmentUpdate')[0] ?? null, $short($method($shipments, 'shipmentUpdate')[2] ?? null)], ['protected', 'ShipmentLedger']);
-    $check('[DC8] ShipmentsPlugin::shipmentByReference(string) answers a parcel or null (entry 273)', [$method($shipments, 'shipmentByReference')[0] ?? null, $short($method($shipments, 'shipmentByReference')[2] ?? null)], ['protected', 'Shipment (nullable)']);
-    $check('[DC8] ShipmentsPlugin::settleAttempt() is there (entry 74)', $has($shipments, 'settleAttempt'), true);
+    $check('[DC8] OrderAfterPlaceEvent::getShipmentId() hands the parcel core recorded (changelog: Alfa Commerce records a new order\'s parcel itself)', $method($admin . 'Event\\Shipments\\OrderAfterPlaceEvent', 'getShipmentId'), ['public', false, 'int']);
+    $check('[DC8] ShipmentsPlugin::shipmentUpdate(int) gives the parcel\'s update builder (changelog: Alfa Commerce records a new order\'s parcel itself)', [$method($shipments, 'shipmentUpdate')[0] ?? null, $short($method($shipments, 'shipmentUpdate')[2] ?? null)], ['protected', 'ShipmentLedger']);
+    $check('[DC8] ShipmentsPlugin::shipmentByReference(string) answers a parcel or null (changelog: ShipmentsPlugin::shipmentByReference())', [$method($shipments, 'shipmentByReference')[0] ?? null, $short($method($shipments, 'shipmentByReference')[2] ?? null)], ['protected', 'Shipment (nullable)']);
+    $check('[DC8] ShipmentsPlugin::settleAttempt() is there (changelog: a parcel\'s settle writes the plugin data)', $has($shipments, 'settleAttempt'), true);
     $ledger = $admin . 'Service\\Order\\ShipmentLedger';
-    $check('[DC8] the update builder stages plugin data and saves its verdict against the status it expects (entry 74)', [
+    $check('[DC8] the update builder stages plugin data and saves its verdict against the status it expects (changelog: a parcel\'s settle writes the plugin data)', [
         $has($ledger, 'pluginData'),
         $has($ledger, 'removePluginData'),
         $signature($ledger, 'saveVerdict'),
@@ -430,13 +441,13 @@ namespace {
 
     // == [DC11] stock moves through the commands, inside the work's transaction ==============================
     $inventory = $admin . 'Service\\Inventory\\InventoryService';
-    $check('[DC11] InventoryService has no receive(), transfer() or expireDueReservations(), and keeps adjust() (entry 384)', [
+    $check('[DC11] InventoryService has no receive(), transfer() or expireDueReservations(), and keeps adjust() (changelog: InventoryService::receive(), transfer() and expireDueReservations() removed)', [
         $has($inventory, 'receive'),
         $has($inventory, 'transfer'),
         $has($inventory, 'expireDueReservations'),
         $has($inventory, 'adjust'),
     ], [false, false, false, true]);
-    $check('[DC11] InventoryCommands is there (entry 384)', class_exists($admin . 'Service\\Inventory\\InventoryCommands'), true);
+    $check('[DC11] InventoryCommands is there (changelog: InventoryService::receive(), transfer() and expireDueReservations() removed)', class_exists($admin . 'Service\\Inventory\\InventoryCommands'), true);
     $transferred = [];
     foreach (array_merge($files($adminSrc), $files($siteSrc)) as $file) {
         $text = (string) file_get_contents($file);
@@ -444,21 +455,21 @@ namespace {
             $transferred[] = substr($file, \strlen(\dirname($adminSrc, 2)) + 1);
         }
     }
-    $check('[DC11] no InventoryTransferredEvent, and nothing names onInventoryTransferred (entry 384)', $transferred, []);
+    $check('[DC11] no InventoryTransferredEvent, and nothing names onInventoryTransferred (changelog: InventoryService::receive(), transfer() and expireDueReservations() removed)', $transferred, []);
     $inside = [];
     foreach (['Reserve', 'Commit', 'Release'] as $kind) {
         $doc = (string) (new ReflectionClass($admin . 'Event\\Inventory\\InventoryBefore' . $kind . 'Event'))->getDocComment();
         $inside[$kind] = (bool) preg_match('/inside\s+(?:\*\s+)?the\s+(?:\*\s+)?transaction/', $doc);
     }
-    $check('[DC11] the three before-events say they run inside the transaction of the work that moves the stock (entry 24)', $inside, ['Reserve' => true, 'Commit' => true, 'Release' => true]);
+    $check('[DC11] the three before-events say they run inside the transaction of the work that moves the stock (changelog: the onInventoryBefore events run inside the transaction)', $inside, ['Reserve' => true, 'Commit' => true, 'Release' => true]);
 
     // == [DC12] the general tools ============================================================================
-    $check('[DC12] Storage::root() is public and static (entry 25)', \array_slice((array) $method($admin . 'Service\\Download\\Storage', 'root'), 0, 2), ['public', true]);
-    $check('[DC12] PageCache::excludeResponse() is public and static (entry 26)', \array_slice((array) $method($site . 'Helper\\PageCache', 'excludeResponse'), 0, 2), ['public', true]);
-    $check('[DC12] CatalogueRevision::current() is public and static (entry 29)', \array_slice((array) $method($admin . 'Service\\Catalog\\CatalogueRevision', 'current'), 0, 2), ['public', true]);
+    $check('[DC12] Storage::root() is public and static', \array_slice((array) $method($admin . 'Service\\Download\\Storage', 'root'), 0, 2), ['public', true]);
+    $check('[DC12] PageCache::excludeResponse() is public and static', \array_slice((array) $method($site . 'Helper\\PageCache', 'excludeResponse'), 0, 2), ['public', true]);
+    $check('[DC12] CatalogueRevision::current() is public and static', \array_slice((array) $method($admin . 'Service\\Catalog\\CatalogueRevision', 'current'), 0, 2), ['public', true]);
     $items = $site . 'Model\\ItemsModel';
     $facetStates = \defined($items . '::FACET_STATES') ? \constant($items . '::FACET_STATES') : null;
-    $check('[DC12] the site items model gives getFacetKey(), getFacetStamp(), FACET_STATES and getAvailableDiscounts() (entry 29)', [
+    $check('[DC12] the site items model gives getFacetKey(), getFacetStamp(), FACET_STATES and getAvailableDiscounts() (changelog: CatalogueRevision::current())', [
         $method($items, 'getFacetKey')[0] ?? null,
         $method($items, 'getFacetStamp')[0] ?? null,
         \is_array($facetStates) && $facetStates !== [],
@@ -481,15 +492,15 @@ namespace {
             }
         }
     }
-    $check('[DC13] no TargetedHandlersInterface, getTargetedHandlers() or TARGETED_EVENTS in the component or its bundled plugins (entry 356)', $targeted, []);
+    $check('[DC13] no TargetedHandlersInterface, getTargetedHandlers() or TARGETED_EVENTS in the component or its bundled plugins (changelog: an event addressed to one plugin alone)', $targeted, []);
     $driver = new ReflectionMethod($admin . 'Helper\\TransactionState', 'driver');
-    $check('[DC13] TransactionState::driver() is public and static, takes a DatabaseInterface and answers a DatabaseDriver (entry 348)', [
+    $check('[DC13] TransactionState::driver() is public and static, takes a DatabaseInterface and answers a DatabaseDriver', [
         $driver->isPublic() && $driver->isStatic(),
         $short((string) $driver->getParameters()[0]->getType()),
         $short((string) $driver->getReturnType()),
     ], [true, 'DatabaseInterface', 'DatabaseDriver']);
     $sync = $first('System - Alfa Commerce Sync', [$extensionRoot('plugins/system/alfasync/src/Extension/Alfasync.php')]);
-    $check('[DC13] System - Alfa Commerce Sync names no onAlfaProductAfterSave (entry 345)', str_contains((string) file_get_contents($sync), 'onAlfaProductAfterSave'), false);
+    $check('[DC13] System - Alfa Commerce Sync names no onAlfaProductAfterSave (changelog: no onAlfaProductAfterSave in the Sync plugin)', str_contains((string) file_get_contents($sync), 'onAlfaProductAfterSave'), false);
 
     // == [DC14] the removed action and response methods ======================================================
     $modal = [];
@@ -518,11 +529,11 @@ namespace {
     ], [false, false, false, false, false]);
 
     // == [DC15] the removed e-mail and visibility helpers ====================================================
-    $check('[DC15] EmailService has no sendForStatusChange() and has deliverForStatus() (entry 369)', [
+    $check('[DC15] EmailService has no sendForStatusChange() and has deliverForStatus() (changelog: EmailService::sendForStatusChange() removed)', [
         $has($admin . 'Service\\Order\\EmailService', 'sendForStatusChange'),
         $has($admin . 'Service\\Order\\EmailService', 'deliverForStatus'),
     ], [false, true]);
-    $check('[DC15] ItemFieldsAdminHelper has no getShowonStateMap() and has getShowonDisplay() (entry 388)', [
+    $check('[DC15] ItemFieldsAdminHelper has no getShowonStateMap() and has getShowonDisplay() (changelog: getShowonStateMap() removed)', [
         $has($admin . 'Helper\\ItemFieldsAdminHelper', 'getShowonStateMap'),
         $has($admin . 'Helper\\ItemFieldsAdminHelper', 'getShowonDisplay'),
     ], [false, true]);
@@ -572,30 +583,30 @@ namespace {
     } catch (LogicException) {
         $thrown = 'thrown';
     }
-    $check('[DC17] an unpriced result: isPriced() false, pricedFrom() 5, getPrice() throws (entry 350)', [$unpriced->isPriced(), $unpriced->pricedFrom(), $thrown], [false, 5, 'thrown']);
+    $check('[DC17] an unpriced result: isPriced() false, pricedFrom() 5, getPrice() throws (changelog: PriceResult::isPriced())', [$unpriced->isPriced(), $unpriced->pricedFrom(), $thrown], [false, 5, 'thrown']);
     $join = new ReflectionMethod($items, 'applyPriceIndexJoin');
     $pricedOnly = $join->getParameters()[1] ?? null;
-    $check('[DC17] applyPriceIndexJoin() takes bool $pricedOnly = false (entry 357)', $pricedOnly === null ? null : [$pricedOnly->getName(), (string) $pricedOnly->getType(), $pricedOnly->isDefaultValueAvailable() ? $pricedOnly->getDefaultValue() : 'no default'], ['pricedOnly', 'bool', false]);
+    $check('[DC17] applyPriceIndexJoin() takes bool $pricedOnly = false (changelog: applyPriceIndexJoin() with pricedOnly)', $pricedOnly === null ? null : [$pricedOnly->getName(), (string) $pricedOnly->getType(), $pricedOnly->isDefaultValueAvailable() ? $pricedOnly->getDefaultValue() : 'no default'], ['pricedOnly', 'bool', false]);
 
     // == [DC18] the rules the REST verbs hold, the unsent stock =============================================
-    $check('[DC18] Transition::leavesCancelledFamily(), PaymentLedger::staffSettle(), LinePricing::fromPayload() are public (entry 165)', [
+    $check('[DC18] Transition::leavesCancelledFamily(), PaymentLedger::staffSettle(), LinePricing::fromPayload() are public (changelog: Transition, PaymentLedger and LinePricing hold the REST verbs\' rules)', [
         $method($admin . 'Service\\Order\\Transition', 'leavesCancelledFamily')[0] ?? null,
         $method($admin . 'Service\\Order\\PaymentLedger', 'staffSettle')[0] ?? null,
         $method($admin . 'Service\\Order\\LinePricing', 'fromPayload')[0] ?? null,
     ], ['public', 'public', 'public']);
-    $check('[DC18] the administrator\'s ItemModel::withoutUnsentStock() is public (entry 164)', $method($admin . 'Model\\ItemModel', 'withoutUnsentStock')[0] ?? null, 'public');
+    $check('[DC18] the administrator\'s ItemModel::withoutUnsentStock() is public', $method($admin . 'Model\\ItemModel', 'withoutUnsentStock')[0] ?? null, 'public');
 
     // == [DC19] the developer entries of the screens' rows ==================================================
     $related = $admin . 'Event\\Catalog\\RelatedResolveEvent';
-    $check('[DC19] RelatedResolveEvent gives itemId(), links() and limit() (row 9, entry 263)', [$has($related, 'itemId'), $has($related, 'links'), $has($related, 'limit')], [true, true, true]);
-    $check('[DC19] Currency::published() is public and static, answering a list (row 38, entry 214)', $method($currency, 'published'), ['public', true, 'array']);
+    $check('[DC19] RelatedResolveEvent gives itemId(), links() and limit() (changelog: onAlfaRelatedResolve)', [$has($related, 'itemId'), $has($related, 'links'), $has($related, 'limit')], [true, true, true]);
+    $check('[DC19] Currency::published() is public and static, answering a list', $method($currency, 'published'), ['public', true, 'array']);
     $applied = $site . 'Service\\CartRules\\AppliedCartRule';
-    $check('[DC19] AppliedCartRule carries lineShares, and RuleLineShare is a class (row 54, entry 205)', [
+    $check('[DC19] AppliedCartRule carries lineShares, and RuleLineShare is a class (changelog: an applied cart rule carries lineShares)', [
         property_exists($applied, 'lineShares') && (new ReflectionProperty($applied, 'lineShares'))->isPublic(),
         class_exists($site . 'Service\\CartRules\\RuleLineShare'),
     ], [true, true]);
     $libraries = $admin . 'Service\\Setup\\BundledLibraries';
-    $check('[DC19] BundledLibraries names PDF and PHONE and answers unavailable() and available() (row 60, entry 362)', [
+    $check('[DC19] BundledLibraries names PDF and PHONE and answers unavailable() and available()', [
         \defined($libraries . '::PDF') && \is_array(\constant($libraries . '::PDF')),
         \defined($libraries . '::PHONE') && \is_array(\constant($libraries . '::PHONE')),
         $method($libraries, 'unavailable')[0] ?? null,
