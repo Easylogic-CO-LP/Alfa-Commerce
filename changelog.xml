@@ -531,6 +531,8 @@
             <item>The search module registers its own log, administrator/logs/mod_alfa_search.php, before it writes an error line; Alfa Commerce registers only its own logs.</item>
             <item>Easy Articles writes the errors of articles or subcategories it could not read to its own log, administrator/logs/mod_easy_articles.php, registering it before it writes. Before, no log of its own was registered, so the lines reached no file of their own.</item>
             <item>The help of a category's and a manufacturer's Featured, and of a label's place on the card, speak of a module set to show only the featured ones and of the modules that show the shop's cards, and no longer name the Alfa Catalog module.</item>
+            <item>The guided tour's two steps about the cart's menu item, and the help of The cart shows, of a label's Filterable, of the shop's search words (Tools) and of the search engines' note (Options), speak of a module that shows the cart or the filters and of a search box, and no longer of the cart, filters or search module.</item>
+            <item>An updated shop's item fields' Filterable column carries the comment a fresh install gives it, Offered as a filter on the storefront, where it named the filters module; the column is otherwise unchanged. The labels' Filterable column's comment names no module either.</item>
         </change>
     </changelog>
     <changelog>

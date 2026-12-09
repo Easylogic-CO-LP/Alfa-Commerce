@@ -540,7 +540,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_labels` (
   `list_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemListSurface slot on the card; empty = not shown on cards',
   `item_slot` varchar(50) NOT NULL DEFAULT 'image' COMMENT 'ItemSurface slot on the product page; empty = not shown on the product page',
   `corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the label sits in when its slot is the image: top-left, top-right, bottom-left or bottom-right',
-  `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filters module, a menu item''s preset filters, the REST API''s filter[label])',
+  `filterable` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1 = the storefront filters offer it (the filter panel of a products page, a module that shows the filters, a menu item''s preset filters, the REST API''s filter[label])',
   `state` tinyint(1) DEFAULT 1,
   `publish_up` datetime DEFAULT NULL,
   `publish_down` datetime DEFAULT NULL,
@@ -591,6 +591,11 @@ ALTER TABLE `#__alfa_outbound_deliveries` ADD COLUMN `rank` tinyint UNSIGNED GEN
 ALTER TABLE `#__alfa_outbound_deliveries` ADD KEY `idx_rank_id` (`rank`, `id`) /** CAN FAIL **/;
 
 ALTER TABLE `#__alfa_item_fields` ADD COLUMN `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows an informational field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). Not read for a field the customer chooses, which is in the buy box while the shop sells online and in the Specifications section in catalogue-only mode' AFTER `show_on_listing` /** CAN FAIL **/;
+
+-- An item field's filterable column, its comment as the install SQL writes it: what the column means, and no module's
+-- name. Its definition is the install SQL's, byte for byte, so the column is otherwise unchanged; the statement can run
+-- again.
+ALTER TABLE `#__alfa_item_fields` MODIFY `filterable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Offered as a filter on the storefront';
 
 -- Page sections
 

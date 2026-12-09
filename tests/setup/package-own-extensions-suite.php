@@ -18,9 +18,11 @@
  *   [OE3] ★ the installed Alfa extensions: a module is Alfa's by an Alfa\ namespace, as a plugin of another group is;
  *         a module named mod_alfa of another namespace is not, nor one whose namespace only begins with the letters.
  *   [OE4] ★ the words: no file of the core (its code, forms, layouts, media, language and SQL; the manifest and the
- *         installer script are the package's own list) writes the code name of a module the manifest bundles, and no
- *         comment of its code, forms, layouts or media speaks of one as the cart, filters, catalogue, search or
- *         articles module.
+ *         installer script are the package's own list) writes the code name of a module the manifest bundles, or
+ *         speaks of one as the cart, filters, catalogue, search or articles module.
+ *   [OE5] ★ the column comments of an updated shop: the 2.3.0 step restates the item fields' filterable column byte
+ *         for byte as the install SQL defines it, so an updated shop's comment is a fresh one's; and no column comment
+ *         of the install SQL or an update step names a module.
  *
  * Joomla's administrator application on SQLite in memory, with the manifest where Joomla installs it
  * (administrator/components/com_alfa/alfa.xml). The log lines go to a folder of the run's own, removed at the end.
@@ -287,15 +289,49 @@ foreach ($files as $file) {
         }
     }
 
-    if (!\in_array(pathinfo($file, PATHINFO_EXTENSION), ['ini', 'sql'], true)
-        && preg_match('/\bthe (?:cart|search|filters?|catalogue|catalog|mini-cart|articles) modules?\b/i', $text, $said) === 1) {
+    if (preg_match('/\bthe (?:cart|search|filters?|catalogue|catalog|mini-cart|articles) modules?\b/i', $text, $said) === 1) {
         $spoken[] = $where . ': ' . $said[0];
     }
 }
 
 $check('[OE4] the core\'s files are read, and the manifest bundles modules', [\count($files) > 1000, \count($modules) > 0], [true, true]);
 $check('[OE4] ★ no file of the core writes the code name of a module the manifest bundles', $named, []);
-$check('[OE4] ★ no comment of the code, forms, layouts or media speaks of one as the cart, filters, catalogue, search or articles module', $spoken, []);
+$check('[OE4] ★ none speaks of one as the cart, filters, catalogue, search or articles module', $spoken, []);
+
+echo "\nOE5 the column comments of an updated shop\n";
+
+$sql = $installed ? $component . '/sql' : $component . '/administrator/sql';
+$install = (string) file_get_contents($sql . '/install.mysql.utf8.sql');
+$updates = [];
+
+foreach (glob($sql . '/updates/mysql/*.sql') ?: [] as $file) {
+    $updates[basename($file)] = (string) file_get_contents($file);
+}
+
+preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` \((.*?)\n\)[^;]*;/s', $install, $table);
+preg_match('/^\s*(`filterable` .*?),?$/m', $table[1] ?? '', $fresh);
+preg_match_all('/^ALTER TABLE `#__alfa_item_fields` MODIFY (`filterable` .*?)\s*;$/m', $updates['2.3.0.sql'] ?? '', $updated);
+$check('[OE5] ★ the 2.3.0 step restates the item fields\' filterable column, once, byte for byte as the install SQL defines it', [
+    $updated[1],
+    str_contains($fresh[1] ?? '', 'COMMENT'),
+], [[$fresh[1] ?? 'the install SQL holds no such column'], true]);
+
+$comments = [];
+
+foreach (['install.mysql.utf8.sql' => $install] + $updates as $name => $text) {
+    preg_match_all("/COMMENT\\s*=?\\s*'((?:[^']|'')*)'/i", $text, $found);
+
+    foreach ($found[1] as $comment) {
+        $comments[] = [$name, $comment];
+    }
+}
+
+$check('[OE5] ★ no column comment of the install SQL or an update step names a module', array_values(array_map(
+    static fn (array $one): string => $one[0] . ': ' . $one[1],
+    array_filter($comments, static fn (array $one): bool => preg_match('/\bthe (?:cart|search|filters?|catalogue|catalog|mini-cart|articles) modules?\b/i', $one[1]) === 1
+        || array_filter($modules, static fn (string $element): bool => stripos($one[1], $element) !== false) !== []),
+)), []);
+$check('[OE5] the comments are read: the install SQL\'s and the update steps\'', [\count($comments) > 300, isset($updates['2.3.0.sql'])], [true, true]);
 
 // The run's own log files, then its folder.
 foreach (['mod_alfa_search.php'] as $file) {
