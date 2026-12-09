@@ -7,17 +7,17 @@
  *
  * Every row a suite makes hangs off disposable orders it creates; all are removed by their ids on every exit path
  * (dispute records, money rows, timeline, tasks, notices, action log rows, outbound rows, stock obligations and
- * commands, one-time keys), and every table of the site must hold the rows it held before (harness/BackgroundTables.php,
- * on a connection of the census's own); of the
- * queue, the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left, nor a
- * delayed run of the shop's checks its writes owed (DelayedRuns), which the teardown withdraws. No shop customer is
- * used: the orders are placed for an account the kit makes and removes. No shop product is used: the orders are
- * placed, with deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that
- * tracks no stock unless the suite asks the kit for stock of its own; finish() removes it last, with its whole stock
- * ledger and location, and every inventory table must then read as it did before the product was made. The orders stand
- * in a quiet status of the run's own and are paid with Standard methods of its own (harness/OwnStatuses.php,
- * harness/OwnMethods.php), in this process's copies of their tables, which the REST requests adopt (ApiCallWorker);
- * the kit's shipping method ($carrier) is there too. No shop status or method is read or written.
+ * commands, one-time keys), and once they are, with the kit's product, every table of the site must hold the rows it
+ * held before the run's first row (harness/BackgroundTables.php, on a connection of the census's own); of the queue,
+ * the bells and the action log, which the shop writes meanwhile, none of the run's own rows may be left, nor a delayed
+ * run of the shop's checks its writes owed (DelayedRuns), which the teardown withdraws. No shop customer is used: the
+ * orders are placed for an account the kit makes and removes. No shop product is used: the orders are placed, with
+ * deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that tracks no stock unless the suite asks
+ * the kit for stock of its own; finish() removes it last, with its whole stock ledger and location, and every inventory
+ * table must then read as it did before the product was made. The orders stand in a quiet status of the run's own and
+ * are paid with Standard methods of its own (harness/OwnStatuses.php, harness/OwnMethods.php), in this process's copies
+ * of their tables, which the REST requests adopt (ApiCallWorker); the kit's shipping method ($carrier) is there too. No
+ * shop status or method is read or written.
  *
  * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
  * User whose API token is on (or none yet: the call makes one for the run and removes it).
@@ -167,6 +167,11 @@ final class DisputeKit
         $this->super = new User($superId);
         $app->loadIdentity($this->super);
         $this->currency = Currency::getDefault();
+        // The census of every table, before the first row of the run: the kit's product below is made after it and
+        // removed before the closing count (finish()), so neither count holds it. The run's Super User is left out by
+        // the census itself (OwnShop); the status and the methods live in this process's copies, which it never reads.
+        $this->oracle = BackgroundTables::second();
+        $this->before = $this->census();
         $shopItem = (int) $this->db->setQuery(
             "SELECT i.id FROM `{$this->p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$this->p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
             0,
@@ -189,8 +194,6 @@ final class DisputeKit
             payment: ['type' => 'standard', 'name' => $name . ' payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
             shipment: ['type' => 'standard', 'name' => $name . ' carrier', 'params' => []],
         );
-        $this->oracle = BackgroundTables::second();
-        $this->before = $this->census();
         $this->lastIds = $this->lastIds();
         $this->since = DelayedRuns::since(db: $this->db);
         $this->attentionBefore = (int) $this->db->setQuery("SELECT COUNT(*) FROM `{$this->p}alfa_notifications` WHERE dedup_key = 'alfa.tasks.attention'")->loadResult() > 0;
