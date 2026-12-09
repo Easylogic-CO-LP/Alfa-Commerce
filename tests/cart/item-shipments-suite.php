@@ -501,9 +501,9 @@ try {
         $stranded = $methodsOf([$onlyA, $any]);
         check('[IS9] ★ a cart of such a product beside one that ships with everything is offered nothing', $stranded['offered'], []);
         check('[IS9] ★ and the empty list\'s sentence names the limited product', str_contains($stranded['notice'], $nameOf($onlyA)), true);
-        $listed = ItemShipments::listed($db, [$a, $b]);
+        $offered = ItemShipments::listed($db, [$a, $b]);
         check('[IS13] ★ the unpublished method of a list is offered to its form, marked by the one rule of the pickers; the published one plainly',
-            [(string) ($listed[$a]->name ?? ''), (string) ($listed[$b]->name ?? '')],
+            [(string) ($offered[$a]->name ?? ''), (string) ($offered[$b]->name ?? '')],
             [RecordPickerPolicy::label(text: 'ALFA IS carrier A ' . $run, reason: RecordPickerPolicy::UNPUBLISHED), 'ALFA IS carrier B ' . $run]);
         $on = $setState([$a], 1);
         check('[IS9] ★ published again at once, nothing is said and no list changed', [$on['done'], $toldOf($on['told'], $warning), $listOf($onlyA)], [true, false, [$a]]);
@@ -585,7 +585,7 @@ try {
 
         try {
             $order = OrderCreator::create(draft: [
-                'id_user' => 0, 'customer_name' => 'Item shipments suite', 'customer_email' => 'host@easylogic.gr', 'customer_is_guest' => 1,
+                'id_user' => 0, 'customer_name' => 'Item shipments suite', 'customer_email' => 'test@easylogic.gr', 'customer_is_guest' => 1,
                 'id_order_status' => (int) OrderStatusHelper::getInitialId(), 'id_address_delivery' => 0, 'id_address_invoice' => 0,
                 'source' => 'backend', 'created_by' => $operatorId, 'actor_name' => 'Item shipments suite', 'allow_empty' => true, 'lines' => [],
             ], manageTransaction: false);
