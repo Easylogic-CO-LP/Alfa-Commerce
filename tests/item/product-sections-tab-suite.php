@@ -18,9 +18,9 @@
  *   [ST3] ★ a row's panel lists only what applies to this product: each row and the template of a new row get the
  *         product's categories as its form holds them (its main one and its others); the fields offered are those of
  *         every category and of these categories and the ones above them, never of a category below or elsewhere; with
- *         the product details and the methods; drawn closed in Joomla's details with the product's words and no Start
- *         from; the product form's refresh (the task item.sectionvariables) answers the same for other categories, and
- *         the script posts the product's categories to it when they change.
+ *         the product details and the methods; drawn closed in Joomla's details, in the box the details folds, with the
+ *         product's words and no Start from; the product form's refresh (the task item.sectionvariables) answers the
+ *         same for other categories, and the script posts the product's categories to it when they change.
  *   [ST4] ★ a click puts the variable in that row's editor, in its open language tab, the page's script run in node on
  *         the tab's markup with Joomla's editor actions played: in the rows as drawn, in a row added with +, in a row
  *         dragged after another, and on a section's screen in its own editor still.
@@ -380,9 +380,10 @@ $check('[ST3] with the product details and the methods, as on a section\'s scree
     \count($xpath->query('//button[contains(@data-joomla-editor-button-options, "{ashipping}")]')),
 ], [true, 1, 1]);
 $details = $xpath->query('/html/body/div/details')->item(0);
-$check('[ST3] ★ drawn closed in Joomla\'s details, the panel inside, its summary Variables', [
+$fold = $panel?->parentNode;
+$check('[ST3] ★ drawn closed in Joomla\'s details, the panel inside the box the details folds, its summary Variables', [
     $details !== null && !$details->hasAttribute('open'),
-    $details !== null && $panel !== null && $panel->parentNode === $details,
+    $details !== null && $fold instanceof DOMElement && $fold->getAttribute('class') === 'alfa-section-variables-fold' && $fold->parentNode === $details,
     trim((string) $xpath->query('/html/body/div/details/summary')->item(0)?->textContent),
 ], [true, true, 'Variables']);
 $check('[ST3] in the product\'s words, scoped to the product, its refresh the product form\'s; no Start from, no id a new row would copy', [
