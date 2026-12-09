@@ -307,6 +307,8 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -334,7 +336,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -409,18 +410,9 @@ $skipped = static function (string $reason) use (&$skip): void {
 echo "A stock effect the inventory service refuses is said to be refused\n", str_repeat('=', 74), "\n";
 
 // ── actor ────────────────────────────────────────────────────────────────────
-// An unblocked Super User, recorded as the operator of the kernel commands the
-// fixtures need; the system (0) when the site has none.
-$superGroups = array_values(array_filter(
-    array_map('intval', $db->setQuery("SELECT id FROM `{$p}usergroups`")->loadColumn() ?: []),
-    static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
-));
-$superId = $superGroups === [] ? 0 : (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m JOIN `{$p}users` u ON u.id = m.user_id"
-    . ' WHERE u.block = 0 AND m.group_id IN (' . implode(',', $superGroups) . ') ORDER BY m.user_id',
-    0,
-    1,
-)->loadResult();
+// The run's own Super User (OwnShop), recorded as the operator of the kernel
+// commands the fixtures need and of the order screen's save.
+$superId = OwnShop::superUser($db, 'effect-refusal');
 $app->loadIdentity(new User($superId));
 
 // ── fixtures, teardown registered by the helper before any write ────────────
@@ -430,34 +422,16 @@ $since = DelayedRuns::since(db: $db);
 $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
-// The arms that need a published status that holds reservations take one of the run's own: it asks no payment, grants
-// no download, issues nothing, notifies nobody and comes first in the statuses' order, so no arm depends on the shop's
-// statuses. It is written in this process's own copies of the status tables (tests/harness/ProcessSeam.php), which the
-// server drops with the connection; the shop's tables are never written, and [T-shop] proves it.
+// Every status an arm moves an order into is the run's own, one per stock claim: it asks no payment, grants no download,
+// issues nothing and notifies nobody (OwnStatuses). Every status of the shop is unpublished, so whatever picks the
+// first published status of a claim (the arms below, the order service) finds the run's. Both are written in this
+// process's own copies of the status tables (tests/harness/ProcessSeam.php), which the server drops with the
+// connection; the shop's tables are never written, and [T-shop] proves it.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-$statusNameTables = [];
-
-foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $p . 'alfa_orders_statuses_') . '%'))->loadColumn() ?: [] as $table) {
-    $name = substr((string) $table, \strlen($p));
-
-    if (preg_match('/^alfa_orders_statuses_[a-z]{2,3}_[a-z]{2,3}$/', $name)) {
-        $statusNameTables[] = $name;
-    }
-}
-
-ProcessSeam::engage($db, 'alfa_orders_statuses', ...$statusNameTables);
-$ownReserving = ProcessSeam::insert('alfa_orders_statuses', [
-    'color' => '#000', 'bg_color' => '#eee', 'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0,
-    'is_completed' => 0, 'is_customer_cancel' => 0, 'customer_can_cancel' => 0, 'notify_customer' => 0,
-    'email_layout_customer' => '', 'email_layout_admin' => '', 'issues_doc_rules' => null, 'issues_delivery_note' => 0,
-    'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0,
-    'documents_require_paid' => 0, 'state' => 1, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0,
-    'ordering' => (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_orders_statuses`")->loadResult() - 1,
-]);
-
-foreach ($statusNameTables as $table) {
-    ProcessSeam::link($table, ['id_orderstatus' => $ownReserving, 'name' => 'Reserved ' . $token, 'name_customer' => 'Reserved ' . $token]);
-}
+OwnStatuses::alone($db);
+$ownReserving = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' => 1]);
+OwnStatuses::make($db, 'Deducting ' . $token, ['stock_operation' => 0]);
+OwnStatuses::make($db, 'Cancelled ' . $token, ['is_cancelled' => 1]);
 
 (new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
 \Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
@@ -4782,12 +4756,6 @@ try {
 // whose label can carry markup, in a queue the page renders as HTML.
 echo "\n[E21b] the admin save asked for a status that holds reservations, which the order cannot enter, says why with the unit's label escaped once\n";
 
-/** Forget the statuses read so far: the arm's own status row exists only inside its transaction. */
-$forgetStatuses = static function (): void {
-    (new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
-    \Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
-};
-
 try {
     $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
 
@@ -4799,23 +4767,9 @@ try {
         $fx->begin();
         $pinPolicy();
 
-        // A published status that holds reservations, notifies nobody, issues
-        // nothing and asks no payment: a row of this arm's transaction, gone with
-        // its rollback (the shop may publish none).
-        $holdingRow = (object) [
-            'color' => '#000', 'bg_color' => '#eee', 'stock_operation' => 1, 'is_initial' => 0, 'is_cancelled' => 0,
-            'is_completed' => 0, 'notify_customer' => 0, 'issues_doc_rules' => '', 'issues_delivery_note' => 0,
-            'attach_document_pdf' => 0, 'requires_paid' => 0, 'allow_unpaid_exception' => 0, 'grants_downloads' => 0,
-            'documents_require_paid' => 0, 'state' => 1, 'modified' => gmdate('Y-m-d H:i:s'), 'ordering' => 9999,
-        ];
-        $db->insertObject('#__alfa_orders_statuses', $holdingRow, 'id');
-        $holding = (int) ($holdingRow->id ?? 0);
-
-        if ($holding <= 0) {
-            throw new \RuntimeException('the arm\'s reserving status has no id: the arm stops');
-        }
-
-        $forgetStatuses();
+        // The run's status that holds reservations, notifies nobody, issues
+        // nothing and asks no payment.
+        $holding = $ownReserving;
 
         // A tracked combination whose label carries markup holds 5; a live order of
         // this run for 2 of it, placed as a stock claim, holds its reservation, is
@@ -4874,7 +4828,6 @@ try {
 } finally {
     $unpinPolicy();
     $armClose();
-    $forgetStatuses();
 }
 
 // =============================================================================
@@ -6658,7 +6611,7 @@ try {
             . implode(',', array_map([$db, 'quote'], $raisedKeys)) . ')',
         ), 0);
     $check('[T-delayed] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-    $check('[T-shop] no shop row was changed: the run\'s reserving status lived in this process only', ProcessSeam::untouched(), []);
+    $check('[T-shop] no shop row was changed: the run\'s statuses, and the shop\'s unpublished, lived in this process only', ProcessSeam::untouched(), []);
 } catch (\Throwable $e) {
     $armFailed('T-residue', $e);
 }
