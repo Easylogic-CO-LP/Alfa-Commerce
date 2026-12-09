@@ -36,6 +36,11 @@ html.mod-alfa-cart-no-scroll {
     padding: 30px 15px;
     background-color: var(--alfa-cart-raised);
     border-bottom: 1px solid var(--alfa-cart-hairline);
+    /* The panel owns the corner radius (each opening sets which corners are round, the Corner radius their size); the
+       header and the footer, the parts that paint a background of their own at its edges, take the panel's radius on
+       the corners they share with it. Nothing is clipped, so what the drawer holds draws as before. */
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -175,6 +180,8 @@ html.mod-alfa-cart-no-scroll {
     box-shadow: 0 -5px 10px #00000029;
     padding: 30px 40px;
     background-color: var(--alfa-cart-raised);
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
     display: flex;
     flex-direction: column;
     gap: 10px;

@@ -226,7 +226,7 @@
 }
 
 :where(.alfa-app) .thumbnail-images .active {
-    border: 2px solid blue;
+    border: 2px solid var(--alfa-selected);
 }
 
 /* Price Breakdown*/
@@ -466,7 +466,10 @@
     flex-direction: column;
     align-items: center;
     gap: 0.25rem;
-    width: 3rem;
+    /* As wide as its name, with at least the chip's room and never wider than the row: a name runs into no other
+       swatch, and one longer than the row wraps inside its own. */
+    min-inline-size: 3rem;
+    max-inline-size: 100%;
     text-align: center;
     cursor: pointer;
 }
@@ -487,16 +490,18 @@
 }
 
 :where(.alfa-app) .variant-swatch-chip[data-empty="1"] {
-    background: repeating-linear-gradient(45deg, #eee, #eee 4px, #fafafa 4px, #fafafa 8px);
+    /* Stripes of the lines' colour on the panel's, so an empty chip reads in light and dark alike. */
+    background: repeating-linear-gradient(45deg, var(--alfa-hairline), var(--alfa-hairline) 4px, var(--alfa-surface) 4px, var(--alfa-surface) 8px);
 }
 
 :where(.alfa-app) .variant-swatch:has(> input:checked) .variant-swatch-chip {
     border-color: var(--alfa-selected);
-    box-shadow: 0 0 0 2px #1a73e8;
+    box-shadow: 0 0 0 2px var(--alfa-selected);
 }
 
 :where(.alfa-app) .variant-swatch-name {
     font-size: 0.8rem;
+    overflow-wrap: anywhere;
 }
 
 :where(.alfa-app) .variant-swatch.is-out-of-stock .variant-swatch-name {
@@ -545,7 +550,8 @@
     aspect-ratio: 1;
     border-radius: var(--alfa-radius);
     overflow: hidden;
-    background: repeating-linear-gradient(45deg, #eee, #eee 4px, #fafafa 4px, #fafafa 8px);
+    /* Stripes of the lines' colour on the panel's, so an empty chip reads in light and dark alike. */
+    background: repeating-linear-gradient(45deg, var(--alfa-hairline), var(--alfa-hairline) 4px, var(--alfa-surface) 4px, var(--alfa-surface) 8px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -560,7 +566,7 @@
 
 :where(.alfa-app) .variant-card:has(> input:checked) {
     border-color: var(--alfa-selected);
-    box-shadow: 0 0 0 2px rgb(26 115 232 / 25%);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--alfa-selected) 25%, transparent);
 }
 
 :where(.alfa-app) .variant-card-name {

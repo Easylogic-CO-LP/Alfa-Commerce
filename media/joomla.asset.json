@@ -251,7 +251,10 @@
     {
       "name": "com_alfa.list",
       "type": "style",
-      "uri": "com_alfa/site/list.min.css"
+      "uri": "com_alfa/site/list.min.css",
+      "dependencies": [
+        "com_alfa.tokens"
+      ]
     },
     {
       "name": "com_alfa.site.tabs",

@@ -46,8 +46,10 @@ $itemsCount = count($items);
                 <?php echo Text::plural('MOD_ALFA_CART_NUMBER_OF_ITEMS', $itemsCount); ?>
             </span>
         </div>
-        <button class="close-btn" aria-label="<?php echo Text::_('MOD_ALFA_CART_CLOSE'); ?>">
+        <button type="button" class="close-btn" aria-label="<?php echo Text::_('MOD_ALFA_CART_CLOSE'); ?>">
             <svg
+                    aria-hidden="true"
+                    focusable="false"
                     fill="currentColor"
                     height="24"
                     width="24"
@@ -138,42 +140,19 @@ $itemsCount = count($items);
 							<?php if ($unavailable && !$requantify): ?>
                                 <span class="cart-item-quantity-static"><?php echo (int) $cartItem->quantity; ?></span>
 							<?php else: ?>
-                            <div class="stepper">
-                                <button class="stepper-btn decrement" data-action="cart-item-decrement">-
-                                </button>
-
-                                <input class="stepper-input"
-                                       type="number"
-                                       name="quantity"
-                                       data-action="cart-item-quantity"
-                                       <?php // The line's smallest sale in whole units, as the cart
-								             // page renders it from the hydrator's figures.?>
-                                       min="<?php echo $cartItem->sale_minimum ?? 1; ?>"
-                                       <?php // The line's canonical maximum, rendered as on the cart page:
-								             // empty means no limit, '+' is disabled at the maximum and the
-								             // box is read-only at 0. The server clamp enforces it.?>
-                                       max="<?php echo $cartItem->quantity_limit ?? ''; ?>"
-                                       <?php // The line's step in whole units, as the cart page renders it.?>
-                                       data-step="<?php echo $cartItem->sale_increment ?? 1; ?>"
-                                       value="<?php echo $cartItem->quantity; ?>"<?php echo ($cartItem->quantity_limit ?? null) === 0 ? ' readonly' : ''; ?>>
-
-                                <button class="stepper-btn increment" data-action="cart-item-increment"<?php echo isset($cartItem->quantity_limit) && (int) $cartItem->quantity >= $cartItem->quantity_limit ? ' disabled' : ''; ?>>+
-                                </button>
-                            </div>
+                            <?php // The stepper and the remove button are the shop's own, as on the cart page: the line's
+                                  // smallest sale, step and canonical maximum in whole units, as the hydrator states them. ?>
+                            <?php echo Layout::render('cart.stepper', [
+                                'line' => true,
+                                'name' => (string) $cartItem->data->name,
+                                'value' => (int) $cartItem->quantity,
+                                'min' => (int) ($cartItem->sale_minimum ?? 1),
+                                'max' => $cartItem->quantity_limit ?? '',
+                                'step' => (int) ($cartItem->sale_increment ?? 1),
+                            ]); ?>
 							<?php endif; ?>
 
-                            <button class="cart-item-remove" data-action="cart-item-remove">
-                                <svg fill="currentColor"
-                                     height="20"
-                                     width="20"
-                                     viewBox="0 0 32 32"
-                                     xmlns="http://www.w3.org/2000/svg">
-                                    <path d="m3 7h2v20.48a3.53 3.53 0 0 0 3.52 3.52h15a3.53 3.53 0 0 0 3.48-3.52v-20.48h2a1 1 0 0 0 0-2h-26a1 1 0 0 0 0 2zm22 0v20.48a1.52 1.52 0 0 1 -1.52 1.52h-15a1.52 1.52 0 0 1 -1.48-1.52v-20.48z"/>
-                                    <path d="m12 3h8a1 1 0 0 0 0-2h-8a1 1 0 0 0 0 2z"/>
-                                    <path d="m12.68 25a1 1 0 0 0 1-1v-12a1 1 0 0 0 -2 0v12a1 1 0 0 0 1 1z"/>
-                                    <path d="m19.32 25a1 1 0 0 0 1-1v-12a1 1 0 0 0 -2 0v12a1 1 0 0 0 1 1z"/>
-                                </svg>
-                            </button>
+                            <?php echo Layout::render('cart.line_remove', ['name' => (string) $cartItem->data->name]); ?>
                         </div>
                     </li>
 				<?php endforeach; ?>

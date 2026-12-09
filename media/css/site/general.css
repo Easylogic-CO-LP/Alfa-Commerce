@@ -225,15 +225,15 @@
 /* THE LIGHTBOX'S ARROWS AND CLOSE BUTTON: item.js opens GLightbox with the skin storefront, so its container carries
    glightbox-storefront and none of the library's clean skin. GLightbox appends the lightbox to the body, outside the
    shop's wrapper, over its own dark overlay: the colours are set here, on the lightbox itself, from the storefront's
-   tokens where the page has them and from a light panel with dark marks where it does not, so the buttons read on the
-   overlay whatever the template declares and where. They stand where the library's clean skin puts them, the arrows
+   palette, which this stylesheet loads (the marks take the page's own text colour where the palette leaves it to the
+   page, on a light page), so the buttons read on the overlay whatever the template declares and where. They stand where the library's clean skin puts them, the arrows
    at the vertical middle of each side and the close button at the top right, at every width (the clean skin moves
    the arrows off screen on phones). Two classes, so the library's own rules for the buttons, which name one, never
    win, whichever file the page loads last; a template overrides them with a selector of its own. */
 .glightbox-storefront {
-    --lightbox-control-bg: var(--alfa-surface, #ffffff);
-    --lightbox-control-color: var(--alfa-surface-color, #333333);
-    --lightbox-control-line: var(--alfa-hairline, #e2e2e2);
+    --lightbox-control-bg: var(--alfa-surface);
+    --lightbox-control-color: var(--alfa-surface-color, currentColor);
+    --lightbox-control-line: var(--alfa-hairline);
     --lightbox-control-radius: var(--alfa-radius, 0);
     --lightbox-control-size: 2.75rem;
 }

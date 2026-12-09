@@ -8,11 +8,12 @@
     font: inherit;          /* Inherit font properties from parent */
     color: inherit;         /* Inherit text color */
     cursor: pointer;        /* Ensure the cursor is still a pointer on hover */
-    outline: none;          /* Remove focus outline */
 }
 
-:where(.alfa-app) .cart-item-remove:focus {
-    outline: none;          /* Remove focus outline when the button is focused */
+/* The keyboard's focus shows, as on the storefront's other controls. */
+:where(.alfa-app) .cart-item-remove:focus-visible {
+    outline: 2px solid var(--alfa-selected);
+    outline-offset: 2px;
 }
 
 
