@@ -9,7 +9,6 @@
 
 namespace Easy\Module\EasyArticles\Site\Dispatcher;
 
-use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Easy\Module\EasyArticles\Site\Helper\EasyArticlesHelper;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\Registry\Registry;
@@ -96,9 +95,7 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     private function registerAssets(Registry $params, int $moduleId): void
     {
-        $app = WebApp::of($this->app);
-
-        $wa = $app->getDocument()->getWebAssetManager();
+        $wa = EasyArticlesHelper::webApplication($this->app)->getDocument()->getWebAssetManager();
 
         $wa->getRegistry()->addExtensionRegistryFile('mod_easy_articles');
 
