@@ -26,7 +26,7 @@
  *         sections; none is read any other way, and no second resolver is left.
  *   [LC5] the other values on the same chain: a category's grid columns reach a product that sets none; set nowhere,
  *         a choice is the Options form's default (ComponentOptions::defaults()), empty where the form gives none.
- *   [LC6] the Options' help says a product, then its default category, then a menu item can set their own.
+ *   [LC6] the Options' help says a product, its default category or a menu item can set its own, in that order.
  *
  * Joomla's libraries with no database: the forms are read from this copy's files, the view is built without its
  * constructor and only its chain method is called, on a product as the site's model loads it.
@@ -241,7 +241,7 @@ $check('[LC5] nothing saved anywhere: the Options form\'s default, an empty choi
 // LC6
 echo "LC6 the words\n";
 $strings = parse_ini_file($language, false, INI_SCANNER_RAW) ?: [];
-$check('[LC6] the Options\' help says a product, then its default category, then a menu item can set their own', str_contains((string) ($strings['COM_ALFA_CONFIG_LAYOUT_ITEM_SECTIONS_DESC'] ?? ''), 'A product can set its own, then its default category, then a menu item; this is the shop\'s default.'), true);
+$check('[LC6] the Options\' help says a product, its default category or a menu item can set its own, in that order', str_contains((string) ($strings['COM_ALFA_CONFIG_LAYOUT_ITEM_SECTIONS_DESC'] ?? ''), 'A product, its default category or a menu item can set its own.'), true);
 
 echo "\nlayouts chain: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

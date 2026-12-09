@@ -664,9 +664,9 @@ namespace {
         str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', '{asection'),
     ], [true, true, false, false]);
     $check('[SC8] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID; codes and IDs are the note\'s', [
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'to find it by search in the Page sections list'),
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'Left empty, it is made from the title.'),
-        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'It cannot be a number alone, so that it never matches a section\'s ID.'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'to find the section by in the Sections list'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'Empty: made from the title.'),
+        str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', 'Never a number alone, so it never matches a section\'s ID.'),
         str_contains($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? '', '{asection'),
         str_contains($words['COM_ALFA_PAGESECTION_KEY_NOT_A_NUMBER'] ?? '', 'would match a section\'s ID'),
     ], [true, true, true, false, true]);
