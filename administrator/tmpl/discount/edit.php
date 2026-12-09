@@ -25,12 +25,6 @@ $wa->useScript('keepalive')
 	// A product row's variant cell follows the product picked in the row.
 	->useScript('com_alfa.admin.discount-variants');
 
-// The toolbar's Reach opens its list in the shared modal, with the Alfa loader.
-if ($this->reachOf > 0) {
-	$wa->useScript('bootstrap.modal')
-		->useScript('com_alfa.actions');
-}
-
 ?>
 
 <form

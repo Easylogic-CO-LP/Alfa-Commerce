@@ -468,9 +468,9 @@ try {
     // stand.
     try {
         $reachService = new DiscountReach(db: $db);
-        $reached = $reachService->reached($d1);
+        $reached = $reachService->count($d1);
         $card = $reachService->of($d1);
-        $card = ['reaches' => $reached['count'], 'more' => $card['more'] ?? null, 'exclusions' => $card['exclusions'] ?? null,
+        $card = ['reaches' => $reached, 'more' => $card['more'] ?? null, 'exclusions' => $card['exclusions'] ?? null,
             'stacks' => array_column(array_values(array_filter($card['stacks'] ?? [], static fn (array $stack): bool => \in_array((int) $stack['id'], $mine, true))), 'count', 'id')];
     } catch (\Throwable $e) {
         $card = ['error' => \get_class($e) . ': ' . $e->getMessage()];

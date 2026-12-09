@@ -20,15 +20,15 @@ use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
 use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -55,17 +55,17 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
-     * The Reach layout's heading: the rule, its standing (DiscountReach::standing()) and the bounded live count of the
-     * published products it reaches (DiscountReach::reached()); null on every other layout, and for a rule that does
-     * not exist.
+     * The Reach layout's heading (Reach): the record's kind and id, where it stands (Reach::standing()), the list's own
+     * total, which is the count, and whether the search or a filter narrows the list; null on every other layout, and
+     * for a record that does not exist.
      *
-     * @var array{id: int, standing: array{published: bool, period: string}, count: array{count: int, more: bool}}|null
+     * @var array{kind: string, id: int, standing: array{published: bool, period: string, manual: list<string>, printed: array{id: int, code: string, call: string}}, total: int, narrowed: bool}|null
      * @since  2.3.0
      */
     public ?array $reach = null;
 
     /**
-     * The Reach layout's variant notes, for the products of the page the rule names by their variants: the variants it
+     * The Reach layout's variant notes, for a discount rule's products of the page it names by their variants: the variants it
      * alone reaches and the variants it leaves out, by label (DiscountUnits::variantsOf()).
      *
      * @var array<int, array{only: list<string>, except: list<string>}>
@@ -172,32 +172,44 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * The Reach layout: the published products a discount rule reaches, which the model's state is narrowed to
-     * (ItemsModel::populateState()), under the rule's standing and their bounded live count. The rule and the published
-     * state are not the visitor's to change, so their filters leave the filter bar and do not open it.
+     * The Reach layout: the published products a discount rule, a page section or a label applies to, which the model's
+     * state is narrowed to (ItemsModel::populateState()), under where the record stands and their count: the list's own
+     * total, the one its pages are made of, read once and exact. The record and the published state are not the
+     * visitor's to change, so their filters leave the filter bar and do not open it.
      *
      * @since  2.3.0
      */
     private function prepareReach(): void
     {
-        $discountId = ItemsModel::reachRequest();
-        $this->filterForm->removeField('discount', 'filter');
+        $request = Reach::request();
         $this->filterForm->removeField('state', 'filter');
-        unset($this->activeFilters['discount'], $this->activeFilters['state']);
+        unset($this->activeFilters['state']);
 
-        if ($discountId <= 0) {
+        if ($request === null) {
             return;
         }
 
-        $reach = new DiscountReach(db: Factory::getContainer()->get(DatabaseInterface::class));
-        $standing = $reach->standing(discountId: $discountId);
+        $filter = Reach::FILTERS[$request['kind']];
+        $this->filterForm->removeField($filter, 'filter');
+        unset($this->activeFilters[$filter]);
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $standing = Reach::standing(db: $db, kind: $request['kind'], id: $request['id']);
 
-        if ($standing !== null) {
-            $this->reach = ['id' => $discountId, 'standing' => $standing, 'count' => $reach->reached(discountId: $discountId)];
-            // The page's products only: what the rule names of them by their variants.
+        if ($standing === null) {
+            return;
+        }
+
+        $this->reach = $request + [
+            'standing' => $standing,
+            'total' => (int) $this->pagination->total,
+            'narrowed' => $this->activeFilters !== [] || trim((string) $this->state->get('filter.search')) !== '',
+        ];
+
+        // The page's products only: what a rule names of them by their variants.
+        if ($request['kind'] === Reach::DISCOUNT) {
             $this->reachVariants = DiscountUnits::variantsOf(
-                db: Factory::getContainer()->get(DatabaseInterface::class),
-                discountId: $discountId,
+                db: $db,
+                discountId: $request['id'],
                 itemIds: array_map(static fn (object $item): int => (int) $item->id, \is_array($this->items) ? $this->items : []),
             );
         }

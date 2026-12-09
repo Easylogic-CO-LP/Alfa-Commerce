@@ -21,6 +21,7 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\Database\DatabaseInterface;
+use RuntimeException;
 
 /**
  * The Discounts controller
@@ -84,9 +85,9 @@ class DiscountsController extends ApiController
     }
 
     /**
-     * GET v1/alfa/discounts/:id/reach: the rule's reach, as its form's Reach card shows it: how many published products
-     * it reaches now (counted up to DiscountReach::DISPLAY_BOUND, more true past it), its standing (published, where its
-     * period stands), and its last check (null when it was never checked): the products of its manufacturers its
+     * GET v1/alfa/discounts/:id/reach: the rule's reach, as its form's Reach shows it: how many published products it
+     * reaches now ({"count": N}, exact, the total of its Reach list), its standing (published, where its period
+     * stands), and its last check (null when it was never checked): the products of its manufacturers its
      * categories leave out, the products of its scope it never reaches, the rules it stacks with, and when it was made.
      *
      * @return static
@@ -99,7 +100,7 @@ class DiscountsController extends ApiController
 
         return $this->answer(data: [
             'id' => $id,
-            'reached' => $reach->reached(discountId: $id),
+            'reached' => ['count' => $reach->count(discountId: $id)],
             'standing' => $reach->standing(discountId: $id),
             'check' => self::shownCheck(check: $reach->stored(discountId: $id)),
         ]);
@@ -121,14 +122,14 @@ class DiscountsController extends ApiController
 
         try {
             $answer = $reach->checkAgain(discountId: $id);
-        } catch (\RuntimeException $e) {
+        } catch (RuntimeException $e) {
             \Joomla\CMS\Log\Log::add('Discount #' . $id . ': the reach check could not be done: ' . $e::class . ': ' . ErrorText::of($e), \Joomla\CMS\Log\Log::WARNING, 'com_alfa');
 
             throw new Save(Text::_('COM_ALFA_DISCOUNT_REACH_FAILED'), 409, $e);
         }
 
         if ($answer['state'] === 'done') {
-            return $this->answer(data: ['id' => $id, 'reached' => $reach->reached(discountId: $id), 'standing' => $reach->standing(discountId: $id), 'check' => self::shownCheck(check: $answer['reach'])]);
+            return $this->answer(data: ['id' => $id, 'reached' => ['count' => $reach->count(discountId: $id)], 'standing' => $reach->standing(discountId: $id), 'check' => self::shownCheck(check: $answer['reach'])]);
         }
 
         ApiDocument::of($this->app->getDocument())->addMeta('reach', ['state' => 'working', 'job_id' => $answer['job_id'], 'percent' => $answer['percent']]);
