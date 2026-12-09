@@ -30,6 +30,8 @@
  *   OF4  no listed file is one the head installs
  *   OF5  no list (OBSOLETE_FILES, OBSOLETE_FOLDERS, OBSOLETE_LANGUAGE_FILES) names a file or a folder of a module that
  *        left the package, so the update deletes none of it
+ *   OF6  no listed folder (OBSOLETE_FOLDERS) holds a file the head installs: one is listed only when it held
+ *        nothing but obsolete files
  *
  * Reads files and git only: no Joomla, no database; each base is unpacked in the system temp folder and removed.
  *
@@ -272,6 +274,12 @@ $check(
 
 // OF4: a listed file is one the head no longer installs.
 $check('OF4 no listed file is one the head installs', array_keys(array_intersect_key($listed, $headFiles)), []);
+
+// OF6: a listed folder held only obsolete files, so the head installs nothing inside it.
+$check('OF6 no listed folder holds a file the head installs', array_values(array_filter(
+    $folders,
+    static fn (string $folder): bool => array_filter(array_keys($headFiles), static fn ($path): bool => str_starts_with((string) $path, $folder . '/')) !== [],
+)), []);
 
 $areas = static fn (array $files): array => [
     \count($files) >= 1000,

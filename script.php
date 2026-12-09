@@ -3950,7 +3950,6 @@ class com_alfaInstallerScript extends InstallerScript
      */
     public const OBSOLETE_FOLDERS = [
         '2.3.0' => [
-            'administrator/components/com_alfa/layouts/dashboard',
             // Folders only earlier builds of 2.3.0 made.
             'administrator/components/com_alfa/files/places/names',
             'administrator/components/com_alfa/layouts/editorwindow',
