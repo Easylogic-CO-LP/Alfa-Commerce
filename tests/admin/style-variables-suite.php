@@ -52,11 +52,14 @@
  *         disabled grey and the slider's black, in any case and with spaces around), which now stay empty and take the
  *         store's colour for their role; a colour of the shop's own, the dark twins, other settings and other modules
  *         are left alone, and the manifest stores none of those defaults any more.
- *   [SV11] ★ the filters' Secondary text says exactly where it shows: each place its words name takes its text colour
- *         from the setting (the reset links, the arrow buttons that apply a price or a discount, the results button
- *         while it cannot be pressed, the message of a group's search that finds nothing, the count of further colours
- *         that the colour field type's chip draws, and the subcategories button while its own colour is empty), every
- *         rule that takes it is one of them, and a list's Show more link keeps the text's colour, as the words say.
+ *   [SV11] ★ the filters' Secondary text colours its places, and its help names none of them: each place takes its
+ *         text colour from the setting (the reset links, the arrow buttons that apply a price or a discount, the
+ *         results button while it cannot be pressed, the message of a group's search that finds nothing, the count of
+ *         further colours that the colour field type's chip draws, and the subcategories button while its own colour
+ *         is empty), every rule that takes it is one of them, and a list's Show more link keeps the text's colour. The
+ *         help says what the colour is for in general words: no place in the words of this list, no word of where or
+ *         when a text shows, no Show more link (the owner's rule: a help gives no place of the display, which the
+ *         layout or the template may change).
  *   [SV12] ★ one dark rule in two kinds, read from the cascade for every colour setting with a dark twin, chosen for
  *         light only, for dark only, for both and for neither, on a light page, a page declared dark and an auto page
  *         on a dark device: the palette's (Background, Text, Secondary text, Lines, Accent) light colour stays on the
@@ -1646,12 +1649,12 @@ $check('[SV10] the old defaults are the manifest\'s no more: each of those setti
 $check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\$parent\);\s*\$this->dropOldDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
 
 // SV11
-echo "SV11 the filters' Secondary text: each place its words name takes its colour, and those are all the places that do\n";
+echo "SV11 the filters' Secondary text: each of its places takes its colour, those are all the places that do, and its help names none\n";
 
 /**
- * The places the words of the filters' Secondary text name, each as the rules that colour it: the selector's end, as
- * the stylesheet writes it. The count of further colours is drawn by the colour field type's chip, inside the
- * module's control.
+ * The places that take the filters' Secondary text, each in this suite's words, as the rules that colour it: the
+ * selector's end, as the stylesheet writes it. The count of further colours is drawn by the colour field type's chip,
+ * inside the module's control.
  */
 $mutedPlaces = [
     'the reset links' => ['/\.af-reset-all$/', '/\.af-fieldset-header \.af-reset$/', '/\.af-price-reset$/'],
@@ -1707,15 +1710,10 @@ foreach ($sheets['mod_alfa_filters'] as $rule) {
     }
 }
 
-$unnamed = [];
 $uncoloured = [];
 $undrawn = [];
 
 foreach ($mutedPlaces as $words => $patterns) {
-    if (!str_contains($mutedWords, $words)) {
-        $unnamed[] = $words;
-    }
-
     foreach ($patterns as $pattern) {
         if (preg_grep($pattern, $coloured) === []) {
             $uncoloured[] = $words . ' ' . $pattern;
@@ -1731,15 +1729,22 @@ foreach ($mutedPlaces as $words => $patterns) {
     }
 }
 
-$check('[SV11] ★ the words name each place, and each place\'s rule takes its text colour from the setting (through the stylesheet\'s own variables)', [$unnamed, $uncoloured], [[], []]);
-$check('[SV11] ★ the places that take their text colour from the setting are all named in the words (the subcategory toggle while its own colour, written only when set, is empty; the price boxes\' labels, for screen readers only, take none)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
+$check('[SV11] ★ each place\'s rule takes its text colour from the setting (through the stylesheet\'s own variables)', $uncoloured, []);
+$check('[SV11] ★ the places that take their text colour from the setting are all the places of this list (the subcategory toggle while its own colour, written only when set, is empty; the price boxes\' labels, for screen readers only, take none)', [$toggleOwn, array_values(array_filter($coloured, static fn (string $selector): bool => array_filter($mutedPlaces, static fn (array $patterns): bool => array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $selector) === 1) !== []) === []))], [true, []]);
 $check('[SV11] each place is drawn: by the module, or the count by the colour field type\'s chip', [$undrawn, str_contains($chipLayout, 'class="af-chip-more"')], [[], true]);
 $moreRules = array_values(array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => preg_match('/\.af-more$/', $rule['selector']) === 1));
-$check('[SV11] ★ a list\'s Show more link keeps the text\'s colour, and the words say so and name no show-more link among the places', [
+$check(
+    '[SV11] ★ a list\'s Show more link keeps the text\'s colour',
     array_values(array_filter(array_merge(...array_map(static fn (array $rule): array => $rule['declarations'], $moreRules)), static fn (array $declaration): bool => $declaration[0] === 'color')),
-    str_contains($mutedWords, 'A list\'s Show more link keeps the colour of the text.'),
-    preg_match('/show-more|show more link,|Show more link,/i', $mutedWords),
-], [[['color', 'var(--alfa-filters-text)']], true, 0]);
+    [['color', 'var(--alfa-filters-text)']],
+);
+// The help says what the colour is for, never where it shows: no place of the list above in its words (the reset
+// links aside, a kind of text and not a place), no word of where or when a text shows, no Show more link.
+$check('[SV11] ★ the help names no place: none of the list above, no word of where or when a text shows, no Show more link', [
+    $mutedWords !== '',
+    array_values(array_filter(array_keys($mutedPlaces), static fn (string $words): bool => $words !== 'the reset links' && stripos($mutedWords, $words) !== false)),
+    preg_match_all('/\b(beside|next to|under|above|below|inside|on top of|while|when it|when its|show[ -]more)\b/i', $mutedWords, $where) > 0 ? array_values(array_unique(array_map('strtolower', $where[1]))) : [],
+], [true, [], []]);
 
 // SV12
 echo "SV12 one dark rule in two kinds: the palette for light only, a part's colour in both modes, empty the theme's\n";

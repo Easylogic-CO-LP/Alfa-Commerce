@@ -73,6 +73,7 @@
 
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -160,11 +161,7 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
                 $exec("DELETE FROM `{$p}{$table}` WHERE id_document IN ({$ids})");
             }
 
-            foreach (['alfa_inventory_effect_outbox', 'alfa_inventory_operations'] as $table) {
-                $exec("DELETE FROM `{$p}{$table}` WHERE source_type = 'document' AND source_id IN ({$ids})");
-            }
-
-            $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'document.%' AND subject_id IN ({$ids})");
+            $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$ids})");
             $exec("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$ids})");
         }
 
@@ -302,7 +299,7 @@ try {
         'password' => '', 'block' => 0, 'sendEmail' => 0, 'registerDate' => $now, 'params' => '{}'];
     $db->insertObject('#__users', $account, 'id');
     $owned['user'] = $customer = (int) $account->id;
-    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$customer}, 2)")->execute();
+    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$customer}, " . OwnShop::registeredGroup() . ")")->execute();
     $profile = (object) ['id_user' => $customer, 'note' => $run];
     $db->insertObject('#__alfa_users', $profile, 'id');
     $owned['profiles'][] = $profileId = (int) $profile->id;

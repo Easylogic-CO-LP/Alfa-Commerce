@@ -63,7 +63,7 @@ $action    = static fn (string $task): string => Route::_('index.php?option=com_
                             </td>
                             <td class="text-end text-nowrap">
                                 <?php if ((int) $coupon->free_shipping === 1) : ?>
-                                    <?php echo Text::_('COM_ALFA_FREE_SHIPPING'); ?>
+                                    <?php echo Text::_('COM_ALFA_CARTRULE_ACTION_FREE_SHIPPING'); ?>
                                 <?php else : ?>
                                     &minus;<?php echo Money::of((float) $coupon->value_tax_incl, $order->currency)->format(); ?>
                                 <?php endif; ?>
@@ -88,7 +88,7 @@ $action    = static fn (string $task): string => Route::_('index.php?option=com_
                         <label class="form-label" for="order-coupon-code"><?php echo Text::_('COM_ALFA_CART_COUPON_LABEL'); ?></label>
                         <input type="text" class="form-control form-control-sm" id="order-coupon-code" name="code"
                                form="order-coupon-form" autocomplete="off"
-                               placeholder="<?php echo Text::_('COM_ALFA_CART_COUPON_PLACEHOLDER'); ?>">
+                               placeholder="<?php echo Text::_('COM_ALFA_CART_COUPON_LABEL'); ?>">
                     </div>
                     <?php if ($held->coupons !== []) : ?>
                         <div class="col-auto">

@@ -82,7 +82,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\RefundMark;
-use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
@@ -125,6 +124,7 @@ $p  = $db->getPrefix();
 // The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
 // (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SuiteWorker.php';
 ProcessSeam::engage($db, 'extensions');
 
 $pass = 0;
@@ -298,10 +298,9 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
              UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
         )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-        // The disputes that booked the run's chargebacks, should one outlive its isolated arm: their outgoing rows, then
-        // the records, before the payment rows they name (the work they queued and the notices they raised are this
-        // process's copies of the queue and the bells, ProcessSeam).
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
+        // The disputes that booked the run's chargebacks, should one outlive its isolated arm, before the payment rows
+        // they name (the work they queued, what they owe the shop's receivers and the notices they raised are this
+        // process's copies, ProcessSeam).
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
         foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {
@@ -1143,68 +1142,21 @@ $check(
 echo "\n[KF] two deliveries at once (round 8c, R8-2): decided under the order's lock and asked again where the books are written\n";
 
 $workerFile = JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RefundStartWorker.php';
-// One JSON answer from a worker, waited for with a deadline; a line that is not an answer (a PHP notice) is skipped.
-$read = static function (array $w, float $deadline = 45.0): array {
-    $until = microtime(true) + $deadline;
+// A worker of the run's own Super User (harness/SuiteWorker.php): why one did not start is kept for the round's answer.
+$notStarted = [];
+$spawn = static function () use ($workerFile, $superId, &$notStarted): ?SuiteWorker {
+    try {
+        return SuiteWorker::start(file: $workerFile, arguments: [(string) $superId]);
+    } catch (\RuntimeException $e) {
+        $notStarted[] = $e->getMessage();
 
-    while (($left = $until - microtime(true)) > 0) {
-        $readable = [$w['pipes'][1]];
-        $none = null;
-
-        if (@stream_select($readable, $none, $none, (int) $left, (int) (($left - (int) $left) * 1e6)) < 1) {
-            break;
-        }
-
-        $line = fgets($w['pipes'][1]);
-
-        if ($line === false) {
-            return ['error' => 'the worker ended'];
-        }
-
-        $answer = json_decode(trim($line), true);
-
-        if (\is_array($answer)) {
-            return $answer;
-        }
-    }
-
-    return ['error' => 'no answer within ' . $deadline . ' s'];
-};
-$spawn = static function () use ($workerFile, $superId, $read): ?array {
-    $log = (string) ini_get('error_log');
-    $proc = proc_open(
-        [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=' . ($log !== '' ? $log : '/dev/null'), $workerFile, (string) $superId],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']],
-        $pipes,
-        JPATH_BASE,
-    );
-
-    if (!\is_resource($proc)) {
         return null;
     }
-
-    $w = ['proc' => $proc, 'pipes' => $pipes];
-
-    return ($read($w)['ready'] ?? false) === true ? $w : null;
-};
-$send = static function (array $w, array $command): void {
-    fwrite($w['pipes'][0], json_encode($command) . "\n");
-    fflush($w['pipes'][0]);
-};
-$stop = static function (?array $w): void {
-    if ($w === null) {
-        return;
-    }
-
-    @fwrite($w['pipes'][0], json_encode(['op' => 'exit']) . "\n");
-    @fclose($w['pipes'][0]);
-    @fclose($w['pipes'][1]);
-    proc_close($w['proc']);
 };
 // Committed fixtures (the other processes must see them; the teardown removes them): 30.00 kept under P while the payment
 // was cancelled, then collected again (the books have room). A third process holds the order's lock while the two
 // deliveries queue behind it, the first one 0.8 s before the second.
-$race = static function (string $tag, array $first, array $second) use ($makeOrder, $payStandard, $money, $spawn, $send, $read, $stop, $rowState, $settledSum, $reportOfRow, $wordEntries): array {
+$race = static function (string $tag, array $first, array $second) use (&$notStarted, $makeOrder, $payStandard, $money, $spawn, $rowState, $settledSum, $reportOfRow, $wordEntries): array {
     $order = $makeOrder($tag, 100.0);
     $pay = $payStandard($order, $tag, 100.0);
     $res = (int) PaymentLedger::reserveRefund(paymentId: $pay, amount: $money('30.00'))['reservation'];
@@ -1214,22 +1166,22 @@ $race = static function (string $tag, array $first, array $second) use ($makeOrd
     $workers = [$spawn(), $spawn(), $spawn()];
 
     if (\in_array(null, $workers, true)) {
-        array_map($stop, $workers);
+        array_map(static fn (?SuiteWorker $w) => $w?->stop(), $workers);
 
-        return ['the workers did not start'];
+        return ['the workers did not start', $notStarted];
     }
 
     [$holder, $w1, $w2] = $workers;
-    $send($holder, ['op' => 'holdorder', 'order' => $order, 'seconds' => 3]);
-    $held = (string) ($read($holder)['phase'] ?? '');
+    $holder->send(['op' => 'holdorder', 'order' => $order, 'seconds' => 3]);
+    $held = (string) ($holder->read()['phase'] ?? '');
     $at = microtime(true) + 0.3;
     $word = static fn (string $figure): array => ['op' => 'settle', 'row' => $res, 'amount' => $figure, 'provider' => $tag . '-P', 'final' => true];
-    $send($w1, $word($first[1]) + ['at' => $at]);
-    $send($w2, $word($second[1]) + ['at' => $at + 0.8]);
-    $a1 = $read($w1);
-    $a2 = $read($w2);
-    $read($holder);
-    array_map($stop, $workers);
+    $w1->send($word($first[1]) + ['at' => $at]);
+    $w2->send($word($second[1]) + ['at' => $at + 0.8]);
+    $a1 = $w1->read();
+    $a2 = $w2->read();
+    $holder->read();
+    array_map(static fn (?SuiteWorker $w) => $w?->stop(), $workers);
     $report = $reportOfRow($pay, $res);
     $answers = [$first[0] => $a1, $second[0] => $a2];
     ksort($answers);

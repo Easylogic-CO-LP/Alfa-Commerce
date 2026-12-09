@@ -14,10 +14,17 @@
  *   $api = ApiCall::open($db, $app->get('secret'));
  *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner']
  *
- * 'runner' is what the request wrote to the runner's tables (its queue, its bells, its slots and its own rows), which
- * the request's process holds copies of when the suite holds the seam (ProcessSeam::runnerWrites()): the suite never
- * reads them otherwise.
+ * 'runner' is what the request wrote to the runner's tables (its queue, the work it owes, its bells, its slots and its
+ * own rows), which the request's process holds copies of when the suite holds the seam (ProcessSeam::runnerWrites()):
+ * the suite never reads them otherwise.
  *   $api->close();
+ *
+ * A request whose process did not complete it is never read as an answer: one that ended without its answer, threw
+ * before its application answered, ended on a fatal error, or never ran its application throws a RuntimeException
+ * naming what the process said (build 78: requests that stopped before their application were read as a 200 with
+ * nothing, and 43 checks of one suite failed far from their cause). A Throwable Joomla's exception handler caught in a
+ * request answered 500 or above is in its log, as a PHP error is.
+ *
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -109,7 +116,10 @@ final class ApiCall
      * @param bool $raw Send the body exactly as given.
      *
      * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>>>}
-     *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside).
+     *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside), and
+     *               each Throwable Joomla's exception handler caught when the answer is 500 or above.
+     *
+     * @throws RuntimeException When the request's process did not complete it (the header).
      *
      * @since  2.2.1
      */
@@ -160,8 +170,27 @@ final class ApiCall
             $headers[strtolower((string) ($header['name'] ?? ''))] = (string) ($header['value'] ?? '');
         }
 
+        $incomplete = match (true) {
+            $at === false => 'it ended without its answer',
+            (string) ($meta['thrown'] ?? '') !== '' => 'it threw before its application answered: ' . $meta['thrown'],
+            (string) ($meta['fatal'] ?? '') !== '' => 'a fatal error ended it: ' . $meta['fatal'],
+            ($meta['ran'] ?? false) !== true => 'its application never ran',
+            default => '',
+        };
+
+        if ($incomplete !== '') {
+            $said = trim(preg_replace('/\s+/', ' ', strip_tags($answerBody . ' ' . implode(' ', $problems) . ' ' . $err)));
+
+            throw new RuntimeException('ApiCall: the request ' . strtoupper($method) . ' ' . ltrim($path, '/') . ' did not complete, '
+                . $incomplete . ($said !== '' ? '; it said: ' . substr($said, 0, 400) : ''));
+        }
+
         // Joomla's API writes "[]" after a 204; a web server drops a 204's body, and so does this reading.
         $status = (int) ($headers['status'] ?? 200);
+
+        if ($status >= 500) {
+            $problems = [...$problems, ...array_map('strval', (array) ($meta['caught'] ?? []))];
+        }
 
         if ($status === 204) {
             $answerBody = '';

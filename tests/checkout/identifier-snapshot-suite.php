@@ -105,6 +105,7 @@ MailOff::engage();
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -327,7 +328,10 @@ ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables)
 // NOT cover the tax tables, the categories, or any per-language table — and
 // this suite writes all three. Counted here, before the first fixture row, and
 // compared in the teardown, so a row left behind is named rather than found
-// weeks later.
+// weeks later. Read on a connection of its own, where the shop's tables are:
+// the taxes and what is derived from them (the price index, ProcessSeam's
+// DERIVATIONS) are this process's copies, judged by ProcessSeam::untouched();
+// a table the shop writes on its own is left out (BackgroundTables).
 $censusTables = array_values(array_unique(array_merge(
     ['alfa_taxes', 'alfa_tax_categories', 'alfa_categories', 'alfa_items', 'alfa_items_categories',
         'alfa_items_prices', 'alfa_items_price_index', 'alfa_orders', 'alfa_order_items',
@@ -345,11 +349,14 @@ $censusTables = array_values(array_unique(array_merge(
     ),
 )));
 
-$censusOf = static function () use ($db, $p, $censusTables): array {
+$censusDb = BackgroundTables::second();
+$censusOf = static function () use ($censusDb, $p, $censusTables): array {
     $out = [];
 
     foreach ($censusTables as $table) {
-        $out[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($p . $table))->loadResult();
+        if (!BackgroundTables::owns(table: $table, prefix: $p)) {
+            $out[$table] = (int) $censusDb->setQuery('SELECT COUNT(*) FROM ' . $censusDb->quoteName($p . $table))->loadResult();
+        }
     }
 
     return $out;

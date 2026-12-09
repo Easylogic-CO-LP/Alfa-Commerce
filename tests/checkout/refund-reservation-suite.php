@@ -401,7 +401,7 @@ $member = (object) [
 ];
 $db->insertObject('#__users', $member, 'id');
 $memberMade = (int) ($member->id ?? 0);
-$db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, 2)")->execute();
+$db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rres' . bin2hex(random_bytes(4))) : 0;

@@ -91,6 +91,11 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
+// The run's own Super User (OwnShop), made before the seam holds its copies: the fixtures act as it, never as a person
+// of the shop.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+$runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
+
 // 2026-10-05 (SUITE-HAZARD-2): this run's groups and their grants on the com_alfa asset are written to this
 // process's own copy of the assets and usergroups tables, never to the shop's
 // (tests/harness/ProcessSeam.php).
@@ -340,7 +345,7 @@ $since = static fn (string $table): int => (int) $db->setQuery(
 // as the shop product it replaces was. The fixture helper removes it by its
 // recorded ids on every exit path.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
-$fx = new InventoryFixtures(db: $db, token: 'OE' . bin2hex(random_bytes(5)));
+$fx = new InventoryFixtures(db: $db, token: 'OE' . bin2hex(random_bytes(5)), superUserId: $runSuperUser);
 $fxProduct = static function (InventoryFixtures $fx, float $price, int $virtual = 0, int $category = 0): int {
     $columns = [
         'state' => 1, 'manage_stock' => 0, 'is_virtual' => $virtual, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
@@ -1615,8 +1620,7 @@ try {
     foreach ($created['orders'] as $id) {
         foreach (['alfa_order_activity_log' => 'id_order', 'alfa_order_items' => 'id_order',
                   'alfa_order_downloads' => 'id_order', 'alfa_document_items' => 'id_document',
-                  'alfa_order_payments' => 'id_order', 'alfa_order_shipments' => 'id_order',
-                  'alfa_inventory_effect_outbox' => 'order_id'] as $table => $column) {
+                  'alfa_order_payments' => 'id_order', 'alfa_order_shipments' => 'id_order'] as $table => $column) {
             if ($column === 'id_document') {
                 continue;
             }

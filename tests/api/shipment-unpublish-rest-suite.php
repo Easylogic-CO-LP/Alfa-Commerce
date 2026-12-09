@@ -55,6 +55,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
@@ -150,6 +151,9 @@ $teardown = static function () use (&$owned, $db, $p, $nameTables, $since): void
     if ((int) $owned['item'] > 0) {
         $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = " . (int) $owned['item'])->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id = " . (int) $owned['item'])->execute();
+        // Its search words, written from its changes once the shop's runner ran their work (build 78: two left behind):
+        // the product is gone, and nothing owes them again.
+        WordIndex::remove(itemIds: [(int) $owned['item']]);
         $owned['item'] = 0;
     }
 

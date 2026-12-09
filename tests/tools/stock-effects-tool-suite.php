@@ -16,8 +16,8 @@
  * Driven for real: fixture obligations are inserted, the notice check and the tool run
  * through the paths the bell and a tool caller use (its plan, then its steps), and the outcome is read back.
  * The outbox and the notifications are this process's own copies
- * (tests/harness/ProcessSeam.php), and every obligation the shop owes is taken out of
- * the copy before the first fixture: the tool can drain only what this run made, and
+ * (tests/harness/ProcessSeam.php), which hold none of the shop's obligations or
+ * notices: the tool can drain only what this run made, and
  * the movement it applies is owed by an order of the run's own on a product of its
  * own, with stock of its own at a location of its own (tests/harness/OwnProduct.php).
  * No obligation or notice of the shop's is ever read as owed, applied or rewritten.
@@ -93,11 +93,10 @@ $p  = $db->getPrefix();
 
 // 2026-10-06 (SUITE-HAZARD-3): the tool drains every obligation it finds, and the
 // suite used to run it on the shop's own outbox, guarded only by a count taken
-// before. Now the outbox is this process's copy, emptied of every obligation the shop
-// owes, and the queue, the notifications and the runner's own rows are this process's
-// copies as the seam always holds them (the notifications empty); the run's own order,
-// product, stock and location are recorded and removed by id, and its mail stays in
-// this process.
+// before. Now the outbox, the queue, the notifications and the runner's own rows are
+// this process's copies as the seam always holds them (the outbox, the queue and the
+// notifications empty); the run's own order, product, stock and location are recorded
+// and removed by id, and its mail stays in this process.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
@@ -105,16 +104,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 MailOff::engage();
-ProcessSeam::engage($db, 'alfa_inventory_effect_outbox');
-$shopOwes = array_map('intval', $db->setQuery(
-    "SELECT id FROM `{$p}alfa_inventory_effect_outbox` WHERE status <> " . $db->quote(InventoryEffectOutbox::STATUS_APPLIED),
-)->loadColumn() ?: []);
-
-if ($shopOwes !== []) {
-    ProcessSeam::delete('alfa_inventory_effect_outbox', ['id' => $shopOwes]);
-}
-
-$outboxIds = [];
+ProcessSeam::engage($db);
 $run = bin2hex(random_bytes(3));
 $ownOrder = 0;
 $ownAddress = 0;
@@ -134,8 +124,9 @@ try {
     // Re-authored 2026-10-06 (SUITE-HAZARD-3): the suite refused to run while the
     // shop owed a movement, and a movement the shop recorded after that check
     // would still have been drained with the run's own. The shop's obligations
-    // are out of this process's copy (above), so the run goes ahead whatever the
-    // shop owes and the tool cannot reach one of them; [SH] proves them untouched.
+    // are not in this process's copy (above), so the run goes ahead whatever the
+    // shop owes and the tool cannot reach one of them; [SH] proves that no row of
+    // the run's reached the shop's outbox.
     $baseline = InventoryEffectOutbox::outstandingCount();
     check('A0. nothing the shop owes is owed in this process: the tool can reach only what this run makes', $baseline, 0);
 
@@ -222,13 +213,12 @@ try {
     $old   = gmdate('Y-m-d H:i:s', time() - 3600);
     $ghost = 900000 + (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_orders`")->loadResult();
 
-    $insert = static function (array $fields) use ($db, &$outboxIds, $old): int {
+    $insert = static function (array $fields) use ($db, $old): int {
         $object = (object) ($fields + [
             'order_id' => 0, 'payload' => '', 'status' => 'pending', 'attempts' => 0,
             'last_error' => '', 'created' => $old, 'modified' => $old,
         ]);
         $db->insertObject('#__alfa_inventory_effect_outbox', $object, 'id');
-        $outboxIds[] = (int) $object->id;
 
         return (int) $object->id;
     };
@@ -411,12 +401,8 @@ try {
     $fail++;
     echo '  FAIL the suite itself raised ', $e::class, ': ', $e->getMessage(), ' @ ', $e->getFile(), ':', $e->getLine(), "\n";
 } finally {
-    foreach (array_unique($outboxIds) as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE id = " . (int) $id)->execute();
-    }
-
-    check('restored: no fixture movement is left in the outbox',
-        (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
+    check('restored: no fixture movement is in the shop\'s outbox (they were this process\'s copy)',
+        (int) BackgroundTables::second()->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
             . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
 
     // The run's own order and address by their recorded ids, then its own product,
@@ -447,7 +433,7 @@ try {
             OwnProduct::asFound(),
         ],
         [0, [], [], []]);
-    check('[SH] no shop row changed: the shop\'s obligations and notices were never drained, read as owed or rewritten, and the run\'s status lived in this process only',
+    check('[SH] no shop row changed and none of the run\'s reached the shop: its obligations, notices and status lived in this process only',
         ProcessSeam::untouched(), []);
 
 }

@@ -47,13 +47,13 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
 use Alfa\Component\Alfa\Site\Service\Router as AlfaRouter;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Application\SiteApplication;
@@ -128,23 +128,8 @@ $stopped = static function (string $name, Throwable $e) use (&$fail): void {
 
 echo "The Link window's tabs list the shop's records, and each link opens its record's page\n", str_repeat('=', 70), "\n";
 
-// A Super User, who holds every permission without a grant: the first one not blocked, of a group with core.admin.
-$superGroups = array_values(array_filter(
-    array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__usergroups'))->loadColumn() ?: []),
-    static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
-));
-$superId = $superGroups === [] ? 0 : (int) $db->setQuery(
-    'SELECT m.user_id FROM ' . $db->quoteName('#__user_usergroup_map', 'm')
-    . ' INNER JOIN ' . $db->quoteName('#__users', 'u') . ' ON u.id = m.user_id'
-    . ' WHERE u.block = 0 AND m.group_id IN (' . implode(',', $superGroups) . ') ORDER BY m.user_id',
-    0,
-    1,
-)->loadResult();
-
-if ($superId <= 0) {
-    fwrite(STDERR, "The site has no Super User who is not blocked.\n");
-    exit(2);
-}
+// A Super User, who holds every permission without a grant: the run's own (OwnShop), never a person of the shop.
+$superId = OwnShop::superUser($db, 'link-picker-live');
 
 $super = new User($superId);
 $app->loadIdentity($super);

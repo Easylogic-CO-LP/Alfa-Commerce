@@ -99,6 +99,11 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
+// The run's own Super User (OwnShop), made before the seam holds its copies and before the first count: the fixtures
+// act as it, never as a person of the shop.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+$runSuperUser = OwnShop::superUser($db, 'payment-amount');
+
 // 2026-10-05 (SUITE-HAZARD-2): this run's two pricing groups are written to this process's own copy
 // of the usergroups table, never to the shop's (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
@@ -169,6 +174,15 @@ function cents(float $value): int
 echo "What the shopper is asked to pay\n", str_repeat('=', 70), "\n\n";
 
 $currency = (int) Currency::getDefault()->getId();
+
+// The census: every table of the site, on a connection of the census's own, which never counts this process's copies
+// of the groups, the methods and the statuses (tests/harness/BackgroundTables.php). The first count is taken before the
+// run's products are made and the closing one after they are removed, so the count proves they leave nothing.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+$oracle = BackgroundTables::second();
+$counts = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$before = $counts();
+
 // 2026-10-06 (owner ruling): a suite never sells a shop product, so the
 // product is this run's own: plain, managing no stock, published for half
 // an hour, priced for every visitor as the shop product it replaces was. The
@@ -180,7 +194,7 @@ $currency = (int) Currency::getDefault()->getId();
 // category is not asked, and a method that serves every category serves it as
 // it served the helper's category, which no method lists.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
-$fx = new InventoryFixtures(db: $db, token: 'PA' . bin2hex(random_bytes(5)));
+$fx = new InventoryFixtures(db: $db, token: 'PA' . bin2hex(random_bytes(5)), superUserId: $runSuperUser);
 $fxProduct = static function (InventoryFixtures $fx, float $price, int $virtual = 0, int $category = 0): int {
     $columns = [
         'state' => 1, 'manage_stock' => 0, 'is_virtual' => $virtual, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
@@ -197,9 +211,10 @@ $fxFirst = $fxProduct($fx, 30.0);
 $fxSecond = $fxProduct($fx, 10.355);
 $items = [$fxFirst, $fxSecond];
 
-// Their public price index rows exist before the census below, as a shop
-// product's do: the group-price arms re-sync the first one, and the teardown
-// syncs it back.
+// Their public price index rows are written as a shop product's are, and the
+// group-price arms re-sync the first one: the sets, contexts and index rows are
+// this process's copies, held with the copy of the group tree
+// (ProcessSeam::DERIVATIONS), and go with it.
 foreach ($items as $fxIndexed) {
     (new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem($fxIndexed);
 }
@@ -214,15 +229,7 @@ FixtureIds::id('alfa_cart_rules', $fx->coupon(code: $couponCode, name: 'Payment 
 // disposable user of this run, made once the teardown is registered (below).
 $memberId = 0;
 
-// The census: every table of the site, on a connection of the census's own, which never counts this process's copies
-// of the groups, the methods and the statuses (tests/harness/BackgroundTables.php).
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-$oracle = BackgroundTables::second();
-$counts = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
 $userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-
-$before = $counts();
 
 $details = [
     'name' => 'Amount', 'epitheto' => 'Probe', 'email' => 'amount@example.test',
@@ -240,7 +247,7 @@ $created = [];
 // clean table. The flag makes the second call a no-op.
 $teardownDone = false;
 
-$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$items, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
+$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
     if ($teardownDone) {
         return;
     }
@@ -264,24 +271,7 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
     if ($fixturePrices !== []) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE id IN (" . implode(',', $fixturePrices) . ')')->execute());
     }
-    (new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem((int) $items[0]);
-    // NEVER usergroup 0 HERE. If group creation had failed these would both be 0,
-    // and this would delete the PUBLIC price index for the whole catalogue.
-    $fixtureGroups = array_values(array_filter([(int) $groupId, (int) $operatorGroupId]));
 
-    // 2026-10-05: the price index keys a slot by the SET of pricing groups its customers hold (owner ruling w27-listing-price-two-pricing-groups A):
-    // the rows of every set that names one of the fixture groups.
-    // The index keeps its rows by context, and a context names its set, found by the SHA-1 of its list: the contexts
-    // of every such set go with their rows and their rows' discounts, then the sets.
-    if ($fixtureGroups !== []) {
-        $namesOne = implode(' OR ', array_map(static fn (int $g): string => 'FIND_IN_SET(' . $g . ', group_list)', $fixtureGroups));
-        $fixtureSets = "SELECT id FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne;
-        $fixtureContexts = "SELECT id FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')';
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index_discounts` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE context_id IN (" . $fixtureContexts . ')')->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_contexts` WHERE group_set_id IN (" . $fixtureSets . ')')->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_price_group_sets` WHERE " . $namesOne)->execute());
-    }
     $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'user_usergroup_map` WHERE user_id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
     $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'users` WHERE id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
     // The two groups exist only in this process's copy of the group tree.
@@ -390,11 +380,10 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
     // business records.
     if (!empty($documentsCreated)) {
         // Added 2026-10-01 (unit P-W4): a note [6c.16] issued has lines and
-        // VAT rows, which go before it, with any stock obligation it left.
+        // VAT rows, which go before it.
         $issued = implode(',', array_map('intval', $documentsCreated));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document IN ({$issued})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$issued})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$issued})")->execute());
 
         // Added 2026-10-01 (unit P-W3): [6c.15] voids one of these headers,
         // and a void journals one stock operation under the document it
@@ -485,7 +474,9 @@ if ($memberId <= 0) {
 
 $usersCreated[] = $memberId;
 
-foreach ([2, 8] as $memberGroup) {
+// Its groups, the site's own, never numbers: the one Joomla puts a user who registers in, and Super Users, the group the
+// run's own Super User is in (OwnShop).
+foreach (array_unique([OwnShop::registeredGroup(), OwnShop::superUsersGroup(db: $db)]) as $memberGroup) {
     $db->setQuery('INSERT INTO `' . $p . 'user_usergroup_map` (user_id, group_id) VALUES (' . $memberId . ', ' . $memberGroup . ')')->execute();
 }
 
@@ -4224,8 +4215,10 @@ check('    which is NOT the customer whose cart it is',
     cents($ambientRun['goods']) !== cents($asCustomer['goods']), true);
 
 // Also registered as a shutdown function, so exit()/fatal cleans up too;
-// calling it here is what lets the census below assert a clean table.
+// calling it here is what lets the census below assert a clean table. The
+// products and their prices go next: they were made after the first count.
 $teardown();
+$fx->teardown();
 
 $end = $counts();
 // Every table whose rows moved is named with its count before and after, so a fall (a row this run deleted that was
@@ -4244,8 +4237,6 @@ check('the CLI session row this run started is gone', $sessionCreated === '' ? -
     'SELECT COUNT(*) FROM `' . $p . 'session` WHERE session_id = ' . $db->quote($sessionCreated),
 )->loadResult(), 0);
 
-// After the census: the products and their prices were there before it too.
-$fx->teardown();
 echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', (array) ($created['carts'] ?? [])))), '; users=', implode(',', array_unique(array_map('intval', (array) (array_merge($usersCreated, [$customerId, $operatorId]))))), '; documents=', implode(',', array_unique(array_map('intval', (array) ($documentsCreated)))), '; currencies=', implode(',', array_unique(array_map('intval', (array) ($currenciesCreated)))), '; series=', implode(',', array_unique(array_map('intval', (array) ($seriesCreated)))), '; credit_rows=', implode(',', array_unique(array_map('intval', (array) ($creditRowsCreated)))), '; session=', $sessionCreated, "\n";
 
 check('[SH] no shop row was changed: the groups, the methods and the status lived in this process only', ProcessSeam::untouched(), []);

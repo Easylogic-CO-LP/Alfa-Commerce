@@ -6,11 +6,12 @@
  * document, a Super User as the identity) and gives the suite its fixtures, its checks and its teardown.
  *
  * Every row a suite makes hangs off disposable orders it creates; all are removed by their ids on every exit path
- * (dispute records, money rows, timeline, action log rows, outbound rows, stock obligations and commands, one-time
- * keys), and once they are, with the kit's product, every table of the site must hold the rows it held before the run's
- * first row (harness/BackgroundTables.php, on a connection of the census's own); of the queue, the bells and the action
- * log, which the shop writes meanwhile, none of the run's own rows may be left in the shop's (the run's jobs and
- * notices are this process's copies of the queue and the bells, harness/ProcessSeam.php, and go with them). No shop customer is used: the
+ * (dispute records, money rows, timeline, action log rows, stock commands, one-time keys), and once they are, with the
+ * kit's product, every table of the site must hold the rows it held before the run's first row
+ * (harness/BackgroundTables.php, on a connection of the census's own); of the queue, the bells and the action log,
+ * which the shop writes meanwhile, none of the run's own rows may be left in the shop's (the run's jobs, its stock
+ * obligations, what it owes the shop's receivers and its notices are this process's copies, harness/ProcessSeam.php,
+ * and go with them). No shop customer is used: the
  * orders are placed for an account the kit makes and removes. No shop product is used: the orders are placed, with
  * deduct_stock off, with a product of the run's own (harness/OwnProduct.php) that tracks no stock unless the suite asks
  * the kit for stock of its own; finish() removes it last, with its whole stock ledger and location, and every inventory
@@ -201,7 +202,7 @@ final class DisputeKit
         $this->member = $this->memberMade;
 
         if ($this->memberMade > 0) {
-            $this->db->setQuery("INSERT INTO `{$this->p}user_usergroup_map` (user_id, group_id) VALUES ({$this->memberMade}, 2)")->execute();
+            $this->db->setQuery("INSERT INTO `{$this->p}user_usergroup_map` (user_id, group_id) VALUES ({$this->memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
         }
 
         echo $name, "\n", str_repeat('=', 70), "\n\n";
@@ -528,13 +529,8 @@ final class DisputeKit
                 $exec("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
             }
 
-            if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
-                $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
-            }
-
-            // The stock obligations and stock commands of the run's orders: their stock ledger goes by product, with the
-            // kit's product, so a movement of theirs on a product that is not the run's is left for the census to name.
-            $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
+            // The stock commands of the run's orders: their stock ledger goes by product, with the kit's product, so a
+            // movement of theirs on a product that is not the run's is left for the census to name.
             $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
 
             $addresses = array_map('intval', $db->setQuery("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})")->loadColumn() ?: []);

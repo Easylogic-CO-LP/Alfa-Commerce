@@ -592,10 +592,6 @@ $teardown = static function () use (&$torn, &$owned, $db, $p, $statusTexts): voi
                 $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
             }
 
-            if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_outbound_deliveries'")->loadResult() !== '') {
-                $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})")->execute();
-            }
-
             $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
                 "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
             )->loadColumn() ?: [])));

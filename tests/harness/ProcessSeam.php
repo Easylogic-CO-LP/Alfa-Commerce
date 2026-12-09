@@ -57,8 +57,9 @@
  *     of this run's range. The run never writes a real table it holds a copy
  *     of, but the shop, the people working on it and a process of the run
  *     that did not adopt the copies do. A table the shop writes on its own
- *     (BackgroundTables: its queue, its bells, its index) is judged by this
- *     run's id range alone. In any other, a change is printed as an ENV line
+ *     (BackgroundTables: its queue, its bells, its index) and a table the seam
+ *     holds empty (the runner's, above) are judged by this run's id range
+ *     alone. In any other, a change is printed as an ENV line
  *     and not counted (as the runner reads ENV) when its row names another
  *     person who made it while the run ran (ShopChanges::authorOf(), the same
  *     rule as every census of changes), or when the row only moved in its
@@ -69,11 +70,17 @@
  *     as), and every row of this run's range.
  *
  * The runner's tables are always held with the first copy, whatever the
- * suite names. Its queue (alfa_tasks) and the bells its jobs and checks raise
- * (alfa_notifications) start empty. A job the run writes (an order's e-mail or
- * stock single, a delayed run of the shop's checks) names rows that exist only
- * in this process's copies, and the shop's runner, a cron or a visitor would
- * take it from the real queue and read the real tables, where they are not.
+ * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
+ * stock obligations, alfa_inventory_effect_outbox, and the deliveries to the
+ * shop's receivers, alfa_outbound_deliveries) and the bells its jobs and
+ * checks raise (alfa_notifications) start empty. A job, an obligation or a
+ * delivery the run writes (an order's e-mail or stock single, the stock an
+ * order's change owes, the word a receiver is owed of it, a delayed run of the
+ * shop's checks) names rows that exist only in this process's copies, and the
+ * shop's runner, a cron or a visitor would take it from the real tables (its
+ * owe() reads the obligations and the deliveries owed there) and apply it to,
+ * or send it about, rows that are not the shop's: a delivery would reach the
+ * shop's real receivers.
  * The other way round, a tick in the run's processes would take a job of the
  * shop's from a copy that held it, run it against the run's copies and mark it
  * done only there, so the shop would run it again; and a bell the run's work
@@ -85,13 +92,29 @@
  * request of the run opens one, so none ticks the runner beside its answer, a
  * tick that would heal the shop's own work from the real tables. A suite runs
  * its own work itself, by its batch or by its job. In the copies only this
- * process sees what the run queues, raises and keeps, and never the shop's
- * queue or bells; they go with the connection, so a suite neither removes nor
- * withdraws them, and its "nothing of the run is left" reads the real tables
- * on a connection of its own, where none may be. A process the suite starts
+ * process sees what the run queues, owes, raises and keeps, and never the
+ * shop's queue, obligations, deliveries or bells; they go with the
+ * connection, so a suite neither removes nor withdraws them, and its "nothing
+ * of the run is left" reads the real tables on a connection of its own, where
+ * none may be. A process the suite starts
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ *
+ * What the product derives from the tables a process holds is held with them
+ * (DERIVATIONS, the one map of it). A derivation reads some tables and writes
+ * others from what it read; over a copy that differs from the shop's table it
+ * would write the shop's real rows from the run's figures, and remove real
+ * rows the copy no longer accounts for. The alignment of the price contexts is
+ * one: every save of a product, a price, a discount or a tax runs it, it reads
+ * the group sets the customers hold, and it drops every set and context it no
+ * longer reads as held, with their index rows, so a copy that took a
+ * membership away would drop the shop's own. A process that holds a copy of a
+ * table a derivation reads holds every table that derivation writes too,
+ * whole, so it sees the shop's rows there as the shop does and only the run's
+ * own changes move, in the copies (copies()). A process the suite starts
+ * holds them the same way, copied from the shop's tables when it starts: what
+ * its parent derived there before is not handed down.
  *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
@@ -107,7 +130,8 @@
  *
  * then writes through it, never with its own statement: update(), insert(),
  * link(), delete(), column(), group() and carry(). It asserts ProcessSeam::untouched() is
- * empty; shopSchema() reads the shop's own definition of a table. A child
+ * empty; shopSchema() reads the shop's own definition of a table; copies()
+ * says which tables engage() holds for the tables named. A child
  * bootstrap calls ProcessSeam::adopt($db) right after its container exists.
  *
  * @package    Alfa Commerce
@@ -141,11 +165,40 @@ final class ProcessSeam
     /** The environment variable a child reads the seam from. */
     public const ENV = 'ALFA_TEST_SEAM';
 
-    /** The runner's tables held with the first copy and empty: its queue and its bells (see the header). */
-    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_notifications'];
+    /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, its bells (see the header). */
+    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_notifications'];
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /**
+     * What the product derives from tables a process may hold (the header): per derivation, the tables it reads and
+     * the tables it writes from what it read. A process holding a copy of a table a derivation reads holds every table
+     * it writes too, whole (copies()). tests/setup/process-seam-suite.php reads the derivation's code and fails when
+     * it names a table this map does not, or the map one it does not name.
+     *
+     * The price contexts: PriceIndexSyncService::alignContexts(), which every save of a product, a price, a discount or
+     * a tax runs before it writes the index rows of what it saved. It reads the group sets the customers hold (their
+     * users, memberships and groups, and the users component's options, which name the guests' group and the new
+     * users' group) and the groups, places, currencies and customers the prices, discounts and taxes name (with
+     * PriceContext's lineage of a group and PlaceTree); it records each set and context new to what it read, and drops
+     * each one it no longer reads as held, with its index rows; the save then writes its products' index rows and the
+     * rules beside them for every context. Its own facts are the runner's rows (alfa_meta), held by every process. On
+     * a shop with no prepared context it marks every published product (alfa_items) for the catalogue job, which
+     * rebuilds them from the shop's own tables.
+     *
+     * @var array<string, array{reads: list<string>, writes: list<string>}>
+     */
+    public const DERIVATIONS = [
+        'price contexts' => [
+            'reads' => [
+                'users', 'user_usergroup_map', 'usergroups', 'alfa_items_prices', 'alfa_discounts', 'alfa_discount_users',
+                'alfa_discount_usergroups', 'alfa_discount_places', 'alfa_taxes', 'alfa_tax_users', 'alfa_tax_usergroups',
+                'alfa_tax_places', 'alfa_places', 'extensions',
+            ],
+            'writes' => ['alfa_price_group_sets', 'alfa_price_contexts', 'alfa_items_price_index', 'alfa_items_price_index_discounts'],
+        ],
+    ];
 
     /** The runner's slots, among them its gates. */
     private const SLOTS = 'alfa_task_slots';
@@ -251,9 +304,7 @@ final class ProcessSeam
         self::assertConnection();
         $first = !isset(self::$tables[self::RUNNER_EMPTY[0]]);
 
-        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables] as $table) {
-            $table = self::name($table);
-
+        foreach (self::copies($tables) as $table) {
             if (isset(self::$tables[$table])) {
                 continue;
             }
@@ -273,9 +324,40 @@ final class ProcessSeam
     }
 
     /**
+     * The tables engage() holds for the tables a suite names: the runner's, the ones named, and every table a
+     * derivation writes from one of them (DERIVATIONS), until nothing more is added.
+     *
+     * @param list<string> $tables Table names without the prefix, or with #__.
+     *
+     * @return list<string> Without the prefix, each once.
+     *
+     * @since  2.3.0
+     */
+    public static function copies(array $tables): array
+    {
+        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables])));
+
+        do {
+            $held = \count($all);
+
+            foreach (self::DERIVATIONS as $derivation) {
+                if (array_intersect($derivation['reads'], $all) !== []) {
+                    $all = array_values(array_unique([...$all, ...$derivation['writes']]));
+                }
+            }
+        } while (\count($all) > $held);
+
+        return $all;
+    }
+
+    /**
      * In a process a suite started: hold the copies its parent holds, with the same writes.
      *
-     * Does nothing when the parent engaged no seam.
+     * Does nothing when the parent engaged no seam. A process may adopt before its application runs (a REST
+     * request's, ApiCallWorker), when the extensions' classes are not yet known to the autoloader: they are made known
+     * here as the application makes them known when it runs, for the copy of the runner's slots names its gates
+     * (build 78: every REST request of a suite holding the seam stopped here, before its application, and answered
+     * nothing).
      *
      * @param DatabaseInterface $db The child's driver.
      *
@@ -295,6 +377,11 @@ final class ProcessSeam
 
         if (!\is_array($spec) || (int) ($spec['base'] ?? 0) <= 0 || !\is_array($spec['writes'] ?? null)) {
             throw new \RuntimeException('the seam handed down by the parent cannot be read');
+        }
+
+        if (!class_exists(Runner::class)) {
+            \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
+            (new \JNamespacePsr4Map())->load();
         }
 
         self::$base = (int) $spec['base'];
@@ -595,7 +682,7 @@ final class ProcessSeam
         $prefix = self::real()->getPrefix();
 
         foreach (self::$snapshots as $table => [$keys, $rows]) {
-            if (!BackgroundTables::owns(table: $table, prefix: $prefix)) {
+            if (!self::rangeOnly($table, $prefix)) {
                 $read = self::rowsOn(self::real(), $table, $keys);
                 $changed = [];
                 $gone = [];
@@ -651,8 +738,8 @@ final class ProcessSeam
     }
 
     /**
-     * What this process wrote to the runner's tables (the header): every row of its queue, its bells, its slots and its
-     * own rows that is new, changed or gone since its copies were complete (with its parent's writes, in a process the
+     * What this process wrote to the runner's tables (the header): every row of its queue, the work it owes, its bells,
+     * its slots and its own rows that is new, changed or gone since its copies were complete (with its parent's writes, in a process the
      * suite started). A process the suite started answers it, as its parent never reads its copies.
      *
      * @return array<string, array<string, array<string, mixed>|null>> Table => the row's key => the row, or null for a
@@ -1030,8 +1117,8 @@ final class ProcessSeam
     }
 
     /**
-     * Copy one table under its own name, for this connection. The copy of the runner's queue and bells holds none of
-     * the shop's rows, and the runner's gates are shut in the copy of its slots (the header).
+     * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes and its
+     * bells holds none of the shop's rows, and the runner's gates are shut in the copy of its slots (the header).
      *
      * @since  1.14.0
      */
@@ -1097,8 +1184,8 @@ final class ProcessSeam
         if ($snapshot) {
             self::$window ??= ShopChanges::window(self::real());
             $keys = self::keys($table);
-            // A table the shop writes on its own is judged by this run's id range only (untouched()): its rows are not read.
-            self::$snapshots[$table] = [$keys, BackgroundTables::owns(table: $table, prefix: self::real()->getPrefix())
+            // A table judged by this run's id range only (untouched()): its rows are not read.
+            self::$snapshots[$table] = [$keys, self::rangeOnly($table, self::real()->getPrefix())
                 ? [] : array_map(self::fingerprint(...), self::rowsOn(self::real(), $table, $keys))];
         }
     }
@@ -1116,6 +1203,17 @@ final class ProcessSeam
         )->loadAssocList() ?: [], 'Column_name');
 
         return $keys !== [] ? $keys : array_column($real->setQuery('SHOW COLUMNS FROM ' . $real->quoteName('#__' . $table))->loadAssocList(), 'Field');
+    }
+
+    /**
+     * Whether untouched() judges a table by this run's id range alone: one the shop writes on its own
+     * (BackgroundTables), or one the seam holds empty, whose real rows the run never reads.
+     *
+     * @since  2.3.0
+     */
+    private static function rangeOnly(string $table, string $prefix): bool
+    {
+        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, self::RUNNER_EMPTY, true);
     }
 
     /**

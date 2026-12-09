@@ -55,6 +55,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -206,7 +207,7 @@ try {
     ];
     $db->insertObject('#__users', $account, 'id');
     $owned['user'] = $user = (int) $account->id;
-    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$user}, 2)")->execute();
+    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$user}, " . OwnShop::registeredGroup() . ")")->execute();
 
     $db->setQuery("INSERT INTO `{$p}alfa_users` (id_user, note) VALUES ({$user}, " . $db->quote($run . ' note') . ')')->execute();
 

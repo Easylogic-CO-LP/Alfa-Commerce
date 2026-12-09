@@ -35,12 +35,13 @@
  *        and the runner owes it nothing while the fault stands; a save clears it and the change goes; a test the address
  *        takes clears it too; a test answered 302 says where it pointed.
  *
- * Disposable data only: one webhook consumer of its own, paused but while the suite delivers (so the shop's runner and
- * the shop's changes leave it alone), its delivery rows, the delivery job rows and the notice its changes raise, and a
- * folder of its own in the system's temporary folder for the receiver; every one removed at the end, the receiver
- * stopped, and a census of the tables before and after fails the run on any difference (of the task queue and the
- * bells, which the runner writes meanwhile, the consumer's own rows: harness BackgroundTables). No order or product of
- * the shop is touched: the subjects are ids past the highest.
+ * The webhooks are this process's copy of the shop's (harness/ProcessSeam.php), with the tables the seam always holds:
+ * the deliveries, the task queue and the bells empty. The suite's consumer, its delivery rows, the delivery jobs and the
+ * notices its changes raise live in this process only: the shop's runner never sees them and the shop's own changes
+ * meanwhile are never written for the suite's consumer. The receiver keeps a folder of its own in the system's
+ * temporary folder, removed at the end with the receiver stopped. ProcessSeam::untouched() fails the run on any shop
+ * row changed or any row of the run's range in the shop. No order or product of the shop is touched: the subjects are
+ * ids past the highest.
  *
  * Run from the docroot:
  *
@@ -97,6 +98,8 @@ $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ProcessSeam::engage($db, 'alfa_outbound_consumers');
 $pass = 0;
 $fail = 0;
 
@@ -131,28 +134,6 @@ $freePort = static function (): int {
     return $port;
 };
 
-$tables = [OutboundFeed::CONSUMERS, OutboundFeed::DELIVERIES];
-$consumer = 0;
-$census = static function () use ($db, $tables, &$consumer): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table))->loadResult();
-    }
-
-    // Of the task queue and the bells, the suite's consumer's own: they hold the runner's other work too.
-    $id = (int) $consumer;
-    $counts['the consumer\'s delivery jobs'] = $id <= 0 ? 0 : (int) $db->setQuery(
-        'SELECT COUNT(*) FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $id),
-    )->loadResult();
-    $counts['the consumer\'s notices'] = $id <= 0 ? 0 : (int) $db->setQuery(
-        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' IN (' . $db->quote(OutboundConsumers::NOTICE . $id) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $id) . ')',
-    )->loadResult();
-
-    return $counts;
-};
-$before = $census();
-
 // The receiver: its folder, its port, the server.
 $dir = rtrim(sys_get_temp_dir(), '/') . '/alfa-receiver-suite-' . bin2hex(random_bytes(6));
 mkdir($dir, 0700);
@@ -181,13 +162,12 @@ for ($try = 0; $try < 50 && !$listening; $try++) {
 $secret = 'receiver suite ' . bin2hex(random_bytes(8));
 $address = static fn (int $at): string => 'http://127.0.0.1:' . $at . '/hook';
 
-// The suite's consumer, paused: the shop's runner and the shop's changes leave a paused consumer alone.
-$db->setQuery(
-    'INSERT INTO ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' (' . implode(', ', $db->quoteName(['kind', 'name', 'url', 'secret', 'topics', 'state', 'created', 'modified'])) . ')'
-    . ' VALUES (' . $db->quote(OutboundConsumers::KIND_WEBHOOK) . ', ' . $db->quote('Receiver suite ' . bin2hex(random_bytes(3))) . ', ' . $db->quote($address($port))
-    . ', ' . $db->quote(WebhookSecretVault::seal(secret: $secret)) . ', ' . $db->quote(OutboundTopics::STOCK) . ', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-)->execute();
-$consumer = (int) $db->insertid();
+// The suite's consumer, of the stock changes, at the receiver.
+$consumer = ProcessSeam::insert('alfa_outbound_consumers', [
+    'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => 'Receiver suite ' . bin2hex(random_bytes(3)), 'url' => $address($port),
+    'secret' => WebhookSecretVault::seal(secret: $secret), 'topics' => OutboundTopics::STOCK, 'state' => 1,
+    'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
+]);
 OutboundFeed::forget();
 
 $product = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_items'))->loadResult() + 2001;
@@ -218,16 +198,8 @@ $setAside = static function () use ($db, $consumer): void {
         . $db->quoteName('dead_at') . ' = UTC_TIMESTAMP(6) WHERE ' . $db->quoteName('consumer_id') . ' = ' . $consumer . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(OutboundDelivery::STATE_PENDING),
     )->execute();
 };
-// One batch to the receiver, through the shop's client; the consumer delivers only for it.
-$deliver = static function (int $at) use ($consumer, $consumerSet): array {
-    $consumerSet('state', 1);
-
-    try {
-        return (new OutboundDelivery(vet: static fn (string $url): array => ['host' => '127.0.0.1', 'port' => $at, 'ip' => '127.0.0.1']))->run(consumerId: $consumer);
-    } finally {
-        $consumerSet('state', 0);
-    }
-};
+// One batch to the receiver, through the shop's client.
+$deliver = static fn (int $at): array => (new OutboundDelivery(vet: static fn (string $url): array => ['host' => '127.0.0.1', 'port' => $at, 'ip' => '127.0.0.1']))->run(consumerId: $consumer);
 $plan = static function (array $answers) use ($dir): void {
     file_put_contents($dir . '/plan.json', (string) json_encode($answers));
 };
@@ -492,17 +464,9 @@ try {
 
     $setAside();
     $moved = 'http://127.0.0.1:' . $port . '/moved';
-    $owed = static function () use ($db, $consumer, $consumerSet): int {
-        $consumerSet('state', 1);
-
-        try {
-            return (int) $db->setQuery(
-                'SELECT COUNT(*) FROM ' . $db->quoteName(DueRead::OUTBOUND_DELIVERIES, 'd') . ' WHERE ' . $db->quoteName('d.consumer_id') . ' = ' . $consumer . ' AND ' . DueRead::outboundOwedWhere(db: $db),
-            )->loadResult();
-        } finally {
-            $consumerSet('state', 0);
-        }
-    };
+    $owed = static fn (): int => (int) $db->setQuery(
+        'SELECT COUNT(*) FROM ' . $db->quoteName(DueRead::OUTBOUND_DELIVERIES, 'd') . ' WHERE ' . $db->quoteName('d.consumer_id') . ' = ' . $consumer . ' AND ' . DueRead::outboundOwedWhere(db: $db),
+    )->loadResult();
     $plan([['status' => 301, 'headers' => ['Location' => $moved]], ['status' => 200]]);
     $seen = \count($requests());
     $redirected = $row($product + 40);
@@ -534,17 +498,7 @@ try {
     $fail++;
     echo '  FAIL  the suite stopped: ' . $e::class . ': ' . $e->getMessage() . "\n";
 } finally {
-    // Only what the suite made goes: its rows, its consumer, the delivery jobs its changes owed, the notices its changes
-    // given up and its address's redirect raised, and the receiver with its folder.
-    $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE ' . $db->quoteName('consumer_id') . ' = ' . $consumer)->execute();
-    $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
-    $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $consumer))->execute();
-    $db->setQuery(
-        'DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' IN ('
-        . $db->quote(OutboundConsumers::NOTICE . $consumer) . ', ' . $db->quote(OutboundConsumers::FAULT_NOTICE . $consumer) . ')',
-    )->execute();
-    OutboundFeed::forget();
-
+    // The receiver stops and its folder goes; what the suite wrote lived in this process's copies.
     if (\is_resource($server)) {
         foreach ($pipes as $pipe) {
             fclose($pipe);
@@ -561,8 +515,8 @@ try {
     rmdir($dir);
 }
 
-echo "census\n";
-$check('every table counted is as it was', $census(), $before);
+echo "the shop\n";
+$check('no shop row changed and none of the run\'s reached the shop: its consumer, its changes, their jobs and its notices lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

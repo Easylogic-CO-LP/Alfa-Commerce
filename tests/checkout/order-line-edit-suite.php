@@ -2879,8 +2879,8 @@ try {
         [$required['emitted']['success'] ?? null, str_contains($requiredMessage, 'COM_ALFA_'), str_contains($requiredMessage, 'LE Colour')],
         [false, false, true]);
 
-    // ══ [G5a]-[G5c] THE POPUP WORDS A CONFIGURATION REFUSAL FOR STAFF (w15-operator-wording B) ══
-    // The storefront's "before adding to the cart" sentences are said to the operator in the
+    // ══ [G5a]-[G5d] THE POPUP WORDS A CONFIGURATION REFUSAL FOR STAFF (w15-operator-wording B) ══
+    // The storefront's sentences that speak to a shopper are said to the operator in the
     // order line's own words; a field plugin's sentence, and the invalid-selection one, stay
     // as they are. Expected texts are read from the catalogue FILES, never from Text::_().
     echo "[G5a] a configuration refusal is said to staff in the order line's words\n";
@@ -2965,15 +2965,58 @@ try {
         [$wording, $plugin, $invalid] = ['<' . $e::class . ': ' . $e->getMessage() . '>', null, null];
     }
 
-    $check('[G5c] the two cart-worded keys are the only ones reworded; a field plugin\'s own sentence and the invalid-selection sentence reach the operator as written',
+    $check('[G5c] the three keys that speak to a shopper are the only ones reworded; a field plugin\'s own sentence and the invalid-selection sentence reach the operator as written',
         ['wording' => $wording, 'plugin' => $plugin, 'invalid' => $invalid],
         [
             'wording' => [
                 'COM_ALFA_CART_FIELD_REQUIRED' => 'COM_ALFA_ORDER_ITEM_ERROR_FIELD_REQUIRED',
                 'COM_ALFA_CART_CHOOSE_OPTIONS' => 'COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS',
+                'COM_ALFA_CART_FIELD_TAKES_NO_COMPOSITION' => 'COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION',
             ],
             'plugin'  => 'A <b>plugin</b> sentence',
             'invalid' => $siteIni['COM_ALFA_CART_INVALID_SELECTION'] ?? '<missing>',
+        ]);
+
+    // [G5d] A composition for a field that takes none: posted beside the chosen colour it is
+    // refused by the configuration's check, sent as a file only by the save's preparation of
+    // the compositions. Both are said to staff in the order line's words, never the
+    // storefront's sentence that asks a shopper to add the item again.
+    $compositionPost = [
+        'jform' => ['id' => 0, 'id_order' => $orderId, 'id_item' => $optionItemId, 'quantity' => 1, 'itemfields_payload' => [$optionFieldId => '{"text":"G5d"}']],
+        'custom_price_action' => 'leave', 'custom_unit_price_tax_incl' => '', 'manual_discount_percent' => '',
+        'opt' => [$optionFieldId => (string) $optionValues['red']],
+    ];
+    $filePost = $compositionPost;
+    unset($filePost['jform']['itemfields_payload']);
+    $fileUpload = [
+        'name' => [$optionFieldId => ['0_0' => 'art.png']], 'type' => [$optionFieldId => ['0_0' => 'image/png']],
+        'tmp_name' => [$optionFieldId => ['0_0' => '/nonexistent/le-g5d-' . $run]], 'error' => [$optionFieldId => ['0_0' => UPLOAD_ERR_OK]],
+        'size' => [$optionFieldId => ['0_0' => 10]],
+    ];
+    $staffComposition = sprintf($adminIni['COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION'] ?? '<missing>', 'LE Colour');
+    $linesBefore      = $lineCount();
+    $compositionSaid  = $drive('previewOrderItem', 0, $orderId, $compositionPost);
+    $compositionSaved = $drive('saveOrderItem', 0, $orderId, $compositionPost);
+    $fileSaved        = $drive('saveOrderItem', 0, $orderId, $filePost, null, $fileUpload);
+
+    $check('[G5d] ★ a composition for a field that takes none is said to staff in the order line\'s words, in the preview and on save, posted beside the choice or sent as a file, with nothing written; the key is the admin catalogue\'s alone and takes the storefront key\'s parameters',
+        [
+            'preview' => (string) ($compositionSaid['emitted']['message'] ?? ''),
+            'save'    => $compositionSaved['errors'],
+            'file'    => $fileSaved['errors'],
+            'written' => $lineCount() - $linesBefore,
+            'key'     => [
+                isset($adminIni['COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION']),
+                isset($siteIni['COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION']),
+                $placeholder($adminIni['COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION'] ?? '') === $placeholder($siteIni['COM_ALFA_CART_FIELD_TAKES_NO_COMPOSITION'] ?? '-'),
+            ],
+        ],
+        [
+            'preview' => $staffComposition,
+            'save'    => [htmlspecialchars($staffComposition, ENT_QUOTES, 'UTF-8')],
+            'file'    => [htmlspecialchars($staffComposition, ENT_QUOTES, 'UTF-8')],
+            'written' => 0,
+            'key'     => [true, false, true],
         ]);
 
     // ══ [RO] A NEW LINE IS CHECKED AS ADD-TO-CART CHECKS IT (w15-new-line-required-options B) ══

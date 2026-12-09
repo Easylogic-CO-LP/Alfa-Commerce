@@ -18,6 +18,25 @@
  *   [DN3] ★ the New label's help names no place of the label: the item model draws no line of places under it, and
  *         the words of that line are gone.
  *   [DN4] the line under New until, the product's state now, stands apart from the help: a line of its own, set off.
+ *   [DN5] ★ no key of the storefront's com_alfa.ini is one the administrator's com_alfa.ini holds with other words. A
+ *         screen that loads both files shows the words of the one loaded last, so a second wording of a key replaces
+ *         the first: the administrator's sort choices read as the storefront's on the screens that load the site's
+ *         file for its sort choices. Where the two sides need two texts they are two keys. com_alfa.sys.ini the same,
+ *         against both: every administrator's screen loads it with the administrator's file (the menu, and the menu
+ *         manager for a menu item's type), and the screens that load the storefront's file in the administrator (the
+ *         cart, an Items menu item's preset filters) load it too. A menu item's words are the menu manager's, read
+ *         from the administrator's file and the sys file: the storefront's file keeps no copy of them ([DN7]).
+ *   [DN6] ★ no label, help, hint or choice of an administrator's form is copied into the storefront's com_alfa.ini
+ *         unless a file of the storefront names it (the component's site folder, the package's modules and
+ *         plugins): an administrator's screen loads the administrator's file, and the copy only replaced its words.
+ *   [DN7] ★ every key of the component's two files has a reader: a file of the package names it (its code, forms,
+ *         layouts and scripts, the tests and the language files aside), or builds it from a name it holds (a plural
+ *         of a key it names, a key it names with an ending it names, a beginning it names ending in an underscore),
+ *         or Joomla builds it (a list controller's text prefix with _N_ITEMS_, the Options' title), or a notification
+ *         an earlier release wrote still carries it (the four chargeback keys: the bell says a row by its stored key).
+ *         The administrator's file holds no key that only the storefront's own files read (its dispatcher,
+ *         controllers, views, router and page layouts), which load the storefront's file; a menu item's XML is no
+ *         reader of the storefront's file, which the menu manager does not load for it.
  *
  * Reads files only: nothing is written.
  *
@@ -154,6 +173,184 @@ $check(
     '[DN4] the line under New until is a line of its own, set off from the help',
     str_contains($model, "'<span class=\"d-block mt-1 fst-italic\">' . htmlspecialchars(\$line, ENT_QUOTES, 'UTF-8') . '</span>'"),
     true,
+);
+
+echo "\nDN5 one wording for a key two files hold\n";
+$componentFiles = array_values(array_filter($iniFiles, static fn (string $path): bool => basename($path) === 'com_alfa.ini'));
+$adminFile = array_values(array_filter($componentFiles, static fn (string $path): bool => (bool) preg_match('#/administrator/languages?/en-GB/com_alfa\.ini$#', $path)))[0] ?? '';
+$siteFile = array_values(array_filter($componentFiles, static fn (string $path): bool => $path !== $adminFile))[0] ?? '';
+$adminWords = $adminFile !== '' ? (array) (parse_ini_file($adminFile, false, INI_SCANNER_RAW) ?: []) : [];
+$siteWords = $siteFile !== '' ? (array) (parse_ini_file($siteFile, false, INI_SCANNER_RAW) ?: []) : [];
+$sysFile = array_values(array_filter($iniFiles, static fn (string $path): bool => (bool) preg_match('#/administrator/languages?/en-GB/com_alfa\.sys\.ini$#', $path)))[0] ?? '';
+$sysWords = $sysFile !== '' ? (array) (parse_ini_file($sysFile, false, INI_SCANNER_RAW) ?: []) : [];
+
+/** The keys two files hold with other words. */
+$otherWords = static fn (array $one, array $other): array => array_keys(array_filter(array_intersect_key($one, $other), static fn (string $text, string $key): bool => $text !== (string) $other[$key], ARRAY_FILTER_USE_BOTH));
+$check('[DN5] the three files of the component are read', [\count($adminWords) > 1000, \count($siteWords) > 100, \count($sysWords) > 50], [true, true, true]);
+$check('[DN5] ★ no key of the site\'s file has other words in the administrator\'s file', $otherWords($siteWords, $adminWords), []);
+$check('[DN5] ★ no key of the sys file has other words in the administrator\'s file or in the site\'s', [$otherWords($sysWords, $adminWords), $otherWords($sysWords, $siteWords)], [[], []]);
+
+echo "\nDN6 no copy of an administrator's form words in the site's file\n";
+$formKeys = [];
+
+foreach (array_merge([$admin . '/config.xml'], glob($admin . '/forms/*.xml') ?: []) as $path) {
+    $xml = (string) file_get_contents($path);
+    preg_match_all('/\s(?:label|description|hint)="([A-Z][A-Z0-9_]+)"|<option\b[^>]*>\s*([A-Z][A-Z0-9_]+)\s*<\/option>/', $xml, $found);
+    $formKeys += array_fill_keys(array_filter(array_merge($found[1], $found[2])), true);
+}
+
+$storefrontNames = '';
+$folders = array_merge([$site], array_column($own, 'folder'));
+
+foreach ($folders as $folder) {
+    if (!is_dir($folder)) {
+        continue;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS | FilesystemIterator::FOLLOW_SYMLINKS)) as $file) {
+        if (\in_array($file->getExtension(), ['php', 'xml', 'js'], true)) {
+            $storefrontNames .= (string) file_get_contents($file->getPathname()) . "\n";
+        }
+    }
+}
+
+$copies = array_keys(array_filter(
+    array_intersect_key($siteWords, $formKeys),
+    static fn (string $key): bool => preg_match('/\b' . preg_quote($key, '/') . '\b/', $storefrontNames) !== 1,
+    ARRAY_FILTER_USE_KEY,
+));
+$check('[DN6] the administrator\'s forms and the storefront\'s files are read', [\count($formKeys) > 1000, \strlen($storefrontNames) > 100000], [true, true]);
+$check('[DN6] ★ no form word of the administrator is copied into the site\'s file without a storefront reader', $copies, []);
+
+echo "\nDN7 every key of the two files has a reader\n";
+
+/**
+ * The keys a notification written by an earlier release carries: the bell says a row by its stored key in the
+ * reader's language (NotificationText), and no code of this release writes them any more. 2.2 told of a chargeback
+ * and of its reversal; 2.3.0 tells of a dispute.
+ */
+$storedKeys = ['COM_ALFA_NOTIFY_CHARGEBACK_TITLE', 'COM_ALFA_NOTIFY_CHARGEBACK_MSG', 'COM_ALFA_NOTIFY_CHARGEBACK_REVERSED_TITLE', 'COM_ALFA_NOTIFY_CHARGEBACK_REVERSED_MSG'];
+
+// The package's files that may read a key: the component's folders, its media, its install script and manifest, and
+// its modules' and plugins' folders and media. Its tests and language files read none for a shop.
+$packageFolders = $inRepository
+    ? array_merge([$admin, $site, $repository . '/api', $repository . '/media'], array_column($own, 'folder'))
+    : array_merge([$admin, $site, JPATH_API . '/components/com_alfa', JPATH_ROOT . '/media/com_alfa'], array_column($own, 'folder'), array_map(
+        static fn (array $extension): string => JPATH_ROOT . '/media/' . (str_starts_with($extension['name'], 'plugins/') ? 'plg_' . basename(\dirname($extension['name'])) . '_' : '') . $extension['element'],
+        $own,
+    ));
+$packageFiles = $inRepository ? [$repository . '/script.php', $repository . '/alfa.xml'] : [];
+
+foreach ($packageFolders as $folder) {
+    if (!is_dir($folder)) {
+        continue;
+    }
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS | FilesystemIterator::FOLLOW_SYMLINKS)) as $file) {
+        if (\in_array($file->getExtension(), ['php', 'xml', 'js', 'mjs', 'json'], true) && preg_match('#/(tests|languages?)/#', $file->getPathname()) !== 1) {
+            $packageFiles[] = $file->getPathname();
+        }
+    }
+}
+
+// What each file names: the names it holds, the beginnings and endings it builds a key with, a list controller's
+// text prefix. A storefront file is one only the storefront runs.
+$named = [];
+$namedOffMenu = [];
+$storefrontOnly = [];
+$beginnings = [];
+$endings = [];
+$textPrefixes = ['COM_ALFA' => true];
+$storefrontFile = '#^' . preg_quote($site, '#') . '/(src/(Dispatcher|Controller|View)/|src/Service/Router\.php$|tmpl/.*\.php$)#';
+$menuFile = '#^' . preg_quote($site, '#') . '/tmpl/[^/]+/[^/]+\.xml$#';
+
+foreach (array_unique($packageFiles) as $path) {
+    $text = (string) file_get_contents($path);
+    preg_match_all('/[A-Z][A-Z0-9_]*[A-Z0-9]/', $text, $names);
+    $fromStorefront = preg_match($storefrontFile, $path) === 1;
+    $fromMenu = preg_match($menuFile, $path) === 1;
+
+    foreach (array_unique($names[0]) as $name) {
+        if (!$fromMenu) {
+            $namedOffMenu[$name] = true;
+        }
+
+        if ($fromStorefront) {
+            $storefrontOnly[$name] ??= true;
+        } else {
+            $storefrontOnly[$name] = false;
+        }
+
+        $named[$name] = true;
+    }
+
+    preg_match_all('/[\'"`](COM_ALFA_[A-Z0-9_]*_)[\'"`]/', $text, $found);
+    $beginnings += array_fill_keys($found[1], true);
+    preg_match_all('/[\'"`](_[A-Z0-9_]*[A-Z0-9])[\'"`]/', $text, $found);
+    $endings += array_fill_keys($found[1], true);
+    preg_match_all('/\$text_prefix\s*=\s*[\'"]([A-Z0-9_]+)[\'"]/', $text, $found);
+    $textPrefixes += array_fill_keys($found[1], true);
+}
+
+/** Whether the rest of a key is made of endings the package names, one after the other. */
+$builtOf = static function (string $rest) use (&$builtOf, $endings): bool {
+    if ($rest === '') {
+        return true;
+    }
+
+    foreach (array_keys($endings) as $ending) {
+        if (str_starts_with($rest, (string) $ending) && $builtOf(substr($rest, \strlen((string) $ending)))) {
+            return true;
+        }
+    }
+
+    return false;
+};
+
+/** Whether a key has a reader among these names: named, or built from a name, or Joomla's, or a stored notification's. */
+$read = static function (string $key, array $named) use (&$read, $beginnings, $textPrefixes, $storedKeys, $builtOf): bool {
+    if (isset($named[$key]) || \in_array($key, $storedKeys, true) || $key === 'COM_ALFA_CONFIGURATION') {
+        return true;
+    }
+
+    if (preg_match('/^(.+)_(0|1|MORE)$/', $key, $plural) === 1 && (isset($named[$plural[1]]) || $read($plural[1], $named))) {
+        return true;
+    }
+
+    foreach (array_keys($beginnings) as $beginning) {
+        if (str_starts_with($key, (string) $beginning)) {
+            return true;
+        }
+    }
+
+    foreach (array_keys($textPrefixes) as $prefix) {
+        if (preg_match('/^' . preg_quote((string) $prefix, '/') . '_N_ITEMS_[A-Z_]+$/', $key) === 1) {
+            return true;
+        }
+    }
+
+    $parts = explode('_', $key);
+
+    for ($cut = \count($parts) - 1; $cut > 1; $cut--) {
+        $name = implode('_', \array_slice($parts, 0, $cut));
+
+        if (isset($named[$name]) && $builtOf(substr($key, \strlen($name)))) {
+            return true;
+        }
+    }
+
+    return false;
+};
+
+$check('[DN7] the package\'s files are read', [\count($packageFiles) > 1000, \count($named) > 5000], [true, true]);
+$check('[DN7] ★ every key of the administrator\'s file and of the storefront\'s has a reader, a menu item\'s XML none of the storefront\'s', [
+    'administrator' => array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => !$read($key, $named))),
+    'storefront' => array_values(array_filter(array_keys($siteWords), static fn (string $key): bool => !$read($key, $namedOffMenu))),
+], ['administrator' => [], 'storefront' => []]);
+$check(
+    '[DN7] ★ the administrator\'s file holds no key that only the storefront\'s own files read',
+    array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => ($storefrontOnly[$key] ?? false) === true)),
+    [],
 );
 
 echo "\ndescriptions with no example: {$pass} passed, {$fail} failed\n";

@@ -48,7 +48,7 @@ $item = $this->currentItem;
                 <!-- Free shipping indicator -->
                 <?php if ((int) ($cr->free_shipping ?? 0)) : ?>
                     <span class="badge bg-success ms-1" style="font-size:0.8em">
-                        <?php echo Text::_('COM_ALFA_FREE_SHIPPING'); ?>
+                        <?php echo Text::_('COM_ALFA_CARTRULE_ACTION_FREE_SHIPPING'); ?>
                     </span>
                 <?php endif; ?>
             </span>

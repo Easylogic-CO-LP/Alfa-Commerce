@@ -209,7 +209,10 @@
  * integrity notices a kernel command queues are forgotten after every arm, so
  * none is written for a fixture. The harness teardown, registered before the first
  * write, removes everything on every exit path; the closing census reads its
- * residue after every transaction has closed.
+ * residue, and counts every table of the site on a second connection as it did
+ * before the first fixture (BackgroundTables), after every transaction has
+ * closed. The run acts as a Super User of its own (OwnShop), never as a person
+ * of the shop.
  *
  * Run from the site root as the site user.
  *
@@ -237,6 +240,8 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
@@ -345,9 +350,18 @@ echo "Order history keeps its stock identity; current sellability and historical
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
+// ── the acting Super User: the run's own (OwnShop), made before the seam holds its copies ──
+$superId = OwnShop::superUser($db, 'historical-identity');
+
+// ── census: every table's row count before the first fixture, on the second connection, which never counts this
+// process's copies or the rows of the run's own users (BackgroundTables) ──
+$oracle       = BackgroundTables::second();
+$census       = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$censusBefore = $census();
+
 // ── run identity and the harness (its teardown is registered before any write) ──
 $token = 'HI' . strtoupper(bin2hex(random_bytes(4)));
-$fx    = new InventoryFixtures(db: $db, token: $token);
+$fx    = new InventoryFixtures(db: $db, token: $token, superUserId: $superId);
 
 // Carts are this suite's own rows: recorded the moment they exist, removed by id.
 $ownCarts = [];
@@ -413,16 +427,8 @@ foreach ($statusNameTables as $table) {
 (new \ReflectionProperty(AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
 \Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
 
-// ── the acting Super User ────────────────────────────────────────────────────
+// The Super Users group, the run's own Super User's (H15 restricts a product to it).
 $superGroup = $fx->superUserGroupId();
-$superId    = (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m JOIN `{$p}users` u ON u.id = m.user_id"
-    . ' WHERE m.group_id = ' . $superGroup . ' AND u.block = 0 ORDER BY m.user_id ASC',
-    0,
-    1,
-)->loadResult();
-
-check('fixture: an unblocked Super User exists to act as', $superId > 0, true);
 
 $app->loadIdentity(identity: new User(identifier: $superId));
 $app->input->cookie->def(name: 'recognize_key', value: bin2hex(random_bytes(32)));
@@ -3577,6 +3583,9 @@ check('census. no cart of this run remains', $ownCarts === [] ? 0 : (int) $db->s
     "SELECT COUNT(*) FROM `{$p}alfa_cart` WHERE id IN (" . implode(',', array_map('intval', array_keys($ownCarts))) . ')',
 )->loadResult(), 0);
 check('census. no shop row changed: H22\'s status lived in this process only', ProcessSeam::untouched(), []);
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+check('census. every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\n{$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";
 
