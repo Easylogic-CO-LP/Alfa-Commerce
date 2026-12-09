@@ -13,9 +13,10 @@
  * panel, and again by the form (the task pagesection.variables) when the section's categories change.
  * Overridable as html/layouts/com_alfa/pagesection/variables_fields.php.
  *
- * @var array{fields: list<array{id: int, name: string, informational: bool}>, scoped: bool} $displayData
+ * @var array{fields: list<array{id: int, name: string, informational: bool}>, scoped: bool, note?: string} $displayData
  *      fields  The fields, in the shop's order.
  *      scoped  Whether the section names categories (else every field is offered).
+ *      note    The language key of the sentence above them, for a product's own sections; a section's by default.
  */
 
 \defined('_JEXEC') or die;
@@ -26,7 +27,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 $options = ['component' => 'com_alfa', 'client' => 1];
 ?>
 <p class="small text-muted mb-1">
-    <?php echo Text::_($displayData['scoped'] ? 'COM_ALFA_PAGESECTION_VARIABLES_FIELDS_SCOPED' : 'COM_ALFA_PAGESECTION_VARIABLES_FIELDS_ALL'); ?>
+    <?php echo Text::_($displayData['note'] ?? ($displayData['scoped'] ? 'COM_ALFA_PAGESECTION_VARIABLES_FIELDS_SCOPED' : 'COM_ALFA_PAGESECTION_VARIABLES_FIELDS_ALL')); ?>
 </p>
 <?php if ($displayData['fields'] === []) : ?>
     <p class="small mb-0"><?php echo Text::_('COM_ALFA_PAGESECTION_VARIABLES_FIELDS_NONE'); ?></p>

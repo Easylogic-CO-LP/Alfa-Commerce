@@ -11,17 +11,20 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * How many published products a page section's categories reach, as the form holds them (the layout pagesection.reach):
- * Shown on 128 products, with a link to them in the products list once saved. It posts nothing; the form asks for it
- * again when the categories change (the task pagesection.variables).
+ * How many published products a page section's categories reach, as the form holds them (the layout pagesection.reach),
+ * less the products that hide it on their Sections tab: Shown on 128 products, or, while its Placement is Not shown
+ * automatically, that it applies to them and shows only where its code is put. Which of the two shows follows the
+ * Placement on the form at once, by the form's own stylesheet (:has()), so a change of placement needs no request. The
+ * toolbar's Reach lists the products of the saved section. It posts nothing; the form asks for it again when the
+ * categories change (the task pagesection.variables).
  *
  *   <field name="reach" type="sectionreach" filter="unset" ... />
  *
@@ -45,7 +48,7 @@ class SectionreachField extends FormField
      * @param bool $withSubcategories Whether they reach their subcategories.
      * @param list<int> $excluded The categories it is not shown in.
      *
-     * @return array{count: int, list: string, changed: bool}
+     * @return array{count: int, saved: bool, changed: bool}
      *
      * @since  2.3.0
      */
@@ -63,8 +66,8 @@ class SectionreachField extends FormField
         $stored = PageSectionRecords::storedReach(db: $db, id: $id);
 
         return [
-            'count' => PageSectionRecords::reachCount(db: $db, categories: $categories, withSubcategories: $withSubcategories, excluded: $excluded),
-            'list' => $id > 0 ? Route::_('index.php?option=com_alfa&view=items&filter[page_section]=' . $id . '&filter[state]=1', false) : '',
+            'count' => PageSectionRecords::reachCount(db: $db, sectionId: $id, categories: $categories, withSubcategories: $withSubcategories, excluded: $excluded),
+            'saved' => $id > 0,
             'changed' => $categories !== $ids($stored['categories'])
                 || ($categories !== [] && $withSubcategories !== $stored['with_subcategories'])
                 || $excluded !== $ids($stored['excluded']),
@@ -80,6 +83,17 @@ class SectionreachField extends FormField
      */
     protected function getInput()
     {
+        // The sentence the Placement asks for: Shown on, or applies to and shows only where its code is put.
+        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+
+        if (!$wa->assetExists('style', 'com_alfa.inline.section-reach')) {
+            $manual = 'select[name="jform[placement]"] option[value="' . PageSectionPlacement::Manual->value . '"]:checked';
+            $wa->addInlineStyle(
+                'form:has(' . $manual . ') [data-reach-shown], form:not(:has(' . $manual . ')) [data-reach-applies] { display: none; }',
+                ['name' => 'com_alfa.inline.section-reach'],
+            );
+        }
+
         return '<div data-section-reach>' . LayoutHelper::render('pagesection.reach', self::reachData(
             id: (int) $this->form->getValue('id'),
             categories: (array) $this->form->getValue('categories'),

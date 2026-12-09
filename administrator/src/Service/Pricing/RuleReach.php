@@ -43,7 +43,8 @@ use Joomla\Database\DatabaseInterface;
  *
  * The one builder of these conditions for everything that counts or lists what a rule reaches: the price check, the
  * discount form's Reach list and its count, its reach check with the stack counts and exclusion counts, and the
- * product list's rule filter. The
+ * product list's rule filter; a discount rule's Try on a product names the parts (parts()) that leave a product out.
+ * The
  * engine's loader matches the scope by joins of its own (it also returns the matched place and prices a product not
  * saved yet) and reads the exclusions and the new-products choice from the same builders, excludedSql() and
  * NewProducts::reachedByRuleSql().
@@ -68,6 +69,39 @@ final class RuleReach
      * @since  2.3.0
      */
     public const TAX = 'tax';
+
+    /**
+     * The parts of a reach (parts()), each by its name: the product's categories (a product with no category is
+     * reached by nothing), manufacturers and products; a discount's unit of the product, its exceptions and its
+     * new-products choice; the shopper's place, customer groups and account.
+     *
+     * @since  2.3.0
+     */
+    public const PART_CATEGORIES = 'categories';
+
+    /** @since  2.3.0 */
+    public const PART_MANUFACTURERS = 'manufacturers';
+
+    /** @since  2.3.0 */
+    public const PART_PRODUCTS = 'products';
+
+    /** @since  2.3.0 */
+    public const PART_UNIT = 'unit';
+
+    /** @since  2.3.0 */
+    public const PART_EXCLUDED = 'excluded';
+
+    /** @since  2.3.0 */
+    public const PART_NEW = 'new';
+
+    /** @since  2.3.0 */
+    public const PART_PLACES = 'places';
+
+    /** @since  2.3.0 */
+    public const PART_GROUPS = 'groups';
+
+    /** @since  2.3.0 */
+    public const PART_USERS = 'users';
 
     /**
      * The scope tables of each kind, with the column that names the rule in them. Both name products.
@@ -132,13 +166,39 @@ final class RuleReach
      */
     public static function sql(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true, bool $productItself = false): string
     {
+        return '(' . implode(' AND ', self::parts(kind: $kind, ruleId: $ruleId, itemId: $itemId, groupIds: $groupIds, now: $now, productSwitch: $productSwitch, productItself: $productItself)) . ')';
+    }
+
+    /**
+     * The condition that a rule reaches a product for a shopper, part by part, in the order sql() joins them: each
+     * part holds when that part of the rule does not take the product out, and sql() is all of them. What a discount
+     * rule's Try on a product names, for each part that does not hold.
+     *
+     * @param string $kind DISCOUNT or TAX.
+     * @param string $ruleId The rule's id as SQL.
+     * @param string $itemId The product's id as SQL.
+     * @param int[]|null $groupIds The shopper's groups; the guest's when omitted.
+     * @param string|null $now The moment a product is judged new at (UTC); the engine's clock when omitted.
+     * @param bool $productSwitch Whether the product's own switch counts (see sql()).
+     * @param bool $productItself Whether the product itself must be reached, not only a variant of it (see sql()).
+     *
+     * @return array<string, string> PART_* => a parenthesised condition. A tax has no unit, exceptions or new-products
+     *                               part.
+     *
+     * @throws InvalidArgumentException For a kind that is neither.
+     *
+     * @since  2.3.0
+     */
+    public static function parts(string $kind, string $ruleId, string $itemId, ?array $groupIds = null, ?string $now = null, bool $productSwitch = true, bool $productItself = false): array
+    {
         $scopes = self::scopes(kind: $kind);
         $groups = implode(',', array_map('intval', $groupIds ?? self::guestGroups())) ?: '0';
 
-        return '(' . self::productSide(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now, productSwitch: $productSwitch, productItself: $productItself)
-            . ' AND ' . self::scope(scopes: $scopes, table: $scopes['places'], column: 'place_id', ruleId: $ruleId, in: null)
-            . ' AND ' . self::scope(scopes: $scopes, table: $scopes['groups'], column: 'usergroup_id', ruleId: $ruleId, in: $groups)
-            . ' AND ' . self::scope(scopes: $scopes, table: $scopes['users'], column: 'user_id', ruleId: $ruleId, in: null) . ')';
+        return self::productParts(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now, productSwitch: $productSwitch, productItself: $productItself) + [
+            self::PART_PLACES => self::scope(scopes: $scopes, table: $scopes['places'], column: 'place_id', ruleId: $ruleId, in: null),
+            self::PART_GROUPS => self::scope(scopes: $scopes, table: $scopes['groups'], column: 'usergroup_id', ruleId: $ruleId, in: $groups),
+            self::PART_USERS => self::scope(scopes: $scopes, table: $scopes['users'], column: 'user_id', ruleId: $ruleId, in: null),
+        ];
     }
 
     /**
@@ -158,7 +218,7 @@ final class RuleReach
      */
     public static function productSql(string $kind, string $ruleId, string $itemId, ?string $now = null): string
     {
-        return '(' . self::productSide(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now) . ')';
+        return '(' . implode(' AND ', self::productParts(kind: $kind, ruleId: $ruleId, itemId: $itemId, now: $now)) . ')';
     }
 
     /**
@@ -178,7 +238,7 @@ final class RuleReach
      */
     public static function scopeSql(string $kind, string $ruleId, string $itemId): string
     {
-        return '(' . self::scopeSide(scopes: self::scopes(kind: $kind), ruleId: $ruleId, itemId: $itemId) . ')';
+        return '(' . implode(' AND ', self::scopeParts(scopes: self::scopes(kind: $kind), ruleId: $ruleId, itemId: $itemId)) . ')';
     }
 
     /**
@@ -241,8 +301,8 @@ final class RuleReach
     }
 
     /**
-     * The product side: the scope takes the product in, and for a discount nothing takes it out: not the rule's
-     * exclusions, not the rule's new-products choice at the moment, and a unit of it takes the rules (unitSql()).
+     * The product side, part by part: the scope takes the product in, and for a discount nothing takes it out: a unit
+     * of it takes the rules (unitSql()), not the rule's exclusions, not the rule's new-products choice at the moment.
      *
      * @param string $kind DISCOUNT or TAX.
      * @param string $ruleId The rule's id as SQL.
@@ -251,30 +311,31 @@ final class RuleReach
      * @param bool $productSwitch Whether the product's own switch counts (see sql()).
      * @param bool $productItself Whether the product itself must be reached, not only a variant of it (see sql()).
      *
+     * @return array<string, string> PART_* => a condition.
+     *
      * @throws InvalidArgumentException For a kind that is neither.
      *
      * @since  2.3.0
      */
-    private static function productSide(string $kind, string $ruleId, string $itemId, ?string $now, bool $productSwitch = true, bool $productItself = false): string
+    private static function productParts(string $kind, string $ruleId, string $itemId, ?string $now, bool $productSwitch = true, bool $productItself = false): array
     {
-        $side = self::scopeSide(scopes: self::scopes(kind: $kind), ruleId: $ruleId, itemId: $itemId);
+        $parts = self::scopeParts(scopes: self::scopes(kind: $kind), ruleId: $ruleId, itemId: $itemId);
 
         if ($kind !== self::DISCOUNT) {
-            return $side;
+            return $parts;
         }
 
         $db = self::db();
 
         // The rule's new-products choice is read from the rule's own row beside the product's, in the engine's words.
-        $notLeftOutAsNew = 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discounts', 'nr')
-            . ' INNER JOIN ' . $db->quoteName('#__alfa_items', 'ni') . ' ON ' . $db->quoteName('ni.id') . ' = ' . $itemId
-            . ' WHERE ' . $db->quoteName('nr.id') . ' = ' . $ruleId
-            . ' AND ' . NewProducts::reachedByRuleSql(ruleAlias: 'nr', itemAlias: 'ni', momentSql: $db->quote($now ?? ActiveDateCondition::now())) . ')';
-
-        return $side
-            . ' AND ' . self::unitSql(ruleId: $ruleId, itemId: $itemId, productItself: $productItself, productSwitch: $productSwitch)
-            . ' AND NOT ' . self::excludedSql(ruleId: $ruleId, itemId: $itemId)
-            . ' AND ' . $notLeftOutAsNew;
+        return $parts + [
+            self::PART_UNIT => self::unitSql(ruleId: $ruleId, itemId: $itemId, productItself: $productItself, productSwitch: $productSwitch),
+            self::PART_EXCLUDED => '(NOT ' . self::excludedSql(ruleId: $ruleId, itemId: $itemId) . ')',
+            self::PART_NEW => '(EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_discounts', 'nr')
+                . ' INNER JOIN ' . $db->quoteName('#__alfa_items', 'ni') . ' ON ' . $db->quoteName('ni.id') . ' = ' . $itemId
+                . ' WHERE ' . $db->quoteName('nr.id') . ' = ' . $ruleId
+                . ' AND ' . NewProducts::reachedByRuleSql(ruleAlias: 'nr', itemAlias: 'ni', momentSql: $db->quote($now ?? ActiveDateCondition::now())) . '))',
+        ];
     }
 
     /**
@@ -443,27 +504,35 @@ final class RuleReach
     }
 
     /**
-     * What the scope takes in: the product has a category, and the rule's categories, manufacturers and (a
-     * discount's) products match the product's.
+     * What the scope takes in, part by part: the product has a category and the rule's categories match one of them,
+     * the rule's manufacturers match the product's, and the rule's products match the product.
      *
      * @param array{categories: string, manufacturers: string, items: string|null, key: string} $scopes The kind's tables.
      * @param string $ruleId The rule's id as SQL.
      * @param string $itemId The product's id as SQL.
      *
+     * @return array<string, string> PART_CATEGORIES, PART_MANUFACTURERS and PART_PRODUCTS => a condition.
+     *
      * @since  2.3.0
      */
-    private static function scopeSide(array $scopes, string $ruleId, string $itemId): string
+    private static function scopeParts(array $scopes, string $ruleId, string $itemId): array
     {
         $db = self::db();
         $itemCategories = 'SELECT ' . $db->quoteName('ic.category_id') . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'ic')
             . ' WHERE ' . $db->quoteName('ic.item_id') . ' = ' . $itemId;
         $itemManufacturers = 'SELECT ' . $db->quoteName('im.manufacturer_id') . ' FROM ' . $db->quoteName('#__alfa_items_manufacturers', 'im')
             . ' WHERE ' . $db->quoteName('im.item_id') . ' = ' . $itemId;
+        $parts = [
+            self::PART_CATEGORIES => '(EXISTS (' . $itemCategories . ')'
+                . ' AND ' . self::scope(scopes: $scopes, table: $scopes['categories'], column: 'category_id', ruleId: $ruleId, in: $itemCategories) . ')',
+            self::PART_MANUFACTURERS => self::scope(scopes: $scopes, table: $scopes['manufacturers'], column: 'manufacturer_id', ruleId: $ruleId, in: $itemManufacturers),
+        ];
 
-        return 'EXISTS (' . $itemCategories . ')'
-            . ' AND ' . self::scope(scopes: $scopes, table: $scopes['categories'], column: 'category_id', ruleId: $ruleId, in: $itemCategories)
-            . ' AND ' . self::scope(scopes: $scopes, table: $scopes['manufacturers'], column: 'manufacturer_id', ruleId: $ruleId, in: $itemManufacturers)
-            . ($scopes['items'] === null ? '' : ' AND ' . self::scope(scopes: $scopes, table: $scopes['items'], column: 'item_id', ruleId: $ruleId, in: $itemId));
+        if ($scopes['items'] !== null) {
+            $parts[self::PART_PRODUCTS] = self::scope(scopes: $scopes, table: $scopes['items'], column: 'item_id', ruleId: $ruleId, in: $itemId);
+        }
+
+        return $parts;
     }
 
     /**

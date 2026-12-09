@@ -32,8 +32,11 @@ use Joomla\Database\ParameterType;
  * dates and access level, so the read is the same for every visitor and every moment of the request; it picks those a
  * product's categories admit, the visitor's access levels include and whose dates hold the moment when it asks
  * ({@see self::forItem()}), and the next moment one of them begins or ends ({@see self::nextChange()}), which the
- * product page's caching follows. The form counts the published products a section's categories reach before it is
- * saved ({@see self::reachCount()}), and the products list lists them ({@see self::reachSql()}), by the same rule.
+ * product page's caching follows. The form counts the published products a section reaches before it is saved
+ * ({@see self::reachCount()}), and its Reach and the products list list them ({@see self::reachSql()}), by the same
+ * rule: its categories admit the product, and the product does not hide it on its Sections tab (a row of
+ * ItemSections that replaces it with Hide this section on this product), as its page does not show it then. A row that
+ * replaces it with a text of its own keeps the product: the section's place shows that text.
  *
  * A section's categories, for example Clothes, with the subcategories: a jumper in Clothes > Knitwear shows it. Without
  * them: only the products of Clothes itself. Except Gift cards: a product of Gift cards, or of Gift cards > Digital,
@@ -460,32 +463,36 @@ final class PageSectionRecords
     }
 
     /**
-     * How many published products a section of these categories reaches ({@see self::reaches()}), whatever its dates
-     * and access level: what the form says before it is saved, Shown on 128 products.
+     * How many published products a section of these categories reaches ({@see self::reaches()}) and shows on, whatever
+     * its dates and access level: what the form says before it is saved, Shown on 128 products.
      *
      * @param DatabaseInterface $db The database.
+     * @param int $sectionId The section, 0 while it is new: the products that hide it are left out.
      * @param list<int> $categories The categories it applies to (none = every product).
      * @param bool $withSubcategories Whether they reach the categories below them.
      * @param list<int> $excluded The categories it is not shown in.
      *
      * @since  2.3.0
      */
-    public static function reachCount(DatabaseInterface $db, array $categories, bool $withSubcategories, array $excluded): int
+    public static function reachCount(DatabaseInterface $db, int $sectionId, array $categories, bool $withSubcategories, array $excluded): int
     {
         return (int) $db->setQuery(
             $db->getQuery(true)
                 ->select('COUNT(*)')
                 ->from($db->quoteName('#__alfa_items', 'a'))
                 ->where($db->quoteName('a.state') . ' = 1')
-                ->where(self::reachSql(db: $db, categories: $categories, withSubcategories: $withSubcategories, excluded: $excluded, itemId: $db->quoteName('a.id'))),
+                ->where(self::reachSql(db: $db, sectionId: $sectionId, categories: $categories, withSubcategories: $withSubcategories, excluded: $excluded, itemId: $db->quoteName('a.id'))),
         )->loadResult();
     }
 
     /**
-     * The condition a product meets when a section of these categories reaches it ({@see self::reaches()}), over the
-     * product's id: the products list's filter by a section, and the form's count.
+     * The condition a product meets when a section of these categories reaches it ({@see self::reaches()}) and its page
+     * shows it, over the product's id: the products list's filter by a section, the section's Reach and the form's
+     * count. A product whose own row hides the section ({@see ItemSections::HIDDEN}) does not meet it, as its page
+     * leaves the section out; one whose row replaces it with its own text does.
      *
      * @param DatabaseInterface $db The database.
+     * @param int $sectionId The section, 0 while it is new (no product can hide it yet).
      * @param list<int> $categories The categories it applies to (none = every product).
      * @param bool $withSubcategories Whether they reach the categories below them.
      * @param list<int> $excluded The categories it is not shown in.
@@ -493,7 +500,7 @@ final class PageSectionRecords
      *
      * @since  2.3.0
      */
-    public static function reachSql(DatabaseInterface $db, array $categories, bool $withSubcategories, array $excluded, string $itemId): string
+    public static function reachSql(DatabaseInterface $db, int $sectionId, array $categories, bool $withSubcategories, array $excluded, string $itemId): string
     {
         $categories = array_values(array_unique(array_filter(array_map('intval', $categories), static fn (int $id): bool => $id > 0)));
         $excluded = array_values(array_unique(array_filter(array_map('intval', $excluded), static fn (int $id): bool => $id > 0)));
@@ -508,6 +515,14 @@ final class PageSectionRecords
 
         if ($excluded !== []) {
             $where[] = $itemId . ' NOT IN (' . $in(self::withDescendants(categoryIds: $excluded, children: $children)) . ')';
+        }
+
+        // The products that hide it on their Sections tab: their page leaves it out.
+        if ($sectionId > 0) {
+            $where[] = 'NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(ItemSections::TABLE, 'hs')
+                . ' WHERE ' . $db->quoteName('hs.item_id') . ' = ' . $itemId
+                . ' AND ' . $db->quoteName('hs.' . ItemSections::REPLACES) . ' = ' . $sectionId
+                . ' AND ' . $db->quoteName('hs.' . ItemSections::HIDDEN) . ' = 1)';
         }
 
         return $where === [] ? '1 = 1' : '(' . implode(' AND ', $where) . ')';

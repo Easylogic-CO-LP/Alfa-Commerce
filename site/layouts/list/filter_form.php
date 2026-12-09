@@ -41,7 +41,7 @@ $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
 // The form's own submit behaviour: empty controls never reach the URL, a changed keyword
 // starts a new search. It loads here, beside the form, for the same reason the search widget
 // does: every view that renders this layout renders this form. It is an ASSET rather than an
-// inline script because the filters module re-renders the listing by replacing #alfa-app, and
+// inline script because a filters module re-renders the listing by replacing #alfa-app, and
 // a script that ran once on DOMContentLoaded lost the form on the first dynamic apply.
 $wa->useScript('com_alfa.list');
 

@@ -267,7 +267,9 @@ class AlfaSearchHelper
     }
 
     /**
-     * Log error with context
+     * Log error with context, in the module's own log file (administrator/logs/mod_alfa_search.php). The module
+     * registers its category itself, each time before it writes, as its request may not boot the component;
+     * registering again with the same options is one registration.
      *
      * @param string $message Error message
      * @param array $context Additional context
@@ -278,6 +280,7 @@ class AlfaSearchHelper
     {
         try {
             $contextString = !empty($context) ? ' | ' . json_encode($context) : '';
+            Log::addLogger(['text_file' => 'mod_alfa_search.php'], Log::ALL, ['mod_alfa_search']);
             Log::add($message . $contextString, Log::ERROR, 'mod_alfa_search');
         } catch (Throwable $e) {
             error_log('mod_alfa_search: ' . $message);

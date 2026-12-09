@@ -18,17 +18,24 @@
  *   Payment methods all of them ({apayment}, the buy box's block), their names, then each method
  *   Shipping methods the same
  * The search above them hides the variables whose name and token do not hold what is typed.
+ * The same panel under the editor of each row of a product's Sections tab (scope product), in Joomla's details markup,
+ * closed until opened: the variables go into that row's editor, the fields are those of the product's categories.
  * Overridable as html/layouts/com_alfa/pagesection/variables.php.
  *
- * @var array{id: string, editor: string, isNew: bool, fields: array, payments: list<array{id: int, name: string, show_on_product: bool}>, shipments: list<array{id: int, name: string, show_on_product: bool}>, refresh: string} $displayData
- *      id         The panel's id.
- *      editor     The id of the section's editor, without its language (jform_body): the panel puts into the one of
- *                 these the operator last wrote in, else the one shown.
- *      isNew      Whether the section is new (the starts are offered).
- *      fields     The data of the layout pagesection.variables_fields.
- *      payments   The published payment methods.
- *      shipments  The published shipping methods.
- *      refresh    The address the form asks for the fields and the reach again when the categories change.
+ * @var array{id: string, scope: string, editor: string, editorField: string, isNew: bool, collapsed: bool, help: string, fields: array, payments: list<array{id: int, name: string, show_on_product: bool}>, shipments: list<array{id: int, name: string, show_on_product: bool}>, refresh: string} $displayData
+ *      id          The panel's id, '' for the panel of a product's row, which a new row copies.
+ *      scope       section (a page section's screen) or product (a row of a product's Sections tab).
+ *      editor      The id of the section's editor, without its language (jform_body): the panel puts into the one of
+ *                  these whose language tab is open. '' in a product's row, where the editor is the row's.
+ *      editorField The name of the editor's field, body.
+ *      isNew       Whether the section is new (the starts are offered).
+ *      collapsed   Whether the panel is drawn closed, in details.
+ *      help        The language key of the panel's intro.
+ *      fields      The data of the layout pagesection.variables_fields.
+ *      payments    The published payment methods.
+ *      shipments   The published shipping methods.
+ *      refresh     The address the form asks for the fields (and on a section's screen the reach) again when the
+ *                  categories change.
  */
 
 \defined('_JEXEC') or die;
@@ -48,12 +55,19 @@ $methods = [
     'ashipping' => ['COM_ALFA_PAGESECTION_VARIABLES_SHIPPING', $displayData['shipments']],
 ];
 ?>
-<div class="alfa-section-variables card" id="<?php echo $esc($id); ?>"
-     data-section-variables data-editor="<?php echo $esc($displayData['editor']); ?>"
+<?php if ($displayData['collapsed']) : ?>
+<details class="alfa-section-variables-details mt-2">
+    <summary><?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_VARIABLES'); ?></summary>
+<?php endif; ?>
+<div class="alfa-section-variables card"<?php echo $id !== '' ? ' id="' . $esc($id) . '"' : ''; ?>
+     data-section-variables="<?php echo $esc($displayData['scope']); ?>" data-editor="<?php echo $esc($displayData['editor']); ?>"
+     data-editor-field="<?php echo $esc($displayData['editorField']); ?>"
      data-refresh="<?php echo $esc($displayData['refresh']); ?>" data-token="<?php echo $esc(Session::getFormToken()); ?>">
     <div class="card-body">
-        <h3 class="h6 mb-1"><?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_VARIABLES'); ?></h3>
-        <p class="small text-muted"><?php echo Text::_('COM_ALFA_PAGESECTION_VARIABLES_HELP'); ?></p>
+        <?php if (!$displayData['collapsed']) : ?>
+            <h3 class="h6 mb-1"><?php echo Text::_('COM_ALFA_FORM_LBL_PAGESECTION_VARIABLES'); ?></h3>
+        <?php endif; ?>
+        <p class="small text-muted"><?php echo Text::_($displayData['help']); ?></p>
 
         <?php if ($displayData['isNew']) : ?>
             <div class="alfa-section-start mb-3">
@@ -69,7 +83,7 @@ $methods = [
             </div>
         <?php endif; ?>
 
-        <input type="search" class="form-control form-control-sm mb-2" id="<?php echo $esc($id . '_search'); ?>" data-variables-search
+        <input type="search" class="form-control form-control-sm mb-2"<?php echo $displayData['isNew'] ? ' id="' . $esc($id . '_search') . '"' : ''; ?> data-variables-search
                placeholder="<?php echo $esc(Text::_('COM_ALFA_PAGESECTION_VARIABLES_SEARCH')); ?>"
                aria-label="<?php echo $esc(Text::_('COM_ALFA_PAGESECTION_VARIABLES_SEARCH')); ?>">
 
@@ -120,3 +134,6 @@ $methods = [
         </div>
     </div>
 </div>
+<?php if ($displayData['collapsed']) : ?>
+</details>
+<?php endif; ?>

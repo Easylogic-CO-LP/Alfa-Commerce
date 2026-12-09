@@ -19,7 +19,7 @@ use Joomla\Database\DatabaseInterface;
 use Throwable;
 
 /**
- * The shop's own search: the storefront listing, the type-ahead and the search modules read the catalogue through it
+ * The shop's own search: the storefront listing, the type-ahead and a search module read the catalogue through it
  * whenever no installed engine is chosen and ready ({@see SearchProviderFactory}).
  *
  * It reads the shop's word index ({@see WordIndex}, {@see WordMatcher}): published products holding every word of the

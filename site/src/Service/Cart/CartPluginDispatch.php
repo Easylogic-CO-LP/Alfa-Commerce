@@ -137,7 +137,7 @@ final class CartPluginDispatch
         }
 
         // ONE ANSWER PER CART STATE PER REQUEST. The carrier is asked only for a state this request has not asked it
-        // about: the cart module and the page, the offer list and the totals, placement's test and its pricing all
+        // about: a cart module and the page, the offer list and the totals, placement's test and its pricing all
         // read the one answer (CarrierAnswers). The entry mode and the tax are applied below on every reading.
         $subtotal = $merchandiseTotal();
         [$delivery, $invoice] = $this->pending($cart);

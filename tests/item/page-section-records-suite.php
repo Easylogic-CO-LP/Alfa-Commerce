@@ -310,7 +310,7 @@ try {
             ->select($db->quoteName('a.id'))
             ->from($db->quoteName('#__alfa_items', 'a'))
             ->where($db->quoteName('a.state') . ' = 1')
-            ->where(PageSectionRecords::reachSql(db: $db, categories: $reach['categories'], withSubcategories: $reach['with_subcategories'], excluded: $reach['excluded'], itemId: $db->quoteName('a.id')));
+            ->where(PageSectionRecords::reachSql(db: $db, sectionId: $id, categories: $reach['categories'], withSubcategories: $reach['with_subcategories'], excluded: $reach['excluded'], itemId: $db->quoteName('a.id')));
 
         return array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
     };
@@ -331,7 +331,7 @@ try {
         return array_map(static fn (object $row): int => (int) $row->id, $list->getItems() ?: []);
     };
     check('[PR7] ★ the count the form shows and the products list\'s filter are the same products', [
-        PageSectionRecords::reachCount(db: $db, categories: [$clothes], withSubcategories: true, excluded: [$gifts]) === \count($reached($notGifts['id'])),
+        PageSectionRecords::reachCount(db: $db, sectionId: $notGifts['id'], categories: [$clothes], withSubcategories: true, excluded: [$gifts]) === \count($reached($notGifts['id'])),
         $ofRun($listed($notGifts['id'])),
     ], [true, [$products['clothes']]]);
 

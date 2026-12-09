@@ -18,7 +18,7 @@ use Joomla\CMS\Factory;
 defined('_JEXEC') or die;
 
 /**
- * The delivery address a storefront checkout holds, read the same way by the checkout page, the cart module and the
+ * The delivery address a storefront checkout holds, read the same way by the checkout page, a cart module and the
  * placement.
  *
  * What the shopper typed in this checkout, kept in the user state across its pages and redirects; with nothing typed,

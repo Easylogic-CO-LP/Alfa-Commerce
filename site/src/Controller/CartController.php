@@ -1042,7 +1042,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
     /**
      * AJAX task, a look: the cart page's sections as a page load would render them.
      *
-     * The page asks for it when another surface (the cart module, an add) changed
+     * The page asks for it when another surface (a cart module, an add) changed
      * the cart. It takes the same settled reading the page load takes and answers
      * the method response; it reads no input and needs no token, and unlike
      * refreshMethods it stores no form state. It writes only what a page load of

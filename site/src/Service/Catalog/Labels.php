@@ -130,7 +130,7 @@ final class Labels
 
     /**
      * The shop's labels the storefront filters offer: the published ones within their period that are set as
-     * filterable, by id, in the order of the Labels screen (the filters module, a menu item's preset filters, the REST
+     * filterable, by id, in the order of the Labels screen (a filters module, a menu item's preset filters, the REST
      * API's filter[label]).
      *
      * @return array<int, Label>

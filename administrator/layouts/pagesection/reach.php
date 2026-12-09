@@ -9,14 +9,16 @@
 
 /**
  * How many published products a page section's categories reach (PageSectionRecords::reachCount()), as the form holds
- * them: drawn with the form, and again (the task pagesection.variables) when the categories, the subcategories switch
- * or the excluded categories change, before anything is saved. A saved section whose categories are as saved links to
- * those products in the products list; one whose categories changed says the list follows the saved ones.
+ * them, less the products that hide it on their Sections tab: drawn with the form, and again (the task
+ * pagesection.variables) when the categories, the subcategories switch or the excluded categories change, before
+ * anything is saved. Two sentences, one shown by the Placement on the form (the field's stylesheet): Shown on N
+ * products, or, Not shown automatically, that it applies to them and shows only where its code is put. A saved section
+ * whose categories changed says the toolbar's Reach lists the products as saved.
  * Overridable as html/layouts/com_alfa/pagesection/reach.php.
  *
- * @var array{count: int, list: string, changed: bool} $displayData
+ * @var array{count: int, saved: bool, changed: bool} $displayData
  *      count    The published products reached.
- *      list     The products list of the saved section's products, '' for a new section.
+ *      saved    Whether the section is saved (its Reach lists its products).
  *      changed  Whether the categories differ from the saved ones.
  */
 
@@ -24,12 +26,10 @@
 
 use Joomla\CMS\Language\Text;
 
-$esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 ?>
-<p class="mb-1"><strong><?php echo Text::plural('COM_ALFA_PAGESECTION_REACH_N', $displayData['count']); ?></strong></p>
-<?php if ($displayData['list'] !== '' && !$displayData['changed'] && $displayData['count'] > 0) : ?>
-    <p class="mb-1"><a href="<?php echo $esc($displayData['list']); ?>" target="_blank" rel="noopener"><?php echo Text::_('COM_ALFA_PAGESECTION_REACH_LIST'); ?></a></p>
-<?php elseif ($displayData['list'] !== '' && $displayData['changed']) : ?>
+<p class="mb-1" data-reach-shown><strong><?php echo Text::plural('COM_ALFA_PAGESECTION_REACH_N', $displayData['count']); ?></strong></p>
+<p class="mb-1" data-reach-applies><strong><?php echo Text::plural('COM_ALFA_PAGESECTION_REACH_APPLIES', $displayData['count']); ?></strong></p>
+<?php if ($displayData['saved'] && $displayData['changed']) : ?>
     <p class="small text-muted mb-1"><?php echo Text::_('COM_ALFA_PAGESECTION_REACH_UNSAVED'); ?></p>
 <?php endif; ?>
 <p class="small text-muted mb-0"><?php echo Text::_('COM_ALFA_PAGESECTION_REACH_NOTE'); ?></p>

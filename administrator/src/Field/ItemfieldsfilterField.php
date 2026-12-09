@@ -28,7 +28,7 @@ use Joomla\CMS\Layout\LayoutHelper;
  * MANY independent dimensions, so this one field renders one fancy-select PER
  * filterable field, reusing the very same `joomla.form.field.list-fancy-select`
  * widget those filters use, so the look is identical. Each sub-select emits the
- * shared `filter[fields][<id>][]` contract, exactly like the mod_alfa_filtrs
+ * shared `filter[fields][<id>][]` contract, exactly like a filters
  * module, so populateState / getListQuery / facets handle them identically (no
  * extra mapping).
  *

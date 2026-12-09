@@ -383,5 +383,20 @@
 
     <field name="ordering" type="hidden"/>
 
+    <!-- Try on a product: the Reach menu's item opens a popup (the layout discount.try, drawn by edit.php after the
+         form) with a product, a visitor and a language, and asks whether the saved rule lowers the product's price now
+         (the task discount.trial). None of the three is saved. -->
+    <field name="trial_item" type="Modal_Item" filter="unset"
+           select="true" new="false" edit="false" clear="true"
+           label="COM_ALFA_FORM_LBL_DISCOUNT_TRIAL_ITEM" description="COM_ALFA_FORM_DESC_DISCOUNT_TRIAL_ITEM"/>
+
+    <field name="trial_visitor" type="usergrouplist" filter="unset" default="0"
+           label="COM_ALFA_FORM_LBL_DISCOUNT_TRIAL_VISITOR" description="COM_ALFA_FORM_DESC_DISCOUNT_TRIAL_VISITOR">
+      <option value="0">COM_ALFA_PAGESECTION_TRIAL_GUEST</option>
+    </field>
+
+    <field name="trial_language" type="sectiontriallanguage" filter="unset"
+           label="COM_ALFA_FORM_LBL_DISCOUNT_TRIAL_LANGUAGE" description="COM_ALFA_FORM_DESC_DISCOUNT_TRIAL_LANGUAGE"/>
+
   </fieldset>
 </form>

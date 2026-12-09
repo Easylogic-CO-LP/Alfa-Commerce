@@ -1106,7 +1106,7 @@ CREATE TABLE IF NOT EXISTS `#__alfa_item_fields` (
   `type` varchar(255) NOT NULL COMMENT 'alfa-item-fields plugin element (choice, color, ...)',
   `informational` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = spec/display only, never selectable and never builds variants',
   `required` tinyint(1) NOT NULL DEFAULT 0,
-  `filterable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Expose in mod_alfa_filters',
+  `filterable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Offered as a filter on the storefront',
   `searchable` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Value names+aliases join keyword search',
   `show_on_listing` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Render on category cards (onItemListPrepare)',
   `placement` varchar(32) NOT NULL DEFAULT 'specifications' COMMENT 'Where the product page shows an informational field (FieldPlacement): title, price, short-description, full-description, near-add-to-cart, specifications (the buy box), specifications-section, manual (a template override prints it). Not read for a field the customer chooses, which is in the buy box while the shop sells online and in the Specifications section in catalogue-only mode',

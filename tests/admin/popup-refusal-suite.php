@@ -47,6 +47,7 @@ PHP_SAPI === 'cli' or exit;
  * it, how it shows its answers, and what it is.
  */
 const POPUPS = [
+    ['administrator/layouts/discount/try.php', "\$displayData['popup']", 'script', 'a discount rule\'s Try on a product'],
     ['administrator/layouts/mediazone/grid.php', "\$fieldId . '-url-modal'", 'script', 'the media zone\'s Insert from URL'],
     ['administrator/layouts/pagesection/try.php', "\$displayData['popup']", 'script', 'a page section\'s Try on a product'],
     ['administrator/tmpl/cart/default_customer.php', '$modalId', 'frame', 'a cart address, Edit'],
@@ -88,6 +89,10 @@ const ASKS = [
     'a page section\'s Try on a product' => [
         ['media/js/admin/section-trial.js', "fetch(opener.getAttribute('data-address')", '});', ['.then(Alfa.refusal.read)', 'failed(reply.message);', ".catch(() => failed(''))"]],
         ['media/js/admin/section-trial.js', 'const failed = (message) => {', '};', ['answer.replaceChildren(said);', "said.textContent = message || Joomla.Text._('COM_ALFA_PAGESECTION_TRIAL_FAILED');"]],
+    ],
+    'a discount rule\'s Try on a product' => [
+        ['media/js/admin/discount-trial.js', "fetch(trial.getAttribute('data-address')", '});', ['.then(Alfa.refusal.read)', 'failed(reply.message);', ".catch(() => failed(''))"]],
+        ['media/js/admin/discount-trial.js', 'const failed = (message) => {', '};', ['answer.replaceChildren(said);', "said.textContent = message || Joomla.Text._('COM_ALFA_DISCOUNT_TRIAL_FAILED');"]],
     ],
     'the media zone\'s Insert from URL' => [
         ['media/js/admin/mediazone.js', 'const sayUnder = (message) => {', 'mediaErrorHandler() {', ['urlError.innerText = message;', 'this.checkMediaSlotAvailability(sayUnder)', '.then(Alfa.refusal.read)', 'urlError.innerText = data.message;']],

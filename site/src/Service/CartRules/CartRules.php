@@ -140,7 +140,7 @@ final class CartRules
             // getShipmentTotalExcl() and getShippingBenefit(). Money::of()
             // takes a `float` and getShippingBenefit() returns an `object`, so
             // the missing key did not degrade anything: it raised a TypeError.
-            // mod_alfa_cart's template calls two of those three, so a published
+            // a mini-cart module's template calls two of those three, so a published
             // mini-cart turned every page into a 500 for as long as rule
             // evaluation was failing: the opposite of what this catch is for.
             return $this->result = (new CartRulesEngine())->neutralResult((object) [

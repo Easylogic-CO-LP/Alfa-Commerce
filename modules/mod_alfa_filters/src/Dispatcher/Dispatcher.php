@@ -244,7 +244,8 @@ class Dispatcher extends AbstractModuleDispatcher
             '--alfa-filters-surface' => trim((string) $params->get('style_surface', '')),
             '--alfa-filters-text-secondary' => trim((string) $params->get('style_muted', '')),
             // The same colour for the texts that recede (the reset links, a group's empty message, the price
-            // labels, the show-more chip), which read the muted token.
+            // labels, the number beside a colour swatch that cannot show all its colours), which read the
+            // muted token. A list's Show more link keeps the text's colour.
             '--alfa-filters-text-muted' => trim((string) $params->get('style_muted', '')),
             // A checkbox that cannot be ticked (a field's display rule disables its group): its border and fill.
             '--mod-alfa-filters-checkbox-color-disabled' => trim((string) $params->get('checkbox_color_disabled', '')),

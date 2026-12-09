@@ -153,20 +153,21 @@
    When a module wants its own dark colours
 
    Inheriting the palette is the default, not a rule. A module whose colours are
-   genuinely its own (the enterprise search's gold, a brand accent) overrides its
-   own tokens under the same two selectors, and nothing else in the storefront moves:
+   genuinely its own (a brand accent, a background of its own) overrides its own
+   tokens under the same two selectors, and nothing else in the storefront moves.
+   With `.my-module` standing for the module's own class:
 
        :is(:root[data-theme="dark"],
-           :root[data-theme-default="dark"]:not([data-theme])) .alfasearch-wrapper {
-           --alfa-es-bg: #0b1020;
-           --alfa-es-accent: #f0c674;
+           :root[data-theme-default="dark"]:not([data-theme])) .my-module {
+           --my-module-bg: #0b1020;
+           --my-module-accent: #f0c674;
        }
 
        @media (prefers-color-scheme: dark) {
            :is(:root[data-theme="auto"],
-               :root[data-theme-default="auto"]:not([data-theme])) .alfasearch-wrapper {
-               --alfa-es-bg: #0b1020;
-               --alfa-es-accent: #f0c674;
+               :root[data-theme-default="auto"]:not([data-theme])) .my-module {
+               --my-module-bg: #0b1020;
+               --my-module-accent: #f0c674;
            }
        }
 
@@ -175,6 +176,6 @@
    a visitor who asked for light, which is the bug this shape exists to prevent.
 
    The same two selectors are how a MERCHANT retints one module in dark without
-   touching the others; scope to `.mod-alfa-cart`, or to a single instance's
-   `.mod-alfa-filters-146`, and only that module follows.
+   touching the others; scope them to that module's class, or to the class of a
+   single instance of it, and only that module follows.
    */

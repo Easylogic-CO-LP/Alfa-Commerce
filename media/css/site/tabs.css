@@ -9,7 +9,7 @@
    when the titles are wider than the page, so the page never widens. The selected tab is the one the script marks
    aria-selected; before the script runs the links are jump links and none is marked. Tokens only, lowest specificity:
    a template restyles any of it without !important. Named under the layout's own root (.sections-tabs): a module under
-   the shop's class that draws a tab strip of its own (the catalogue module's .tabs) keeps its own look. */
+   the shop's class that draws a tab strip of its own, with its own classes, keeps its own look. */
 :where(.alfa-app) :where(.sections-tabs > .tabs) {
     display: flex;
     gap: 0.25rem;

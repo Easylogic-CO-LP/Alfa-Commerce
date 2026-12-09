@@ -15,12 +15,12 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
@@ -143,36 +143,23 @@ class ItemsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
     {
-        // A discount rule's Reach list keeps its search, filters, ordering and page apart, per rule: the products screen
-        // and the product picker never read them, nor one rule's list another's.
-        $reach = self::reachRequest();
+        // A Reach list (of a discount rule, a page section or a label) keeps its search, filters, ordering and page
+        // apart, per record: the products screen and the product picker never read them, nor one record's list another's.
+        $reach = Reach::request();
 
-        if ($reach > 0) {
-            $this->context .= '.reach.' . $reach;
+        if ($reach !== null) {
+            $this->context .= '.reach.' . $reach['kind'] . '.' . $reach['id'];
         }
 
         parent::populateState($ordering, $direction);
 
-        // The Reach list is the published products the rule reaches, whatever the request's filters say.
-        if ($reach > 0) {
-            $this->setState('filter.discount', $reach);
+        // The Reach list is the published products the record applies to, by the list's own filter of its kind,
+        // whatever the request's filters say. Its total is the Reach's count.
+        if ($reach !== null) {
+            $filter = Reach::FILTERS[$reach['kind']];
+            $this->setState('filter.' . $filter, $reach['kind'] === Reach::LABEL ? [$reach['id']] : $reach['id']);
             $this->setState('filter.state', '1');
         }
-    }
-
-    /**
-     * The discount rule whose Reach list this request asks for: the products list's Reach layout names the rule in
-     * its own parameter (DiscountReach::listUrl()).
-     *
-     * @return int The rule, 0 when the request is not a Reach list.
-     *
-     * @since  2.3.0
-     */
-    public static function reachRequest(): int
-    {
-        $input = Factory::getApplication()->getInput();
-
-        return RequestScalar::cmd($input, 'layout') === 'reach' ? max(0, RequestScalar::int($input, 'discount')) : 0;
     }
 
     /**
@@ -552,7 +539,7 @@ class ItemsModel extends AlfaListModel
         }
 
         // Filter by label (multi-select, many-to-many): the products that tick any of them (the Labels list's count links
-        // here).
+        // here, and a label's Reach list is this filter with the label alone).
         $labels = array_filter(array_map('intval', (array) $this->getState('filter.label')));
 
         if (!empty($labels)) {
@@ -578,21 +565,22 @@ class ItemsModel extends AlfaListModel
         }
 
         // The products one discount rule reaches today (the rule form's Reach list, and this screen's own filter), by
-        // the reach's own condition, so the list and the Reach count are the same set.
+        // the reach's own condition: the Reach's count is this list's total.
         $discount = (int) $this->getState('filter.discount');
 
         if ($discount > 0) {
             $query->where(RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discount, itemId: $db->quoteName('a.id')));
         }
 
-        // The products a page section's categories reach (the section form's Shown on count links here), by the same
-        // rule the product page and the count follow.
+        // The products a page section shows on (its Reach list), by the same rule the product page and the form's count
+        // follow: its categories, less the products that hide it.
         $pageSection = (int) $this->getState('filter.page_section');
 
         if ($pageSection > 0) {
             $reach = PageSectionRecords::storedReach(db: $db, id: $pageSection);
             $query->where(PageSectionRecords::reachSql(
                 db:                $db,
+                sectionId:         $pageSection,
                 categories:        $reach['categories'],
                 withSubcategories: $reach['with_subcategories'],
                 excluded:          $reach['excluded'],
@@ -601,7 +589,7 @@ class ItemsModel extends AlfaListModel
         }
 
         // Item-field value filter (Size, Color, ...)
-        // The SAME contract the storefront and mod_alfa_filters use:
+        // The SAME contract the storefront and a filters module use:
         // filter[fields][<id>][] -> AND across fields, OR within a field, over the
         // shared projection. Reusing it is what lets "used by 12 items" on a field
         // be a link straight into this grid, and what guarantees the admin count

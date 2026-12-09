@@ -97,6 +97,7 @@ use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditNotice;
@@ -419,7 +420,7 @@ try {
     $reach = new DiscountReach(db: $db);
     $reach1 = $reach->of($d1);
     $reach3 = $reach->of($d3);
-    $reached1 = $reach->reached($d1);
+    $reached1 = $reach->count($d1);
     $standing1 = $reach->standing($d1);
     $standing3 = $reach->standing($d3);
     $stacksWith = static fn (array $reach, int $id): ?int => array_values(array_filter($reach['stacks'], static fn (array $s): bool => $s['id'] === $id))[0]['count'] ?? null;
@@ -428,7 +429,8 @@ try {
     // for another rule and another state, which it does not follow; against the reach's own set.
     $input = $app->getInput();
     $input->set('layout', 'reach');
-    $input->set('discount', $d1);
+    $input->set('reach', Reach::DISCOUNT);
+    $input->set('id', $d1);
     $input->set('filter', ['discount' => $d3, 'state' => '0']);
     $itemsModel = $factory->createModel('Items', 'Administrator');
     $itemsModel->getState();
@@ -437,9 +439,11 @@ try {
     $itemsModel->setState('list.start', 0);
     $itemsModel->setState('list.limit', 0);
     $listedByFilter = array_map(static fn (object $row): int => (int) $row->id, $itemsModel->getItems() ?: []);
+    $listTotal = (int) $itemsModel->getTotal();
     $reachListState = [(int) $itemsModel->getState('filter.discount'), (string) $itemsModel->getState('filter.state')];
     $input->set('layout', '');
-    $input->set('discount', '');
+    $input->set('reach', '');
+    $input->set('id', '');
     $input->set('filter', null);
     sort($listedByFilter);
     $reachSet = array_map('intval', $db->setQuery(
@@ -619,11 +623,11 @@ try {
         'standing' => [$standing1, $standing3],
         'stacks12' => $stacksWith($reach1, $d2),
         'stacks13' => $stacksWith($reach1, $d3),
-        'reachLink' => [str_contains(DiscountReach::listUrl($d1), 'layout=reach'), str_contains(DiscountReach::listUrl($d1), 'discount=' . $d1), str_contains(DiscountReach::listUrl($d1), 'tmpl=component')],
+        'reachLink' => [str_contains(Reach::url(kind: Reach::DISCOUNT, id: $d1), 'layout=reach'), str_contains(Reach::url(kind: Reach::DISCOUNT, id: $d1), 'reach=discount&id=' . $d1), str_contains(Reach::url(kind: Reach::DISCOUNT, id: $d1), 'tmpl=component')],
         'reachListState' => $reachListState,
         'reachList' => [
             'same' => $listedByFilter === $reachSet,
-            'counted' => $reached1['count'] === min(\count($reachSet), DiscountReach::DISPLAY_BOUND) && $reached1['more'] === \count($reachSet) > DiscountReach::DISPLAY_BOUND,
+            'counted' => $listTotal === \count($reachSet) && $reached1 === \count($reachSet),
             'holds' => \in_array($pBelow, $listedByFilter, true) && \in_array($pStacked, $listedByFilter, true),
         ],
         'context' => $context,
@@ -688,10 +692,10 @@ if (isset($result['error'])) {
 
     echo "\nthe Reach list and the reach check\n";
     $reach1 = $result['reach1'];
-    check('[RE1] ★ the rule reaches at least its two products of the category and the manufacturer, counted live', $result['reached1']['count'] >= 2, true);
+    check('[RE1] ★ the rule reaches at least its two products of the category and the manufacturer, counted live', $result['reached1'] >= 2, true);
     check('[RE1] ★ the Reach button opens the Products list\'s Reach layout for the rule, alone in its document', $result['reachLink'], [true, true, true]);
     check('[RE1] ★ the Reach list keeps to its rule and to the published products, whatever filters the request carries', $result['reachListState'], [$result['d'][0], '1']);
-    check('[RE1] ★ the Reach list is the reach\'s own set: the same products, the bounded count its heading shows, the rule\'s two products among them', $result['reachList'], ['same' => true, 'counted' => true, 'holds' => true]);
+    check('[RE1] ★ the Reach list is the reach\'s own set: the same products, the list\'s own total its heading shows and the REST API\'s count, exact, the rule\'s two products among them', $result['reachList'], ['same' => true, 'counted' => true, 'holds' => true]);
     check('[RE1] ★ at least one product of its manufacturer stays out for not being in its category', $reach1['outside'] >= 1, true);
     check('[RE1] ★ it stacks with the compounding rule on at least its two products', ($result['stacks12'] ?? 0) >= 2, true);
     check('[RE1] ★ it does not stack with the rule set to only this', $result['stacks13'], null);

@@ -220,8 +220,8 @@
             Itemfieldsfilter (Alfa\...\Administrator\Field) renders one fancy-select
             per filterable item-field, sourced from the Items model's memoised
             getAvailableItemFieldValues() and emitting the shared
-            filter[fields][<id>][] contract, the same data and state the
-            mod_alfa_filters module uses, no separate/duplicate query.
+            filter[fields][<id>][] contract, the same data and state a
+            filters module uses, no separate/duplicate query.
         -->
         <field
                 name="fields"

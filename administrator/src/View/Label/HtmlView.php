@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\View\Label;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ReachButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaFormView as FormView;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -84,6 +86,11 @@ class HtmlView extends FormView
         // Save as Copy reopens the new copy, so it needs edit as well as create.
         if (!$isNew && $canCreate && $canEdit) {
             ToolbarHelper::custom('label.save2copy', 'save-copy.png', 'save-copy_f2.png', 'JTOOLBAR_SAVE_AS_COPY', false);
+        }
+
+        // Reach: the published products that tick the saved label, in the shared window under their count, and where it is not shown automatically.
+        if (!$isNew) {
+            ReachButton::add(toolbar: $this->htmlDocument()->getToolbar(), kind: Reach::LABEL, id: (int) $this->item->id);
         }
 
         CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'label.cancel', isNew: $isNew);

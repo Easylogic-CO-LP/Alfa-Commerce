@@ -144,7 +144,7 @@ final class RelatedProducts
             $model = Models::create(ItemsModel::class, ['ignore_request' => true]);
             // No category of the page's: each card is drawn from its own levels, its default category's and the
             // Options, its link and its reload address under its default category, however the visitor reached the
-            // product page (the model reads category_id from the request otherwise), as the catalogue module reads.
+            // product page (the model reads category_id from the request otherwise), as a module that shows the shop's cards reads.
             $model->setCategoryContext(categoryId: 0);
             // Under ignore_request populateState() never runs: the state is what is set here.
             $model->setState('filter.id', array_map(static fn (RelatedLink $link): int => $link->itemId, $standing));

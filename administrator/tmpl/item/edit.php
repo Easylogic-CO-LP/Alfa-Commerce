@@ -181,7 +181,11 @@
     <?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'sections', Text::_('COM_ALFA_TAB_ITEM_SECTIONS', true)); ?>
     <div class="row">
         <div class="col-lg-12">
-            <?php echo $this->form->renderFieldset('sections'); ?>
+            <?php // Joomla's vertical form, as the General tab draws the description: the label of the rows and of each
+                  // row's fields on top, the field under it at the full width, the editor too. ?>
+            <div class="form-vertical">
+                <?php echo $this->form->renderFieldset('sections'); ?>
+            </div>
         </div>
     </div>
     <?php echo HTMLHelper::_('uitab.endTab'); ?>

@@ -55,6 +55,8 @@
  *         them only the products of Clothes itself; a section of no category reaches every product; Except Gift cards
  *         keeps out a product of Gift cards and of Gift cards > Digital, whatever its other categories; a tree that
  *         loops ends where it loops.
+ *   [PS11] a product's own section's variables print with the product's own data: its body runs the content plugins
+ *         of the product page as a page section's does.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -463,6 +465,15 @@ namespace {
         PageSectionRecords::lineage(categoryIds: [7], withSubcategories: false),
         PageSectionRecords::lineage(categoryIds: [7], withSubcategories: true),
     ], [[7, 3], [7, 3, 8]]);
+
+    // [PS11] A product's own section's variables (the owner's 9 Dec: the Variables panel under each row's editor puts
+    // them there): its body runs the content plugins as a page section's does, so each prints the product's own.
+    fresh_request(['{aproduct sku show=value}' => 'JMP-12', '{afield 3}' => '<dl><dt>Knit gauge</dt><dd>7</dd></dl>']);
+    $sections = PageSections::collect(product([], [product_row(31, 0, 'Care', '<p>Code {aproduct sku show=value}.</p><p>{afield 3}</p>')]));
+    is_same('[PS11] ★ a product\'s own section prints its variables with the product\'s own data, through the content plugins of the product page', [
+        $byKey($sections)['own-31']['body'] ?? null,
+        \in_array(['content.prepare', '<p>Code {aproduct sku show=value}.</p><p>{afield 3}</p>', ContentPrepare::CONTEXT], \Joomla\CMS\HTML\HTMLHelper::$calls, true),
+    ], ['<p>Code JMP-12.</p><p><dl><dt>Knit gauge</dt><dd>7</dd></dl></p>', true]);
 
     echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

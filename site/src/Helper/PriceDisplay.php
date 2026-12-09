@@ -23,7 +23,7 @@ defined('_JEXEC') or die;
  * One setting in the component Options (Cart, Checkout, `zero_price_display`): show (the figure, 0,00), hide, or
  * text (the language string COM_ALFA_PRICE_ON_REQUEST, which a language override words the shop's way). It applies to
  * the prices a shopper reads: a product's price on its page and its cards, a line's unit price and line total, the
- * subtotal and the total, in the storefront, the cart module, the order e-mails and the printed documents. Tax,
+ * subtotal and the total, in the storefront, a cart module, the order e-mails and the printed documents. Tax,
  * shipping, fees and discounts print their figures as they are. The figure itself never changes: the cart, the
  * order, the ledger and the REST API carry the zero; only its printing follows the setting.
  *

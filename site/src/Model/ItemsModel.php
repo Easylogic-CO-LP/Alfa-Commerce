@@ -817,7 +817,7 @@ class ItemsModel extends UrlListModel
      * getState(), and this runs from inside populateState(), so it would
      * re-enter it endlessly. Access-filtered like every other category read
      * (see CategoryHelper's id-oracle note), and memoised for the request
-     * because the component view and the filters module each build their own
+     * because the component view and a filters module each build their own
      * ItemsModel for the same page.
      *
      * @return array<string, string> Decoded list_options; empty when the
@@ -1053,7 +1053,7 @@ class ItemsModel extends UrlListModel
     /**
      * Bind the seeded preset defaults into the shared filter form so the panel
      * shows them selected: loadFormData() binds URL filters only. Flows into
-     * every consumer of this form (component panel and mod_alfa_filters alike);
+     * every consumer of this form (component panel and a filters module alike);
      * the fields stay fully interactive, presets are just their initial state.
      *
      * @param array $data Data for the form
@@ -1074,7 +1074,7 @@ class ItemsModel extends UrlListModel
         $this->getState();
 
         // The item-field facets are the one filter a merchant may want OUT of the
-        // inline bar while keeping the rest of it: mod_alfa_filters usually shows
+        // inline bar while keeping the rest of it: a filters module usually shows
         // them in a sidebar, and the bar would then repeat them. Removing the FORM
         // field affects only this bar: the module renders its facets from
         // getAvailableItemFieldValues(), never from this form.
@@ -1554,7 +1554,7 @@ class ItemsModel extends UrlListModel
         $query = $db->getQuery(true);
 
         // DERIVED PER BUILD, NEVER ACCUMULATED. One model instance answers several queries in a
-        // request (getItems and getTotal both build one, and the search module reuses the model),
+        // request (getItems and getTotal both build one, and a search module reuses the model),
         // so a relevance order left over from an earlier build would be applied to a later query
         // that has no search at all: ordering rows by ids that are not even in its WHERE.
         $this->relevanceIds = [];
@@ -2021,7 +2021,7 @@ class ItemsModel extends UrlListModel
      * the ordering and the grouping: COUNT(DISTINCT a.id), one for each row the list returns, so the pagination, the
      * results counter and the list agree.
      *
-     * Kept for the request by the statement and its bound values: the filters module reads the total of the same
+     * Kept for the request by the statement and its bound values: a filters module reads the total of the same
      * listing through a model of its own and is answered with the count the view's model already made.
      *
      * @param \Joomla\Database\QueryInterface|string $query The list query.
@@ -3309,7 +3309,7 @@ class ItemsModel extends UrlListModel
             ])
             ->where('pf.final_price IS NOT NULL');
 
-        // The filter module asks for this facet more than once per render; the
+        // A filters module asks for this facet more than once per render; the
         // heavy price-index query is identical for the same filter state, so memo
         // by the built statement and the values bound to it.
         static $cache = [];
@@ -3351,7 +3351,7 @@ class ItemsModel extends UrlListModel
             $queries[$key] = (clone $base)->where($predicate);
         }
 
-        // The filter module asks for this facet more than once per render (its asset checks and its layout); the two
+        // A filters module asks for this facet more than once per render (its asset checks and its layout); the two
         // counts are identical for the same filter state, so memo by the built statement and the values bound to it.
         static $cache = [];
         $memo = self::statementKey(query: $queries['in']);
@@ -3554,7 +3554,7 @@ class ItemsModel extends UrlListModel
 
     /**
      * Whether the shop shows the discount rule filter at all (Options > General > Catalog, Discount filter). Hidden, no
-     * filter of the shop shows a rule: the filters modules' Discount section and the listing's bar alike, whatever a
+     * filter of the shop shows a rule: a filters module's Discount section and the listing's bar alike, whatever a
      * module or a rule says. A menu item's preset still lists its rules' products.
      *
      * @since  2.3.0
@@ -3774,7 +3774,7 @@ class ItemsModel extends UrlListModel
 
     /**
      * Return the available item-field values for the current filters, grouped by
-     * field, for the filters module facets.
+     * field, for a filters module's facets.
      *
      * SELF-EXCLUSION IS AXIS-LOCAL. A value facet for field F drops ONLY
      * `filter.fields[F]` (so picking Color=Red still lists every Color) while
@@ -3836,7 +3836,7 @@ class ItemsModel extends UrlListModel
     private function buildFacetValues(): array
     {
         // Per-request memo shared across model INSTANCES: the View (inline filter
-        // bar) and the mod_alfa_filters module each boot their own Items model but
+        // bar) and a filters module each boot their own Items model but
         // read the SAME request, so one computation serves both.
         static $resultCache = [];
 

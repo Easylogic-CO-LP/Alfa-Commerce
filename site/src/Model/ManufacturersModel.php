@@ -63,7 +63,7 @@ class ManufacturersModel extends UrlListModel
     /**
      * The state from the request, then the page's own options: the menu item's Only featured narrows the page to the
      * featured manufacturers (filter.featured, which no address sets). A read that declares its own state
-     * (ignore_request: the catalogue module, the search) never runs this.
+     * (ignore_request: a module that lists them, the search) never runs this.
      *
      * @param string|null $ordering Unused.
      * @param string|null $direction Unused.

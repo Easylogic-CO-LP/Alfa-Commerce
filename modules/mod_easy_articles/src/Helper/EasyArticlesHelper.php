@@ -9,9 +9,9 @@
 
 namespace Easy\Module\EasyArticles\Site\Helper;
 
-use Alfa\Component\Alfa\Administrator\Helper\Models;
-use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Closure;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Categories\Categories;
 use Joomla\CMS\Component\ComponentHelper;
@@ -21,6 +21,7 @@ use Joomla\CMS\Helper\ModuleHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\MVC\Factory\MVCFactoryServiceInterface;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
@@ -30,8 +31,10 @@ use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
+use LogicException;
 use stdClass;
 use Throwable;
+use UnexpectedValueException;
 
 defined('_JEXEC') or die;
 
@@ -346,7 +349,7 @@ final class EasyArticlesHelper
         try {
             $items = $model->getItems();
         } catch (Throwable $e) {
-            Log::add('mod_easy_articles could not read articles: ' . $e->getMessage(), Log::ERROR, 'mod_easy_articles');
+            self::logError('mod_easy_articles could not read articles: ' . $e->getMessage());
 
             return [];
         }
@@ -446,8 +449,18 @@ final class EasyArticlesHelper
     private static function createModel(): ArticlesModel
     {
         $app = Factory::getApplication();
+        // com_content's own Articles model, made by its MVC factory as its own listings make it.
+        $content = $app->bootComponent('com_content');
 
-        $model = Models::create(ArticlesModel::class, ['ignore_request' => true]);
+        if (!$content instanceof MVCFactoryServiceInterface) {
+            throw new UnexpectedValueException('com_content booted as ' . get_debug_type($content) . ', which has no MVC factory.');
+        }
+
+        $model = $content->getMVCFactory()->createModel('Articles', 'Site', ['ignore_request' => true]);
+
+        if (!$model instanceof ArticlesModel) {
+            throw new UnexpectedValueException(\sprintf('The model %s was asked for; %s came.', ArticlesModel::class, get_debug_type($model)));
+        }
 
         // Under ignore_request populateState() never runs: the state is exactly
         // what is set here and by the caller. The page's language is the site's
@@ -527,11 +540,35 @@ final class EasyArticlesHelper
         try {
             $children = (array) $db->setQuery($query)->loadColumn();
         } catch (Throwable $e) {
-            Log::add('mod_easy_articles could not read subcategories: ' . $e->getMessage(), Log::ERROR, 'mod_easy_articles');
+            self::logError('mod_easy_articles could not read subcategories: ' . $e->getMessage());
             $children = [];
         }
 
         return array_values(array_unique(array_map('intval', array_merge($categoryIds, $children))));
+    }
+
+    /**
+     * The application serving this web request: the document, the input and the session the module reads are a web
+     * application's. The module runs only while one serves a page, the module's edit screen or a tab's fetch; anywhere
+     * else this stops with an error that says so, instead of calling a method the application does not have.
+     *
+     * @param CMSApplicationInterface|null $app The application the caller holds (a dispatcher's), or null for Joomla's.
+     *
+     * @return CMSWebApplicationInterface
+     *
+     * @throws LogicException When it is not a web application (a command-line run).
+     *
+     * @since  2.3.0
+     */
+    public static function webApplication(?CMSApplicationInterface $app = null): CMSWebApplicationInterface
+    {
+        $app ??= Factory::getApplication();
+
+        if (!$app instanceof CMSWebApplicationInterface) {
+            throw new LogicException('This runs while a web request is served; the application is ' . get_debug_type($app) . '.');
+        }
+
+        return $app;
     }
 
     // Recently read
@@ -546,7 +583,7 @@ final class EasyArticlesHelper
      */
     public static function recordRead(): void
     {
-        $app = WebApp::of(Factory::getApplication());
+        $app = self::webApplication();
         $input = $app->getInput();
 
         if ($input->getCmd('option') !== 'com_content' || $input->getCmd('view') !== 'article') {
@@ -594,7 +631,7 @@ final class EasyArticlesHelper
      */
     private static function readIds(): array
     {
-        $app = WebApp::of(Factory::getApplication());
+        $app = self::webApplication();
 
         $ids = $app->getSession()->get(self::READ_SESSION_KEY, []);
 
@@ -1096,6 +1133,21 @@ final class EasyArticlesHelper
         }
 
         return $input->get($name, $default, $filter);
+    }
+
+    /**
+     * Write an error line to the module's own log file (administrator/logs/mod_easy_articles.php). The module registers
+     * its category itself, each time before it writes: no other extension knows it, and the page and the tab asked for
+     * on demand reach this line alike. Registering again with the same options is one registration.
+     *
+     * @param string $message The line.
+     *
+     * @since  2.3.0
+     */
+    private static function logError(string $message): void
+    {
+        Log::addLogger(['text_file' => 'mod_easy_articles.php'], Log::ALL, ['mod_easy_articles']);
+        Log::add($message, Log::ERROR, 'mod_easy_articles');
     }
 
     /**

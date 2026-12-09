@@ -23,16 +23,17 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
+use RuntimeException;
 
 /**
  * What a saved discount rule reaches, as the prices apply it (its categories, manufacturers and products take the
  * product in, and neither the rule's exclusions, nor the product's own switch, nor the rule's new-products choice
  * leaves it out: RuleReach), in two parts.
  *
- * Live: the published products it reaches. The discount form's Reach button opens them as a list (listUrl(): the
- * products list's Reach layout, which filters by the same condition and pages through all of them), headed by their
- * count, read live and bounded (reached(): up to DISPLAY_BOUND, then shown as that many and more). Nothing about it
- * is stored, so it cannot disagree with the list.
+ * Live: the published products it reaches. The discount form's Reach button opens them as a list, the Reach of a
+ * discount rule, a page section or a label (Reach::url(): the products list's Reach layout, which filters by the same
+ * condition and pages through all of them), headed by their count, the list's own total. The REST API counts them by
+ * the same condition (count()). Nothing about it is stored, so it cannot disagree with the list.
  *
  * Stored, the reach check: the other rules it combines with on a product, each with the count; how many products of
  * its manufacturers its categories leave out, when it names both; and how many products of its scope it never
@@ -56,7 +57,6 @@ use Joomla\Database\ParameterType;
  */
 final class DiscountReach
 {
-
     /**
      * @param DatabaseInterface $db The connection.
      *
@@ -80,15 +80,6 @@ final class DiscountReach
     public const WORK_NOW = 2000;
 
     /**
-     * The display bound of the live count of the products a rule reaches: the Reach list's heading counts them up to
-     * this many and, above it, says this many and more. A display limit: it bounds the counting statement only, never
-     * the list, which pages through every product the rule reaches.
-     *
-     * @since  2.3.0
-     */
-    public const DISPLAY_BOUND = 2000;
-
-    /**
      * The prefix of a rule's stored reach check in #__alfa_meta: the rule's id completes it.
      *
      * @since  2.3.0
@@ -96,27 +87,22 @@ final class DiscountReach
     public const META_PREFIX = 'discount_reach.';
 
     /**
-     * How many published products a saved rule reaches now, counted live and only up to DISPLAY_BOUND: the statement
-     * reads at most DISPLAY_BOUND + 1 of them.
+     * How many published products a saved rule reaches now, counted live and exact, by the condition of the products
+     * list's filter by a rule, whose total heads the rule's Reach list: what the REST API states.
      *
      * @param int $discountId The rule.
      *
-     * @return array{count: int, more: bool} The count, at most the bound, and whether more products than the bound are
-     *                                       reached.
-     *
      * @since  2.3.0
      */
-    public function reached(int $discountId): array
+    public function count(int $discountId): int
     {
         $db = $this->db;
-        $own = RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discountId, itemId: $db->quoteName('a.id'));
-        $read = (int) $db->setQuery(
-            'SELECT COUNT(*) FROM (SELECT 1 AS ' . $db->quoteName('one') . ' FROM ' . $db->quoteName('#__alfa_items', 'a')
-            . ' WHERE ' . $db->quoteName('a.state') . ' = 1 AND ' . $own
-            . ' LIMIT ' . (self::DISPLAY_BOUND + 1) . ') AS ' . $db->quoteName('reached'),
-        )->loadResult();
 
-        return ['count' => min($read, self::DISPLAY_BOUND), 'more' => $read > self::DISPLAY_BOUND];
+        return (int) $db->setQuery(
+            'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_items', 'a')
+            . ' WHERE ' . $db->quoteName('a.state') . ' = 1 AND '
+            . RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discountId, itemId: $db->quoteName('a.id')),
+        )->loadResult();
     }
 
     /**
@@ -128,18 +114,18 @@ final class DiscountReach
      * @param int $discountId The rule.
      *
      * @return array{state: string, reach?: array, job_id?: int, percent?: int, retry_after?: int} done with the stored
-     *                                                                                          check (reach), or working
-     *                                                                                          with its job, how far it is
-     *                                                                                          and when to ask again.
+     *                                                                                             check (reach), or working
+     *                                                                                             with its job, how far it is
+     *                                                                                             and when to ask again.
      *
-     * @throws \RuntimeException When there is no such rule, or its job ended with nothing stored.
+     * @throws RuntimeException When there is no such rule, or its job ended with nothing stored.
      *
      * @since  2.3.0
      */
     public function checkAgain(int $discountId): array
     {
         if ($discountId <= 0) {
-            throw new \RuntimeException('no saved rule');
+            throw new RuntimeException('no saved rule');
         }
 
         $jobId = (int) $this->db->setQuery(
@@ -161,7 +147,7 @@ final class DiscountReach
             $result = $this->of(discountId: $discountId);
 
             if ($result === null) {
-                throw new \RuntimeException('the rule is gone');
+                throw new RuntimeException('the rule is gone');
             }
 
             $this->store(discountId: $discountId, reach: $result);
@@ -180,7 +166,7 @@ final class DiscountReach
      *
      * @return array{state: string, reach?: array, job_id?: int, percent?: int, retry_after?: int}
      *
-     * @throws \RuntimeException When the job ended with nothing stored.
+     * @throws RuntimeException When the job ended with nothing stored.
      *
      * @since  2.3.0
      */
@@ -196,7 +182,7 @@ final class DiscountReach
             $stored = $this->stored(discountId: $discountId);
 
             if ($stored === null) {
-                throw new \RuntimeException('the job ended with nothing stored' . ($job !== null && $job['error'] !== '' ? ': ' . Tasks::errorText($job['error']) : ''));
+                throw new RuntimeException('the job ended with nothing stored' . ($job !== null && $job['error'] !== '' ? ': ' . Tasks::errorText($job['error']) : ''));
             }
 
             return ['state' => 'done', 'reach' => $stored];
@@ -205,19 +191,6 @@ final class DiscountReach
         // The tick worked the job: ask again at once; it could not (another tick holds it, the runner is paused): the
         // endpoint's gap.
         return ['state' => 'working', 'job_id' => $jobId, 'percent' => (int) ($job['percent'] ?? 0), 'retry_after' => $tick->chunks > 0 ? 0 : Runner::ENDPOINT_GAP_SECONDS];
-    }
-
-    /**
-     * The address of a saved rule's Reach list: the products list's Reach layout, alone in its document so the
-     * shared modal frames it, filtered to the published products the rule reaches.
-     *
-     * @param int $discountId The rule.
-     *
-     * @since  2.3.0
-     */
-    public static function listUrl(int $discountId): string
-    {
-        return Route::link('administrator', 'index.php?option=com_alfa&view=items&layout=reach&tmpl=component&discount=' . $discountId, false);
     }
 
     /**
@@ -250,9 +223,9 @@ final class DiscountReach
      * @param int $discountId The rule.
      *
      * @return array{products: int, capped: bool, rules: int, pairs: int, now: bool} The products read (capped when more
-     *                                                                                exist), the rules to compare, the
-     *                                                                                pairs, and whether the card may
-     *                                                                                count now.
+     *                                                                               exist), the rules to compare, the
+     *                                                                               pairs, and whether the card may
+     *                                                                               count now.
      *
      * @since  2.3.0
      */
@@ -306,7 +279,7 @@ final class DiscountReach
      * @param int $discountId The rule.
      *
      * @return array{id: int, behavior: int, outside: int|null, outside_url: string, exclusions: array{by_rule: int, own: int}}|null
-     *                                                                                                  Null when the rule does not exist.
+     *                                                                                                                               Null when the rule does not exist.
      *
      * @since  2.3.0
      */

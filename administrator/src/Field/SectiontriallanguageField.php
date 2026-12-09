@@ -14,13 +14,15 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrial;
 use Joomla\CMS\Form\Field\ListField;
 use Joomla\CMS\HTML\HTMLHelper;
+use SimpleXMLElement;
 
 /**
  * The language a page section's Try on a product reads the product's page in, in the popup beside the product and the
  * visitor: one of the site's published content languages, the list the trial takes ({@see SectionTrial::languages()}),
  * each named for the administrator (Αγγλικά (English) on a Greek screen), by its editor tab's code (en_gb). The popup's
  * script chooses the editor tab open when the popup is opened; the shop's main language until then. A shop of one
- * language is not asked it: the field is not drawn, nothing is posted, and the trial reads that language.
+ * language is not asked it: the field is not drawn, nothing is posted, and the trial reads that language. A discount
+ * rule's Try on a product asks it too: the product page's language, the rule's name for shoppers read in it.
  *
  *   <field name="trial_language" type="sectiontriallanguage" filter="unset" ... />
  *
@@ -50,7 +52,7 @@ class SectiontriallanguageField extends ListField
     /**
      * Not drawn on a shop of one language; on the shop's main language at first.
      *
-     * @param \SimpleXMLElement $element The field's element.
+     * @param SimpleXMLElement $element The field's element.
      * @param mixed $value The value.
      * @param string|null $group The field's group.
      *
@@ -58,7 +60,7 @@ class SectiontriallanguageField extends ListField
      *
      * @since  2.3.0
      */
-    public function setup(\SimpleXMLElement $element, $value, $group = null)
+    public function setup(SimpleXMLElement $element, $value, $group = null)
     {
         $ready = parent::setup($element, $value, $group);
         $this->languages = SectionTrial::languages();

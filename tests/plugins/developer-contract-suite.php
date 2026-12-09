@@ -540,13 +540,15 @@ namespace {
     }
     foreach ($bundled->modules->module ?? [] as $module) {
         $element = (string) $module['module'];
-        // An Alfa module is one named mod_alfa...; another module the package carries is not built on Alfa Commerce's
-        // lines, and Tools > Extensions judges none of the bundled ones.
-        if (!str_starts_with($element, 'mod_alfa')) {
+        $file = $extensionRoot("modules/{$element}/{$element}.xml");
+        $own = is_file($file) ? simplexml_load_file($file) : false;
+        // An Alfa module is one of an Alfa\ namespace, as Options > About knows it; another module the package carries
+        // is not built on Alfa Commerce's lines, and Tools > Extensions judges none of the bundled ones.
+        if ($own !== false && !str_starts_with(ltrim((string) ($own->namespace ?? ''), '\\'), 'Alfa\\')) {
             $notAlfa[] = $element;
             continue;
         }
-        $declared["module {$element}"] = $extensionRoot("modules/{$element}/{$element}.xml");
+        $declared["module {$element}"] = $file;
     }
     $ranges = [];
     foreach ($declared as $name => $file) {

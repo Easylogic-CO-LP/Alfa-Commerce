@@ -292,7 +292,7 @@ namespace {
     };
     $check('[LN5] ★ the card position\'s help: where it sits, drawn nowhere by itself, $this->item->labels and the module\'s $item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
         'Where the label sits on the product\'s card', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels', '$item->labels',
-        'Alfa Catalog module', 'its name, colours (bg, color) and class', 'shownOn(true)',
+        'in the modules that show the shop\'s cards', '$item->labels in a module that shows them', 'its name, colours (bg, color) and class', 'shownOn(true)',
     ]), []);
     $check('[LN5] ★ the page position\'s help: where it sits, drawn nowhere by itself, $this->item->labels', $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
         'Where the label sits on the product\'s own page', 'Not shown automatically: the label is drawn nowhere by itself', '$this->item->labels',

@@ -10,6 +10,7 @@
 namespace Alfa\Component\Alfa\Administrator\Service\Log;
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Service\Maintenance\SchemaRecreator;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Error\JsonApi\AuthenticationFailedExceptionHandler;
@@ -91,6 +92,14 @@ final class ErrorRecorder
      * @since  2.3.0
      */
     private const SECRET_PARAMETER = '/^(?:[0-9a-f]{32}|.*(?:token|key|pass|secret|sig|auth|hash|code).*)$/i';
+
+    /**
+     * The folders of Alfa Commerce's code as one pattern ({@see self::codeFolders()}), once per request.
+     *
+     *
+     * @since  2.3.0
+     */
+    private static ?string $codeFolders = null;
 
     /**
      * Whether an error is a server error, the kind recorded. The site and the administrator answer an error's 4xx code
@@ -312,8 +321,8 @@ final class ErrorRecorder
     }
 
     /**
-     * The first place of the throwable or its trace inside Alfa Commerce's code (the component, an alfa plugin, the
-     * Alfa modules), relative to the site's folder.
+     * The first place of the throwable or its trace inside Alfa Commerce's code ({@see self::codeFolders()}), relative
+     * to the site's folder.
      *
      * @param Throwable $error The throwable.
      *
@@ -322,11 +331,12 @@ final class ErrorRecorder
     private static function alfaFrame(Throwable $error): ?string
     {
         $frames = array_merge([['file' => $error->getFile(), 'line' => $error->getLine()]], $error->getTrace());
+        $ours = self::codeFolders();
 
         foreach ($frames as $frame) {
             $file = str_replace('\\', '/', (string) ($frame['file'] ?? ''));
 
-            if ($file !== '' && preg_match('#/(?:components/com_alfa|plugins/(?:alfa[^/]*|system/alfasync|webservices/alfa|console/alfa)|modules/mod_(?:alfa_[^/]+|easy_articles))/#', $file)) {
+            if ($file !== '' && preg_match($ours, $file)) {
                 $root = str_replace('\\', '/', JPATH_ROOT) . '/';
 
                 return (str_starts_with($file, $root) ? substr($file, \strlen($root)) : $file) . ':' . (int) ($frame['line'] ?? 0);
@@ -334,6 +344,31 @@ final class ErrorRecorder
         }
 
         return null;
+    }
+
+    /**
+     * The folders of Alfa Commerce's code, as one pattern: the component's; the plugins of its groups (alfa...), the
+     * ones it offers other extensions; and the plugins and modules its manifest bundles, from the package's own list
+     * ({@see SchemaRecreator::bundled()}). The list is the installed manifest's, read once per request: no extension
+     * is known by its name and no database is asked, as the database may be what failed.
+     *
+     * @since  2.3.0
+     */
+    private static function codeFolders(): string
+    {
+        if (self::$codeFolders !== null) {
+            return self::$codeFolders;
+        }
+
+        $folders = ['components/com_alfa', 'plugins/alfa[^/]*'];
+
+        foreach (SchemaRecreator::bundled() as $extension) {
+            $folders[] = $extension['type'] === 'plugin'
+                ? 'plugins/' . preg_quote($extension['folder'], '#') . '/' . preg_quote($extension['element'], '#')
+                : 'modules/' . preg_quote($extension['element'], '#');
+        }
+
+        return self::$codeFolders = '#/(?:' . implode('|', array_unique($folders)) . ')/#';
     }
 
     /**

@@ -92,7 +92,7 @@ final class CartSnapshot
     /**
      * Whether the cart needs carrying and no shipping method is chosen yet: its shipping is
      * then a choice still to make, never a zero. The cart page's summary and
-     * the cart module's drawer both read it here.
+     * a cart module's drawer both read it here.
      *
      * @return bool True when shipping awaits the shopper's choice.
      *
