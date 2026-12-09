@@ -313,6 +313,14 @@
       ]
     },
     {
+      "name": "com_alfa.cart-field",
+      "type": "style",
+      "uri": "com_alfa/site/cart-field.min.css",
+      "dependencies": [
+        "com_alfa.tokens"
+      ]
+    },
+    {
       "name": "com_alfa.manufacturer",
       "type": "style",
       "uri": "com_alfa/site/manufacturer.min.css"

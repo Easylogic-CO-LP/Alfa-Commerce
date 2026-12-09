@@ -31,30 +31,6 @@
     vertical-align: middle;
 }
 
-/* Chosen configuration (variants / options / custom) listed under the line name */
-:where(.alfa-app) .cart-item-fields {
-    list-style: none;
-    margin: 6px 0 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-:where(.alfa-app) .cart-item-fields li {
-    font-size: 0.82rem;
-    line-height: 1.4;
-}
-
-:where(.alfa-app) .cart-item-field-label {
-    font-weight: 600;
-    color: var(--alfa-surface-color);
-}
-
-:where(.alfa-app) .cart-item-field-value {
-    color: var(--alfa-muted-color);
-}
-
 /* Edit sits under the name + configuration; inline-block .action keeps the mobile
    stacked layout intact. */
 :where(.alfa-app) .cart-item-edit {

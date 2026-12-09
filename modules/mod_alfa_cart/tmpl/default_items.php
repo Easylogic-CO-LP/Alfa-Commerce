@@ -199,7 +199,11 @@ $itemsCount = count($items);
                     </div>
                     <div class="totals-value">
 						<?php // Before a shipping method is chosen, the words, never a zero that reads as free.?>
-						<?php echo $snapshot->shippingAwaitsChoice() ? Text::_('MOD_ALFA_CART_SHIPPING_LATER') : $snapshot->totals->shipment->format(); ?>
+						<?php if ($snapshot->shippingAwaitsChoice()) : ?>
+                        <span class="cart-shipping-later"><?php echo Text::_('MOD_ALFA_CART_SHIPPING_LATER'); ?></span>
+						<?php else : ?>
+						<?php echo $snapshot->totals->shipment->format(); ?>
+						<?php endif; ?>
                     </div>
                 </div>
 				<?php endif; ?>

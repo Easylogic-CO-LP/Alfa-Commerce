@@ -183,7 +183,7 @@ $styleForms = [
         'togglerCounterColor' => ['--mod-alfa-cart-counter-color'],
         'checkoutColor' => ['--mod-alfa-cart-checkout-color'],
         'checkoutTextColor' => ['--mod-alfa-cart-checkout-text-color'],
-    ]) + ['style_radius' => ['--alfa-cart-radius']]],
+    ]) + ['style_radius' => ['--alfa-cart-radius', '--alfa-cart-radius-panel']]],
     'mod_alfa_search' => ['module' => 'mod_alfa_search', 'fieldset' => 'style', 'fields' => with_dark([
         'style_surface' => ['--alfa-search-surface'],
         'style_text' => ['--alfa-search-surface-color'],
@@ -800,7 +800,8 @@ $written = static function (string $source): array {
     preg_match_all('/\$(\w+)\s*=[^;\n]*->get\(\'([A-Za-z_]+)\'[^;\n]*;/', $source, $assigned, PREG_SET_ORDER);
 
     foreach ($assigned as [, $local, $setting]) {
-        preg_match_all('/(--[a-z0-9-]+)\s*:\s*\{\$' . $local . '\}|\'(--[a-z0-9-]+)\'\s*=>\s*\$' . $local . '\b|\'(--[a-z0-9-]+):\'\s*\.\s*\$' . $local . '\b/', $source, $uses, PREG_SET_ORDER);
+        // In a list, in a heredoc, or as text joined to the value (after a declaration that ends in the same text).
+        preg_match_all('/(--[a-z0-9-]+)\s*:\s*\{\$' . $local . '\}|\'(--[a-z0-9-]+)\'\s*=>\s*\$' . $local . '\b|\';?(--[a-z0-9-]+):\'\s*\.\s*\$' . $local . '\b/', $source, $uses, PREG_SET_ORDER);
 
         foreach ($uses as $use) {
             $pairs[] = ($use[1] ?: ($use[2] ?? '') ?: ($use[3] ?? '')) . ' ' . $setting;

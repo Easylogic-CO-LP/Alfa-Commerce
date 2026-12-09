@@ -25,8 +25,9 @@
     --alfa-cart-radius-sm: calc(var(--alfa-cart-radius) * 0.75);
 }
 
-:where(.mod-alfa-cart) .mod-alfa-cart-no-scroll{
-    height: 100%;
+/* While the panel is open the page behind it does not scroll: the script marks the page's root, <html>, so the rule
+   is written for that element and not inside the module. */
+html.mod-alfa-cart-no-scroll {
     overflow: hidden;
 }
 
@@ -124,12 +125,27 @@
 }
 
 /* Quantity controls. The stepper itself is com_alfa's shared component
-   (stepper.css), the same one the item page uses, so the two agree on shape and
-   follow --alfa-radius together. This row only places it beside the remove button. */
+   (stepper.css), the same one the item page uses. This row only places it beside
+   the remove button, and points the storefront's line colour and radius the
+   stepper reads at the cart's own: both follow the storefront's while the cart's
+   Lines and borders and Corner radius are empty, so it looks as on the item page. */
 :where(.mod-alfa-cart) .item-quantity-controls-wrapper {
     display: flex;
     align-items: center;
     gap: var(--alfa-cart-gap, 0.5rem);
+}
+
+:where(.mod-alfa-cart) .stepper {
+    --alfa-hairline: var(--alfa-cart-hairline);
+    --alfa-radius: var(--alfa-cart-radius);
+}
+
+/* A line's chosen configuration is the shop's shared look (cart-field.css): its
+   label and value read the storefront's text colours, pointed here at the
+   cart's Text and Secondary text. */
+:where(.mod-alfa-cart) .cart-item-fields {
+    --alfa-surface-color: var(--alfa-cart-surface-color);
+    --alfa-muted-color: var(--alfa-cart-muted);
 }
 
 /* Complete Order Button (checkout CTA, no Bootstrap; colours from module params) */
@@ -167,6 +183,11 @@
 :where(.mod-alfa-cart) .cart-footer .totals-row{
     display: flex;
     gap: 5px;
+}
+
+/* Shipping before a method is chosen: words, not an amount, so they recede. */
+:where(.mod-alfa-cart) .cart-shipping-later {
+    color: var(--alfa-cart-muted);
 }
 
 /* toggler: a button drawn as the bare icon, the browser's button frame set aside */

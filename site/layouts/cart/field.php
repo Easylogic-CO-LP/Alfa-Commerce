@@ -9,14 +9,21 @@
  * Default cart-line FIELD presentation: the plain label:value summary. A field's
  * plugin may REPLACE this with its own layout via onCartItemView (e.g. render the
  * stored artwork); CartLinePresenter picks the descriptor, this is
- * the fallback when no plugin owns the field.
+ * the fallback when no plugin owns the field. Its look is cart-field.css, loaded
+ * here, so every cart that draws it shows it the same.
  *
  * @var array $displayData ['label' => string, 'value' => string, 'has_payload' => bool]
  */
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+
+// com_alfa's asset registry, read here too: a page of another component has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useStyle('com_alfa.cart-field');
 
 $label      = $displayData['label'] ?? '';
 $value      = $displayData['value'] ?? '';
