@@ -83,9 +83,11 @@
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and the action log keeps no line of the run's user; no shop row
- *          changed and none of the run's reached the shop (ProcessSeam::untouched()): its tasks, its consumer and its
- *          changes, the one-time keys its tools claimed and the rows the runner keeps lived in the run's copies
+ *          held, counted on a second connection, and no table of the run is left; nor is a line of the run's user in
+ *          the action log, which the count leaves out; a line of the run's user left behind for a moment turns it red;
+ *          no shop row changed and none of the run's reached the shop (ProcessSeam::untouched()): its tasks, its
+ *          consumer and its changes, the one-time keys its tools claimed and the rows the runner keeps lived in the
+ *          run's copies
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/tools-parity-rest-suite.php
  *
@@ -142,7 +144,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Router\Route;
 use Joomla\Session\SessionInterface;
 use Negotiation\Accept;
@@ -169,11 +170,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection: the real tables, what is committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -195,20 +193,8 @@ function check(string $what, $got, $want): void
 
 echo "The System and Tools screens' buttons over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'TP' . strtoupper(bin2hex(random_bytes(3)));
@@ -1055,24 +1041,16 @@ check('[TP12] ★ every tools and Dashboard route answered without a server erro
 
 // [TP9]
 check('[TP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$countBefore, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [TP9] {$busy}\n";
-}
-
-check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
-check('[TP9] the action log keeps no line of the run\'s user, removed with it', (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__action_logs')
-    . ' WHERE user_id = ' . (int) $api->userId)->loadResult(), 0);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'TP9');
+check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action log.
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
+check('[TP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
+check('[TP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s user in the action log', [
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+], [[]]);
 check('[TP9] no shop row changed and none of the run\'s reached the shop: its tasks, its consumer and its changes, the one-time keys its tools claimed and the rows the runner keeps lived in the run\'s copies', ProcessSeam::untouched(), []);
 
 echo "\ntools parity rest: {$pass} passed, {$fail} failed\n";
