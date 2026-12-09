@@ -21,7 +21,11 @@
  *   [DN5] ★ no key of the storefront's com_alfa.ini is one the administrator's com_alfa.ini holds with other words. A
  *         screen that loads both files shows the words of the one loaded last, so a second wording of a key replaces
  *         the first: the administrator's sort choices read as the storefront's on the screens that load the site's
- *         file for its sort choices. Where the two sides need two texts they are two keys.
+ *         file for its sort choices. Where the two sides need two texts they are two keys. com_alfa.sys.ini the same,
+ *         against both: every administrator's screen loads it with the administrator's file (the menu, and the menu
+ *         manager for a menu item's type), and the screens that load the storefront's file in the administrator (the
+ *         cart, an Items menu item's preset filters) load it too. A menu item's words are the menu manager's, read
+ *         from the administrator's file and the sys file: the storefront's file keeps no copy of them ([DN7]).
  *   [DN6] ★ no label, help, hint or choice of an administrator's form is copied into the storefront's com_alfa.ini
  *         unless a file of the storefront names it (the component's site folder, the package's modules and
  *         plugins): an administrator's screen loads the administrator's file, and the copy only replaced its words.
@@ -31,7 +35,8 @@
  *         or Joomla builds it (a list controller's text prefix with _N_ITEMS_, the Options' title), or a notification
  *         an earlier release wrote still carries it (the four chargeback keys: the bell says a row by its stored key).
  *         The administrator's file holds no key that only the storefront's own files read (its dispatcher,
- *         controllers, views, router and page layouts), which load the storefront's file.
+ *         controllers, views, router and page layouts), which load the storefront's file; a menu item's XML is no
+ *         reader of the storefront's file, which the menu manager does not load for it.
  *
  * Reads files only: nothing is written.
  *
@@ -170,18 +175,20 @@ $check(
     true,
 );
 
-echo "\nDN5 one wording for a key both files hold\n";
+echo "\nDN5 one wording for a key two files hold\n";
 $componentFiles = array_values(array_filter($iniFiles, static fn (string $path): bool => basename($path) === 'com_alfa.ini'));
 $adminFile = array_values(array_filter($componentFiles, static fn (string $path): bool => (bool) preg_match('#/administrator/languages?/en-GB/com_alfa\.ini$#', $path)))[0] ?? '';
 $siteFile = array_values(array_filter($componentFiles, static fn (string $path): bool => $path !== $adminFile))[0] ?? '';
 $adminWords = $adminFile !== '' ? (array) (parse_ini_file($adminFile, false, INI_SCANNER_RAW) ?: []) : [];
 $siteWords = $siteFile !== '' ? (array) (parse_ini_file($siteFile, false, INI_SCANNER_RAW) ?: []) : [];
-$check('[DN5] the two files of the component are read', [\count($adminWords) > 1000, \count($siteWords) > 100], [true, true]);
-$check(
-    '[DN5] ★ no key of the site\'s file has other words in the administrator\'s file',
-    array_keys(array_filter(array_intersect_key($siteWords, $adminWords), static fn (string $text, string $key): bool => $text !== (string) $adminWords[$key], ARRAY_FILTER_USE_BOTH)),
-    [],
-);
+$sysFile = array_values(array_filter($iniFiles, static fn (string $path): bool => (bool) preg_match('#/administrator/languages?/en-GB/com_alfa\.sys\.ini$#', $path)))[0] ?? '';
+$sysWords = $sysFile !== '' ? (array) (parse_ini_file($sysFile, false, INI_SCANNER_RAW) ?: []) : [];
+
+/** The keys two files hold with other words. */
+$otherWords = static fn (array $one, array $other): array => array_keys(array_filter(array_intersect_key($one, $other), static fn (string $text, string $key): bool => $text !== (string) $other[$key], ARRAY_FILTER_USE_BOTH));
+$check('[DN5] the three files of the component are read', [\count($adminWords) > 1000, \count($siteWords) > 100, \count($sysWords) > 50], [true, true, true]);
+$check('[DN5] ★ no key of the site\'s file has other words in the administrator\'s file', $otherWords($siteWords, $adminWords), []);
+$check('[DN5] ★ no key of the sys file has other words in the administrator\'s file or in the site\'s', [$otherWords($sysWords, $adminWords), $otherWords($sysWords, $siteWords)], [[], []]);
 
 echo "\nDN6 no copy of an administrator's form words in the site's file\n";
 $formKeys = [];
@@ -249,18 +256,25 @@ foreach ($packageFolders as $folder) {
 // What each file names: the names it holds, the beginnings and endings it builds a key with, a list controller's
 // text prefix. A storefront file is one only the storefront runs.
 $named = [];
+$namedOffMenu = [];
 $storefrontOnly = [];
 $beginnings = [];
 $endings = [];
 $textPrefixes = ['COM_ALFA' => true];
 $storefrontFile = '#^' . preg_quote($site, '#') . '/(src/(Dispatcher|Controller|View)/|src/Service/Router\.php$|tmpl/.*\.php$)#';
+$menuFile = '#^' . preg_quote($site, '#') . '/tmpl/[^/]+/[^/]+\.xml$#';
 
 foreach (array_unique($packageFiles) as $path) {
     $text = (string) file_get_contents($path);
     preg_match_all('/[A-Z][A-Z0-9_]*[A-Z0-9]/', $text, $names);
     $fromStorefront = preg_match($storefrontFile, $path) === 1;
+    $fromMenu = preg_match($menuFile, $path) === 1;
 
     foreach (array_unique($names[0]) as $name) {
+        if (!$fromMenu) {
+            $namedOffMenu[$name] = true;
+        }
+
         if ($fromStorefront) {
             $storefrontOnly[$name] ??= true;
         } else {
@@ -293,13 +307,13 @@ $builtOf = static function (string $rest) use (&$builtOf, $endings): bool {
     return false;
 };
 
-/** Whether a key has a reader: named, or built from a name, or Joomla's, or a stored notification's. */
-$read = static function (string $key) use (&$read, $named, $beginnings, $textPrefixes, $storedKeys, $builtOf): bool {
+/** Whether a key has a reader among these names: named, or built from a name, or Joomla's, or a stored notification's. */
+$read = static function (string $key, array $named) use (&$read, $beginnings, $textPrefixes, $storedKeys, $builtOf): bool {
     if (isset($named[$key]) || \in_array($key, $storedKeys, true) || $key === 'COM_ALFA_CONFIGURATION') {
         return true;
     }
 
-    if (preg_match('/^(.+)_(0|1|MORE)$/', $key, $plural) === 1 && (isset($named[$plural[1]]) || $read($plural[1]))) {
+    if (preg_match('/^(.+)_(0|1|MORE)$/', $key, $plural) === 1 && (isset($named[$plural[1]]) || $read($plural[1], $named))) {
         return true;
     }
 
@@ -329,9 +343,9 @@ $read = static function (string $key) use (&$read, $named, $beginnings, $textPre
 };
 
 $check('[DN7] the package\'s files are read', [\count($packageFiles) > 1000, \count($named) > 5000], [true, true]);
-$check('[DN7] ★ every key of the administrator\'s file and of the storefront\'s has a reader', [
-    'administrator' => array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => !$read($key))),
-    'storefront' => array_values(array_filter(array_keys($siteWords), static fn (string $key): bool => !$read($key))),
+$check('[DN7] ★ every key of the administrator\'s file and of the storefront\'s has a reader, a menu item\'s XML none of the storefront\'s', [
+    'administrator' => array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => !$read($key, $named))),
+    'storefront' => array_values(array_filter(array_keys($siteWords), static fn (string $key): bool => !$read($key, $namedOffMenu))),
 ], ['administrator' => [], 'storefront' => []]);
 $check(
     '[DN7] ★ the administrator\'s file holds no key that only the storefront\'s own files read',
