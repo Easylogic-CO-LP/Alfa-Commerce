@@ -7,16 +7,20 @@
  * where a PATCH asks Edit.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
- * reads only what is committed, so the label and the unpublished category of the run's own, made over REST, are
- * committed, and removed by id on every exit path through the API's own delete, from the trash. The webhooks are the
- * run's copy of the shop's (harness/ProcessSeam.php), with the runner's tables the seam holds, and read back: every
- * request holds the run's copies, says what it wrote there, and the suite holds it for itself and the next request
- * (ProcessSeam::readBack(), carry()). The run's webhook, made paused over REST, lives in those copies only. Its save
- * checks its address resolves to public addresses, so it is at https://example.com, a name reserved for examples
- * (RFC 2606): nothing but that lookup leaves the server, and the arm checks the copies owe it no delivery and no
- * delivery job; a save at a .invalid address is refused. No order and no checkout field is changed: an order's routes
- * are asked of one that does not exist, and a checkout field's chip is asked for the level the field already has.
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another
+ * process reads only what is committed, so the label and the unpublished category of the run's own, made over REST, are
+ * committed, and removed by id on every exit path through the API's own delete, from the trash, with what the shop
+ * derives from them: their names in each language go with them; what the runner owes for a save (the catalogue's
+ * rebuild, the setup checklist's run) stays in the run's copies of its tables (below); the lines the API's writes left
+ * in Joomla's action log go with the run's user. Neither has products, so no search words and no price index row name
+ * them. The webhooks are the run's copy of the shop's (harness/ProcessSeam.php), with the runner's tables the seam
+ * holds, and read back: every request holds the run's copies, says what it wrote there, and the suite holds it for
+ * itself and the next request (ProcessSeam::readBack(), carry()). The run's webhook, made paused over REST, lives in
+ * those copies only. Its save checks its address resolves to public addresses, so it is at https://example.com, a name
+ * reserved for examples (RFC 2606): nothing but that lookup leaves the server, and the arm checks the copies owe it no
+ * delivery and no delivery job; a save at a .invalid address is refused. No order and no checkout field is changed: an
+ * order's routes are asked of one that does not exist, and a checkout field's chip is asked for the level the field
+ * already has.
  *
  *   [SP1] ★ the routes: every list with a Change status (read from its toolbar) has POST v1/alfa/<resource>/state, the
  *         states it takes the ones the list's buttons set (its model's listStates()), asking the permission the list
@@ -38,7 +42,8 @@
  *         the field answered with meta.visibility and the list's sentence; refused at their pointers: a section and a
  *         level the chips do not offer, a level sent as text; a field that does not exist 404
  *   [SP9] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *         held, counted on a second connection, and no shop row changed (ProcessSeam::untouched())
+ *         held, counted on a second connection, no shop row changed (ProcessSeam::untouched()), and Joomla's action log
+ *         holds no line of the run's user
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/status-parity-rest-suite.php
  *
@@ -465,7 +470,9 @@ if ($busy !== '') {
 }
 
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
-check('[SP9] no shop row changed and none of the run\'s reached the shop: its webhook lived in the run\'s copies', ProcessSeam::untouched(), []);
+check('[SP9] no shop row changed and none of the run\'s reached the shop: its webhook, and what the runner owed for its saves, lived in the run\'s copies', ProcessSeam::untouched(), []);
+check('[SP9] Joomla\'s action log holds no line of the run\'s user: what the label\'s, the category\'s and the webhook\'s writes logged is gone',
+    (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__action_logs') . ' WHERE user_id = ' . (int) $owned['user'])->loadResult(), 0);
 
 echo "\nstatus parity rest: {$pass} passed, {$fail} failed\n";
 
