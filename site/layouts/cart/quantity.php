@@ -11,7 +11,7 @@
  * data-step / min / max / name="quantity" the add-to-cart + quantity JS read.
  *
  * The stepper itself is cart.stepper, the one drawing of it, shared with the
- * cart lines of the cart page and the cart module.
+ * cart lines of the cart page and of a cart module.
  *
  * The figures are the cart's own, in whole units, under the displayed unit's
  * quantity rules (the active combination's where it sets them): the smallest

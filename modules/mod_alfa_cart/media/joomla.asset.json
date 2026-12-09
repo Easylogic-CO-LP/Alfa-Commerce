@@ -9,6 +9,9 @@
       "name": "mod_alfa_cart.cart",
       "type": "script",
       "uri": "mod_alfa_cart/cart.min.js",
+      "dependencies": [
+        "com_alfa.cart.redraw"
+      ],
       "attributes": {
         "type": "module"
       }

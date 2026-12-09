@@ -28,7 +28,7 @@ $title = (string) ($method->name ?? '');
 $description = trim((string) ($method->description ?? ''));
 ?>
 <div class="method-item">
-    <span class="method-item-title"><?php echo Layout::render('methods.image', ['image' => $displayData['image'] ?? null, 'title' => $title]); ?><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></span>
+    <span class="method-item-title"><?php echo Layout::render('methods.image', ['image' => $displayData['image'] ?? null]); ?><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></span>
     <?php if ($description !== '') : ?>
     <p class="method-item-description"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></p>
     <?php endif; ?>

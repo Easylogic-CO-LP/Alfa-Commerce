@@ -7,7 +7,7 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * The quantity stepper (- [box] +), the one drawing of it: the product page's add to cart (cart.quantity), a cart
- * line on the cart page and a cart line in the cart module. Its look is stepper.css, its behaviour the data-action
+ * line on the cart page and a cart line in a cart module. Its look is stepper.css, its behaviour the data-action
  * each page's script reads: cart-decrement and cart-increment on a product's add to cart, cart-item-decrement,
  * cart-item-quantity and cart-item-increment on a cart line. Each control has a name a screen reader reads, which says
  * the product: a listing's cards and a cart's lines show several steppers.

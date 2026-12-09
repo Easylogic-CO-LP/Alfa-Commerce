@@ -6,7 +6,7 @@
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
- * A cart line's remove button, the one drawing of it: on the cart page and in the cart module. It shows an icon; its
+ * A cart line's remove button, the one drawing of it: on the cart page and in a cart module. It shows an icon; its
  * name, which a screen reader reads and the pointer shows, says the line's product, and the icon is hidden from
  * screen readers. Each page's script reads data-action="cart-item-remove".
  *

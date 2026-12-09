@@ -20,7 +20,9 @@
  * Override html/layouts/com_alfa/cart/messages.php in a template to restyle it.
  * THE CONTRACT WITH THE SCRIPT IS ONE ATTRIBUTE: data-cart-messages on the root,
  * which is where the next answer goes. Without it nothing is shown, and the cart
- * still reads as the server answered.
+ * still reads as the server answered. The slot is drawn anew with its words in it,
+ * so it is no live region: the scripts hand its words to the page's one region for
+ * the cart's words (Alfa.cartSay), which a screen reader reads.
  *
  * Display data:
  *   messages  array  the queued messages [{message, type}]; each message is HTML as the queue holds it
@@ -31,7 +33,7 @@
 $messages = (array) ($displayData['messages'] ?? []);
 
 ?>
-<div class="cart-messages" data-cart-messages role="status">
+<div class="cart-messages" data-cart-messages>
     <?php if ($messages): ?>
     <ul class="cart-messages-list">
         <?php foreach ($messages as $message): ?>

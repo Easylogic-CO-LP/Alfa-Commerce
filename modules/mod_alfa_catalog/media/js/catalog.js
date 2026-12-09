@@ -50,10 +50,13 @@
                     // would lead nowhere new.
                     dot.hidden = !loop && index > details.maxIdx;
 
+                    // The current dot is marked for the eye (data-state) and for a screen reader (aria-current).
                     if (index === details.rel) {
                         dot.setAttribute('data-state', 'active');
+                        dot.setAttribute('aria-current', 'true');
                     } else {
                         dot.removeAttribute('data-state');
+                        dot.removeAttribute('aria-current');
                     }
                 });
             }

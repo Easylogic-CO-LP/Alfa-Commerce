@@ -303,3 +303,56 @@
         grid-template-columns: minmax(0, 1fr) minmax(calc(100% / var(--cart-lines-columns)), max-content);
     }
 }
+
+/* The cart rules' goals (cart.rules_progress), from the shop's palette, light and dark: a dashed line round each
+   goal, the amount's bar in the lines' colour filled with the success colour, the figures muted, a goal met in the
+   success colour. */
+:where(.alfa-app) .cart-rule-goal {
+    margin: 0.8em 0;
+    padding: 0.7em 0.9em;
+    border: 1px dashed var(--alfa-hairline);
+    border-radius: 8px;
+}
+
+:where(.alfa-app) .cart-rule-goal-title {
+    font-weight: 600;
+    margin-bottom: 0.35em;
+}
+
+:where(.alfa-app) .cart-rule-goal-remaining {
+    font-size: 0.85em;
+    margin-bottom: 0.25em;
+}
+
+:where(.alfa-app) .cart-rule-goal-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--alfa-hairline);
+    overflow: hidden;
+}
+
+:where(.alfa-app) .cart-rule-goal-bar-fill {
+    height: 100%;
+    background: var(--alfa-success-color);
+}
+
+:where(.alfa-app) .cart-rule-goal-figures {
+    font-size: 0.75em;
+    color: var(--alfa-muted-color);
+    margin-top: 0.2em;
+}
+
+:where(.alfa-app) .cart-rule-goal-checklist {
+    list-style: none;
+    margin: 0.3em 0 0;
+    padding: 0;
+    font-size: 0.85em;
+}
+
+:where(.alfa-app) .cart-rule-goal-checklist > li {
+    margin: 0.15em 0;
+}
+
+:where(.alfa-app) .cart-rule-goal-checklist > li[data-done] {
+    color: var(--alfa-success-color);
+}
