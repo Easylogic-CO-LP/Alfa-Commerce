@@ -8087,6 +8087,8 @@ CHILD;
 
     try {
         $seenBeforeRD14 = $snapshotRD14();
+        // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+        ProcessSeam::plain('the process that voids the note', $voidCode);
         $child = proc_open([PHP_BINARY, '-r', $voidCode], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 
         if (\is_resource($child)) {

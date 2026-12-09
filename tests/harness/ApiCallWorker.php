@@ -20,7 +20,8 @@
  *
  * The request arrives in the environment: ALFA_API_CALL_METHOD, ALFA_API_CALL_PATH, ALFA_API_CALL_BODY,
  * ALFA_API_CALL_TOKEN (never printed), and ALFA_API_CALL_MAIL_OFF (1 when the suite switched mail off). The copies of
- * shop tables the suite holds (ProcessSeam) arrive there too, and the request holds them as well.
+ * shop tables the suite holds (ProcessSeam) arrive there too, and the request holds them as well, and states it in its
+ * answer (ProcessSeam::adoption()), which ApiCall checks.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -96,6 +97,7 @@ register_shutdown_function(static function (): void {
     echo ApiCall::MARK, json_encode([
         'headers' => $headers,
         'runner' => $runner,
+        'seam' => class_exists('ProcessSeam', false) ? ProcessSeam::adoption() : null,
         'ran' => $app instanceof \Joomla\CMS\Application\ApiApplication,
         'thrown' => $GLOBALS['alfaApiCall']['thrown'],
         'fatal' => $fatal,

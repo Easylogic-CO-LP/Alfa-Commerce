@@ -1195,8 +1195,11 @@ $q5 = null;
 
 if (\is_array($r5) && $r5['outcome'] === 'reserved') {
     $config = $app->getConfig();
+    $lock = "SELECT id FROM `{$p}alfa_orders` WHERE id = {$order5} FOR UPDATE";
+    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+    ProcessSeam::plain('the process that holds the order', $holder, $lock);
     $child = proc_open([PHP_BINARY, '-r', $holder], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => "SELECT id FROM `{$p}alfa_orders` WHERE id = {$order5} FOR UPDATE"]));
+    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => $lock]));
     fclose($pipes[0]);
     $line = trim((string) fgets($pipes[1]));
     $wait = (string) $db->setQuery('SELECT @@SESSION.innodb_lock_wait_timeout')->loadResult();
@@ -1224,8 +1227,11 @@ $q5b = null;
 
 if (\is_array($r5b) && $r5b['outcome'] === 'reserved') {
     $config = $app->getConfig();
+    $lock = "SELECT id FROM `{$p}alfa_orders` WHERE id = {$order5b} FOR UPDATE";
+    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
+    ProcessSeam::plain('the process that holds the order', $holder, $lock);
     $child = proc_open([PHP_BINARY, '-r', $holder], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => "SELECT id FROM `{$p}alfa_orders` WHERE id = {$order5b} FOR UPDATE"]));
+    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => $lock]));
     fclose($pipes[0]);
     $line = trim((string) fgets($pipes[1]));
     $wait = (string) $db->setQuery('SELECT @@SESSION.innodb_lock_wait_timeout')->loadResult();

@@ -137,7 +137,7 @@ $answer = static function (array $out): void {
 };
 
 $started = true;
-echo json_encode(['ready' => true]), "\n";
+echo json_encode(['ready' => true, 'seam' => ProcessSeam::adoption()]), "\n";
 fflush(STDOUT);
 
 while (($line = fgets(STDIN)) !== false) {

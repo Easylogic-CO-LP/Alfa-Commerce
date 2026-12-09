@@ -24,7 +24,9 @@
  * before its application answered, ended on a fatal error, or never ran its application throws a RuntimeException
  * naming what the process said (build 78: requests that stopped before their application were read as a 200 with
  * nothing, and 43 checks of one suite failed far from their cause). A Throwable Joomla's exception handler caught in a
- * request answered 500 or above is in its log, as a PHP error is.
+ * request answered 500 or above is in its log, as a PHP error is. A request whose process did not hold the copies of
+ * the tables the suite holds is no answer either: its answer states what it held, and ProcessSeam::adopted() throws a
+ * RuntimeException naming the request and the tables it lacked.
  *
  *
  * @package    Alfa Commerce
@@ -120,7 +122,7 @@ final class ApiCall
      *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside), and
      *               each Throwable Joomla's exception handler caught when the answer is 500 or above.
      *
-     * @throws RuntimeException When the request's process did not complete it (the header).
+     * @throws RuntimeException When the request's process did not complete it, or did not hold the suite's copies (the header).
      *
      * @since  2.2.1
      */
@@ -184,6 +186,10 @@ final class ApiCall
 
             throw new RuntimeException('ApiCall: the request ' . strtoupper($method) . ' ' . ltrim($path, '/') . ' did not complete, '
                 . $incomplete . ($said !== '' ? '; it said: ' . substr($said, 0, 400) : ''));
+        }
+
+        if (class_exists('ProcessSeam', false)) {
+            ProcessSeam::adopted(stated: $meta['seam'] ?? null, process: 'the request ' . strtoupper($method) . ' ' . ltrim($path, '/'));
         }
 
         // Joomla's API writes "[]" after a 204; a web server drops a 204's body, and so does this reading.

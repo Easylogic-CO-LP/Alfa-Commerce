@@ -314,6 +314,8 @@ if (($argv[1] ?? '') === 'child') {
             'messages' => array_values(array_map(static fn ($message): string => (string) ($message['message'] ?? ''), $app->getMessageQueue())),
             'asked' => ['open' => \PayAgainOpenStub::$asked, 'plain' => \PayAgainPlainStub::$asked],
             'made' => $made,
+            // The copies this process held, which its parent checks (ProcessSeam::adopted()).
+            'seam' => ProcessSeam::adoption(),
             // What this request queued about the order, in this process's copy of the queue, which its parent never reads
             // (ProcessSeam::runnerWrites()).
             'queued' => \count(array_filter(
@@ -454,6 +456,8 @@ function check(string $what, $got, $want): void
  *
  * @return array|null The answer of the last request, its body what the process printed before its report and what
  *                    its buffer held; null when a process did not answer.
+ *
+ * @throws RuntimeException When a process did not hold the run's copies (ProcessSeam::adopted()).
  */
 function pa_page(string $site, string $target, int $viewer, string $run, int $orderId, array $carry, array &$problems): ?array
 {
@@ -486,6 +490,7 @@ function pa_page(string $site, string $target, int $viewer, string $run, int $or
             return null;
         }
 
+        ProcessSeam::adopted(stated: $answer['seam'] ?? null, process: 'the page process of ' . $target);
         $answer['body'] = substr($output, 0, $at) . base64_decode((string) $answer['buffered']);
 
         foreach (array_filter([(string) $answer['fatal'], trim((string) $answer['log'])]) as $logged) {
