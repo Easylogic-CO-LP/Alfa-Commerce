@@ -152,41 +152,21 @@ $columnLabels = array_map(
                               // it is taking it out of the cart. ?>
                         <span class="cart-item-quantity-static"><?php echo (int) $cartItem->quantity; ?></span>
 					<?php else: ?>
-                    <div class="cart-item-quantity-wrapper stepper">
-                        <button class="cart-item-quantity-controls stepper-btn decrement"
-                                data-action="cart-item-decrement">-</button>
-
-                        <input class="cart-item-quantity stepper-input"
-                               type="number"
-                               name="quantity"
-                               data-action="cart-item-quantity"
-                               <?php // The line's smallest sale and step in whole units, as the
-                                     // hydrator states them from the quantity rules. ?>
-                               min="<?php echo $cartItem->sale_minimum ?? 1; ?>"
-                               <?php // The canonical per-line maximum, as the mini-cart renders it;
-                                     // empty means nothing limits the line. A client hint the server
-                                     // clamp enforces. At the maximum '+' is disabled, so it never
-                                     // posts a lower figure; at 0 the box is read-only, since the
-                                     // stepper clamps to the maximum and posting 0 removes the line. ?>
-                               max="<?php echo $cartItem->quantity_limit ?? ''; ?>"
-                               data-step="<?php echo $cartItem->sale_increment ?? 1; ?>"
-                               value="<?php echo $cartItem->quantity; ?>"<?php echo ($cartItem->quantity_limit ?? null) === 0 ? ' readonly' : ''; ?>>
-
-                        <button class="cart-item-quantity-controls stepper-btn increment"
-                                data-action="cart-item-increment"<?php echo isset($cartItem->quantity_limit) && (int) $cartItem->quantity >= $cartItem->quantity_limit ? ' disabled' : ''; ?>>+</button>
-                    </div>
+                    <?php // The line's smallest sale and step in whole units, as the hydrator states them from the
+                          // quantity rules; its canonical maximum, as the mini-cart renders it (empty: nothing limits
+                          // the line), a client hint the server clamp enforces: at the maximum '+' is off, so it never
+                          // posts a lower figure, and at 0 the box is read only, since posting 0 removes the line. ?>
+                    <?php echo Layout::render('cart.stepper', [
+                        'line' => true,
+                        'name' => (string) $cartItem->data->name,
+                        'value' => (int) $cartItem->quantity,
+                        'min' => (int) ($cartItem->sale_minimum ?? 1),
+                        'max' => $cartItem->quantity_limit ?? '',
+                        'step' => (int) ($cartItem->sale_increment ?? 1),
+                    ]); ?>
 					<?php endif; ?>
 
-                    <button class="cart-item-remove" data-action="cart-item-remove"
-                            title="<?php echo Text::_('COM_ALFA_CART_REMOVE'); ?>"
-                            aria-label="<?php echo Text::_('COM_ALFA_CART_REMOVE'); ?>">
-                        <svg height="18" viewBox="0 0 32 32" width="18" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-                            <path d="m3 7h2v20.48a3.53 3.53 0 0 0 3.52 3.52h15a3.53 3.53 0 0 0 3.48-3.52v-20.48h2a1 1 0 0 0 0-2h-26a1 1 0 0 0 0 2zm22 0v20.48a1.52 1.52 0 0 1 -1.52 1.52h-15a1.52 1.52 0 0 1 -1.48-1.52v-20.48z"/>
-                            <path d="m12 3h8a1 1 0 0 0 0-2h-8a1 1 0 0 0 0 2z"/>
-                            <path d="m12.68 25a1 1 0 0 0 1-1v-12a1 1 0 0 0 -2 0v12a1 1 0 0 0 1 1z"/>
-                            <path d="m19.32 25a1 1 0 0 0 1-1v-12a1 1 0 0 0 -2 0v12a1 1 0 0 0 1 1z"/>
-                        </svg>
-                    </button>
+                    <?php echo Layout::render('cart.line_remove', ['name' => (string) $cartItem->data->name]); ?>
                     </div>
                 </td>
 

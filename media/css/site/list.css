@@ -41,7 +41,8 @@
     flex-direction: column;
     align-items: center;
 
-    border: 1px solid black;
+    /* The shop's Lines and borders, as every other line the storefront draws: light and dark follow it. */
+    border: 1px solid var(--alfa-hairline);
     text-align: center;
     padding: 10px;
 

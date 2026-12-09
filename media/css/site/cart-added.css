@@ -74,7 +74,7 @@
     gap: 14px;
     padding: 18px 20px;
     color: var(--alfa-surface-color, inherit);
-    background: var(--alfa-surface, #ffffff);
+    background: var(--alfa-surface);
     border-radius: 6px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
 }
@@ -91,7 +91,7 @@
 }
 
 :where(.alfa-app.cart-added)[data-outcome="rejected"] .cart-added-title {
-    color: var(--alfa-error-color, #b91c1c);
+    color: var(--alfa-error-color);
 }
 
 :where(.alfa-app.cart-added) .cart-added-close {
@@ -135,14 +135,14 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    color: var(--alfa-muted-color, #6b7280);
+    color: var(--alfa-muted-color);
 }
 
 :where(.alfa-app.cart-added) .cart-added-meta {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    color: var(--alfa-muted-color, #6b7280);
+    color: var(--alfa-muted-color);
 }
 
 :where(.alfa-app.cart-added) .cart-added-summary {
