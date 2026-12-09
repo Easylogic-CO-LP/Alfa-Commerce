@@ -1581,9 +1581,14 @@ class ItemModel extends AlfaAdminModel
         }
 
         // THE SHIPPING LIST, judged before the transaction (ItemShipments): "only these" with no method chosen is
-        // refused, never stored as every method.
+        // refused, never stored as every method, and so is a method the form does not offer.
         $shipmentsRefusal = \array_key_exists('shipments_scope', $data)
-            ? ItemShipments::choiceRefusal(choice: (string) $data['shipments_scope'], ids: $data['shipments'] ?? [])
+            ? ItemShipments::choiceRefusal(
+                db: $this->alfaDriver(),
+                choice: (string) $data['shipments_scope'],
+                ids: $data['shipments'] ?? [],
+                held: $pk > 0 ? (ItemShipments::forItems($this->alfaDriver(), [$pk])[$pk]->item ?? []) : [],
+            )
             : null;
 
         if ($shipmentsRefusal !== null) {

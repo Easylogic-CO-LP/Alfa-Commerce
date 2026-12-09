@@ -253,22 +253,37 @@ final class ItemShipments
     }
 
     /**
-     * Why a posted choice is not saved, or null when it is: the chosen methods only, with no method chosen. Limiting a
-     * product to nothing is not a way to say every method, which has its own choice, so the save is refused and says
-     * which of the two to choose.
+     * Why a posted choice is not saved, or null when it is: the chosen methods only, with no method chosen, or with a
+     * method the form does not offer ({@see self::notOffered()}). Limiting a product to nothing is not a way to say
+     * every method, which has its own choice, so the save is refused and says which of the two to choose; a method the
+     * form does not offer is named with its state.
      *
+     * @param DatabaseInterface $db The database.
      * @param string $choice ALL, ONLY or AS_PRODUCT.
      * @param mixed $ids The chosen method ids, as posted.
+     * @param int[] $held The methods the unit's list holds now, [] for none.
      *
      * @since  2.3.0
      */
-    public static function choiceRefusal(string $choice, mixed $ids): ?string
+    public static function choiceRefusal(DatabaseInterface $db, string $choice, mixed $ids, array $held): ?string
     {
-        if ($choice !== self::ONLY || self::methodIds(\is_array($ids) ? $ids : []) !== []) {
+        if ($choice !== self::ONLY) {
             return null;
         }
 
-        return Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD');
+        $chosen = self::methodIds(\is_array($ids) ? $ids : []);
+
+        if ($chosen === []) {
+            return Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD');
+        }
+
+        $refused = self::notOffered(db: $db, shipmentIds: $chosen, held: $held);
+
+        return $refused === [] ? null : RecordPickerPolicy::refusalOf(
+            field: Text::_('COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY'),
+            refused: $refused,
+            names: array_map(static fn (object $method): string => $method->name, self::methods(db: $db)),
+        );
     }
 
     /**
@@ -287,6 +302,31 @@ final class ItemShipments
     public static function listed(DatabaseInterface $db, array $shipmentIds): array
     {
         $held = array_fill_keys(self::methodIds($shipmentIds), true);
+        $listed = [];
+
+        foreach (self::methods(db: $db) as $id => $method) {
+            $reason = RecordPickerPolicy::stateReason(state: $method->state);
+
+            if (RecordPickerPolicy::lists(reason: $reason, held: isset($held[$id]))) {
+                $listed[$id] = (object) ['id' => $id, 'name' => RecordPickerPolicy::label(text: $method->name, reason: $reason), 'state' => $method->state];
+            }
+        }
+
+        return $listed;
+    }
+
+    /**
+     * Every shipping method, whatever its state, by id in the order of their names, with its name in the request's
+     * language ('#' and its number for one without) and its state. One statement.
+     *
+     * @param DatabaseInterface $db The database.
+     *
+     * @return array<int, object{name: string, state: int}>
+     *
+     * @since  2.3.0
+     */
+    private static function methods(DatabaseInterface $db): array
+    {
         $query = $db->getQuery(true)
             ->select($db->quoteName(['a.id', 'a.state']))
             ->from($db->quoteName('#__alfa_shipments', 'a'))
@@ -301,22 +341,13 @@ final class ItemShipments
             fields:            ['name'],
         );
 
-        $listed = [];
+        $methods = [];
 
         foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
-            $id = (int) $row->id;
-            $reason = RecordPickerPolicy::stateReason(state: (int) $row->state);
-
-            if (RecordPickerPolicy::lists(reason: $reason, held: isset($held[$id]))) {
-                $listed[$id] = (object) [
-                    'id' => $id,
-                    'name' => RecordPickerPolicy::label(text: (string) ($row->name ?? '') !== '' ? (string) $row->name : '#' . $id, reason: $reason),
-                    'state' => (int) $row->state,
-                ];
-            }
+            $methods[(int) $row->id] = (object) ['name' => (string) ($row->name ?? '') !== '' ? (string) $row->name : '#' . (int) $row->id, 'state' => (int) $row->state];
         }
 
-        return $listed;
+        return $methods;
     }
 
     /**
@@ -329,7 +360,8 @@ final class ItemShipments
      * @param int[] $shipmentIds The methods the write names.
      * @param int[] $held The methods the unit's list holds now, [] for none.
      *
-     * @return int[] The ids it cannot take, each once, in the order given.
+     * @return array<int, string> The ids it cannot take, each once, in the order given, with the reason
+     *                             (RecordPickerPolicy::MISSING for an id that is no shipping method).
      *
      * @since  2.3.0
      */
@@ -342,13 +374,12 @@ final class ItemShipments
         }
 
         $reasons = RecordPickerPolicy::reasonsOf(db: $db, table: '#__alfa_shipments', ids: $ids);
-        $held = self::methodIds($held);
 
-        return array_values(array_filter(
-            $ids,
-            static fn (int $id): bool => !\array_key_exists($id, $reasons)
-                || !RecordPickerPolicy::choosable(reason: $reasons[$id], held: \in_array($id, $held, true)),
-        ));
+        return RecordPickerPolicy::refusedNew(
+            posted: $ids,
+            stored: self::methodIds($held),
+            reasonOf: static fn (int $id): ?string => \array_key_exists($id, $reasons) ? $reasons[$id] : RecordPickerPolicy::MISSING,
+        );
     }
 
     /**

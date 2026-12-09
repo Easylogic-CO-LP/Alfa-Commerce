@@ -269,7 +269,7 @@ trait ReadsCatalogBodies
         $refused = ItemShipments::notOffered(db: Factory::getContainer()->get(DatabaseInterface::class), shipmentIds: $chosen, held: $held);
 
         if ($refused !== []) {
-            return [[], [new Refusal(code: 'not_offered', sentence: Text::sprintf('COM_ALFA_API_ITEM_SHIPMENTS_NOT_OFFERED', implode(', ', $refused)), pointer: $pointer . '/shipments')]];
+            return [[], [new Refusal(code: 'not_offered', sentence: Text::sprintf('COM_ALFA_API_ITEM_SHIPMENTS_NOT_OFFERED', implode(', ', array_keys($refused))), pointer: $pointer . '/shipments')]];
         }
 
         return [['shipments_scope' => $scope, 'shipments' => $chosen], []];

@@ -620,7 +620,7 @@ try {
 
         // [IS13] the rule of the forms and of the writer.
         check('[IS13] ★ "only these" with no method chosen is refused, with methods or as "all methods" it is not',
-            [ItemShipments::choiceRefusal(ItemShipments::ONLY, []), ItemShipments::choiceRefusal(ItemShipments::ONLY, [$e]), ItemShipments::choiceRefusal(ItemShipments::ALL, [])],
+            [ItemShipments::choiceRefusal($db, ItemShipments::ONLY, [], []), ItemShipments::choiceRefusal($db, ItemShipments::ONLY, [$e], []), ItemShipments::choiceRefusal($db, ItemShipments::ALL, [], [])],
             [Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'), null, null]);
         $threw = static function (callable $call): bool {
             try {

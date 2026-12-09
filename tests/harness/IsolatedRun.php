@@ -265,7 +265,8 @@ final class IsolatedRun
  * database for its transaction. A new record's key written as 0, as Joomla's Table writes it, takes the next number, as
  * MySQL's AUTO_INCREMENT gives it; SQLite would keep the 0. A list joined with MySQL's comma separator (GROUP_CONCAT
  * ... SEPARATOR ','), which is SQLite's own. A row written by its assignments (INSERT INTO ... SET). MySQL's equality
- * that takes NULL as a value (<=>), SQLite's IS. MySQL's named locks (GET_LOCK, RELEASE_LOCK, IS_FREE_LOCK, IS_USED_LOCK)
+ * that takes NULL as a value (<=>), SQLite's IS. A row skipped when its key is taken (INSERT IGNORE), SQLite's INSERT OR
+ * IGNORE. MySQL's named locks (GET_LOCK, RELEASE_LOCK, IS_FREE_LOCK, IS_USED_LOCK)
  * are always free and always taken: the run is one connection, which no other process shares.
  */
 final class IsolatedSqlite extends SqliteDriver
@@ -298,8 +299,8 @@ final class IsolatedSqlite extends SqliteDriver
             '/DATE_ADD\((.+?), INTERVAL (.+?) DAY\)/',
             static fn (array $m): string => 'datetime(' . $m[1] . ", '+' || (" . $m[2] . ") || ' days')",
             (string) preg_replace(
-                ['/\bUTC_TIMESTAMP\b(\(\d*\))?/', '/\s+(FOR UPDATE|FOR SHARE|LOCK IN SHARE MODE)$/', "/\\s+SEPARATOR\\s+','\\)/", '/\s<=>\s/'],
-                ["strftime('%Y-%m-%d %H:%M:%f', 'now')", '', ')', ' IS '],
+                ['/\bUTC_TIMESTAMP\b(\(\d*\))?/', '/\s+(FOR UPDATE|FOR SHARE|LOCK IN SHARE MODE)$/', "/\\s+SEPARATOR\\s+','\\)/", '/\s<=>\s/', '/^INSERT IGNORE\b/'],
+                ["strftime('%Y-%m-%d %H:%M:%f', 'now')", '', ')', ' IS ', 'INSERT OR IGNORE'],
                 trim((string) parent::replacePrefix($sql, $prefix)),
             ),
         );
