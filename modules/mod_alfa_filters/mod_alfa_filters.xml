@@ -206,7 +206,7 @@
                         min="0"
                         max="500"
                         step="0.1"
-                        showon="fixed_btn:1"
+                        showon="fixed_btn:1[AND]fixed_pos!:top-center,bottom-center"
                 />
 
                 <!-- Horizontal Offset Unit -->
@@ -216,7 +216,7 @@
                         class="btn-group"
                         label="MOD_ALFAFILTERS_FIXED_POS_OFFSET_HORIZONTAL_UNIT_LABEL"
                         default="px"
-                        showon="fixed_btn:1"
+                        showon="fixed_btn:1[AND]fixed_pos!:top-center,bottom-center"
                 >
                     <option value="px">MOD_ALFAFILTERS_PX_UNIT</option>
                     <option value="%">MOD_ALFAFILTERS_PERCENTAGE_UNIT</option>
@@ -457,7 +457,7 @@
                 />
 
                 <field name="style_muted"
-                       type="color" cssvariables="--alfa-filters-text-secondary" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
+                       type="color" cssvariables="--alfa-filters-text-secondary,--alfa-filters-text-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_MUTED_LBL"
@@ -465,7 +465,7 @@
                 />
 
                 <field name="style_muted_dark"
-                       type="color" cssvariables="--alfa-filters-text-secondary" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
+                       type="color" cssvariables="--alfa-filters-text-secondary,--alfa-filters-text-muted" layoutIncludePath="administrator/components/com_alfa/layouts/cssline"
                        format="hex"
                        default=""
                        label="MOD_ALFAFILTERS_STYLE_MUTED_DARK_LBL"

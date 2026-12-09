@@ -243,6 +243,9 @@ class Dispatcher extends AbstractModuleDispatcher
             '--alfa-filters-panel-padding-inline' => $len((string) $params->get('panel_padding', '')),
             '--alfa-filters-surface' => trim((string) $params->get('style_surface', '')),
             '--alfa-filters-text-secondary' => trim((string) $params->get('style_muted', '')),
+            // The same colour for the texts that recede (the reset links, a group's empty message, the price
+            // labels, the show-more chip), which read the muted token.
+            '--alfa-filters-text-muted' => trim((string) $params->get('style_muted', '')),
             // A checkbox that cannot be ticked (a field's display rule disables its group): its border and fill.
             '--mod-alfa-filters-checkbox-color-disabled' => trim((string) $params->get('checkbox_color_disabled', '')),
             '--alfa-filters-border' => trim((string) $params->get('style_hairline', '')),
@@ -275,6 +278,7 @@ class Dispatcher extends AbstractModuleDispatcher
             '--alfa-filters-track-active-color' => 'slider_color',
             '--alfa-filters-surface' => 'style_surface',
             '--alfa-filters-text-secondary' => 'style_muted',
+            '--alfa-filters-text-muted' => 'style_muted',
             '--alfa-filters-border' => 'style_hairline',
         ] as $token => $param) {
             $value = trim((string) $params->get($param . '_dark', ''));

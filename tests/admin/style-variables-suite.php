@@ -38,6 +38,16 @@
  *         component's line layouts name no module; Easy Articles' manifest and layouts name no Alfa Commerce class,
  *         layout or folder, its rows and its card look editor draw its own layouts, and they draw the same markup as
  *         the component's.
+ *   [SV9] ★ each style setting's chain, followed to its end (the owner's ask of 9 Dec): the variable reaches, through
+ *         the stylesheet's own variables, a rule that paints with it, and that rule asks only for classes the module
+ *         draws; where the stylesheet sets the same variable on the module's root it weighs no more than the rule the
+ *         dispatcher writes (light and dark), and nothing sets it below the root; no rule asks for a class only the
+ *         root carries below the root (the cart's opening effects); each choice a module prints as a class has its
+ *         rules (the cart's and the filters panel's opening effects, the floating button's positions), the loading
+ *         animation's keyframes are there and the group icons drawn; the horizontal offset shows only for the
+ *         positions whose rule reads it; the card look editors' selectors ask only for classes the cards draw; and a
+ *         dark twin says "the module's own dark colour" only where the stylesheet has one, else that the colour chosen
+ *         above carries.
  *   [SV10] ★ an update empties the filters' Checkbox Disabled Color where it still holds the old default (#cccccc)
  *         that no one ever saw, and leaves a colour of the shop's own, the other settings and other modules alone.
  *
@@ -177,7 +187,7 @@ $styleForms = [
     ]) + ['style_radius' => ['--alfa-search-radius']]],
     'mod_alfa_filters' => ['module' => 'mod_alfa_filters', 'fieldset' => 'styling', 'fields' => with_dark([
         'style_surface' => ['--alfa-filters-surface'],
-        'style_muted' => ['--alfa-filters-text-secondary'],
+        'style_muted' => ['--alfa-filters-text-secondary', '--alfa-filters-text-muted'],
         'style_hairline' => ['--alfa-filters-border'],
         'checkbox_color' => ['--mod-alfa-filters-checkbox-color'],
         'checkbox_color_before' => ['--mod-alfa-filters-checkbox-color-before'],
@@ -201,6 +211,24 @@ $styleForms = [
 
 /** The colour fields of the component's own forms: a shop worker's, drawn as Joomla's colour field, no CSS at all. */
 const COMPONENT_COLOURS = ['label.xml' => ['bg', 'color'], 'label_look.xml' => ['bg', 'color'], 'item_own_label.xml' => ['bg', 'color'], 'discount.xml' => ['tag_bg', 'tag_color']];
+
+/** The class of each module's outer element, the one its dispatcher's rules are written for (with the instance's). */
+const ROOTS = [
+    'mod_alfa_catalog' => 'mod-alfa-catalog',
+    'mod_easy_articles' => 'mod-easy-articles',
+    'mod_alfa_cart' => 'mod-alfa-cart',
+    'mod_alfa_search' => 'alfasearch-wrapper',
+    'mod_alfa_filters' => 'mod-alfa-filters-wrapper',
+];
+
+/**
+ * The classes only a module's outer element carries: its own, then the choices its template prints there (a setting
+ * whose options are the classes). A rule asks for them joined to the root, never on an element inside it.
+ */
+const ROOT_ONLY = [
+    'mod_alfa_cart' => ['classes' => ['mod-alfa-cart'], 'choices' => ['animation']],
+    'mod_alfa_filters' => ['classes' => ['mod-alfa-filters-wrapper', 'filters-fixed'], 'choices' => ['fixed_pos']],
+];
 
 /** A CSS variable's name as a language string would carry it. */
 const VARIABLE_IN_TEXT = '/(?<![\w-])--[a-z][a-z0-9-]*/';
@@ -1013,6 +1041,462 @@ $check('[SV8] ★ with Alfa Commerce off, an Alfa module\'s row has no line and 
     'mod_alfa_cart' => [],
     'mod_easy_articles' => ['--mod-easy-articles-accent'],
 ]);
+
+// SV9
+echo "SV9 each style setting's chain: the variable, the rule that paints with it, the markup it reaches\n";
+
+/** A selector list's selectors, apart at the commas outside parentheses and brackets. */
+$selectorsOf = static function (string $list): array {
+    $out = [];
+    $depth = 0;
+    $current = '';
+
+    foreach (str_split($list) as $char) {
+        $depth += ($char === '(' || $char === '[') ? 1 : (($char === ')' || $char === ']') ? -1 : 0);
+
+        if ($char === ',' && $depth === 0) {
+            $out[] = trim($current);
+            $current = '';
+
+            continue;
+        }
+
+        $current .= $char;
+    }
+
+    $out[] = trim($current);
+
+    return array_values(array_filter($out, static fn (string $selector): bool => $selector !== ''));
+};
+
+/** A selector's compounds, apart at its combinators outside parentheses and brackets, in order. */
+$compoundsOf = static function (string $selector): array {
+    $selector = trim((string) preg_replace('/\s*([>+~])\s*/', '$1', (string) preg_replace('/\s+/', ' ', $selector)));
+    $out = [];
+    $depth = 0;
+    $current = '';
+
+    foreach (str_split($selector) as $char) {
+        $depth += ($char === '(' || $char === '[') ? 1 : (($char === ')' || $char === ']') ? -1 : 0);
+
+        if ($depth === 0 && \in_array($char, [' ', '>', '+', '~'], true)) {
+            if ($current !== '') {
+                $out[] = $current;
+            }
+
+            $current = '';
+
+            continue;
+        }
+
+        $current .= $char;
+    }
+
+    if ($current !== '') {
+        $out[] = $current;
+    }
+
+    return $out;
+};
+
+/** The classes a compound asks of the page: its own and those of :is(), :where() and :has(), not those of :not(). */
+$classesOf = static function (string $compound): array {
+    $compound = (string) preg_replace('/\[[^\]]*\]/', '', $compound);
+    $compound = (string) preg_replace('/:not\((?:[^()]|\([^()]*\))*\)/', '', $compound);
+    preg_match_all('/\.(-?[_a-zA-Z][\w-]*)/', $compound, $found);
+
+    return $found[1];
+};
+
+/** A selector's weight as the cascade reads it: ids, classes (with attributes and pseudo-classes), types. */
+$weightOf = static function (string $selector) use (&$weightOf, $selectorsOf): array {
+    $weight = [0, 0, 0];
+
+    while (preg_match('/:(where|is|not|has)\(/', $selector, $found, PREG_OFFSET_CAPTURE) === 1) {
+        $start = $found[0][1];
+        $open = $start + \strlen($found[0][0]) - 1;
+        $depth = 0;
+
+        for ($at = $open; $at < \strlen($selector); $at++) {
+            if ($selector[$at] === '(') {
+                $depth++;
+            } elseif ($selector[$at] === ')' && --$depth === 0) {
+                break;
+            }
+        }
+
+        if ($found[1][0] !== 'where') {
+            $most = [0, 0, 0];
+
+            foreach ($selectorsOf(substr($selector, $open + 1, $at - $open - 1)) as $argument) {
+                $most = max($most, $weightOf($argument));
+            }
+
+            $weight = [$weight[0] + $most[0], $weight[1] + $most[1], $weight[2] + $most[2]];
+        }
+
+        $selector = substr($selector, 0, $start) . ' ' . substr($selector, $at + 1);
+    }
+
+    $selector = (string) preg_replace('/\[[^\]]*\]/', '.attribute', $selector);
+
+    return [
+        $weight[0] + preg_match_all('/#[\w-]+/', $selector),
+        $weight[1] + preg_match_all('/\.[\w-]+/', $selector) + preg_match_all('/(?<!:):[\w-]+/', $selector),
+        $weight[2] + preg_match_all('/::[\w-]+/', $selector) + preg_match_all('/(?:^|[\s>+~])[a-zA-Z][\w-]*/', $selector),
+    ];
+};
+
+/**
+ * A module's rules as the page gets them, comments set aside: its stylesheets (not its edit screen's) and the rules
+ * its dispatcher writes as CSS text, the instance's class read as the module's root. A rule inside an at-rule is read
+ * as its own, a keyframes block's steps with it.
+ *
+ * @return list<array{selector: string, declarations: list<array{0: string, 1: string}>}>
+ */
+$rulesOf = static function (string $module) use ($moduleFile): array {
+    $css = '';
+
+    foreach (glob($moduleFile($module, 'media/css') . '/*.css') ?: [] as $file) {
+        if (!str_contains(basename($file), '.min.') && !str_contains(basename($file), 'editor')) {
+            $css .= (string) file_get_contents($file) . "\n";
+        }
+    }
+
+    preg_match_all('/<<<CSS\n(.*?)\n\s*CSS\)/s', (string) file_get_contents($moduleFile($module, 'src/Dispatcher/Dispatcher.php')), $written);
+
+    foreach ($written[1] as $text) {
+        $css .= str_replace('{$instanceClass}', '.' . ROOTS[$module], (string) preg_replace('/\{\$(?!instanceClass)\w+\}/', '0', $text)) . "\n";
+    }
+
+    preg_match_all('/([^{}]+)\{([^{}]*)\}/', (string) preg_replace('~/\*.*?\*/~s', '', $css), $found, PREG_SET_ORDER);
+    $rules = [];
+
+    foreach ($found as [, $selector, $body]) {
+        $declarations = [];
+
+        foreach (explode(';', $body) as $declaration) {
+            if (str_contains($declaration, ':')) {
+                [$property, $value] = explode(':', $declaration, 2);
+                $declarations[] = [trim($property), trim($value)];
+            }
+        }
+
+        $rules[] = ['selector' => trim((string) preg_replace('/\s+/', ' ', $selector)), 'declarations' => $declarations];
+    }
+
+    return $rules;
+};
+
+/**
+ * What a module draws, as text to find a class in: its templates, its scripts, its code (not its edit screen's fields,
+ * nor the code that writes its CSS), the values of its settings' choices (a template prints some as classes), and for
+ * the Alfa modules the shop's layouts they draw their products with.
+ */
+$markupOf = static function (string $module) use ($moduleFile, $siteLayouts): string {
+    $text = '';
+    $folders = [$moduleFile($module, 'tmpl'), $moduleFile($module, 'media/js'), $moduleFile($module, 'src')];
+
+    if (str_starts_with($module, 'mod_alfa_')) {
+        $folders[] = $siteLayouts;
+    }
+
+    foreach ($folders as $folder) {
+        if (!is_dir($folder)) {
+            continue;
+        }
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $path = $file->getPathname();
+
+            if (str_contains($file->getFilename(), '.min.') || preg_match('/\.(php|js)$/', $path) !== 1
+                || \in_array($file->getFilename(), ['Dispatcher.php', 'CardLook.php'], true) || str_contains($path, '/src/Field/')) {
+                continue;
+            }
+
+            $text .= (string) file_get_contents($path) . "\n";
+        }
+    }
+
+    foreach (simplexml_load_file($moduleFile($module, $module . '.xml'))->xpath('//field/option[@value]') as $option) {
+        $text .= ' ' . (string) $option['value'];
+    }
+
+    return $text;
+};
+
+/** Whether a module's markup draws a class: written whole, or made of a fixed part and a value the template names. */
+$draws = static function (string $class, string $markup): bool {
+    if (preg_match('/(?<![\w-])' . preg_quote($class, '/') . '(?![\w-])/', $markup) === 1) {
+        return true;
+    }
+
+    return preg_match('/^(.+-)([a-z]+)$/', $class, $parts) === 1
+        && preg_match('/(?<![\w-])' . preg_quote($parts[1], '/') . '<\?(?:php|=)/', $markup) === 1
+        && str_contains($markup, "'" . $parts[2] . "'");
+};
+
+$unpainted = [];
+$heavier = [];
+$below = [];
+$rootAsked = [];
+$sheets = [];
+$markups = [];
+
+foreach ($styleForms as $id => $form) {
+    $module = $form['module'];
+    $root = ROOTS[$module];
+    $sheets[$module] = $rules = $rulesOf($module);
+    $markups[$module] = $markup = $markupOf($module);
+    // Which variables a variable feeds (a variable declared from it), and the selectors that paint with it.
+    $feeds = [];
+    $paints = [];
+
+    foreach ($rules as $rule) {
+        foreach ($rule['declarations'] as [$property, $value]) {
+            preg_match_all('/var\(\s*(--[\w-]+)/', $value, $references);
+
+            foreach ($references[1] as $reference) {
+                if (str_starts_with($property, '--')) {
+                    $feeds[$reference][] = $property;
+                } else {
+                    $paints[$reference][] = $rule['selector'];
+                }
+            }
+        }
+    }
+
+    $variables = [];
+
+    foreach ($form['fields'] as $name => $names) {
+        if (!str_ends_with($name, '_dark')) {
+            foreach ($names as $variable) {
+                $variables[$variable][] = $name;
+            }
+        }
+    }
+
+    foreach ($variables as $variable => $settings) {
+        // From the variable through the variables it feeds, to every rule that paints with one of them.
+        $reached = [$variable => true];
+        $queue = [$variable];
+
+        while ($queue !== []) {
+            foreach ($feeds[array_shift($queue)] ?? [] as $next) {
+                if (!isset($reached[$next])) {
+                    $reached[$next] = true;
+                    $queue[] = $next;
+                }
+            }
+        }
+
+        $drawn = false;
+
+        foreach (array_keys($reached) as $token) {
+            foreach ($paints[$token] ?? [] as $selectorList) {
+                foreach ($selectorsOf($selectorList) as $selector) {
+                    $classes = array_merge(...array_map($classesOf, $compoundsOf($selector) ?: ['']));
+
+                    if (\in_array($root, $classes, true) && array_filter($classes, static fn (string $class): bool => !$draws($class, $markup)) === []) {
+                        $drawn = true;
+                    }
+                }
+            }
+        }
+
+        if (!$drawn) {
+            $unpainted[] = $id . ' ' . implode('/', $settings) . ' ' . $variable;
+        }
+
+        // Where the stylesheet sets the variable itself: on the root, no heavier than the dispatcher's rule.
+        foreach ($rules as $rule) {
+            foreach ($rule['declarations'] as [$property]) {
+                if ($property !== $variable) {
+                    continue;
+                }
+
+                foreach ($selectorsOf($rule['selector']) as $selector) {
+                    $compounds = $compoundsOf($selector);
+
+                    if (!\in_array($root, $classesOf((string) end($compounds)), true)) {
+                        $below[] = $id . ' ' . $variable . ' set by ' . $selector;
+
+                        continue;
+                    }
+
+                    $most = str_contains($selector, 'data-theme') ? [0, 4, 0] : [0, 1, 0];
+
+                    if ($weightOf($selector) > $most) {
+                        $heavier[] = $id . ' ' . $variable . ' set by ' . $selector . ' ' . json_encode($weightOf($selector));
+                    }
+                }
+            }
+        }
+    }
+
+    // A class only the root carries is asked joined to the root, never on an element inside it.
+    if (isset(ROOT_ONLY[$module])) {
+        $only = ROOT_ONLY[$module]['classes'];
+
+        foreach (ROOT_ONLY[$module]['choices'] as $choice) {
+            foreach (simplexml_load_file($moduleFile($module, $module . '.xml'))->xpath('//field[@name="' . $choice . '"]/option[@value]') as $option) {
+                $only[] = (string) $option['value'];
+            }
+        }
+
+        foreach ($rules as $rule) {
+            foreach ($selectorsOf($rule['selector']) as $selector) {
+                $compounds = $compoundsOf($selector);
+                $at = null;
+
+                foreach ($compounds as $index => $compound) {
+                    if ($at === null && \in_array($root, $classesOf($compound), true)) {
+                        $at = $index;
+                    }
+                }
+
+                foreach (\array_slice($compounds, ($at ?? -1) + 1) as $compound) {
+                    if (array_intersect($only, $classesOf($compound)) !== []) {
+                        $rootAsked[] = $id . ' ' . $selector;
+                    }
+                }
+            }
+        }
+    }
+}
+
+$check('[SV9] ★ each setting\'s variable reaches a rule that paints with it (through the stylesheet\'s own variables), and that rule asks only for classes the module draws', $unpainted, []);
+$check('[SV9] ★ where a stylesheet sets a setting\'s variable on the module\'s root, it weighs no more than the dispatcher\'s rule: (0,1,0) light, (0,4,0) dark, a tie going to the dispatcher\'s, written after', $heavier, []);
+$check('[SV9] ★ no rule sets a setting\'s variable on an element inside the module, where it would hide the setting', $below, []);
+$check('[SV9] ★ no rule asks for a class only the module\'s root carries on an element inside it', array_values(array_unique($rootAsked)), []);
+
+/** Whether some rule of a module asks for these classes on one element. */
+$joined = static function (string $module, array $classes) use (&$sheets, $selectorsOf, $compoundsOf, $classesOf): bool {
+    foreach ($sheets[$module] as $rule) {
+        foreach ($selectorsOf($rule['selector']) as $selector) {
+            foreach ($compoundsOf($selector) as $compound) {
+                if (array_diff($classes, $classesOf($compound)) === []) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+};
+$optionsOf = static fn (string $module, string $field): array => array_map('strval', array_column(array_map(static fn (\SimpleXMLElement $option): array => ['value' => (string) $option['value']], simplexml_load_file($moduleFile($module, $module . '.xml'))->xpath('//field[@name="' . $field . '"]/option[@value]')), 'value'));
+$choices = [];
+
+foreach (['mod_alfa_cart animation' => ['mod-alfa-cart'], 'mod_alfa_filters animation' => ['filters-offcanvas'], 'mod_alfa_filters fixed_pos' => ['mod-alfa-filters-wrapper', 'filters-fixed']] as $setting => $with) {
+    [$module, $field] = explode(' ', $setting);
+
+    foreach ($optionsOf($module, $field) as $value) {
+        $choices[$setting . ' ' . $value] = $joined($module, [...$with, $value]);
+    }
+}
+
+$check('[SV9] ★ each choice printed as a class has its rules, joined to the element it is printed on (the cart\'s and the filters panel\'s opening effects, the floating button\'s positions)', array_keys(array_filter($choices, static fn (bool $found): bool => !$found)), []);
+$check('[SV9] and the lists are read: four opening effects each, six positions', \count($choices), 14);
+
+$filtersDispatcher = (string) file_get_contents($moduleFile('mod_alfa_filters', 'src/Dispatcher/Dispatcher.php'));
+preg_match_all("/=> '([a-z-]+) [0-9.]+s /", $filtersDispatcher, $animations);
+$keyframes = array_values(array_filter(array_map(static fn (array $rule): string => $rule['selector'], $sheets['mod_alfa_filters']), static fn (string $selector): bool => str_starts_with($selector, '@keyframes')));
+$check('[SV9] the loading animations the dispatcher names have their keyframes, and the variable is read by an animation', [
+    array_values(array_filter($animations[1], static fn (string $name): bool => !str_contains(implode(' ', $keyframes) . ' ' . preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($moduleFile('mod_alfa_filters', 'media/css/filters.css'))), '@keyframes ' . $name))),
+    \count($animations[1]),
+    (bool) array_filter($sheets['mod_alfa_filters'], static fn (array $rule): bool => \in_array(['animation', 'var(--mod-alfa-filters-loading-animation)'], $rule['declarations'], true)),
+], [[], 2, true]);
+$groupIcon = (string) file_get_contents($moduleFile('mod_alfa_filters', 'tmpl/default_group_icon.php'));
+$check('[SV9] each group icon but none is drawn by the icon\'s layout', array_values(array_filter($optionsOf('mod_alfa_filters', 'group_icon'), static fn (string $icon): bool => $icon !== 'none' && preg_match("/'" . $icon . "' => 'M/", $groupIcon) !== 1)), []);
+
+// The floating button's offsets: a box is offered for the positions whose rule reads it, and only for those.
+$offsets = [];
+
+foreach ($optionsOf('mod_alfa_filters', 'fixed_pos') as $position) {
+    foreach ($sheets['mod_alfa_filters'] as $rule) {
+        if (str_contains($rule['selector'], '.filters-fixed.' . $position . ' ')) {
+            foreach ($rule['declarations'] as [, $value]) {
+                foreach (['vertical', 'horizontal'] as $axis) {
+                    if (str_contains($value, 'var(--mod-alfa-filters-' . $axis . '-offset')) {
+                        $offsets[$axis][] = $position;
+                    }
+                }
+            }
+        }
+    }
+}
+
+$filtersXml = simplexml_load_file($moduleFile('mod_alfa_filters', 'mod_alfa_filters.xml'));
+$showonOf = static fn (string $name): string => (string) ($filtersXml->xpath('//field[@name="' . $name . '"]')[0]['showon'] ?? '');
+$shownFor = static function (string $showon) use ($optionsOf): array {
+    if (preg_match('/fixed_pos!:([a-z,-]+)/', $showon, $not) === 1) {
+        return array_values(array_diff($optionsOf('mod_alfa_filters', 'fixed_pos'), explode(',', $not[1])));
+    }
+
+    return $optionsOf('mod_alfa_filters', 'fixed_pos');
+};
+$check('[SV9] ★ each offset box and its unit show for the positions whose rule reads that offset, and only for those (the centre positions ignore the horizontal one)', [
+    $shownFor($showonOf('offset_vertical')) === array_values(array_unique($offsets['vertical'] ?? [])),
+    $shownFor($showonOf('offset_vertical_unit')) === array_values(array_unique($offsets['vertical'] ?? [])),
+    $shownFor($showonOf('offset_horizontal')) === array_values(array_unique($offsets['horizontal'] ?? [])),
+    $shownFor($showonOf('offset_horizontal_unit')) === array_values(array_unique($offsets['horizontal'] ?? [])),
+    str_starts_with($showonOf('offset_horizontal'), 'fixed_btn:1'),
+], [true, true, true, true, true]);
+
+// The card look editors: each selector their code writes asks only for classes the cards draw.
+$cardClasses = [];
+
+foreach (['mod_alfa_catalog', 'mod_easy_articles'] as $module) {
+    $code = (string) file_get_contents($moduleFile($module, 'src/Helper/CardLook.php'));
+    preg_match_all("/'((?: [>.]|@)[^']*)' => \\[/", $code, $keys);
+    preg_match_all("/private const (?:CARD|TRACK) = '([^']*)'/", $code, $prefixes);
+    $classes = [];
+
+    foreach ([...$keys[1], ...$prefixes[1]] as $selector) {
+        foreach ($compoundsOf(str_replace('%s', '', $selector)) as $compound) {
+            $classes = [...$classes, ...$classesOf($compound)];
+        }
+    }
+
+    $classes = array_values(array_unique($classes));
+    $cardClasses[$module] = [\count($classes) >= 5, array_values(array_filter($classes, static fn (string $class): bool => !$draws($class, $markups[$module])))];
+}
+
+$check('[SV9] ★ the card look editors\' selectors ask only for classes the cards draw', $cardClasses, ['mod_alfa_catalog' => [true, []], 'mod_easy_articles' => [true, []]]);
+
+// A dark twin's words: the module's own dark colour where the stylesheet has one, else the colour chosen above.
+$darkWords = [];
+
+foreach ($styleForms as $id => $form) {
+    $module = $form['module'];
+    $strings = parse_ini_file($moduleFile($module, 'language/en-GB/' . $module . '.ini'), false, INI_SCANNER_RAW) ?: [];
+    $darkSet = [];
+
+    foreach ($sheets[$module] as $rule) {
+        if (str_contains($rule['selector'], 'data-theme')) {
+            foreach ($rule['declarations'] as [$property]) {
+                $darkSet[$property] = true;
+            }
+        }
+    }
+
+    foreach ($form['fields'] as $name => $names) {
+        if (!str_ends_with($name, '_dark')) {
+            continue;
+        }
+
+        [$field] = $element($form, $name);
+        $words = (string) ($strings[(string) $field['description']] ?? '');
+        $own = array_filter($names, static fn (string $variable): bool => isset($darkSet[$variable])) !== [];
+        $says = str_contains($words, 'Empty keeps the module\'s own dark colour') ? 'own' : (str_contains($words, 'Empty: the colour chosen above') ? 'above' : 'neither');
+
+        if ($says !== ($own ? 'own' : 'above')) {
+            $darkWords[] = $id . ' ' . $name . ' says ' . $says;
+        }
+    }
+}
+
+$check('[SV9] ★ a dark twin says "the module\'s own dark colour" only where the stylesheet has one for its variable, else that the colour chosen above carries', $darkWords, []);
 
 // SV10
 echo "SV10 an update empties the old default of the filters' Checkbox Disabled Color, which no one ever saw\n";
