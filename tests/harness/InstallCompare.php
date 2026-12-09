@@ -218,13 +218,95 @@ final class InstallCompare
      */
     public static function package(string $root): array
     {
-        $xml = @simplexml_load_file($root . '/administrator/components/com_alfa/alfa.xml');
+        return self::bundled(manifest: self::componentManifest(root: $root, repository: false));
+    }
+
+    /**
+     * The component's manifest: the repository's alfa.xml at its root, or the one Joomla installed on a site.
+     *
+     * @param string $root The repository's root, or the site's root.
+     * @param bool $repository Whether $root is the repository.
+     *
+     * @return \SimpleXMLElement The manifest.
+     */
+    public static function componentManifest(string $root, bool $repository): \SimpleXMLElement
+    {
+        $file = $repository ? 'alfa.xml' : 'administrator/components/com_alfa/alfa.xml';
+        $xml = @simplexml_load_file($root . '/' . $file);
 
         if ($xml === false) {
-            throw new \RuntimeException('The component\'s manifest is not where Joomla installs it (administrator/components/com_alfa/alfa.xml).');
+            throw new \RuntimeException('The component\'s manifest is not where this copy keeps it (' . $file . ').');
         }
 
-        return self::bundled(manifest: $xml);
+        return $xml;
+    }
+
+    /**
+     * The package's own modules and plugins, as the component's manifest lists them ({@see self::package()} on a
+     * site), each with the folder this copy holds it in: in the repository where the repository keeps it, on a site
+     * where Joomla installs it. A suite that judges the package's files walks these folders, never every module or
+     * plugin folder, so another extension the site holds is not judged as the package's.
+     *
+     * @param string $root The repository's root, or the site's root.
+     * @param bool $repository Whether $root is the repository.
+     *
+     * @return list<array{name: string, element: string, folder: string, administrator: bool}> name: modules/<element>
+     *         or plugins/<group>/<element>, the same on both; folder: where it is; administrator: whether its language
+     *         files install on the administrator's side.
+     */
+    public static function ownExtensions(string $root, bool $repository): array
+    {
+        $package = self::bundled(manifest: self::componentManifest(root: $root, repository: $repository));
+        $own = [];
+
+        foreach ($package['modules'] as [$element, $client]) {
+            $own[] = ['name' => 'modules/' . $element, 'element' => $element, 'folder' => $root . ($client === 1 && !$repository ? '/administrator' : '') . '/modules/' . $element, 'administrator' => $client === 1];
+        }
+
+        foreach ($package['plugins'] as [$group, $element]) {
+            $own[] = ['name' => 'plugins/' . $group . '/' . $element, 'element' => $element, 'folder' => $root . '/plugins/' . $group . '/' . $element, 'administrator' => true];
+        }
+
+        return $own;
+    }
+
+    /**
+     * The language files of one language the package's manifests list, the component's and each of its own
+     * extensions' ({@see self::ownExtensions()}), where this copy holds them: in the repository beside each manifest,
+     * in its languages folder; on a site where Joomla installs them, the language folder of the side they belong to.
+     * A file a manifest lists is named even when it is missing, so a suite can say so.
+     *
+     * @param string $root The repository's root, or the site's root.
+     * @param bool $repository Whether $root is the repository.
+     * @param string $tag The language, en-GB by default.
+     *
+     * @return list<string> The files.
+     */
+    public static function ownLanguageFiles(string $root, bool $repository, string $tag = 'en-GB'): array
+    {
+        $component = self::componentManifest(root: $root, repository: $repository);
+        $lists = [[$component->languages, $root, $root], [$component->administration->languages, $root, $root . '/administrator']];
+
+        foreach (self::ownExtensions(root: $root, repository: $repository) as $extension) {
+            $manifest = is_file($extension['folder'] . '/' . $extension['element'] . '.xml') ? @simplexml_load_file($extension['folder'] . '/' . $extension['element'] . '.xml') : false;
+
+            if ($manifest !== false) {
+                $lists[] = [$manifest->languages, $extension['folder'], $root . ($extension['administrator'] ? '/administrator' : '')];
+            }
+        }
+
+        $files = [];
+
+        foreach ($lists as [$languages, $source, $side]) {
+            foreach ($languages?->language ?? [] as $language) {
+                if ((string) $language['tag'] === $tag) {
+                    $file = trim((string) $language);
+                    $files[] = $repository ? $source . '/' . trim((string) $languages['folder']) . '/' . $file : $side . '/language/' . $tag . '/' . basename($file);
+                }
+            }
+        }
+
+        return array_values(array_unique($files));
     }
 
     /**

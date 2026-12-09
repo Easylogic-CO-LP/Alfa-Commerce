@@ -69,49 +69,23 @@ $site = $inRepository ? $repository . '/site' : JPATH_SITE . '/components/com_al
 /** Whether a path belongs to the payment or the shipping plugins, whose words another lane keeps. */
 $elsewhere = static fn (string $path): bool => (bool) preg_match('#/plugins/alfa-(payments|shipments)/|plg_alfa-(payments|shipments)_#', $path);
 
-// The package's own extensions, as the component's manifest lists them: on a site the installed alfa.xml, the list
-// Joomla installed (InstallCompare::package()), in the repository the alfa.xml at its root. Only their forms and their
-// en-GB files are judged, never another extension the site holds.
-$manifest = $inRepository ? @simplexml_load_file($repository . '/alfa.xml') : false;
+// The package's own extensions and language files, as the component's manifest lists them: on a site the installed
+// alfa.xml (InstallCompare::package()), in the repository the alfa.xml at its root. Only their forms and their en-GB
+// files are judged, never another extension the site holds.
+$root = $inRepository ? $repository : JPATH_ROOT;
 
 try {
-    $package = $inRepository ? ($manifest !== false ? InstallCompare::bundled(manifest: $manifest) : null) : InstallCompare::package(root: JPATH_ROOT);
-    $manifest = $inRepository ? $manifest : simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/alfa.xml');
-} catch (RuntimeException) {
-    $package = null;
-}
-
-if ($package === null || $manifest === false) {
-    fwrite(STDERR, "The component's manifest (alfa.xml) is not where this suite looks for it.\n");
+    $own = InstallCompare::ownExtensions(root: $root, repository: $inRepository);
+    $iniFiles = InstallCompare::ownLanguageFiles(root: $root, repository: $inRepository);
+} catch (RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
     exit(2);
 }
 
-/**
- * The en-GB files a manifest's languages element lists: in the repository beside the manifest, in its folder; on a
- * site where Joomla installs them, the language folder of the side (site or administrator) they belong to.
- */
-$english = static function (?SimpleXMLElement $languages, string $source, string $installed) use ($inRepository): array {
-    $files = [];
-
-    foreach ($languages?->language ?? [] as $language) {
-        if ((string) $language['tag'] === 'en-GB') {
-            $file = trim((string) $language);
-            $files[] = $inRepository ? $source . '/' . trim((string) $languages['folder']) . '/' . $file : $installed . '/language/en-GB/' . basename($file);
-        }
-    }
-
-    return $files;
-};
-
 $xmlGlobs = [$admin . '/config.xml', $admin . '/forms/*.xml', $site . '/tmpl/*/*.xml'];
-$iniFiles = [...$english($manifest->languages, $repository, JPATH_SITE), ...$english($manifest->administration->languages, $repository, JPATH_ADMINISTRATOR)];
 
-foreach ([...array_map(static fn (array $plugin): array => ['plugins/' . $plugin[0] . '/' . $plugin[1], $plugin[1], JPATH_ADMINISTRATOR], $package['plugins']),
-    ...array_map(static fn (array $module): array => ['modules/' . $module[0], $module[0], $module[1] === 1 ? JPATH_ADMINISTRATOR : JPATH_SITE], $package['modules'])] as [$folder, $element, $side]) {
-    $root = ($inRepository ? $repository : ($side === JPATH_ADMINISTRATOR && str_starts_with($folder, 'modules/') ? JPATH_ADMINISTRATOR : JPATH_ROOT)) . '/' . $folder;
-    array_push($xmlGlobs, $root . '/*.xml', $root . '/forms/*.xml', $root . '/params/*.xml');
-    $own = is_file($root . '/' . $element . '.xml') ? simplexml_load_file($root . '/' . $element . '.xml') : false;
-    array_push($iniFiles, ...($own !== false ? $english($own->languages, $root, $side) : []));
+foreach ($own as $extension) {
+    array_push($xmlGlobs, $extension['folder'] . '/*.xml', $extension['folder'] . '/forms/*.xml', $extension['folder'] . '/params/*.xml');
 }
 
 $iniFiles = array_values(array_filter(array_unique($iniFiles), static fn (string $path): bool => !$elsewhere($path)));
