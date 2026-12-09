@@ -27,8 +27,7 @@
  *        next 413, and a single change answered 413 is given up;
  *   D15  a Retry-After given as an HTTP date further than the step is the wait; the three date forms, seconds, a date
  *        passed and a value that is neither are read as such;
- *   D8   the retention pass removes settled rows past their keeping of a paused consumer too (inside a transaction
- *        rolled back: the pass is the shop's, and the shop's own rows past their keeping are left to it);
+ *   D8   the retention pass removes settled rows past their keeping of a paused consumer too;
  *   R1   one change given up, tried again from its row, is put back: pending, its attempts reset, due now;
  *   R2   one given up whose unit waits again is discarded as overtaken instead, the reason kept;
  *   R3   one given up whose unit has an older change given up that is not tried again is put back all the same;
@@ -37,15 +36,16 @@
  *   V1   a webhook's secret is kept sealed, never as made, and opens to what was sealed; the signature a request
  *        carries is made with the secret opened, which the receiver verifies;
  *   V2   a secret kept as made sends nothing: the change waits for a retry with the reason, nothing is posted;
- *   V3   the installation's sealing seals a secret kept as made, once, and a second run seals nothing (inside a
- *        transaction the suite rolls back, so no other webhook's secret is touched);
+ *   V3   the installation's sealing seals a secret kept as made, once, and a second run seals nothing;
  *   V4   a secret sealed under another site secret does not open: nothing is posted, the reason says why.
  *
- * Disposable data only: one webhook consumer of its own (a reserved address never posted to), its delivery rows,
- * the delivery job rows its changes owe and the notice its changes given up raise; every one removed at the end, and a
- * census of the tables before and after fails the run on any difference (of the task queue and the bells, which the
- * runner writes meanwhile, the consumer's own rows: harness BackgroundTables). No order or product of the shop is
- * touched: the subjects are ids past the highest.
+ * The webhooks are this process's copy of the shop's (harness/ProcessSeam.php), with the tables the seam always holds:
+ * the deliveries, the task queue and the bells empty. The suite's consumer (a reserved address never posted to), its
+ * delivery rows, the delivery jobs its changes owe and the notices its changes given up raise live in this process
+ * only: the shop's runner never sees them, the shop's own changes meanwhile are never written for the suite's
+ * consumer, and the retention pass and the sealing of secrets act on the copies. ProcessSeam::untouched() fails the
+ * run on any shop row changed or any row of the run's range in the shop. No order or product of the shop is touched:
+ * the subjects are ids past the highest.
  *
  * Run from the docroot:
  *
@@ -102,6 +102,8 @@ $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+ProcessSeam::engage($db, 'alfa_outbound_consumers');
 $pass = 0;
 $fail = 0;
 
@@ -122,35 +124,12 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-$tables = [OutboundFeed::CONSUMERS, OutboundFeed::DELIVERIES];
-$consumer = 0;
-$census = static function () use ($db, $tables, &$consumer): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table))->loadResult();
-    }
-
-    // Of the task queue and the bells, the suite's consumer's own: they hold the runner's other work too.
-    $id = (int) $consumer;
-    $counts['the consumer\'s delivery jobs'] = $id <= 0 ? 0 : (int) $db->setQuery(
-        'SELECT COUNT(*) FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $id),
-    )->loadResult();
-    $counts['the consumer\'s notices'] = $id <= 0 ? 0 : (int) $db->setQuery(
-        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' IN (' . $db->quote(OutboundConsumers::NOTICE . $id) . ')',
-    )->loadResult();
-
-    return $counts;
-};
-$before = $census();
-
 // The suite's consumer: a webhook of every topic at an address that is never posted to (the stand in answers).
-$db->setQuery(
-    'INSERT INTO ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' (' . implode(', ', $db->quoteName(['kind', 'name', 'url', 'secret', 'topics', 'state', 'created', 'modified'])) . ')'
-    . ' VALUES (' . $db->quote(OutboundConsumers::KIND_WEBHOOK) . ', ' . $db->quote('Delivery suite ' . bin2hex(random_bytes(3))) . ', ' . $db->quote('https://suite.invalid/hook')
-    . ', ' . $db->quote(WebhookSecretVault::seal(secret: 'suite')) . ', ' . $db->quote(implode(',', OutboundTopics::ALL)) . ', 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-)->execute();
-$consumer = (int) $db->insertid();
+$consumer = ProcessSeam::insert('alfa_outbound_consumers', [
+    'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => 'Delivery suite ' . bin2hex(random_bytes(3)), 'url' => 'https://suite.invalid/hook',
+    'secret' => WebhookSecretVault::seal(secret: 'suite'), 'topics' => implode(',', OutboundTopics::ALL), 'state' => 1,
+    'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
+]);
 OutboundFeed::forget();
 
 $top = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
@@ -505,21 +484,12 @@ try {
     });
     $check('V2 a secret kept as made sends nothing: the change waits for a retry with the reason', [$posted, $read($plain)['state'], (int) $read($plain)['attempts'], $read($plain)['last_error']], [0, OutboundDelivery::STATE_PENDING, 1, WebhookSecretUnavailable::NOT_SEALED]);
 
-    // The sealing of every secret kept as made, as the installation runs it, inside a transaction rolled back: the
-    // suite's own secret is sealed, and no other webhook's secret is touched once the suite is done.
-    $db->transactionStart();
-
-    try {
-        $first = WebhookSecretVault::sealKept(db: $db);
-        $afterFirst = $kept();
-        $second = WebhookSecretVault::sealKept(db: $db);
-        $check('V3a the installation seals a secret kept as made', [$first >= 1, WebhookSecretVault::isSealed(kept: $afterFirst), WebhookSecretVault::open(kept: $afterFirst)], [true, true, 'suite']);
-        $check('V3b a second run seals nothing', [$second, $kept() === $afterFirst], [0, true]);
-    } finally {
-        $db->transactionRollback();
-    }
-
-    $check('V3c the rollback left the suite\'s secret as it was', $kept(), 'suite');
+    // The sealing of every secret kept as made, as the installation runs it, on this process's copy of the webhooks.
+    $first = WebhookSecretVault::sealKept(db: $db);
+    $afterFirst = $kept();
+    $second = WebhookSecretVault::sealKept(db: $db);
+    $check('V3a the installation seals a secret kept as made', [$first >= 1, WebhookSecretVault::isSealed(kept: $afterFirst), WebhookSecretVault::open(kept: $afterFirst)], [true, true, 'suite']);
+    $check('V3b a second run seals nothing', [$second, $kept() === $afterFirst], [0, true]);
 
     // A secret sealed under another site secret: the site's own secret is changed for the arm and put back.
     $siteSecret = (string) $app->get('secret');
@@ -551,29 +521,18 @@ try {
     $fresh = $row(OutboundTopics::STOCK, $product + 3, OutboundDelivery::STATE_SENT, ['sent_at' => 'UTC_TIMESTAMP(6)']);
 
     // The retention pass is the shop's: it removes every consumer's settled rows past their keeping, the finished
-    // tasks past theirs and the previous secrets past their overlap. Run inside a transaction rolled back, so the
-    // shop's own rows it would remove are left to the shop's own retention, and only the suite's rows are judged.
-    $db->transactionStart();
-
-    try {
-        TaskRetention::prune(budgetMs: 2000);
-        $check('D8a a paused consumer\'s row past its keeping is gone', $read($old), null);
-        $check('D8b a row within its keeping stays', $read($fresh)['state'] ?? null, OutboundDelivery::STATE_SENT);
-    } finally {
-        $db->transactionRollback();
-    }
-} finally {
-    // Only what the suite made goes: its rows, its consumer, the delivery jobs its changes owed and the notice its
-    // changes given up raised, by the key that names its consumer.
-    $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE ' . $db->quoteName('consumer_id') . ' = ' . $consumer)->execute();
-    $db->setQuery('DELETE FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE ' . $db->quoteName('id') . ' = ' . $consumer)->execute();
-    $db->setQuery('DELETE FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('scope_key') . ' = ' . $db->quote('outbound.deliver:' . $consumer))->execute();
-    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_notifications') . ' WHERE ' . $db->quoteName('dedup_key') . ' = ' . $db->quote(OutboundConsumers::NOTICE . $consumer))->execute();
-    OutboundFeed::forget();
+    // tasks past theirs and the previous secrets past their overlap, here in this process's copies.
+    TaskRetention::prune(budgetMs: 2000);
+    $check('D8a a paused consumer\'s row past its keeping is gone', $read($old), null);
+    $check('D8b a row within its keeping stays', $read($fresh)['state'] ?? null, OutboundDelivery::STATE_SENT);
+} catch (Throwable $e) {
+    // A stop is a failure of the run, said; what it made lived in this process's copies.
+    $fail++;
+    echo '  FAIL  the suite stopped: ' . $e::class . ': ' . $e->getMessage() . "\n";
 }
 
-echo "census\n";
-$check('every table counted is as it was', $census(), $before);
+echo "the shop\n";
+$check('no shop row changed and none of the run\'s reached the shop: its consumer, its changes, their jobs and its notices lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

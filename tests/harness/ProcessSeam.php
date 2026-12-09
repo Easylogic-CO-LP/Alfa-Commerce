@@ -100,6 +100,10 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * The runner's tables are the tables read back by default: a suite names any
+ * other table it holds whose rows its processes write and it reads
+ * (readBack(): the webhooks a REST request makes, changes or deletes), and
+ * what they write there is answered and carried the same way.
  *
  * What the product derives from the tables a process holds is held with them
  * (DERIVATIONS, the one map of it). A derivation reads some tables and writes
@@ -129,7 +133,9 @@
  *   ProcessSeam::engage($db, 'assets', 'usergroups');
  *
  * then writes through it, never with its own statement: update(), insert(),
- * link(), delete(), column(), group() and carry(). It asserts ProcessSeam::untouched() is
+ * link(), delete(), column(), group() and carry(), and names with readBack()
+ * the tables beside the runner's whose rows its processes write and it reads.
+ * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
  * says which tables engage() holds for the tables named. A child
  * bootstrap calls ProcessSeam::adopt($db) right after its container exists.
@@ -233,8 +239,11 @@ final class ProcessSeam
     /** @var array{0: string, 1: array<int, true>}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
     private static ?array $window = null;
 
-    /** @var array<string, array<string, string>> Per copy of the runner's tables, each row's digest once the copies were complete. */
-    private static array $runnerStart = [];
+    /** @var array<string, true> The tables held beside the runner's whose writes a process answers (readBack()). */
+    private static array $readBack = [];
+
+    /** @var array<string, array<string, string>> Per table read back, each row's digest once the copies were complete. */
+    private static array $readStart = [];
 
     /** @var array<string, list<string>> Per copy, the columns its table computes itself (GENERATED), never written. */
     private static array $generated = [];
@@ -316,7 +325,7 @@ final class ProcessSeam
         }
 
         if ($first) {
-            self::markRunnerStart();
+            self::markReadStart();
         }
 
         self::release();
@@ -405,6 +414,9 @@ final class ProcessSeam
                 case 'column':
                     self::replay($write);
                     break;
+                case 'readBack':
+                    self::$readBack[(string) $write[1]] = true;
+                    break;
                 default:
                     throw new \RuntimeException('the seam handed down holds an unknown write: ' . $write[0]);
             }
@@ -420,7 +432,7 @@ final class ProcessSeam
             self::refresh($table);
         }
 
-        self::markRunnerStart();
+        self::markReadStart();
         self::$writes = $spec['writes'];
         self::export();
     }
@@ -477,7 +489,7 @@ final class ProcessSeam
                 self::rebuildGroups();
             }
 
-            self::markRunnerStart();
+            self::markReadStart();
 
             if ($held !== null && (string) $held !== '') {
                 $db->setQuery($held);
@@ -738,9 +750,10 @@ final class ProcessSeam
     }
 
     /**
-     * What this process wrote to the runner's tables (the header): every row of its queue, the work it owes, its bells,
-     * its slots and its own rows that is new, changed or gone since its copies were complete (with its parent's writes, in a process the
-     * suite started). A process the suite started answers it, as its parent never reads its copies.
+     * What this process wrote to the tables read back (the header): every row of the runner's queue, the work it owes,
+     * its bells, its slots and its own rows, and of every table the suite named with readBack(), that is new, changed
+     * or gone since its copies were complete (with its parent's writes, in a process the suite started). A process the
+     * suite started answers it, as its parent never reads its copies.
      *
      * @return array<string, array<string, array<string, mixed>|null>> Table => the row's key => the row, or null for a
      *                                                                  row gone; none when this process holds no copy.
@@ -751,13 +764,13 @@ final class ProcessSeam
     {
         $writes = [];
 
-        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE] as $table) {
+        foreach (self::readTables() as $table) {
             if (!isset(self::$tables[$table])) {
                 continue;
             }
 
             self::assertConnection();
-            $began = self::$runnerStart[$table] ?? [];
+            $began = self::$readStart[$table] ?? [];
             $now = self::rowsOn(self::$db, $table, self::keys($table));
             $writes[$table] = array_filter(
                 $now,
@@ -770,13 +783,14 @@ final class ProcessSeam
     }
 
     /**
-     * Hold in this process's copy of one of the runner's tables the rows a process the suite started reported writing
-     * there (runnerWrites(), in its answer), so the processes started after it begin from them, as they would from the
+     * Hold in this process's copy of a table read back the rows a process the suite started reported writing there
+     * (runnerWrites(), in its answer), so the processes started after it begin from them, as they would from the
      * shop's tables: a row the copy holds is changed to the reported one, a row it does not hold is added, a row
      * reported gone is removed. Handed down like the suite's own writes.
      *
      * @param array  $written What the process reported: table => the row's key => the row.
-     * @param string $table   One of the runner's tables (RUNNER_EMPTY, RUNNER_WHOLE), engaged with the first copy.
+     * @param string $table   A table read back: one of the runner's (RUNNER_EMPTY, RUNNER_WHOLE), engaged with the
+     *                        first copy, or one the suite named with readBack().
      * @param array  $keys    The rows to hold, by their keys as reported ('12', or a name); every reported row when empty.
      *
      * @return int The rows held.
@@ -787,8 +801,8 @@ final class ProcessSeam
     {
         $table = self::name($table);
 
-        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE], true)) {
-            throw new \LogicException('only what a process wrote to the runner\'s tables is carried: ' . $table);
+        if (!\in_array($table, self::readTables(), true)) {
+            throw new \LogicException('only what a process wrote to a table read back (the runner\'s, or one named with readBack()) is carried: ' . $table);
         }
 
         self::requireCopy($table);
@@ -837,6 +851,35 @@ final class ProcessSeam
         }
 
         return $held;
+    }
+
+    /**
+     * Name tables this process holds, beside the runner's, whose rows the processes the suite starts write and the
+     * suite reads (the header): each such process answers what it wrote there (runnerWrites()), and the suite holds it
+     * with carry(). Handed down like the suite's writes, so a process the suite starts answers them too.
+     *
+     * @param string ...$tables Tables engaged before, without the prefix ('alfa_outbound_consumers') or with #__.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    public static function readBack(string ...$tables): void
+    {
+        foreach ($tables as $table) {
+            $table = self::name($table);
+            self::requireCopy($table);
+
+            if (\in_array($table, self::readTables(), true)) {
+                continue;
+            }
+
+            self::$readBack[$table] = true;
+            self::$writes[] = ['readBack', $table];
+            self::$readStart[$table] = self::digests($table);
+        }
+
+        self::export();
     }
 
     /**
@@ -1217,18 +1260,42 @@ final class ProcessSeam
     }
 
     /**
-     * Each row of the runner's tables as this process's copies hold them now, so runnerWrites() says only what it
+     * Each row of the tables read back as this process's copies hold them now, so runnerWrites() says only what it
      * writes after: called once its copies are complete (the first engage(), the end of adopt(), a reconnection).
      *
      * @since  2.3.0
      */
-    private static function markRunnerStart(): void
+    private static function markReadStart(): void
     {
-        foreach ([...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE] as $table) {
+        foreach (self::readTables() as $table) {
             if (isset(self::$tables[$table])) {
-                self::$runnerStart[$table] = array_map(static fn (array $row): string => md5(serialize($row)), self::rowsOn(self::$db, $table, self::keys($table)));
+                self::$readStart[$table] = self::digests($table);
             }
         }
+    }
+
+    /**
+     * The tables read back: the runner's, then the ones the suite named (readBack()).
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function readTables(): array
+    {
+        return [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(self::$readBack)];
+    }
+
+    /**
+     * Each row of a copy, by its key, as a digest.
+     *
+     * @return array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private static function digests(string $table): array
+    {
+        return array_map(static fn (array $row): string => md5(serialize($row)), self::rowsOn(self::$db, $table, self::keys($table)));
     }
 
     /**

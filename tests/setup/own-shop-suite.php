@@ -25,16 +25,17 @@
  *         its group link, a token and an action log row, leaves every count as it was, and so does its removal; a
  *         person's new row is counted; a row of a user the run removed, still there, is counted as a leak (build 74:
  *         checkout-field-delete made its user after its first count, and #__users and its groups were one row up)
- *   [OS8] ★ a request whose process did not complete it is no answer (ApiCall): one that threw before its application
- *         ran is refused once, naming what it threw (build 78: such requests were read as a 200 with nothing, and 43
- *         checks of one suite failed far from their cause); a worker (SuiteWorker) that throws before its ready line
- *         does not start, and one that ends in the middle of a command gives no answer, each naming what it threw
- *   [OS9] ★ the fixtures (InventoryFixtures) act as the run's own Super User: a person of the shop, a Super User, and
+ *   [OS8] ★ the fixtures (InventoryFixtures) act as the run's own Super User: a person of the shop, a Super User, and
  *         an id the run never made are refused as their operator; the run's own is the operator of their kernel
  *         commands, and their Super Users group is the one OwnShop puts it in
- *   [OS10] ★ registeredGroup(): the group com_users puts a user who registers in (new_usertype), as the site sets it;
+ *   [OS9] ★ registeredGroup(): the group com_users puts a user who registers in (new_usertype), as the site sets it;
  *         a site whose com_users names none is refused, never answered with the guest group or a number of a stock
  *         Joomla
+ *   [OS10] ★ a request whose process did not complete it is no answer (ApiCall): one that threw before its
+ *          application ran is refused once, naming what it threw (build 78: such requests were read as a 200 with
+ *          nothing, and 43 checks of one suite failed far from their cause); a worker (SuiteWorker) that throws before
+ *          its ready line does not start, and one that ends in the middle of a command gives no answer, each naming
+ *          what it threw
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -70,8 +71,8 @@ require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
-require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
 require_once \dirname(__DIR__) . '/harness/InventoryFixtures.php';
+require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
 
 // The component's classes, from the repository or from an installed component.
 $component = \dirname(__DIR__, 2);
@@ -286,11 +287,50 @@ $db->setQuery("DELETE FROM `#__user_usergroup_map` WHERE `user_id` = {$made}")->
 $check('[OS6] nothing of the run\'s users is left', OwnShop::cleanup($db), []);
 
 // ── OS8 ─────────────────────────────────────────────────────────────────────
-echo "OS8 a request that did not complete is no answer\n";
+echo "OS8 the fixtures act as it\n";
+$db = $site();
+$fixturesFor = static function (int $userId) use ($db): array {
+    try {
+        $fx = new InventoryFixtures(db: $db, token: 'OwnShopEight', superUserId: $userId);
+    } catch (InvalidArgumentException $e) {
+        return [false, $e->getMessage()];
+    }
+
+    // They wrote nothing: their teardown has nothing to remove, and this database holds none of the shop's tables.
+    (new ReflectionProperty(InventoryFixtures::class, 'torn'))->setValue($fx, true);
+
+    return [true, $fx->operatorContext()->userId, $fx->superUserGroupId()];
+};
+$made = OwnShop::superUser($db, 'fixtures');
+$refused = [false, 'InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.'];
+$check('[OS8] ★ the fixtures act as the run\'s own Super User: the owner, a Super User of the shop, and an id the run never made are refused; the run\'s own is their operator, in the group OwnShop puts it in', [
+    $fixturesFor(7), $fixturesFor($made + 1000), $fixturesFor($made),
+], [$refused, $refused, [true, $made, 8]]);
+$check('[OS8] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
+
+// ── OS9 ─────────────────────────────────────────────────────────────────────
+echo "OS9 the group of a user who registers\n";
+$registered = static function (array $params): int|string {
+    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+        'com_users' => new \Joomla\CMS\Component\ComponentRecord(['id' => 4, 'option' => 'com_users', 'enabled' => 1, 'params' => json_encode($params)]),
+    ]);
+
+    try {
+        return OwnShop::registeredGroup();
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+$check('[OS9] ★ the site\'s own group for a user who registers; none named is refused, never the guest group or a number', [
+    $registered(['new_usertype' => 12, 'guest_usergroup' => 9]), $registered(['new_usertype' => '2']), $registered(['guest_usergroup' => 9]), $registered([]),
+], [12, 2, 'OwnShop: com_users names no group for a user who registers (new_usertype)', 'OwnShop: com_users names no group for a user who registers (new_usertype)']);
+
+// ── OS10 ────────────────────────────────────────────────────────────────────
+echo "OS10 a request that did not complete is no answer\n";
 
 // A docroot holding Joomla's installation folder: its API answers that Joomla is not installed, before any request.
 if (is_file(JPATH_INSTALLATION . '/index.php')) {
-    echo "  SKIP [OS8] the docroot holds Joomla's installation folder: its API runs no request\n";
+    echo "  SKIP [OS10] the docroot holds Joomla's installation folder: its API runs no request\n";
 } else {
     $db = $site();
     $api = ApiCall::open($db, 'the site secret');
@@ -311,8 +351,8 @@ if (is_file(JPATH_INSTALLATION . '/index.php')) {
     }
 
     $api->close();
-    $check('[OS8] ★ a request whose process threw before its application ran is no answer: one refusal, naming what it threw', substr($said, 0, \strlen($refusal)), $refusal);
-    $check('[OS8] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
+    $check('[OS10] ★ a request whose process threw before its application ran is no answer: one refusal, naming what it threw', substr($said, 0, \strlen($refusal)), $refusal);
+    $check('[OS10] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
 }
 
 // A worker that does not start, and one that ends in the middle of a command (SuiteWorker): never read as an answer.
@@ -332,51 +372,12 @@ $worker->send(['op' => 'anything']);
 $midway = (string) ($worker->read(10.0)['error'] ?? 'read as an answer');
 $worker->stop();
 unlink($script);
-$check('[OS8] ★ a worker that throws before its ready line does not start, naming what it threw; one that ends in the middle of a command gives no answer, naming what it threw', [
+$check('[OS10] ★ a worker that throws before its ready line does not start, naming what it threw; one that ends in the middle of a command gives no answer, naming what it threw', [
     str_starts_with($notReady, 'SuiteWorker: ' . basename($script) . ' did not start: '),
     str_contains($notReady, 'Uncaught RuntimeException: the worker stops before it is ready'),
     str_starts_with($midway, basename($script) . ' ended without its answer; it said: '),
     str_contains($midway, 'Uncaught RuntimeException: the worker stops in the middle of its command'),
 ], [true, true, true, true]);
-
-// ── OS9 ─────────────────────────────────────────────────────────────────────
-echo "OS9 the fixtures act as it\n";
-$db = $site();
-$fixturesFor = static function (int $userId) use ($db): array {
-    try {
-        $fx = new InventoryFixtures(db: $db, token: 'OwnShopEight', superUserId: $userId);
-    } catch (InvalidArgumentException $e) {
-        return [false, $e->getMessage()];
-    }
-
-    // They wrote nothing: their teardown has nothing to remove, and this database holds none of the shop's tables.
-    (new ReflectionProperty(InventoryFixtures::class, 'torn'))->setValue($fx, true);
-
-    return [true, $fx->operatorContext()->userId, $fx->superUserGroupId()];
-};
-$made = OwnShop::superUser($db, 'fixtures');
-$refused = [false, 'InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.'];
-$check('[OS9] ★ the fixtures act as the run\'s own Super User: the owner, a Super User of the shop, and an id the run never made are refused; the run\'s own is their operator, in the group OwnShop puts it in', [
-    $fixturesFor(7), $fixturesFor($made + 1000), $fixturesFor($made),
-], [$refused, $refused, [true, $made, 8]]);
-$check('[OS9] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
-
-// ── OS10 ────────────────────────────────────────────────────────────────────
-echo "OS10 the group of a user who registers\n";
-$registered = static function (array $params): int|string {
-    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
-        'com_users' => new \Joomla\CMS\Component\ComponentRecord(['id' => 4, 'option' => 'com_users', 'enabled' => 1, 'params' => json_encode($params)]),
-    ]);
-
-    try {
-        return OwnShop::registeredGroup();
-    } catch (RuntimeException $e) {
-        return $e->getMessage();
-    }
-};
-$check('[OS10] ★ the site\'s own group for a user who registers; none named is refused, never the guest group or a number', [
-    $registered(['new_usertype' => 12, 'guest_usergroup' => 9]), $registered(['new_usertype' => '2']), $registered(['guest_usergroup' => 9]), $registered([]),
-], [12, 2, 'OwnShop: com_users names no group for a user who registers (new_usertype)', 'OwnShop: com_users names no group for a user who registers (new_usertype)']);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
