@@ -59,6 +59,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
@@ -73,13 +75,11 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -111,16 +111,8 @@ if ($installedTemplates !== []) {
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-$superGroups = array_values(array_filter(
-    array_map('intval', $db->setQuery("SELECT id FROM `{$p}usergroups`")->loadColumn() ?: []),
-    static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
-));
-$superId = $superGroups === [] ? 0 : (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m JOIN `{$p}users` u ON u.id = m.user_id
-      WHERE u.block = 0 AND m.group_id IN (" . implode(',', $superGroups) . ') ORDER BY m.user_id',
-    0,
-    1,
-)->loadResult();
+// A Super User, the run's own (OwnShop), never a person of the shop: made before the first count.
+$superId = OwnShop::superUser($db, 'setup-checklist');
 $app->loadIdentity(new User($superId));
 
 $pass = 0;
@@ -137,11 +129,8 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-$config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $p,
-]);
+// A second connection: the census reads what is committed, never the run's own rows.
+$oracle = BackgroundTables::second();
 // The rows the run reaches, by their names: the tables hold the runner's other work too.
 $reached = [
     'the checklist\'s kept rows and marks' => "SELECT COUNT(*) FROM `#__alfa_meta` WHERE name LIKE 'setup\\_checklist.%'",

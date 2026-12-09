@@ -56,12 +56,12 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 
 use Alfa\Component\Alfa\Administrator\Field\Modal\ItemField;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
 use Alfa\Plugin\System\Alfasync\Extension\Alfasync;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Editor\Button\ButtonsRegistry;
@@ -191,19 +191,9 @@ $holding = static fn (array $grants): User => new class ($grants) extends User {
     }
 };
 
-// A Super User, who holds every permission without a grant: the first one not blocked, of a group with core.admin.
+// A Super User, who holds every permission without a grant: the run's own (OwnShop), never a person of the shop.
 $db = $container->get('DatabaseDriver');
-$superGroups = array_values(array_filter(
-    array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__usergroups'))->loadColumn() ?: []),
-    static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
-));
-$superId = $superGroups === [] ? 0 : (int) $db->setQuery(
-    'SELECT m.user_id FROM ' . $db->quoteName('#__user_usergroup_map', 'm')
-    . ' INNER JOIN ' . $db->quoteName('#__users', 'u') . ' ON u.id = m.user_id'
-    . ' WHERE u.block = 0 AND m.group_id IN (' . implode(',', $superGroups) . ') ORDER BY m.user_id',
-    0,
-    1,
-)->loadResult();
+$superId = OwnShop::superUser($db, 'link-picker');
 
 // [LP1] The priority.
 echo "\n[LP1] the plugin listens after Joomla's buttons\n";
@@ -222,38 +212,34 @@ try {
 echo "\n[LP2] the tabs, as an editor sets its buttons up for a Super User\n";
 
 try {
-    if ($superId <= 0) {
-        echo "  skip  [LP2] the site has no Super User who is not blocked\n";
-    } else {
-        $app->loadIdentity(new User($superId));
-        $clear();
+    $app->loadIdentity(new User($superId));
+    $clear();
 
-        try {
-            $buttons = $setUp('jform_articletext');
-            $first = $sources();
-            $setUp('jform_introtext');
-            $second = $sources();
-        } finally {
-            $app->loadIdentity(new User(0));
-        }
-
-        $keys = array_keys($first);
-        $joomlaKeys = array_values(array_diff($keys, $alfaKeys));
-        echo '        Joomla\'s tabs here: ' . ($joomlaKeys === [] ? 'none (the Article, Contact and Menu buttons are off)' : implode(', ', $joomlaKeys)) . "\n";
-
-        $check('[LP2] ★ Product, Category and Manufacturer, in that order, after every tab of Joomla\'s buttons', array_slice($keys, -3), $alfaKeys);
-        $check('[LP2] ★ Joomla\'s tabs come first, each as its plugin sets it (a title, an icon, its own list, select=content)', array_map(
-            static fn (array $source): bool => ($source['title'] ?? '') !== '' && ($source['src'] ?? '') !== '' && ($source['select'] ?? '') === 'content' && !str_contains((string) $source['src'], 'com_alfa'),
-            array_intersect_key($first, array_flip($joomlaKeys)),
-        ), array_fill_keys($joomlaKeys, true));
-        $check('[LP2] ★ each tab: its words, its icon, select=content and its list\'s modal address', array_intersect_key($first, array_flip($alfaKeys)), [
-            'alfa_product' => ['title' => 'Product', 'icon' => 'cube', 'src' => 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1', 'select' => 'content'],
-            'alfa_category' => ['title' => 'Category', 'icon' => 'folder', 'src' => 'index.php?option=com_alfa&view=categories&layout=modal&tmpl=component&modal=1', 'select' => 'content'],
-            'alfa_manufacturer' => ['title' => 'Manufacturer', 'icon' => 'briefcase', 'src' => 'index.php?option=com_alfa&view=manufacturers&layout=modal&tmpl=component&modal=1', 'select' => 'content'],
-        ]);
-        $check('[LP2] a second editor on the page changes nothing', $second, $first);
-        $check('[LP2] no editor button is added for the tabs', array_values(array_filter($buttons, static fn (string $name): bool => str_contains($name, 'alfasync') || \in_array($name, $alfaKeys, true))), []);
+    try {
+        $buttons = $setUp('jform_articletext');
+        $first = $sources();
+        $setUp('jform_introtext');
+        $second = $sources();
+    } finally {
+        $app->loadIdentity(new User(0));
     }
+
+    $keys = array_keys($first);
+    $joomlaKeys = array_values(array_diff($keys, $alfaKeys));
+    echo '        Joomla\'s tabs here: ' . ($joomlaKeys === [] ? 'none (the Article, Contact and Menu buttons are off)' : implode(', ', $joomlaKeys)) . "\n";
+
+    $check('[LP2] ★ Product, Category and Manufacturer, in that order, after every tab of Joomla\'s buttons', array_slice($keys, -3), $alfaKeys);
+    $check('[LP2] ★ Joomla\'s tabs come first, each as its plugin sets it (a title, an icon, its own list, select=content)', array_map(
+        static fn (array $source): bool => ($source['title'] ?? '') !== '' && ($source['src'] ?? '') !== '' && ($source['select'] ?? '') === 'content' && !str_contains((string) $source['src'], 'com_alfa'),
+        array_intersect_key($first, array_flip($joomlaKeys)),
+    ), array_fill_keys($joomlaKeys, true));
+    $check('[LP2] ★ each tab: its words, its icon, select=content and its list\'s modal address', array_intersect_key($first, array_flip($alfaKeys)), [
+        'alfa_product' => ['title' => 'Product', 'icon' => 'cube', 'src' => 'index.php?option=com_alfa&view=items&layout=modal&tmpl=component&modal=1', 'select' => 'content'],
+        'alfa_category' => ['title' => 'Category', 'icon' => 'folder', 'src' => 'index.php?option=com_alfa&view=categories&layout=modal&tmpl=component&modal=1', 'select' => 'content'],
+        'alfa_manufacturer' => ['title' => 'Manufacturer', 'icon' => 'briefcase', 'src' => 'index.php?option=com_alfa&view=manufacturers&layout=modal&tmpl=component&modal=1', 'select' => 'content'],
+    ]);
+    $check('[LP2] a second editor on the page changes nothing', $second, $first);
+    $check('[LP2] no editor button is added for the tabs', array_values(array_filter($buttons, static fn (string $name): bool => str_contains($name, 'alfasync') || \in_array($name, $alfaKeys, true))), []);
 } catch (Throwable $e) {
     $stopped('LP2', $e);
 }
