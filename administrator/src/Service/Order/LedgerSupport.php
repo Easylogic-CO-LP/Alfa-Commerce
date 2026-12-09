@@ -416,10 +416,14 @@ trait LedgerSupport
      * a plain getItem() snapshots ''; resolve via the language tables
      * (current tag -> site default), like checkout.
      *
+     * A name that cannot be read is an error, not an empty name: the row keeps what is written here for good.
+     *
      * @param string $modelName 'Payment' or 'Shipment'
      * @param int $methodId Method row PK
      *
      * @return string Method name, or empty string if not found
+     *
+     * @throws \RuntimeException When the name cannot be read ({@see MultilingualHelper::getTranslatedValue()}).
      *
      * @since  1.0.0
      */
@@ -438,16 +442,12 @@ trait LedgerSupport
             return '';
         }
 
-        try {
-            return MultilingualHelper::getTranslatedValue(
-                id:                $methodId,
-                tableName:         $map[$modelName][0],
-                primaryColumnName: $map[$modelName][1],
-                field:             'name',
-            );
-        } catch (Exception $e) {
-            return '';
-        }
+        return MultilingualHelper::getTranslatedValue(
+            id:                $methodId,
+            tableName:         $map[$modelName][0],
+            primaryColumnName: $map[$modelName][1],
+            field:             'name',
+        );
     }
 
     /**

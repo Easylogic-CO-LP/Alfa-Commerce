@@ -135,10 +135,13 @@ final class DocumentHelper
      * language -> site default, from the per-language aux tables), else the
      * shipped ini constant for core types (COM_ALFA_DOCTYPE_<LAST_SEGMENT>),
      * else the humanised last alias segment; pack types read sensibly
-     * without a language string. Memoised per request.
+     * without a language string. Memoised per request. A name that cannot
+     * be read is an error, not a label made up in its place.
      *
      * @param string $docType The type alias.
+     * @param string $langTag The language read ('' for the current one).
      *
+     * @throws RuntimeException When the type's name cannot be read ({@see MultilingualHelper::getTranslatedValue()}).
      *
      * @since  2.0.0
      */
@@ -154,18 +157,14 @@ final class DocumentHelper
         $row = self::typeRow($docType);
 
         if ($row !== null) {
-            try {
-                $translated = MultilingualHelper::getTranslatedValue(
-                    id:                (int) $row->id,
-                    tableName:         '#__alfa_document_types',
-                    primaryColumnName: 'id_document_type',
-                    field:             'name',
-                    langTag:           $langTag,
-                );
-            } catch (Throwable) {
-                // Aux tables absent (pre-sync installs): fall through.
-                $translated = '';
-            }
+            // A language without its tables yet reads as one with no name; a name that cannot be read is an error.
+            $translated = MultilingualHelper::getTranslatedValue(
+                id:                (int) $row->id,
+                tableName:         '#__alfa_document_types',
+                primaryColumnName: 'id_document_type',
+                field:             'name',
+                langTag:           $langTag,
+            );
 
             if ($translated !== '') {
                 return $cache[$cacheKey] = $translated;

@@ -1123,6 +1123,9 @@ class MultilingualHelper
      * A record as a message names it: its name in the current language, or else in the
      * default one, with its id; the id alone when it has no name. HTML-escaped.
      *
+     * A name that cannot be read does not stop the message: it names the record by its id,
+     * and the failure is written to the log.
+     *
      * @param int $id The record.
      * @param string $tableName Base main table (e.g. "#__alfa_categories").
      * @param string $primaryColumnName PK column of the language tables (e.g. "id_category").
@@ -1140,7 +1143,13 @@ class MultilingualHelper
                 primaryColumnName: $primaryColumnName,
                 field:             'name',
             )));
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            self::log(
+                callerMethod: __METHOD__,
+                message:      'The name of #' . $id . ' in "' . $tableName . '" could not be read, the message names it by its number: '
+                    . ErrorText::of($e),
+                priority:     Log::WARNING,
+            );
             $name = '';
         }
 
