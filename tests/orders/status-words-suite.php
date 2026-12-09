@@ -14,9 +14,10 @@
  *        printed "Keep in stock" and "Remove from stock" as written), and its Name heading sorts by a column the list
  *        takes.
  *   [W4] no list of the administrator gives a heading as written words: every searchtools.sort heading is a key.
- *   [T1] the status's language row is as it was, read on a second connection.
+ *   [T1] no shop row changed.
  *
- * Read only, but for one status e-mail text written inside a transaction that is rolled back.
+ * Read only: the status [W1] names, and its e-mail text, are the run's own, in this process's copies of the status
+ * tables (harness OwnStatuses), which go when the connection closes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/status-words-suite.php
  *
@@ -41,6 +42,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -49,7 +51,6 @@ use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 CliSessionRow::watch();
@@ -72,11 +73,6 @@ $app->loadDocument();
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
 $db = $container->get('DatabaseDriver');
-$config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $db->getPrefix(),
-]);
 
 $pass = 0;
 $fail = 0;
@@ -135,20 +131,19 @@ try {
     $check('[W2] the customer e-mail of a status: its name in quotes, then the language', $english->_('COM_ALFA_FORMFIELD_RENAME_USED_BY_EMAIL_CUSTOMER'), 'the customer e-mail of the status "%1$s" (%2$s)');
     $check('[W2] the administrator e-mail of a status: its name in quotes, then the language', $english->_('COM_ALFA_FORMFIELD_RENAME_USED_BY_EMAIL_ADMIN'), 'the administrator e-mail of the status "%1$s" (%2$s)');
 
-    $status = (int) $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders_statuses') . ' ORDER BY ' . $db->quoteName('id') . ' LIMIT 1')->loadResult();
-
-    if ($status <= 0 || $withTable === []) {
-        echo "  skip  W1: the shop has no order status with a language table\n";
+    if ($withTable === []) {
+        echo "  skip  W1: the shop has no order status language table\n";
     } else {
-        // The text naming the field is in the last content language: with two, not the reader's own for one of them.
-        $textCode = $withTable[\count($withTable) - 1];
-        $textTable = $statusTable($textCode);
-        $readRow = static fn ($connection): ?string => $connection->setQuery(
-            'SELECT ' . $connection->quoteName('email_positions_customer') . ' FROM ' . $connection->quoteName($textTable)
-            . ' WHERE ' . $connection->quoteName('id_orderstatus') . ' = ' . $status,
-        )->loadResult();
-        $rowBefore = $readRow($oracle);
+        // A status of the run's own, named in every language, in this process's copies (OwnStatuses); its customer
+        // e-mail names the field in the last content language alone: with two, not the reader's own for one of them.
         $probe = 'w1probe' . bin2hex(random_bytes(3));
+        $status = OwnStatuses::make($db, 'status-words ' . $probe);
+        $textCode = $withTable[\count($withTable) - 1];
+        ProcessSeam::update(
+            'alfa_orders_statuses_' . MultilingualHelper::normaliseTag($textCode),
+            ['email_positions_customer' => (string) json_encode(['intro' => '<p>{field_' . $probe . '}</p>'])],
+            ['id_orderstatus' => $status],
+        );
         $model = $factory->createModel('Formfield', 'Administrator', ['ignore_request' => true]);
         $uses = new ReflectionMethod($model, 'usesOfName');
         $listed = static function () use ($factory, $status): string {
@@ -172,37 +167,19 @@ try {
             echo "  skip  the Greek reader: the shop has no Greek pack or no Greek content language\n";
         }
 
-        $db->transactionStart();
+        $title = (string) ($languages[$textCode]->title_native ?? '') !== '' ? (string) $languages[$textCode]->title_native : $textCode;
 
-        try {
-            $affected = $db->setQuery(
-                'UPDATE ' . $db->quoteName($textTable) . ' SET ' . $db->quoteName('email_positions_customer')
-                . ' = CONCAT(COALESCE(' . $db->quoteName('email_positions_customer') . ", ''), " . $db->quote(' {field_' . $probe . '}') . ')'
-                . ' WHERE ' . $db->quoteName('id_orderstatus') . ' = ' . $status,
-            )->execute() ? $db->getAffectedRows() : 0;
-
-            if ($affected !== 1) {
-                echo "  skip  W1: the status #{$status} has no row in {$textCode}\n";
-            } else {
-                $title = (string) ($languages[$textCode]->title_native ?? '') !== '' ? (string) $languages[$textCode]->title_native : $textCode;
-
-                foreach ($readers as $tag => $reader) {
-                    [$got, $name] = $under($reader, static fn (): array => [$uses->invoke($model, $probe), $listed()]);
-                    $check("[W1] ★ as {$tag}: the status's name is the list's, the language the form tab's ({$name}, {$title})", $got, [sprintf($reader->_('COM_ALFA_FORMFIELD_RENAME_USED_BY_EMAIL_CUSTOMER'), $name, $title)]);
-                    $check("[W1] as {$tag}: the list names the status", $name !== '', true);
-                }
-
-                if (isset($readers['el-GR']) && $textCode !== 'el-GR') {
-                    $greekName = $under($readers['el-GR'], $listed);
-                    $englishName = $under($english, $listed);
-                    echo "  note  the status reads \"{$englishName}\" in English and \"{$greekName}\" in Greek\n";
-                }
-            }
-        } finally {
-            $db->transactionRollback();
+        foreach ($readers as $tag => $reader) {
+            [$got, $name] = $under($reader, static fn (): array => [$uses->invoke($model, $probe), $listed()]);
+            $check("[W1] ★ as {$tag}: the status's name is the list's, the language the form tab's ({$name}, {$title})", $got, [sprintf($reader->_('COM_ALFA_FORMFIELD_RENAME_USED_BY_EMAIL_CUSTOMER'), $name, $title)]);
+            $check("[W1] as {$tag}: the list names the status", $name !== '', true);
         }
 
-        $check('[T1] the status\'s e-mail text is as it was (second connection)', $readRow($oracle), $rowBefore);
+        if (isset($readers['el-GR']) && $textCode !== 'el-GR') {
+            $greekName = $under($readers['el-GR'], $listed);
+            $englishName = $under($english, $listed);
+            echo "  note  the status reads \"{$englishName}\" in English and \"{$greekName}\" in Greek\n";
+        }
     }
 } catch (Throwable $e) {
     $stopped('W1', $e);
@@ -246,6 +223,8 @@ try {
 } catch (Throwable $e) {
     $stopped('W3', $e);
 }
+
+$check('[T1] no shop row changed: the run\'s status and its e-mail text were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstatus words: {$pass} passed, {$fail} failed\n";
 

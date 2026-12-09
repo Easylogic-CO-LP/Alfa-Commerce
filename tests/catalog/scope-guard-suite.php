@@ -45,14 +45,15 @@
  *         as not sent to, once, and sends to the staff alone; the order's history says it in one line naming it; the
  *         one definition of "the status tells staff" counts the staff alone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no shop row changed.
  *
  * Fixtures: categories, manufacturers, a place, payment and shipping methods, a customer group, a product with a
- * price row, discounts and accounts (with their groups) of this run's own, and for SG13 a deny of the administrator
- * login on one group in the site's root rules, written inside the fixture transaction and rolled back. SG14 reads the
- * newest order that names a currency and the first order status, gives that status this run's accounts as its
- * administrator recipients and runs its e-mail with mail off (nothing is sent), all inside the same transaction. The
- * group and the account that "no longer exist" are ids above every existing one, never rows of the shop.
+ * price row, discounts and accounts (with their groups) of this run's own, written inside the fixture transaction and
+ * rolled back. For SG13 a deny of the administrator login on one group in the site's root rules, and for SG14 an order
+ * status of the run's own (harness OwnStatuses): both in this process's copies (harness ProcessSeam), so no row of the
+ * shop changes, not even until the rollback. SG14 gives the run's status this run's accounts as its administrator
+ * recipients and runs its e-mail for an order of the run's own with mail off (nothing is sent). The group and the
+ * account that "no longer exist" are ids above every existing one, never rows of the shop.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/scope-guard-suite.php
  *
@@ -100,6 +101,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -194,24 +196,16 @@ $searchWant = ['remote-search' => '', 'term-key' => 'like', 'min-term-length' =>
 
 echo "The last entry of a scope part is never removed silently\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, which never counts this process's copies. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'scope-guard');
 $before = $census();
 $run = bin2hex(random_bytes(3));
+// The status [SG14] e-mails for, the run's own, and the site's access rules [SG13] denies a login in: both in this
+// process's copies, made before the fixture transaction, so no row of the shop changes while the run holds it.
+$ownStatus = OwnStatuses::make($db, 'scope-guard ' . $run);
+ProcessSeam::engage($db, 'assets');
 $fx = new InventoryFixtures(db: $db, token: 'SG' . $run);
 $fx->begin();
 
@@ -588,7 +582,7 @@ try {
     $root = $db->setQuery("SELECT rules FROM `{$p}assets` WHERE id = 1")->loadResult();
     $rules = json_decode((string) $root, true) ?: [];
     $rules['core.login.admin'][$denyGroup] = 0;
-    $db->setQuery("UPDATE `{$p}assets` SET rules = " . $db->quote(json_encode($rules, JSON_FORCE_OBJECT)) . ' WHERE id = 1')->execute();
+    ProcessSeam::update('assets', ['rules' => (string) json_encode($rules, JSON_FORCE_OBJECT)], ['id' => 1]);
     Access::clearStatics();
     $denied = $searched(AccountSearch::STAFF);
 
@@ -668,17 +662,16 @@ try {
     check('[SG14] the one definition of "the status tells staff" counts the staff alone: a status whose recipients are all blocked or without administrator access owes no e-mail',
         [$tellsStaff($statusBase), $tellsStaff($statusBase + 1)], [1, 0]);
 
-    // The e-mail itself: an order that names a currency, the first status, its recipients a and c, mail off.
-    $orderId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders` WHERE id_currency > 0 ORDER BY id DESC LIMIT 1")->loadResult();
-    $realStatus = (int) $db->setQuery("SELECT id FROM `{$p}alfa_orders_statuses` ORDER BY id LIMIT 1")->loadResult();
-    check('fixture: an order to e-mail about and a status to e-mail for', [$orderId > 0, $realStatus > 0], [true, true]);
-    $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$realStatus}")->execute();
-    $recipientsOf($realStatus, [$staffA, $staffC]);
-    $sending = static function (array $settled) use ($orderId, $realStatus): array {
+    // The e-mail itself: an order of the run's own (in the shop's default currency), the run's status, its recipients a
+    // and c, mail off.
+    $orderId = (int) $fx->order(lines: [['item_id' => $priced, 'combination_id' => null, 'quantity' => 1]])['order_id'];
+    check('fixture: an order to e-mail about and a status to e-mail for', [$orderId > 0, $ownStatus > 0], [true, true]);
+    $recipientsOf($ownStatus, [$staffA, $staffC]);
+    $sending = static function (array $settled) use ($orderId, $ownStatus): array {
         $reported = [];
         EmailService::deliverForStatus(
             orderId: $orderId,
-            statusId: $realStatus,
+            statusId: $ownStatus,
             attempt: static fn (string $unit): bool => !\in_array($unit, $settled, true),
             outcome: static function (string $unit, string $outcome, string $error) use (&$reported): void {
                 $reported[] = [$unit, $outcome, $outcome === EmailService::OUTCOME_SKIPPED ? $error : ''];
@@ -696,7 +689,7 @@ try {
 
     // The order's history line the e-mail's run writes for it, then settles the unit; never one of those sent.
     $lastEntry = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_order_activity_log`")->loadResult();
-    (new \ReflectionMethod(OrderStatusEmail::class, 'recordSkipped'))->invoke(null, $orderId, 0, ['key' => 'COM_ALFA_ORDER_TASK_STATUS_EMAIL', 'args' => [['status' => $realStatus]]], $staffLabel('c'));
+    (new \ReflectionMethod(OrderStatusEmail::class, 'recordSkipped'))->invoke(null, $orderId, 0, ['key' => 'COM_ALFA_ORDER_TASK_STATUS_EMAIL', 'args' => [['status' => $ownStatus]]], $staffLabel('c'));
     $entries = $db->setQuery(
         "SELECT * FROM `{$p}alfa_order_activity_log` WHERE id > {$lastEntry} AND id_order = {$orderId} AND event = 'order.email_skipped'",
     )->loadObjectList() ?: [];
@@ -804,22 +797,10 @@ foreach (AccountSearch::SECTIONS as $sections) {
 
 check('[SG12] each of those sections declares its create and edit permissions (access.xml)', $declared, array_fill_keys(array_keys($declared), [true, true]));
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row changed: the run\'s status and the denied login were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nscope guard: {$pass} passed, {$fail} failed\n";
 

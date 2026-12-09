@@ -11,7 +11,8 @@
  *
  *   [FS1] the folds measured are every fold in the admin and in the modules' admin: a details element, Bootstrap's
  *         collapse (in a template, a layout, or a class that writes its markup), and none made by a script; the list
- *         below names each, with its file
+ *         below names each, with its file. The modules are the package's own, as the component's manifest lists them
+ *         (on a site the installed alfa.xml, InstallCompare::package()): another module a site holds is not judged
  *   [FS2] ★ each fold, as its file draws it (its PHP taken out: a word where it echoes text, every branch drawn once),
  *         measured in headless Chrome with Atum's stylesheet, the component's admin stylesheets and the modules' look
  *         editor stylesheets: its height open, at each step of its close (the part that folds at all, three quarters,
@@ -62,12 +63,27 @@ $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $admin = $installed ? $component : $component . '/administrator';
 $media = $installed ? $docroot . '/media/com_alfa' : $component . '/media';
-$modules = $installed ? $docroot . '/modules' : $component . '/modules';
 $moduleMedia = static fn (string $module): string => $installed ? $docroot . '/media/' . $module : $component . '/modules/' . $module . '/media';
 $atum = $docroot . '/media/templates/administrator/atum/css/template.css';
 
 if (!is_file($atum)) {
     fwrite(STDERR, "No Atum under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+    exit(2);
+}
+
+\define('_JEXEC', 1);
+require_once __DIR__ . '/../harness/InstallCompare.php';
+
+// The package's own modules and language files, as the component's manifest lists them (on a site the installed
+// alfa.xml, InstallCompare::package()): another module the site holds is not the package's and is not judged.
+try {
+    $ownModules = array_values(array_filter(
+        InstallCompare::ownExtensions(root: $installed ? $docroot : $component, repository: !$installed),
+        static fn (array $extension): bool => str_starts_with($extension['name'], 'modules/'),
+    ));
+    $ownWords = InstallCompare::ownLanguageFiles(root: $installed ? $docroot : $component, repository: !$installed);
+} catch (RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
     exit(2);
 }
 
@@ -129,11 +145,6 @@ $skip = static function (string $label, string $reason) use (&$skipped): void {
 
 echo "Folds open and close without a jump\n" . str_repeat('=', 70) . "\n";
 
-/** A file of the list where this copy holds it: the repository's path, or the installed one. */
-$pathOf = static function (string $file) use ($admin, $modules): string {
-    return str_starts_with($file, 'modules/') ? $modules . substr($file, \strlen('modules')) : $admin . substr($file, \strlen('administrator'));
-};
-
 /** A PHP string literal's text. */
 $literal = static function (string $token): string {
     $quote = $token[0];
@@ -145,10 +156,10 @@ $literal = static function (string $token): string {
 /** Whether markup written so far stops inside a tag. */
 $insideTag = static fn (string $html): bool => strrpos($html, '<') !== false && strrpos($html, '<') > (int) strrpos($html, '>');
 
-// The en-GB words of the component and the modules, which a fold may echo with their markup.
+// The en-GB words of the component and its modules, which a fold may echo with their markup.
 $words = [];
 
-foreach (array_merge([$admin . '/languages/en-GB/com_alfa.ini', $docroot . '/administrator/language/en-GB/com_alfa.ini'], glob($modules . '/*/language/en-GB/*.ini') ?: []) as $ini) {
+foreach (array_merge([$admin . '/languages/en-GB/com_alfa.ini'], $ownWords) as $ini) {
     if (is_file($ini)) {
         $words += array_map(static fn (string $text): string => str_replace('\\"', '"', $text), parse_ini_file($ini, false, INI_SCANNER_RAW) ?: []);
     }
@@ -237,17 +248,14 @@ $foldsOf = static function (string $source) use ($literal, $insideTag, $words): 
 echo "FS1 every fold of the admin and of the modules' admin is measured\n";
 $found = [];
 $pieces = [];
-$scan = [$admin . '/tmpl', $admin . '/layouts', $admin . '/src'];
+// Each folder scanned, with the name its files go by in the list: the component's admin, and the package's own modules.
+$scan = [$admin . '/tmpl' => 'administrator/tmpl', $admin . '/layouts' => 'administrator/layouts', $admin . '/src' => 'administrator/src'];
 
-foreach (glob($modules . '/*/layouts') ?: [] as $folder) {
-    $scan[] = $folder;
+foreach ($ownModules as $module) {
+    $scan += array_filter([$module['folder'] . '/layouts' => $module['name'] . '/layouts', $module['folder'] . '/src/Field' => $module['name'] . '/src/Field'], 'is_dir', ARRAY_FILTER_USE_KEY);
 }
 
-foreach (glob($modules . '/*/src/Field') ?: [] as $folder) {
-    $scan[] = $folder;
-}
-
-foreach ($scan as $folder) {
+foreach ($scan as $folder => $name) {
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->getExtension() !== 'php') {
             continue;
@@ -256,9 +264,7 @@ foreach ($scan as $folder) {
         $folds = $foldsOf((string) file_get_contents($file->getPathname()));
 
         if ($folds['count'] > 0) {
-            $path = str_starts_with($file->getPathname(), $modules . '/')
-                ? 'modules' . substr($file->getPathname(), \strlen($modules))
-                : 'administrator' . substr($file->getPathname(), \strlen($admin));
+            $path = $name . substr($file->getPathname(), \strlen($folder));
             $found[$path] = $folds['count'];
             $pieces[$path] = $folds['markup'];
         }
@@ -269,7 +275,12 @@ ksort($found);
 $check('[FS1] ★ the folds in the files are the folds of the list, each file with its count', $found, array_map(static fn (array $fold): int => $fold[1], FOLDS));
 
 $scripted = [];
-$scripts = array_merge(glob($media . '/js/admin/*.js') ?: [], glob($modules . '/*/media/js/*.js') ?: []);
+$scripts = glob($media . '/js/admin/*.js') ?: [];
+
+foreach ($ownModules as $module) {
+    array_push($scripts, ...(glob($moduleMedia($module['element']) . '/js/*.js') ?: []));
+}
+
 
 foreach ($scripts as $script) {
     if (!str_ends_with($script, '.min.js') && preg_match('~createElement\(\s*[\'"]details|<details[\s>]|classList\.(?:add|toggle)\(\s*[\'"]collapse[\'"]~', (string) file_get_contents($script)) === 1) {

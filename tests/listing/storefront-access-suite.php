@@ -76,9 +76,6 @@ $shopMedia = $installed ? $docroot . '/media/com_alfa' : $component . '/media';
 $module = static fn (string $name, string $path): string => str_starts_with($path, 'media/')
     ? ($installed ? $docroot . '/media/' . $name . '/' . substr($path, 6) : $component . '/modules/' . $name . '/' . $path)
     : $root . '/modules/' . $name . '/' . $path;
-$language = static fn (string $extension, string $repositoryPath): string => $installed
-    ? $docroot . '/language/en-GB/' . $extension . '.ini'
-    : $component . '/' . $repositoryPath;
 $choice = $root . '/plugins/alfa-item-fields/choice';
 
 if (!is_file($docroot . '/libraries/bootstrap.php') || !is_dir($shopMedia . '/js/site')) {
@@ -95,7 +92,11 @@ require JPATH_LIBRARIES . '/bootstrap.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $installed ? $docroot . '/administrator/components/com_alfa/src' : $component . '/administrator/src');
 
 require_once __DIR__ . '/../harness/HeadlessChrome.php';
+require_once __DIR__ . '/../harness/InstallCompare.php';
 $browser = HeadlessChrome::binary();
+// The en-GB files the package's manifests list, where this copy holds them: on a site where Joomla installs them, a
+// site module's under language/, a plugin's under administrator/language/.
+$languageFiles = InstallCompare::ownLanguageFiles(root: $root, repository: !$installed);
 
 $pass = 0;
 $fail = 0;
@@ -118,17 +119,20 @@ $noBrowser = static function (string $arm) use (&$unmeasured): void {
 $read = static fn (string $file): string => is_file($file) ? (string) file_get_contents($file) : '';
 $has = static fn (string $text, string $pattern): bool => preg_match($pattern, $text) === 1;
 
-// The words of the en-GB files, as a shop's language reads them.
-$words = [
-    'component' => parse_ini_file($language('com_alfa', 'site/languages/en-GB/com_alfa.ini')) ?: [],
-    'cart' => parse_ini_file($language('mod_alfa_cart', 'modules/mod_alfa_cart/language/en-GB/mod_alfa_cart.ini')) ?: [],
-    'filters' => parse_ini_file($language('mod_alfa_filters', 'modules/mod_alfa_filters/language/en-GB/mod_alfa_filters.ini')) ?: [],
-    'search' => parse_ini_file($language('mod_alfa_search', 'modules/mod_alfa_search/language/en-GB/mod_alfa_search.ini')) ?: [],
-    'choice' => parse_ini_file($language('plg_alfa-item-fields_choice', 'plugins/alfa-item-fields/choice/language/en-GB/plg_alfa-item-fields_choice.ini')) ?: [],
+// The words of the en-GB files, as a shop's language reads them: the component's site file and each extension's own.
+$english = [
+    'component' => $installed ? $docroot . '/language/en-GB/com_alfa.ini' : $component . '/site/languages/en-GB/com_alfa.ini',
+    'cart' => 'mod_alfa_cart.ini',
+    'filters' => 'mod_alfa_filters.ini',
+    'search' => 'mod_alfa_search.ini',
+    'choice' => 'plg_alfa-item-fields_choice.ini',
 ];
+$english = array_map(static fn (string $file): string => str_contains($file, '/') ? $file : (string) current(array_filter($languageFiles, static fn (string $path): bool => basename($path) === $file)), $english);
+$words = array_map(static fn (string $file): array => is_file($file) ? (parse_ini_file($file) ?: []) : [], $english);
 
 // SA1
 echo "SA1 every shared control is named and hides its icon\n";
+$check('[SA1] the words are read from the en-GB files the manifests list, where this copy holds them', array_keys(array_filter($english, static fn (string $file): bool => !is_file($file))), []);
 
 $cartButton = $read($module('mod_alfa_cart', 'tmpl/default.php'));
 $cartScript = $read($module('mod_alfa_cart', 'media/js/cart.js'));

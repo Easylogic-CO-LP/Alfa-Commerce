@@ -14,8 +14,12 @@
  * the status is quiet: published, neither the initial status nor one of the cancelled or completed families, no
  * customer cancel, no mail to anybody, no document, no delivery note, no download, no payment asked before it, stock
  * as the shop's seeded working statuses leave it (QUIET). A suite asks for the roles and gates an arm needs on top of
- * it. The product's own queries read the copies; every other process reads the real tables, which are never written.
- * The copies go when the connection closes.
+ * it. The product's own queries read the copies, and the statuses it read before are forgotten; every other process
+ * reads the real tables, which are never written. The copies go when the connection closes.
+ *
+ * Where the code under test picks a status by itself (the first published status of a stock claim, the initial
+ * status, the status a customer's cancel moves an order to), alone() leaves the run's statuses the only ones it can
+ * find: every status of the shop unpublished and holding neither singleton role, in the same copies.
  *
  * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction:
  *
@@ -23,6 +27,7 @@
  *   $quiet = OwnStatuses::make($db, 'refund-block');
  *   $refunded = OwnStatuses::make($db, 'refund-block refunded', ['is_cancelled' => 1]);
  *   ...
+ *   OwnStatuses::alone($db);    // first, when the code under test chooses a status itself
  *   ProcessSeam::untouched();   // [] when no shop row was changed
  *
  * A process the suite starts sees the statuses only if it adopts the seam (ProcessSeam::adopt()).
@@ -60,6 +65,9 @@ final class OwnStatuses
         'ordering' => 0,
     ];
 
+    /** The texts a status keeps per language beside its names: its e-mails' parts, as their JSON. */
+    public const TEXTS = ['email_positions_customer', 'email_positions_admin'];
+
     /** @var array<string, string[]>|null The per-language name tables, with their columns, once engaged. */
     private static ?array $names = null;
 
@@ -70,12 +78,15 @@ final class OwnStatuses
      * @param string                   $name Its name in every language, the run's tag in it.
      * @param array<string, int|string|null> $set Columns of QUIET asked otherwise (a role, a gate, a mail, document
      *                                             rules as their JSON).
+     * @param array<string, string>          $texts Texts of TEXTS, the same in every language table that has the column
+     *                                              (none by default: the status's e-mails have no parts).
      *
      * @return int Its id, of this run's range.
      *
-     * @throws \InvalidArgumentException When a column asked is not one of QUIET, or the name is empty.
+     * @throws \InvalidArgumentException When a column asked is not one of QUIET, a text not one of TEXTS, or the name
+     *                                   is empty.
      */
-    public static function make(DatabaseInterface $db, string $name, array $set = []): int
+    public static function make(DatabaseInterface $db, string $name, array $set = [], array $texts = []): int
     {
         if (trim($name) === '') {
             throw new \InvalidArgumentException('a status of the run\'s own needs a name');
@@ -87,13 +98,13 @@ final class OwnStatuses
             throw new \InvalidArgumentException('not a column of a status: ' . implode(', ', $unknown));
         }
 
-        if (self::$names === null) {
-            // The name tables are listed before any copy exists: a listing never shows a copy.
-            $names = ProcessSeam::languageTables($db, self::TABLE);
-            ProcessSeam::engage($db, self::TABLE, ...array_keys($names));
-            self::$names = $names;
+        $unknownTexts = array_diff(array_keys($texts), self::TEXTS);
+
+        if ($unknownTexts !== []) {
+            throw new \InvalidArgumentException('not a text of a status: ' . implode(', ', $unknownTexts));
         }
 
+        self::engage($db);
         $id = ProcessSeam::insert(self::TABLE, ['modified' => gmdate('Y-m-d H:i:s')] + $set + self::QUIET);
 
         foreach (self::$names as $table => $columns) {
@@ -103,9 +114,64 @@ final class OwnStatuses
                 $row['name_customer'] = $name;
             }
 
+            $row += array_intersect_key($texts, array_flip($columns));
+
             ProcessSeam::link($table, $row);
         }
 
+        self::forget();
+
         return $id;
+    }
+
+    /**
+     * The run's statuses alone: every status of the shop unpublished, and holding neither singleton role (the initial
+     * status, the customer cancel status), in this process's copies. The shop's rows are never written.
+     *
+     * @param DatabaseInterface $db The process's driver.
+     *
+     * @return void
+     *
+     * @throws \LogicException When a status of the run's own was made before: it would be unpublished with the shop's.
+     */
+    public static function alone(DatabaseInterface $db): void
+    {
+        if (self::$names !== null) {
+            throw new \LogicException('OwnStatuses::alone() comes before the run\'s first status');
+        }
+
+        self::engage($db);
+        ProcessSeam::update(self::TABLE, ['state' => 0, 'is_initial' => 0, 'is_customer_cancel' => 0], []);
+        self::forget();
+    }
+
+    /**
+     * Forget the statuses the product read so far in this process, so its next read sees the copies as they now stand.
+     *
+     * @return void
+     */
+    private static function forget(): void
+    {
+        (new \ReflectionProperty(\Alfa\Component\Alfa\Administrator\Helper\AlfaHelper::class, 'orderStatusesCache'))->setValue(null, null);
+        \Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper::clearCache();
+    }
+
+    /**
+     * Hold the status table and its name tables in this process's copies, once.
+     *
+     * @param DatabaseInterface $db The process's driver.
+     *
+     * @return void
+     */
+    private static function engage(DatabaseInterface $db): void
+    {
+        if (self::$names !== null) {
+            return;
+        }
+
+        // The name tables are listed before any copy exists: a listing never shows a copy.
+        $names = ProcessSeam::languageTables($db, self::TABLE);
+        ProcessSeam::engage($db, self::TABLE, ...array_keys($names));
+        self::$names = $names;
     }
 }

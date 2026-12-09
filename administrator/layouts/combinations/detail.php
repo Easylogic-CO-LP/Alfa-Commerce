@@ -192,6 +192,9 @@ foreach ($textFields as $descriptor) {
     // Strip showon rules inherited from item.xml; their switch fields are
     // not part of this form, and core showon.js crashes on missing targets.
     $textForm->setFieldAttribute($descriptor->name, 'showon', '');
+    // The variant's own help where an empty text means the product's, not the shop's (the item form's
+    // variant_description), as the other fields of this window take it (getCombinationOverrideDescriptors()).
+    $textForm->setFieldAttribute($descriptor->name, 'description', (string) ($textForm->getFieldAttribute($descriptor->name, 'variant_description') ?: $textForm->getFieldAttribute($descriptor->name, 'description')));
     // Point the editor at THIS combination's translations, not the item's: its
     // setup() reads flat lang values straight from the DB by the form's id, so
     // it must read #__alfa_item_combinations_<lang>, not #__alfa_items_<lang>.

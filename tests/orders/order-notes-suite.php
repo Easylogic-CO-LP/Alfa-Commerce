@@ -32,11 +32,14 @@
  *        validation hands save() an explicit no, the order moves, its record says the customer is not e-mailed, and
  *        no e-mail single of the change is for the customer. Ticked, the same posting hands save() a yes.
  *   [S5] the API's order model validates a posting without the key and leaves it out: the status decides.
- *   [T1] every table touched holds exactly the rows it held; of the queue, the bells and the action log, which the
- *        shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left.
+ *   [T1] every table of the site holds exactly the rows it held, counted on a connection of its own; of the queue,
+ *        the bells and the action log, which the shop writes meanwhile (harness BackgroundTables), none of the run's
+ *        own rows is left; no shop row changed.
  *
- * Fixtures: one disposable guest order of this run's own, with no lines, whose customer address is
- * test@easylogic.gr; it and every row written about it are removed before the census: its history, its singles, the
+ * Fixtures: two order statuses of the run's own, the initial one and the one the order is moved to, with the shipped
+ * customer e-mail texts, the shop's statuses unpublished beside them (harness OwnStatuses, in this process's copies;
+ * the e-mail singles are run in this process); one disposable guest order of this run's own, with no lines, whose
+ * customer address is test@easylogic.gr; it and every row written about it are removed before the census: its history, its singles, the
  * staff notice its failed singles raised when none stood before. A pending status e-mail single of an order that no
  * longer exists (what a run that ended before its teardown leaves) is removed before the opening census and named.
  * No shop stock is touched.
@@ -66,7 +69,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
-use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
@@ -82,6 +84,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
@@ -150,21 +153,10 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 echo "Order notes: three notes, one history\n", str_repeat('=', 70), "\n\n";
 echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
-// The census, for the no-side-effect proof
-$tables = [
-    'alfa_orders', 'alfa_order_activity_log', 'alfa_tasks', 'alfa_notifications', 'alfa_user_info',
-    'alfa_inventory_operations', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'action_logs',
-];
-
-$census = static function () use ($db, $p, $tables): array {
-    $counts = [];
-
-    foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
+// The census, for the no-side-effect proof: every table of the site, on a connection of its own, which never counts
+// this process's copies.
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 // A status e-mail single still pending for an order that no longer exists is what an earlier run of this suite left
 // when it ended before its teardown: removed before the census, and named. A single of an order the shop has is
@@ -198,24 +190,16 @@ if ($operatorId <= 0) {
 
 $app->loadIdentity(new User($operatorId));
 
-// The statuses: where the order starts, and a published status to move it to, one with customer e-mail texts in the
-// default language when the shop has one, so the e-mail has something to carry.
-$initial = (int) OrderStatusHelper::getInitialId();
+// The statuses, the run's own and the only published ones (OwnStatuses::alone): where the order starts, the initial
+// status, and the one it is moved to, with the shipped customer e-mail texts so the e-mail has something to carry.
+OwnStatuses::alone($db);
+$initial = OwnStatuses::make($db, 'order-notes initial', ['is_initial' => 1]);
+$target = OwnStatuses::make($db, 'order-notes moved', [], [
+    'email_positions_customer' => (string) json_encode(EmailService::defaultsForLanguage(layoutId: 'emails.order.default', langTag: 'en-GB')),
+]);
 $defaultTag = strtolower(str_replace('-', '_', (string) \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getDefaultLanguageCode()));
-$withTexts = (int) $db->setQuery(
-    "SELECT s.id FROM `{$p}alfa_orders_statuses` s INNER JOIN `{$p}alfa_orders_statuses_{$defaultTag}` l ON l.id_orderstatus = s.id"
-    . " WHERE s.state = 1 AND s.id <> {$initial} AND l.email_positions_customer IS NOT NULL AND l.email_positions_customer <> '' AND l.email_positions_customer <> '[]' AND l.email_positions_customer <> '{}' ORDER BY s.ordering LIMIT 1",
-)->loadResult();
-$target = $withTexts ?: (int) $db->setQuery(
-    "SELECT s.id FROM `{$p}alfa_orders_statuses` s WHERE s.state = 1 AND s.id <> {$initial} ORDER BY s.ordering LIMIT 1",
-)->loadResult();
 
-if ($initial <= 0 || $target <= 0) {
-    echo "  the shop has no initial status or no second published status; nothing run\n";
-    exit(1);
-}
-
-echo '  statuses: from #', $initial, ' to #', $target, $withTexts ? ' (has customer e-mail texts)' : ' (no customer e-mail texts: the customer unit fails and says so)', "\n\n";
+echo '  statuses: from #', $initial, ' to #', $target, "\n\n";
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $model = static fn (): OrderModel => $factory->createModel('Order', 'Administrator', ['ignore_request' => true]);
@@ -373,17 +357,15 @@ try {
     $unit = $emailTask ? $unitOf($emailTask, $customerUnit) : null;
     $check('[S2] the single attempted the customer at test@easylogic.gr', $unit !== null, true);
 
-    if ($sendsMail && $withTexts) {
+    if ($sendsMail) {
         $check('[S2] the customer was sent to', $unit['outcome'] ?? null, 'done');
         $sent = $rowsOf($orderId, 'order.email_sent');
         $sentContext = isset($sent[0]) ? (json_decode((string) $sent[0]->context, true) ?: []) : [];
         $check('[S2] the e-mail record carries the note', $sentContext['note_to_customer'] ?? null, $statusNote);
         $check('[S2] and names the customer reached', ($sentContext['sent'][0]['unit'] ?? null), $customerUnit);
-    } elseif (!$sendsMail) {
+    } else {
         $check('[S2] would send: the attempt failed for mail off, with the reason', str_starts_with((string) ($unit['error'] ?? ''), 'Sending mail is switched off'), true);
         $check('[S2] the failure is on the History', \count($rowsOf($orderId, 'order.email_failed')) >= 1, true);
-    } else {
-        $check('[S2] a status without customer texts says so', str_contains((string) ($unit['error'] ?? ''), 'has no customer e-mail texts'), true);
     }
 
     // S3: a change that says nothing about the e-mail
@@ -566,14 +548,8 @@ try {
     $app->loadIdentity(new User(0));
 }
 
-$closing = $census();
+$counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
 $residue = [];
-
-foreach ($opening as $table => $count) {
-    if ($closing[$table] !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $residue[] = $table . ': ' . $count . ' -> ' . $closing[$table];
-    }
-}
 
 // The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted.
 if ((int) $orderId > 0) {
@@ -593,13 +569,10 @@ if ((int) $orderId > 0) {
     }
 }
 
-$busy = BackgroundTables::movedLine(before: $opening, after: $closing, prefix: $p);
-
-if ($busy !== '') {
-    echo '  note [T1] ', $busy, "\n";
-}
-
-$check('[T1] every table touched holds exactly the rows it held', $residue, []);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table holds exactly the rows it held, no table of this run is left, and none of the run\'s own rows is left in the tables the shop writes meanwhile' . $counted['which'],
+    [$counted['moved'], $counted['left'], $residue], [[], [], []]);
+$check('[T1] no shop row changed: the run\'s statuses, and the shop\'s unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);
