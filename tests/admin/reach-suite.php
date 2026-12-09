@@ -55,10 +55,16 @@ $adminSrc = $installed ? $component . '/src' : $component . '/administrator/src'
 $siteSrc = $installed ? $docroot . '/components/com_alfa/src' : $component . '/site/src';
 $adminLayouts = $installed ? $component . '/layouts' : $component . '/administrator/layouts';
 $formsDir = $installed ? $component . '/forms' : $component . '/administrator/forms';
-$adminLanguage = $installed ? $component . '/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
+// Joomla installs the component's language in the administrator's language folder, not in the component's own.
+$adminLanguage = $installed ? $docroot . '/administrator/language/en-GB/com_alfa.ini' : $component . '/administrator/languages/en-GB/com_alfa.ini';
 
 if (!is_file($docroot . '/libraries/bootstrap.php')) {
     fwrite(STDERR, "No Joomla under {$docroot}: run from a docroot, or pass joomla=<docroot>.\n");
+    exit(2);
+}
+
+if (!is_file($adminLanguage)) {
+    fwrite(STDERR, "The administrator's language file is not at {$adminLanguage}: the words cannot be read.\n");
     exit(2);
 }
 
