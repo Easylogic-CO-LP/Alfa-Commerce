@@ -2903,8 +2903,9 @@ try {
         // A cart has no order yet: it is priced in the visitor's currency, or the shop's.
         'components/com_alfa/src/Service/Cart/CartRowWriter.php'                   => 'cart',
         'components/com_alfa/src/Service/Cart/HydratedCart.php'                    => 'cart',
+        // The pricing context holds a price's currency: one it names, else the shop's (PriceContext::currency(), which
+        // the price engine reads through, with no read of its own).
         'components/com_alfa/src/Service/Pricing/PriceContext.php'                 => 'cart',
-        'components/com_alfa/src/Service/Pricing/PriceComputationEngine.php'       => 'cart',
         'components/com_alfa/tmpl/cart/default_cart_form.php'                      => 'cart',
         // The one read for an order: the currency a new order takes.
         'administrator/components/com_alfa/src/Service/Order/OrderCurrency.php'    => 'a new order',
@@ -2934,7 +2935,7 @@ try {
     $expected = array_keys($classified);
     sort($expected);
 
-    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-nine classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
+    $check('[OC7] ★ every read of the shop\'s default currency in the three core trees is one of twenty-eight classified files: catalogue price rows and rule amounts, the default currency\'s own protection, wallet figures, store figures on the dashboard, the cart, and the currency a new order takes; no order, payment, shipment, document or email service is among them',
         ['unclassified' => array_values(array_diff($found, $expected)), 'gone' => array_values(array_diff($expected, $found))],
         ['unclassified' => [], 'gone' => []]);
 
