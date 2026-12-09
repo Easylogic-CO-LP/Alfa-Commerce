@@ -206,7 +206,7 @@ $run = bin2hex(random_bytes(3));
 // process's copies, made before the fixture transaction, so no row of the shop changes while the run holds it.
 $ownStatus = OwnStatuses::make($db, 'scope-guard ' . $run);
 ProcessSeam::engage($db, 'assets');
-$fx = new InventoryFixtures(db: $db, token: 'SG' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'SG' . $run, superUserId: $runSuperUser);
 $fx->begin();
 
 try {

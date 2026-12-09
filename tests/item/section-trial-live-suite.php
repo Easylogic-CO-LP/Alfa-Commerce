@@ -83,7 +83,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -124,14 +123,11 @@ $app->loadDocument();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 // The identity of the section screen: a Super User of the run's own.
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById(OwnShop::superUser($db, 'section-trial-live')));
+$runSuperUser = OwnShop::superUser($db, 'section-trial-live');
+$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
 
 $pass = 0;
 $fail = 0;
@@ -153,22 +149,12 @@ function check(string $what, $got, $want): void
 
 echo "A section's Try on a product, its checks and the template notice\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (!str_contains($table, 'session')) {
-            $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-        }
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'TL' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'TL' . $run, superUserId: $runSuperUser);
 $tags = MultilingualHelper::getLanguageTags();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 
@@ -216,7 +202,7 @@ try {
     $db->insertObject('#__alfa_items_categories', $alsoInE);
 
     // Three shipping methods of the run, named in every language; each scope admits everyone (row 0) but the group's.
-    $group = (int) ComponentHelper::getParams('com_users')->get('new_usertype', 2);
+    $group = OwnShop::registeredGroup();
     $groupTitle = (string) $db->setQuery('SELECT title FROM ' . $db->quoteName('#__usergroups') . ' WHERE id = ' . $group)->loadResult();
     $carrier = static function (string $label, int $state, int $usergroup) use ($db, $p, $run): array {
         $row = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => $state];
@@ -455,22 +441,9 @@ try {
     }
 }
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $rows) {
-    if (($after[$key] ?? null) !== $rows && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$rows, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection); the run\'s template folder is gone', [$moved, is_dir(JPATH_SITE . '/templates/' . $template)], [[], false]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; the run\'s template folder is gone', [$counted['moved'], $counted['left'], is_dir(JPATH_SITE . '/templates/' . $template)], [[], [], false]);
 
 echo "\nsection trial live: {$pass} passed, {$fail} failed\n";
 

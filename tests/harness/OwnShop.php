@@ -21,7 +21,9 @@
  * shutdown function, so a run that stops early leaves none behind; a run that is killed prints their ids.
  *
  * GROUPS. A group a suite needs is made by ProcessSeam::group(), in this process's copy of the group tree: storing a
- * group in the shop's tree renumbers the whole tree. The user is made in the shop's own tables, so a process the
+ * group in the shop's tree renumbers the whole tree. A group of the site's own is read, never named by its number:
+ * superUsersGroup() the one the root grants core.admin, registeredGroup() the one com_users puts a user who registers
+ * in, for a customer a suite makes. The user is made in the shop's own tables, so a process the
  * suite starts (an API request) knows it too; it is refused while this process holds a copy of the users or of their
  * groups, where the shop's row would not be seen: make it before ProcessSeam::engage().
  *
@@ -52,6 +54,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
 
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 
@@ -146,6 +149,23 @@ final class OwnShop
         }
 
         return (int) $groups[0];
+    }
+
+    /**
+     * The group Joomla puts a user who registers in: com_users' New User Registration Group (new_usertype), as the
+     * site sets it. A suite that makes a customer of its own puts it there, never in a group named by its number.
+     *
+     * @throws RuntimeException When com_users names no such group.
+     */
+    public static function registeredGroup(): int
+    {
+        $group = (int) ComponentHelper::getParams('com_users')->get('new_usertype');
+
+        if ($group <= 0) {
+            throw new RuntimeException('OwnShop: com_users names no group for a user who registers (new_usertype)');
+        }
+
+        return $group;
     }
 
     /**

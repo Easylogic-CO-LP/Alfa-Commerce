@@ -73,6 +73,7 @@
 
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -298,7 +299,7 @@ try {
         'password' => '', 'block' => 0, 'sendEmail' => 0, 'registerDate' => $now, 'params' => '{}'];
     $db->insertObject('#__users', $account, 'id');
     $owned['user'] = $customer = (int) $account->id;
-    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$customer}, 2)")->execute();
+    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$customer}, " . OwnShop::registeredGroup() . ")")->execute();
     $profile = (object) ['id_user' => $customer, 'note' => $run];
     $db->insertObject('#__alfa_users', $profile, 'id');
     $owned['profiles'][] = $profileId = (int) $profile->id;

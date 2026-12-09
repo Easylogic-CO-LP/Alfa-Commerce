@@ -61,7 +61,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -88,11 +87,7 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -114,20 +109,8 @@ function check(string $what, $got, $want): void
 
 echo "The variants table's bulk Set stock sets each location through the stock ledger\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'bulk-location-stock');
 $before = $census();
@@ -149,7 +132,7 @@ while (\count($shopEnabled) < 2) {
 $off = $location('BS off', 0);
 [$locA, $locB] = [$shopEnabled[0], $shopEnabled[1]];
 
-$fx = new InventoryFixtures(db: $db, token: 'BS' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'BS' . $run, superUserId: $runSuperUser);
 $fx->begin();
 
 $num = static fn ($value): float => round((float) $value, 4);
@@ -290,22 +273,9 @@ check('[BS7] the window: a box per enabled location, the rows that keep stock ma
     str_contains($script, 'input[name$="[stock]"]'),
 ], [true, true, true, true, true, true, false]);
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] no shop row changed: the locations lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nbulk location stock: {$pass} passed, {$fail} failed\n";

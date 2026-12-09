@@ -9,7 +9,8 @@
  * its own choice or its own date.
  *
  *   [W1] ★ the tax rate's help is in the administrator's file, says that a rate is typed as the number alone, without
- *        the % sign, in general words with no example, and is the same in the site's file.
+ *        the % sign, in general words with no example, and the site's file keeps no copy of it: the tax form is read
+ *        on the administrator's screens only, which load the administrator's file.
  *   [W2] ★ Counted from says that a product with no such day stored is new only when its New label is Yes or it has
  *        a New until date; the garbled sentence is gone.
  *   [W3] Counted from says it in general words: no example, no date, no number of days.
@@ -82,7 +83,7 @@ $check(
     [$tax !== '', str_contains($tax, 'typed as the number alone, without the % sign'), (bool) preg_match('/\\d\\s*%|example|e\\.g\\./i', $tax)],
     [true, true, false],
 );
-$check('[W1] ★ the site\'s file says the same', (string) ($site['COM_ALFA_FORM_DESC_TAX_VALUE'] ?? ''), $tax);
+$check('[W1] ★ the site\'s file keeps no copy of it', array_key_exists('COM_ALFA_FORM_DESC_TAX_VALUE', $site), false);
 
 echo "\nW2 Counted from\n";
 $from = (string) ($admin['COM_ALFA_CONFIG_NEW_PRODUCT_FROM_DESC'] ?? '');

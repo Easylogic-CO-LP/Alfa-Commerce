@@ -20,8 +20,9 @@
  * Disposable data only: the products named never existed (ids past the highest), so the inventory service refuses
  * the first of them and writes nothing; the one task row the suite writes is finished by the suite itself (the
  * runner is not ticked, so none of the shop's other due work runs here) and deleted through the screen's own delete.
- * A census of the repair's jobs and the inventory tables is taken before and after, and any difference fails the run
- * (the rest of the task queue is the runner's other work, written meanwhile: harness BackgroundTables).
+ * A census of the repair's jobs and the inventory tables is taken before and after on a second connection, and any
+ * difference fails the run (the rest of the task queue is the runner's other work, written meanwhile: harness
+ * BackgroundTables). The run acts as a Super User of its own (OwnShop), made before the first count.
  *
  * Run from the docroot:
  *
@@ -48,6 +49,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Model\OutboundModel;
 use Alfa\Component\Alfa\Administrator\Model\TasksModel;
@@ -56,7 +59,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -82,17 +84,9 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-// The repairs are recorded under a Super User, who holds every alfa.* action without a grant.
-$superGroups = array_values(array_filter(
-    array_map('intval', $db->setQuery("SELECT id FROM `{$p}usergroups`")->loadColumn() ?: []),
-    static fn (int $groupId): bool => (bool) Access::checkGroup($groupId, 'core.admin'),
-));
-$superId = $superGroups === [] ? 0 : (int) $db->setQuery(
-    "SELECT m.user_id FROM `{$p}user_usergroup_map` m JOIN `{$p}users` u ON u.id = m.user_id
-      WHERE u.block = 0 AND m.group_id IN (" . implode(',', $superGroups) . ') ORDER BY m.user_id',
-    0,
-    1,
-)->loadResult();
+// The repairs are recorded under a Super User, who holds every alfa.* action without a grant: the run's own (OwnShop),
+// never a person of the shop, made before the first count.
+$superId = OwnShop::superUser($db, 'stock-repair-job');
 $app->loadIdentity(new User($superId));
 
 $pass = 0;
@@ -119,14 +113,16 @@ $tables = [
     '#__alfa_inventory_stock', '#__alfa_inventory_movements', '#__alfa_inventory_operations',
     '#__alfa_inventory_reservations', '#__alfa_inventory_effect_outbox', '#__alfa_inventory_integrity_holds',
 ];
-$census = static function () use ($db, $tables): array {
+// A second connection: the census reads what is committed, each table by BackgroundTables::rows().
+$oracle = BackgroundTables::second();
+$census = static function () use ($oracle, $tables, $p): array {
     // Of the task queue, the repair's own jobs: the queue holds the runner's other work too.
-    $counts = ['the repair\'s jobs' => (int) $db->setQuery(
-        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_tasks') . ' WHERE ' . $db->quoteName('handler') . ' = ' . $db->quote(StockRepairJob::NAME),
+    $counts = ['the repair\'s jobs' => (int) $oracle->setQuery(
+        'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE ' . $oracle->quoteName('handler') . ' = ' . $oracle->quote(StockRepairJob::NAME),
     )->loadResult()];
 
     foreach ($tables as $table) {
-        $counts[$table] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table))->loadResult();
+        $counts[$table] = BackgroundTables::rows(db: $oracle, table: $table, prefix: $p);
     }
 
     return $counts;

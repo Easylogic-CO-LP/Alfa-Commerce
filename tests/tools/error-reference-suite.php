@@ -37,8 +37,9 @@
  *         path, line breaks made spaces, a long text cut at 1,000 characters, a plain text kept as it is.
  *   [X1]  ★ the run left nothing: administrator/logs/com_alfa_errors.php holds its exact bytes again and every other log
  *         of the site its size (a log the run made is deleted), every table holds the rows it held, counted on a second
- *         connection (harness BackgroundTables for the rows the shop writes on its own), no delayed run the run owed is
- *         left, and no PHP warning or error was raised in this process or in any page process.
+ *         connection (harness BackgroundTables for the rows the shop writes on its own; the rows of the run's own Super
+ *         User, OwnShop, are not counted), no delayed run the run owed is left, and no PHP warning or error was raised
+ *         in this process or in any page process.
  *
  * The page processes run with Joomla's debug off, as a live shop does (with debug on, Joomla prints the whole chain of
  * a failure itself). Mail is off in every process. No product is made, so the inventory is judged by the row count
@@ -243,15 +244,14 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
@@ -285,11 +285,7 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 // The site's own values a line must never hold: read, compared, never printed.
 $real = [];
@@ -358,21 +354,11 @@ function er_page(string $client, string $site, string $target, int $viewer, stri
 
 echo "A page that fails with a server error shows a reference and writes one safe line\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
-
+// A Super User of the run's own (OwnShop), never a person of the shop: made before the first count.
+$superUser = OwnShop::superUser($db, 'error-reference');
 $before = $census();
 $since = DelayedRuns::since(db: $db);
 
@@ -517,24 +503,6 @@ $hexName = md5('aer' . $run);
 $asked = 'aer=' . $run . '&token=aertokv' . $run . '&password=aerpwv' . $run . '&' . $hexName . '=1&q=keep';
 $hidden = 'aer=' . $run . '&token=***&password=***&' . $hexName . '=***&q=keep';
 
-// A Super User: the first one not blocked, of a group that holds core.admin.
-$superUser = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}usergroups` ORDER BY id")->loadColumn() ?: [] as $group) {
-    if (Access::checkGroup((int) $group, 'core.admin')) {
-        $superUser = (int) $db->setQuery(
-            "SELECT u.id FROM `{$p}users` AS u INNER JOIN `{$p}user_usergroup_map` AS m ON m.user_id = u.id"
-            . ' WHERE m.group_id = ' . (int) $group . ' AND u.block = 0 ORDER BY u.id',
-            0,
-            1,
-        )->loadResult();
-
-        if ($superUser > 0) {
-            break;
-        }
-    }
-}
-
 /** A sentence of System - Alfa Commerce Sync in a language, as the plugin loads its words. */
 $sentence = static function (string $tag, string $key, string ...$values) use ($container): string {
     $language = $container->get(LanguageFactoryInterface::class)->createLanguage($tag);
@@ -662,26 +630,22 @@ try {
 
     // [ER4] The same page, a Super User.
     echo "\nthe same page, a Super User (changelog: a failing page recorded in com_alfa_errors.php)\n";
-    check('[ER4] a Super User of the site opens it', $superUser > 0, true);
+    $super = $fails('ER4', 'ER4', 'site', '', 'index.php?option=com_alfa&view=items&' . $asked, $superUser);
 
-    if ($superUser > 0) {
-        $super = $fails('ER4', 'ER4', 'site', '', 'index.php?option=com_alfa&view=items&' . $asked, $superUser);
+    if ($super !== null) {
+        $reason = $sentence($super['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $super['reference'], er_cleaned($run));
+        check('[ER4] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($super['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
+        $whatFailed('ER4', $super);
+    }
 
-        if ($super !== null) {
-            $reason = $sentence($super['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $super['reference'], er_cleaned($run));
-            check('[ER4] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($super['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
-            $whatFailed('ER4', $super);
-        }
+    // [ER5] An administrator page, a Super User.
+    echo "\nan administrator page, a Super User (changelog: a failing page recorded in com_alfa_errors.php)\n";
+    $admin = $fails('ER5', 'ER5', 'administrator', '/administrator', 'index.php?option=com_alfa&view=items&' . $asked, $superUser);
 
-        // [ER5] An administrator page, a Super User.
-        echo "\nan administrator page, a Super User (changelog: a failing page recorded in com_alfa_errors.php)\n";
-        $admin = $fails('ER5', 'ER5', 'administrator', '/administrator', 'index.php?option=com_alfa&view=items&' . $asked, $superUser);
-
-        if ($admin !== null) {
-            $reason = $sentence($admin['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $admin['reference'], er_cleaned($run));
-            check('[ER5] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($admin['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
-            $whatFailed('ER5', $admin);
-        }
+    if ($admin !== null) {
+        $reason = $sentence($admin['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $admin['reference'], er_cleaned($run));
+        check('[ER5] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($admin['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
+        $whatFailed('ER5', $admin);
     }
 
     // [ER6] A REST API request, no token.
@@ -701,22 +665,9 @@ try {
 echo "\nthe run left nothing\n";
 $teardown();
 check('[X1] ★ the error log holds its exact bytes again, every other log its size, no log of the run is left', $logsMoved(), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $table => $count) {
-    if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $moved[$table] = [$count, $after[$table] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [X1] {$busy}\n";
-}
-
-check('[X1] ★ every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'X1');
+check('[X1] ★ every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[X1] ★ no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
 check('[X1] ★ no PHP warning or error in any page process', array_filter($pageLogs, static fn (array $log): bool => $log !== ['', '']), []);
 check('[X1] ★ no PHP warning or error in this process', $warnings, []);

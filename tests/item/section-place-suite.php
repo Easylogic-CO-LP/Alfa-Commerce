@@ -80,7 +80,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -122,14 +121,11 @@ $app->loadDocument();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 // An identity, as an administrator page has one: a Super User of the run's own, who saves the sections.
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById(OwnShop::superUser($db, 'section-place')));
+$runSuperUser = OwnShop::superUser($db, 'section-place');
+$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
 
 $pass = 0;
 $fail = 0;
@@ -151,20 +147,8 @@ function check(string $what, $got, $want): void
 
 echo "A section is shown at its place, within its dates, to the visitors its access level admits\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 // The language tables first: a table made inside the fixture transaction would commit it.
 MultilingualHelper::ensureLangSchema(tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, fields: PageSectionRecords::TEXTS);
@@ -175,7 +159,7 @@ $app->set('cachetime', 15);
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'SP' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'SP' . $run, superUserId: $runSuperUser);
 // Every content language gets the texts, so the page shows them in whichever the request reads, whatever the shop's
 // choice for a text that is not translated.
 $tags = MultilingualHelper::getLanguageTags();
@@ -440,22 +424,9 @@ try {
     PageSectionRecords::forget();
 }
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $rows) {
-    if (($after[$key] ?? null) !== $rows && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$rows, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nsection place: {$pass} passed, {$fail} failed\n";
 

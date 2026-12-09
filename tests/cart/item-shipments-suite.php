@@ -99,10 +99,10 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -143,11 +143,7 @@ $app->loadDocument();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -169,20 +165,8 @@ function check(string $what, $got, $want): void
 
 echo "A cart is offered the shipping methods every line allows\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 /** A product's name in the request's language, as a cart line and a sentence name it. */
 $nameOf = static fn (int $itemId): string => (string) MultilingualHelper::getTranslatedValue(
@@ -192,6 +176,8 @@ $nameOf = static fn (int $itemId): string => (string) MultilingualHelper::getTra
     field:             'name',
 );
 
+// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
+$runSuperUser = OwnShop::superUser($db, 'item-shipments');
 $before = $census();
 // When the run began: a committed parcel owes the shop's reconciliation check a delayed run that no id of the run names.
 // The fixture transaction rolls the parcels back with what they owed; what a run that stops before its rollback
@@ -200,7 +186,7 @@ $since = DelayedRuns::since(db: $db);
 // The run's orders, for the census: the fixture transaction rolls them back with the tasks they owed.
 $runOrders = [];
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'IS' . $run);
+$fx = new InventoryFixtures(db: $db, token: 'IS' . $run, superUserId: $runSuperUser);
 // Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
 register_shutdown_function(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
 $fx->begin();
@@ -264,14 +250,8 @@ try {
     ItemShipments::replace(db: $db, itemId: $onlyA, combinationId: 0, shipmentIds: [$a]);
     ItemShipments::replace(db: $db, itemId: $onlyB, combinationId: 0, shipmentIds: [$b]);
 
-    // The operator placement keeps the scoped list without asking the carriers for a price.
-    $operatorId = (int) $db->setQuery(
-        "SELECT m.user_id FROM `{$p}user_usergroup_map` m"
-        . " INNER JOIN `{$p}usergroups` g ON g.id = m.group_id AND g.title = 'Super Users'"
-        . " INNER JOIN `{$p}users` u ON u.id = m.user_id AND u.block = 0"
-        . ' ORDER BY m.user_id LIMIT 1',
-    )->loadResult();
-    check('fixture: an operator to open the carts as', $operatorId > 0, true);
+    // The operator placement keeps the scoped list without asking the carriers for a price: the run's own Super User.
+    $operatorId = $runSuperUser;
 
     $cartOf = static function (array $itemIds) use ($db, $currency): int {
         $row = (object) [
@@ -800,22 +780,9 @@ try {
     DelayedRuns::withdraw(db: $db, since: $since);
 }
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
 check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 

@@ -35,7 +35,7 @@
 
     <fields name="list">
         <field name="fullordering" type="list"
-               label="COM_ALFA_LIST_FULL_ORDERING"
+               label="JGLOBAL_SORT_BY"
                onchange="this.form.submit();"
                default="a.created DESC">
             <option value="">JGLOBAL_SORT_BY</option>
@@ -48,7 +48,7 @@
         </field>
 
         <field name="limit" type="limitbox"
-               label="COM_ALFA_LIST_LIMIT"
+               label="JGLOBAL_LIST_LIMIT"
                class="input-mini"
                default="25"
                onchange="this.form.submit();" />

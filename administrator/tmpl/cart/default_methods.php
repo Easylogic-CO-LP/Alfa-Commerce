@@ -230,7 +230,7 @@ $section = function (
             <span class="fs-5 fw-semibold">
                 <?php $benefit = $snapshot->totals->shippingBenefit; ?>
                 <?php if ($benefit->benefit === 'free_shipping') : ?>
-                    <span class="text-success"><?php echo Text::_('COM_ALFA_FREE_SHIPPING'); ?></span>
+                    <span class="text-success"><?php echo Text::_('COM_ALFA_CARTRULE_ACTION_FREE_SHIPPING'); ?></span>
                 <?php else : ?>
                     <?php echo $this->escape($snapshot->totals->shipment->format()); ?>
                 <?php endif; ?>

@@ -202,7 +202,7 @@ final class DisputeKit
         $this->member = $this->memberMade;
 
         if ($this->memberMade > 0) {
-            $this->db->setQuery("INSERT INTO `{$this->p}user_usergroup_map` (user_id, group_id) VALUES ({$this->memberMade}, 2)")->execute();
+            $this->db->setQuery("INSERT INTO `{$this->p}user_usergroup_map` (user_id, group_id) VALUES ({$this->memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
         }
 
         echo $name, "\n", str_repeat('=', 70), "\n\n";

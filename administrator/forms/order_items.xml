@@ -51,7 +51,7 @@
                 label="COM_ALFA_FORM_LBL_SKU"
                 readonly="true"
                 class="readonly"
-                description="COM_ALFA_SKU_DESC"
+                description=""
         />
 
         <!-- EDITABLE: the quantity. The price is not a field: the popup's -->
