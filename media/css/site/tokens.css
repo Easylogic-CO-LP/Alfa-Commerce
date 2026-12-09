@@ -90,9 +90,11 @@
 
 /* dark-cut
    The dark half of the palette, so the storefront does not depend on one template
-   for it. Every extension that reads --alfa-* follows this without containing a
-   dark value of its own, which is the point: one place to change, and the cart,
-   the filters and the item page cannot drift apart.
+   for it. Every extension that reads --alfa-* follows this: one place to change, and
+   the shop's pages cannot drift apart. A module with colour settings of its own has
+   a dark block too, under the same selectors, reading these tokens first: it keeps a
+   colour chosen for the module's light page off the dark page, and its literals,
+   the same as these values, serve where this file is not loaded.
 
    Gated on the page SAYING it is dark, never on the device alone. A visitor whose
    laptop is dark, on a template with no dark mode, must not get a dark cart panel

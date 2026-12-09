@@ -299,8 +299,7 @@ class Dispatcher extends AbstractModuleDispatcher
                 ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme])) '
                 . $instanceClass . '{' . $darkCss . '}'
                 . '@media (prefers-color-scheme:dark){'
-                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]),'
-                . ':root:not([data-theme]):not([data-theme-default])) '
+                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme])) '
                 . $instanceClass . '{' . $darkCss . '}}',
             );
         }

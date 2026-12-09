@@ -165,8 +165,7 @@ class Dispatcher extends AbstractModuleDispatcher
             $cartCss .= ':is(:root[data-theme="dark"],:root[data-theme-default="dark"]:not([data-theme])) '
                 . $scope . '{' . $dark . '}'
                 . '@media (prefers-color-scheme:dark){'
-                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme]),'
-                . ':root:not([data-theme]):not([data-theme-default])) '
+                . ':is(:root[data-theme="auto"],:root[data-theme-default="auto"]:not([data-theme])) '
                 . $scope . '{' . $dark . '}}';
         }
 

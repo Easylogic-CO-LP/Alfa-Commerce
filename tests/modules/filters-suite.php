@@ -39,11 +39,11 @@
  *         Discount filter (Show by default) that hides it everywhere; read by the items model alone, the facet reads only
  *         the rules set to show and none while the Options hide it; the list's bar shows the rules that narrow the list
  *         only when it may show every one of them, and otherwise carries them as one hidden value, drawn bare.
- *   [FS10] the Checkbox Disabled Color: empty, nothing is written and the stylesheet draws a checkbox that cannot be
- *         ticked as it always has (the panel's line colour around its light fill), in light and dark; a colour is
- *         written on the instance rule only and paints that checkbox's border and fill on a light page; the dark one is
- *         written in the dark rule, under both of its selectors; a light colour never reaches a dark page; no stored
- *         default.
+ *   [FS10] the Checkbox Disabled Color, a part's colour (the owner's ruling of 9 Dec): empty, nothing is written and
+ *         the stylesheet draws a checkbox that cannot be ticked as it always has (the panel's line colour around its
+ *         light fill), in light and dark; a colour is written on the instance rule only and paints that checkbox's
+ *         border and fill in both modes, since the stylesheet's dark look leaves the token alone; the dark one is
+ *         written in the dark rule, under both of its selectors; no stored default.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -571,12 +571,12 @@ namespace {
 
     foreach ([
         '/:is\(:root\[data-theme="dark"\], :root\[data-theme-default="dark"\]:not\(\[data-theme\]\)\) \.mod-alfa-filters-wrapper \{([^}]*)\}/',
-        '/@media \(prefers-color-scheme: dark\) \{ :is\(:root\[data-theme="auto"\], :root\[data-theme-default="auto"\]:not\(\[data-theme\]\), :root:not\(\[data-theme\]\):not\(\[data-theme-default\]\)\) \.mod-alfa-filters-wrapper \{([^}]*)\}/',
+        '/@media \(prefers-color-scheme: dark\) \{ :is\(:root\[data-theme="auto"\], :root\[data-theme-default="auto"\]:not\(\[data-theme\]\)\) \.mod-alfa-filters-wrapper \{([^}]*)\}/',
     ] as $pattern) {
         $darkBlocks[] = preg_match($pattern, $flat, $block) ? $disabledValues($block[1]) : null;
     }
 
-    is_same('[FS10] ★ the stylesheet\'s dark look sets the token to nothing, under both dark selectors, so a light colour never reaches a dark page and the fallback draws the dark look', $darkBlocks, [['initial'], ['initial']]);
+    is_same('[FS10] ★ the stylesheet\'s dark look, under both dark selectors, leaves the token alone, so a light colour carries into dark and, with none, the fallback draws the dark look', $darkBlocks, [[], []]);
     $disabledField = $field('checkbox_color_disabled');
     $disabledDark = $field('checkbox_color_disabled_dark');
     is_same('[FS10] the two settings store nothing by default, as hex colours, and show the token on their line', [

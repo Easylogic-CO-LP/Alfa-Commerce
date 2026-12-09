@@ -44,12 +44,10 @@
     --alfa-filters-legend-transform: none;
 
     /* Colors
-       Each takes the storefront token when one is there, and keeps its own literal
-       when it is not, so the module looks exactly as it always did on its own, and
-       follows the shop (dark mode included) the moment Alfa Commerce is present.
-       The alfa tokens are themselves mapped from the template, so a visitor
-       switching to dark carries this panel with them; there is deliberately no
-       second dark palette here to drift out of step with the first.
+       Each takes the storefront token, with its own literal standing in where a page
+       does not load the palette. The dark block at the foot of this file reads the
+       same tokens for a dark page, with the storefront's dark values as its literals,
+       so a template retheming the palette moves this panel in both modes.
 
        The tints are mixed from currentColor rather than written as greys: a fixed
        #f7f7f7 hover is invisible on a dark panel, a mix is right either way. */
@@ -1526,14 +1524,19 @@ html.filters-noscroll {
 
 /*
    Dark
-   The module's own dark values, so it is correct in both modes on its own: a page
-   that never loads com_alfa's palette still gets a readable panel instead of dark
-   text on a dark ground. Where the palette IS loaded it wins, so a merchant who
-   themes the shop still themes this module; these are the floor, not the ceiling.
+   The module's palette on a dark page: the storefront palette's dark values, the
+   same values standing in where a page does not load the palette. A colour chosen
+   in the module's settings for the light page stays there: the background turns
+   dark with the page, and a colour picked for a light background would be hard to
+   read on it. A dark colour chosen in the settings replaces these.
 
-   Keyed on what the PAGE declares, never on the device alone: a visitor who picks
-   light on a dark laptop must get light. The third selector is the case where no
-   Alfa template is installed: neither attribute exists, so the device decides.
+   The colours of single parts (the checkboxes, the buttons, the slider, the text
+   under the pointer) have no value here: each is a part with a colour of its own,
+   a fill or a mark, so a colour chosen for the light page shows in both modes.
+
+   Keyed on what the PAGE declares, as the storefront palette is: dark, or auto on a
+   dark device. A page that declares nothing stays light, as the palette and the
+   template do, so the module never turns dark inside a light page.
    */
 :is(:root[data-theme="dark"], :root[data-theme-default="dark"]:not([data-theme]))
 .mod-alfa-filters-wrapper {
@@ -1544,15 +1547,11 @@ html.filters-noscroll {
     --alfa-filters-text-muted: var(--alfa-muted-color, #9ca3af);
     --alfa-filters-border: var(--alfa-hairline, #374151);
     --alfa-filters-surface: var(--alfa-surface, #1f2937);
-    /* A disabled checkbox's colour chosen for the light page stays there: the dark page shows its dark choice, or
-       the panel's own dark look. */
-    --mod-alfa-filters-checkbox-color-disabled: initial;
 }
 
 @media (prefers-color-scheme: dark) {
     :is(:root[data-theme="auto"],
-        :root[data-theme-default="auto"]:not([data-theme]),
-        :root:not([data-theme]):not([data-theme-default]))
+        :root[data-theme-default="auto"]:not([data-theme]))
     .mod-alfa-filters-wrapper {
         --alfa-filters-text: var(--alfa-surface-color, #e5e7eb);
         --alfa-filters-accent: var(--alfa-action-primary-bg, #e5e7eb);
@@ -1561,6 +1560,5 @@ html.filters-noscroll {
         --alfa-filters-text-muted: var(--alfa-muted-color, #9ca3af);
         --alfa-filters-border: var(--alfa-hairline, #374151);
         --alfa-filters-surface: var(--alfa-surface, #1f2937);
-        --mod-alfa-filters-checkbox-color-disabled: initial;
     }
 }

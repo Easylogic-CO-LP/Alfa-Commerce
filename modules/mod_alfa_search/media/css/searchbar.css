@@ -161,14 +161,15 @@
 
 /*
    Dark
-   The module's own dark values, so it is correct in both modes on its own: a page
-   that never loads com_alfa's palette still gets a readable panel instead of dark
-   text on a dark ground. Where the palette IS loaded it wins, so a merchant who
-   themes the shop still themes this module; these are the floor, not the ceiling.
+   The module's palette on a dark page: the storefront palette's dark values, the
+   same values standing in where a page does not load the palette. A colour chosen
+   in the module's settings for the light page stays there: the background turns
+   dark with the page, and a colour picked for a light background would be hard to
+   read on it. A dark colour chosen in the settings replaces these.
 
-   Keyed on what the PAGE declares, never on the device alone: a visitor who picks
-   light on a dark laptop must get light. The third selector is the case where no
-   Alfa template is installed: neither attribute exists, so the device decides.
+   Keyed on what the PAGE declares, as the storefront palette is: dark, or auto on a
+   dark device. A page that declares nothing stays light, as the palette and the
+   template do, so the module never turns dark inside a light page.
    */
 :is(:root[data-theme="dark"], :root[data-theme-default="dark"]:not([data-theme]))
 .alfasearch-wrapper {
@@ -180,8 +181,7 @@
 
 @media (prefers-color-scheme: dark) {
     :is(:root[data-theme="auto"],
-        :root[data-theme-default="auto"]:not([data-theme]),
-        :root:not([data-theme]):not([data-theme-default]))
+        :root[data-theme-default="auto"]:not([data-theme]))
     .alfasearch-wrapper {
         --alfa-search-surface: var(--alfa-surface, #1f2937);
         --alfa-search-surface-color: var(--alfa-surface-color, #e5e7eb);

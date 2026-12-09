@@ -1469,7 +1469,8 @@ foreach (['mod_alfa_catalog', 'mod_easy_articles'] as $module) {
 
 $check('[SV9] ★ the card look editors\' selectors ask only for classes the cards draw', $cardClasses, ['mod_alfa_catalog' => [true, []], 'mod_easy_articles' => [true, []]]);
 
-// A dark twin's words: the module's own dark colour where the stylesheet has one, else the colour chosen above.
+// A dark twin's words: the palette's (the stylesheet has a dark value) say the colour above is for light mode only, the
+// parts' say it carries into dark mode.
 $darkWords = [];
 
 foreach ($styleForms as $id => $form) {
@@ -1493,7 +1494,7 @@ foreach ($styleForms as $id => $form) {
         [$field] = $element($form, $name);
         $words = (string) ($strings[(string) $field['description']] ?? '');
         $own = array_filter($names, static fn (string $variable): bool => isset($darkSet[$variable])) !== [];
-        $says = str_contains($words, 'Empty keeps the module\'s own dark colour') ? 'own' : (str_contains($words, 'Empty: the colour chosen above') ? 'above' : 'neither');
+        $says = str_contains($words, 'as the colour above applies to light mode only') ? 'own' : (str_contains($words, 'Empty: the colour above applies to dark mode too') ? 'above' : 'neither');
 
         if ($says !== ($own ? 'own' : 'above')) {
             $darkWords[] = $id . ' ' . $name . ' says ' . $says;
@@ -1501,7 +1502,7 @@ foreach ($styleForms as $id => $form) {
     }
 }
 
-$check('[SV9] ★ a dark twin says "the module\'s own dark colour" only where the stylesheet has one for its variable, else that the colour chosen above carries', $darkWords, []);
+$check('[SV9] ★ a dark twin says the colour above applies to light mode only where the stylesheet has a dark value for its variable (the palette), else that it applies to dark mode too (the parts)', $darkWords, []);
 
 // SV10
 echo "SV10 an update empties the old default of the filters' Checkbox Disabled Color, which no one ever saw\n";
