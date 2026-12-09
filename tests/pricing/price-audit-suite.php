@@ -69,6 +69,9 @@
  *
  * Fixtures: products, discounts and taxes of this run's own, in two published categories and one published
  * manufacturer of the shop (read, not written). The run needs those three to exist; it says so and stops otherwise.
+ * The check's jobs are the run's own: the task table is this process's copy (harness ProcessSeam), without any job of
+ * the shop's own price check, so ST1, ST2, TL1 and TL2 judge the jobs the run asked for and no other. Build 73: a
+ * check the demo's runner had waiting made every state "running" and the run's first ask join it.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-audit-suite.php
  *
@@ -125,6 +128,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -339,6 +343,13 @@ $ofItem = static fn (array $section, int $itemId): array => array_values(array_f
 $ofRule = static fn (array $section, string $kind, int $id): array => array_values(array_filter($section['rows'], static fn (array $r): bool => $r['rule'] !== null && $r['rule']['kind'] === $kind && (int) $r['rule']['id'] === $id));
 
 $result = ['error' => 'not run'];
+
+// The check's queue, the run's own: the task table copied into this connection (the shop's runner and visitors read the
+// real one), and every job of the shop's own price check taken out of the copy, in whatever state, as the store's state
+// reads them (the job type, the store's owner and handler). Every ask, run and state below is of this run's jobs.
+ProcessSeam::engage($db, 'alfa_tasks');
+$setAside = ProcessSeam::delete('alfa_tasks', ['type' => Tasks::TYPE_JOB, 'owner' => PriceAuditStore::owner(), 'handler' => PriceAuditStore::handler()]);
+echo "  note the shop's own price check jobs set aside in this process's copy of the queue: {$setAside}\n";
 $db->transactionStart();
 
 try {
@@ -596,7 +607,8 @@ try {
     Tasks::notifySettled(row: $failedRow, event: TaskSettlement::RUN, state: Tasks::STATE_FAILED, history: [], error: $failedReason);
     $toldFailed = $told();
 
-    // Never run: no result, and none of the check's finished jobs (the shop's own taken away inside the transaction).
+    // Never run: no result, and none of the check's finished jobs (the run's own failed ask taken away; the shop's are not
+    // in this process's copy).
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'price\\_audit.%'")->execute();
     $db->setQuery(
         "DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(PriceAuditJob::NAME)
