@@ -172,9 +172,10 @@ use Joomla\CMS\Language\Text;
 /**
  * SQLite, with the statements of MySQL's the save's path speaks said in its words: the list of tables, a table's
  * columns, a table's columns as information_schema lists them (the language sync reads them before it adds one), a
- * language table made with MySQL's column words and table options, and a language row written or updated in one
- * statement, and the time to the microsecond a product is marked for its rebuild with. A new record's key written
- * as 0, as Joomla's Table writes it, takes the next number, as MySQL's AUTO_INCREMENT gives it; SQLite would keep the 0.
+ * language table made with MySQL's column words and table options, a language row written or updated in one
+ * statement, and MySQL's UTC time, which marks a product for its rebuild and dates the background work. A new
+ * record's key written as 0, as Joomla's Table writes it, takes the next number, as MySQL's AUTO_INCREMENT gives it;
+ * SQLite would keep the 0.
  */
 final class FieldValuesSqlite extends \Joomla\Database\Sqlite\SqliteDriver
 {
@@ -189,7 +190,7 @@ final class FieldValuesSqlite extends \Joomla\Database\Sqlite\SqliteDriver
 
     public function replacePrefix($sql, $prefix = '#__')
     {
-        $sql = str_replace('UTC_TIMESTAMP(6)', "strftime('%Y-%m-%d %H:%M:%f', 'now')", trim((string) parent::replacePrefix($sql, $prefix)));
+        $sql = (string) preg_replace('/\bUTC_TIMESTAMP\b(\(\d*\))?/', "strftime('%Y-%m-%d %H:%M:%f', 'now')", trim((string) parent::replacePrefix($sql, $prefix)));
 
         if ($sql === 'SHOW TABLES') {
             return "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name";
@@ -257,23 +258,23 @@ if ($onSite) {
     )] + $resources->getValue($container));
 }
 
-// The component's own tables the field's save and its values' write reach, from its install SQL: on MySQL its own
-// statements, on SQLite in SQLite's words (no keys, comments or engine options). No table of the shop is read or
-// written, and no stock moves.
-$tables = ['alfa_meta', 'alfa_maintenance', 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_categories', 'alfa_categories_usergroups', 'alfa_categories_users', 'alfa_currencies', 'alfa_discounts', 'alfa_discount_categories', 'alfa_discount_manufacturers', 'alfa_discount_places', 'alfa_discount_usergroups', 'alfa_discount_users', 'alfa_discount_items', 'alfa_discount_excluded_items', 'alfa_discount_excluded_categories', 'alfa_form_field_groups', 'alfa_form_fields', 'alfa_form_fields_en_gb', 'alfa_form_fields_usergroups', 'alfa_form_fields_users', 'alfa_inventory_effect_outbox', 'alfa_inventory_locations', 'alfa_inventory_stock', 'alfa_inventory_reservations', 'alfa_inventory_operations', 'alfa_inventory_line_resolutions', 'alfa_inventory_integrity_holds', 'alfa_item_combination_values', 'alfa_item_combinations', 'alfa_item_option_values', 'alfa_item_field_overrides', 'alfa_item_combination_field_params', 'alfa_item_field_categories', 'alfa_item_field_values', 'alfa_item_fields', 'alfa_item_downloads', 'alfa_items', 'alfa_search_words', 'alfa_items_categories', 'alfa_item_info_values', 'alfa_items_manufacturers', 'alfa_items_shipments', 'alfa_items_links', 'alfa_items_link_values', 'alfa_labels', 'alfa_item_labels', 'alfa_page_sections', 'alfa_page_section_categories', 'alfa_page_section_excluded_categories', 'alfa_item_sections', 'alfa_skus', 'alfa_items_prices', 'alfa_price_contexts', 'alfa_items_price_index_discounts', 'alfa_price_group_sets', 'alfa_item_field_value_index', 'alfa_search_rebuilds', 'alfa_search_rebuild_items', 'alfa_items_usergroups', 'alfa_items_users', 'alfa_manufacturers', 'alfa_media', 'alfa_orders_statuses', 'alfa_orders_statuses_en_gb', 'alfa_orderstatus_recipients', 'alfa_order_cart_rule', 'alfa_order_downloads', 'alfa_order_item_fields', 'alfa_inventory_line_provenance', 'alfa_order_item_cart_rule', 'alfa_order_shipments', 'alfa_order_shipment_items', 'alfa_payment_references', 'alfa_payments', 'alfa_payments_standard_logs', 'alfa_payment_categories', 'alfa_payment_fee_taxes', 'alfa_payment_manufacturers', 'alfa_payment_places', 'alfa_payment_shipments', 'alfa_payment_usergroups', 'alfa_payment_users', 'alfa_places', 'alfa_places_tree', 'alfa_shipments', 'alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places', 'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes', 'alfa_taxes', 'alfa_tax_categories', 'alfa_tax_manufacturers', 'alfa_tax_places', 'alfa_tax_usergroups', 'alfa_tax_users', 'alfa_tax_items', 'alfa_usergroups', 'alfa_users', 'alfa_user_info', 'alfa_notifications', 'alfa_order_contributions', 'alfa_cart_rules', 'alfa_cart_rule_groups', 'alfa_cart_rule_conditions', 'alfa_cart_rule_condition_values', 'alfa_cart_rules_users', 'alfa_cart_rules_usergroups', 'alfa_document_types', 'alfa_document_items', 'alfa_document_taxes', 'alfa_customer_credit_accounts', 'alfa_customer_credit_transactions', 'alfa_action_once', 'alfa_api_keys', 'alfa_tasks', 'alfa_task_slots', 'alfa_work_declarations', 'alfa_outbound_consumers', 'alfa_outbound_deliveries'];
+// The component's own tables, every one its install SQL makes, under the run's own prefix: on MySQL its own
+// statements; on SQLite in SQLite's words (no keys, comments or engine options), but for the few whose columns SQLite
+// cannot say, which the save does not reach. No table of the shop is read or written, and no stock moves.
+$sqliteCannot = ['alfa_cart_coupons', 'alfa_inventory_movements', 'alfa_items_price_index', 'alfa_orders', 'alfa_order_activity_log', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_disputes', 'alfa_refund_report_outcomes', 'alfa_document_series', 'alfa_documents'];
 preg_match_all('/CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)` \((.*?)\n\)[^;]*;/s', (string) file_get_contents($installSql), $found, PREG_SET_ORDER);
 $made = [];
 
 // On MySQL, the statements split as Joomla's installer splits the file, comments left out.
 foreach ($onSite ? \Joomla\Database\DatabaseDriver::splitSql((string) file_get_contents($installSql)) : [] as $statement) {
-    if (preg_match('/^CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)`/', trim($statement), $named) === 1 && \in_array($named[1], $tables, true)) {
+    if (preg_match('/^CREATE TABLE IF NOT EXISTS `#__([a-z0-9_]+)`/', trim($statement), $named) === 1) {
         $db->setQuery(rtrim(trim($statement), ';'))->execute();
         $made[] = $named[1];
     }
 }
 
 foreach ($onSite ? [] : $found as [, $table, $body]) {
-    if (!\in_array($table, $tables, true)) {
+    if (\in_array($table, $sqliteCannot, true)) {
         continue;
     }
 
@@ -304,8 +305,8 @@ foreach ($onSite ? [] : $found as [, $table, $body]) {
     $made[] = $table;
 }
 
-if (array_diff($tables, $made) !== []) {
-    fwrite(STDERR, 'Not in the install SQL: ' . implode(', ', array_diff($tables, $made)) . "\n");
+if ($made === [] || array_diff($sqliteCannot, array_column($found, 1)) !== []) {
+    fwrite(STDERR, 'The install SQL does not make the tables this run reads: ' . implode(', ', array_diff($sqliteCannot, array_column($found, 1))) . "\n");
     exit(2);
 }
 
