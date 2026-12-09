@@ -1,0 +1,156 @@
+<?php
+
+/**
+ * A RUN OFFERS ONLY METHODS OF ITS OWN, IN ITS OWN PROCESS.
+ *
+ * tests/harness/OwnMethods.php holds the payment and shipping method tables in this process's copies and writes the
+ * run's methods there. This suite proves what a method of the run's own can say beside its plugin and its name: the
+ * categories it serves and the taxes a shipping method's charge carries.
+ *
+ *   [OM1] ★ engage() holds the method tables, their names, their scopes and the taxes a shipping method's charge
+ *         carries in this process's copies; every shop method is unpublished there, the run's two are published
+ *   [OM2] ★ a method's categories, as the method lists, the checkout and the shipments ledger read them
+ *         (MethodCategoryScope): one that names none serves every category and refuses no line; one scoped to
+ *         categories with none given serves none and refuses every line; one that names a category serves a line of
+ *         it and refuses a line of none
+ *   [OM3] ★ the taxes a shipping method's charge carries, as the shipping tax reader reads them (ShippingTaxResolver):
+ *         the one it names, a row in the copy and none in the shop's table; a method that names none carries none
+ *   [OM4] a method the kit cannot write is refused before anything is written: a key it does not take, taxes for a
+ *         payment method, a category or a tax that is not an id
+ *   [OM5] no shop row changed and none of the run's reached the shop (ProcessSeam::untouched())
+ *
+ * Run from the site root: php administrator/components/com_alfa/tests/setup/own-methods-suite.php
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+\defined('_JEXEC') or \define('_JEXEC', 1);
+\defined('JPATH_BASE') or \define('JPATH_BASE', getcwd());
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/administrator/index.php';
+$_SERVER['SCRIPT_NAME'] = '/administrator/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+CliSessionRow::watch();
+
+use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Session\Session;
+use Joomla\Session\SessionInterface;
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+Factory::$application = $app;
+$app->createExtensionNamespaceMap();
+$db = $container->get('DatabaseDriver');
+$p = $db->getPrefix();
+// The shop's tables as committed, never a copy this process holds.
+$oracle = BackgroundTables::second();
+
+$pass = 0;
+$fail = 0;
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$label}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$label}\n    got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+        . "\n    want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+};
+
+echo "A run offers only methods of its own\n" . str_repeat('=', 70) . "\n";
+
+$run = 'OM' . strtoupper(bin2hex(random_bytes(3)));
+// A category and a tax of the shop's, read only: the run's methods name them in its copies.
+$category = (int) $db->setQuery("SELECT COALESCE(MIN(id), 0) FROM `{$p}alfa_categories`")->loadResult();
+$tax = (int) $db->setQuery("SELECT COALESCE(MIN(id), 0) FROM `{$p}alfa_taxes`")->loadResult();
+
+[$payment, $shipment] = OwnMethods::engage($db,
+    payment: ['type' => 'standard', 'name' => $run . ' payment', 'params' => []],
+    shipment: ['type' => 'standard', 'name' => $run . ' shipping', 'params' => []]);
+
+// [OM1]
+$held = ['alfa_payments', 'alfa_shipments', 'alfa_payment_categories', 'alfa_payment_shipments', 'alfa_shipment_categories', 'alfa_shipment_places', 'alfa_shipment_taxes'];
+$base = ProcessSeam::base();
+$published = static fn (string $table): array => array_map('intval', $db->setQuery("SELECT id FROM `{$p}{$table}` WHERE state = 1 ORDER BY id")->loadColumn() ?: []);
+$check('[OM1] ★ the method tables, their scopes and the shipping taxes are this process\'s copies; only the run\'s two methods are published there', [
+    array_values(array_filter($held, static fn (string $table): bool => !ProcessSeam::holds($table))), $payment > $base, $shipment > $base,
+    $published('alfa_payments'), $published('alfa_shipments'),
+], [[], true, true, [$payment], [$shipment]]);
+
+// [OM2]
+$servesNone = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' serves no category', 'params' => [], 'categories' => []]);
+$servesOne = $category > 0 ? OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' serves one category', 'params' => [], 'categories' => [$category]]) : 0;
+$lines = ['in' => ['categories' => [$category]], 'none' => ['categories' => []]];
+$refused = static fn (int $method): array => array_keys(MethodCategoryScope::ofShipment($method)->refused($lines));
+$check('[OM2] ★ every category when it names none, none when it is scoped to categories with none given (every line refused)', [
+    $refused($shipment), MethodCategoryScope::ofShipment($shipment)->restricts(), $refused($servesNone), MethodCategoryScope::ofShipment($servesNone)->restricts(),
+], [[], false, ['in', 'none'], true]);
+
+if ($servesOne > 0) {
+    $check('[OM2] ★ a method that names a category serves a line of it and refuses a line of none', $refused($servesOne), ['none']);
+} else {
+    echo "  note [OM2] the shop holds no category: a method that names one is not written\n";
+}
+
+// [OM3]
+$taxIds = new ReflectionMethod(ShippingTaxResolver::class, 'methodTaxIds');
+$carries = static fn (int $method): array => $taxIds->invoke(new ShippingTaxResolver(), $db, $method);
+
+if ($tax > 0) {
+    $taxed = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' taxed', 'params' => [], 'taxes' => [$tax]]);
+    $check('[OM3] ★ the tax a shipping method\'s charge carries, as the shipping tax reader reads it, in the copy and not in the shop\'s table; none when it names none', [
+        $carries($taxed), (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_shipment_taxes` WHERE shipment_id = {$taxed}")->loadResult(), $carries($shipment),
+    ], [[$tax], 0, []]);
+} else {
+    echo "  note [OM3] the shop holds no tax: a shipping method that names one is not written\n";
+}
+
+// [OM4]
+$methods = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_shipments`")->loadResult()
+    + (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_payments`")->loadResult();
+$refusal = static function (callable $write) use ($methods): string {
+    $before = $methods();
+
+    try {
+        $write();
+
+        return 'written';
+    } catch (\InvalidArgumentException) {
+        return $methods() === $before ? 'refused' : 'refused after a row was written';
+    }
+};
+$check('[OM4] refused before anything is written: a key it does not take, taxes for a payment method, a category or a tax that is not an id', [
+    $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'shipping_tax_mode' => 'proportional'])),
+    $refusal(static fn () => OwnMethods::payment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'taxes' => [1]])),
+    $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'categories' => [0]])),
+    $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'taxes' => ['1']])),
+], ['refused', 'refused', 'refused', 'refused']);
+
+// [OM5]
+$check('[OM5] no shop row changed and none of the run\'s reached the shop', ProcessSeam::untouched(), []);
+
+echo "\nown methods: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);
