@@ -26,7 +26,8 @@
  *         dragged after another, and on a section's screen in its own editor still.
  *
  * Joomla's administrator application, with a database that holds the fields of the test and nothing else, and node for
- * the script's half (tests/item/section-variables-browser.js). Nothing is written.
+ * the script's half (tests/item/section-variables-browser.js). Where node is not installed, ST1 to ST3 run and count and
+ * each check of ST4 is said skipped, with the reason, never passed. Nothing is written.
  *
  *   php tests/item/product-sections-tab-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/product-sections-tab-suite.php
@@ -68,15 +69,12 @@ if (realpath($docroot . '/administrator/components/com_alfa/layouts') !== realpa
     exit(2);
 }
 
+// The script's half runs the panel's own script in node; without it ST4 is skipped, check by check.
 $node = trim((string) shell_exec('command -v node 2>/dev/null'));
-
-if ($node === '') {
-    fwrite(STDERR, "node is needed: the script's half runs the panel's own script.\n");
-    exit(2);
-}
 
 $pass = 0;
 $fail = 0;
+$skipped = 0;
 $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
@@ -87,6 +85,11 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 
     $fail++;
     echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+};
+/** A check this machine cannot run, said with its reason: never a pass. */
+$skip = static function (string $label, string $reason) use (&$skipped): void {
+    $skipped++;
+    echo "  skip  {$label}: {$reason}\n";
 };
 
 /**
@@ -483,35 +486,48 @@ $cases = [
         ['do' => 'click', 'group' => ''],
     ]],
 ];
-$descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-$process = proc_open([$node, __DIR__ . '/section-variables-browser.js'], $descriptors, $pipes);
-fwrite($pipes[0], (string) json_encode(['script' => $media . '/js/admin/section-variables.js', 'cases' => $cases]));
-fclose($pipes[0]);
-$answer = json_decode((string) stream_get_contents($pipes[1]), true);
-$errors = (string) stream_get_contents($pipes[2]);
-proc_close($process);
-$put = array_column(\is_array($answer) ? $answer : [], 'put', 'id');
+$labels = [
+    'rows' => '[ST4] ★ in the rows as drawn: each row\'s variable goes into its own editor, in the language tab open in that row',
+    'added' => '[ST4] ★ in a row added with +: its own editor under its new name, in its open tab; the row before it keeps its own',
+    'dragged' => '[ST4] ★ after a drag: the moved row\'s variable goes into the moved row\'s editor, the added row\'s into its own',
+    'section' => '[ST4] on a section\'s screen the panel still puts into the section\'s editor, in its open tab',
+];
 
-if ($errors !== '') {
-    echo "        node: " . trim($errors) . "\n";
+if ($node === '') {
+    foreach ($labels as $label) {
+        $skip($label, 'node is not installed here, and the script runs in it');
+    }
+} else {
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $process = proc_open([$node, __DIR__ . '/section-variables-browser.js'], $descriptors, $pipes);
+    fwrite($pipes[0], (string) json_encode(['script' => $media . '/js/admin/section-variables.js', 'cases' => $cases]));
+    fclose($pipes[0]);
+    $answer = json_decode((string) stream_get_contents($pipes[1]), true);
+    $errors = (string) stream_get_contents($pipes[2]);
+    proc_close($process);
+    $put = array_column(\is_array($answer) ? $answer : [], 'put', 'id');
+
+    if ($errors !== '') {
+        echo "        node: " . trim($errors) . "\n";
+    }
+
+    $check($labels['rows'], $put['rows'] ?? null, [
+        ['jform_sections__sections1__body_en_gb', $token],
+        ['jform_sections__sections0__body_el_gr', $token],
+    ]);
+    $check($labels['added'], $put['added'] ?? null, [
+        ['jform_sections__sections2__body__el_gr', $token],
+        ['jform_sections__sections1__body_en_gb', $token],
+    ]);
+    $check($labels['dragged'], $put['dragged'] ?? null, [
+        ['jform_sections__sections0__body_el_gr', $token],
+        ['jform_sections__sections2__body__en_gb', $token],
+    ]);
+    $check($labels['section'], $put['section'] ?? null, [
+        ['jform_body_en_gb', $firstToken($sectionPage)],
+        ['jform_body_el_gr', $firstToken($sectionPage)],
+    ]);
 }
 
-$check('[ST4] ★ in the rows as drawn: each row\'s variable goes into its own editor, in the language tab open in that row', $put['rows'] ?? null, [
-    ['jform_sections__sections1__body_en_gb', $token],
-    ['jform_sections__sections0__body_el_gr', $token],
-]);
-$check('[ST4] ★ in a row added with +: its own editor under its new name, in its open tab; the row before it keeps its own', $put['added'] ?? null, [
-    ['jform_sections__sections2__body__el_gr', $token],
-    ['jform_sections__sections1__body_en_gb', $token],
-]);
-$check('[ST4] ★ after a drag: the moved row\'s variable goes into the moved row\'s editor, the added row\'s into its own', $put['dragged'] ?? null, [
-    ['jform_sections__sections0__body_el_gr', $token],
-    ['jform_sections__sections2__body__en_gb', $token],
-]);
-$check('[ST4] on a section\'s screen the panel still puts into the section\'s editor, in its open tab', $put['section'] ?? null, [
-    ['jform_body_en_gb', $firstToken($sectionPage)],
-    ['jform_body_el_gr', $firstToken($sectionPage)],
-]);
-
-echo "\nproduct sections tab: {$pass} passed, {$fail} failed\n";
+echo "\nproduct sections tab: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);
