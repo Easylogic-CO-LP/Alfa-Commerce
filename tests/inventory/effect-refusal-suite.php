@@ -423,15 +423,22 @@ $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
 // Every status an arm moves an order into is the run's own, one per stock claim: it asks no payment, grants no download,
-// issues nothing and notifies nobody (OwnStatuses). Every status of the shop is unpublished, so whatever picks the
-// first published status of a claim (the arms below, the order service) finds the run's. Both are written in this
-// process's own copies of the status tables (tests/harness/ProcessSeam.php), which the server drops with the
-// connection; the shop's tables are never written, and [T-shop] proves it.
+// issues nothing and notifies nobody (OwnStatuses), so a move that cannot be made silent sends no mail either. Every
+// status of the shop is unpublished, so whatever picks the first published status of a claim (the order service) finds
+// the run's. Both are written in this process's own copies of the status tables (tests/harness/ProcessSeam.php), which
+// the server drops with the connection; the shop's tables are never written, and [T-shop] proves it.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 OwnStatuses::alone($db);
-$ownReserving = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' => 1]);
-OwnStatuses::make($db, 'Deducting ' . $token, ['stock_operation' => 0]);
-OwnStatuses::make($db, 'Cancelled ' . $token, ['is_cancelled' => 1]);
+$reserving = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' => 1]);
+$deducting = OwnStatuses::make($db, 'Deducting ' . $token, ['stock_operation' => 0]);
+$cancelling = OwnStatuses::make($db, 'Cancelled ' . $token, ['is_cancelled' => 1]);
+
+$check('fixture: the run\'s three statuses claim a reservation, a deduction and nothing, as the claim authority answers, and a new order may be created into each', [
+    StockPolicy::claimFor($reserving),
+    StockPolicy::claimFor($deducting),
+    StockPolicy::claimFor($cancelling),
+    array_map(static fn (int $id): bool => Transition::isValidTarget($id) && OrderCreator::mayCreateInto($id), [$reserving, $deducting, $cancelling]),
+], [StockPolicy::CLAIM_RESERVATION, StockPolicy::CLAIM_PHYSICAL, StockPolicy::CLAIM_NONE, [true, true, true]]);
 
 // Where a reservation lands is asserted below: the arms run on the shipped default
 // allocation, whatever allocation providers the shop has enabled.
@@ -439,9 +446,9 @@ $withheldProviders = InventoryFixtures::allocationProviders(active: false);
 echo '  NOTE allocation providers taken out of this process: ', $withheldProviders === [] ? 'none enabled' : implode(', ', $withheldProviders), "\n";
 
 // The run's context: its operation rows carry the run's correlation, so the
-// helper's teardown owns them; a Super User as the operator when the site has
-// one (a line resolution requires it).
-$ctx = $superId > 0 ? $fx->operatorContext() : $fx->context();
+// helper's teardown owns them; a Super User as the operator (a line resolution
+// requires it).
+$ctx = $fx->operatorContext();
 
 /** @var string[] Notification keys this run raised on purpose; hard-cleared in [T]. */
 $raisedKeys = [];
@@ -705,22 +712,6 @@ $assertGone = static function (string $arm, array $sold) use ($check, $scalar, $
 };
 
 /**
- * The first published order status whose stock claim is the one asked for,
- * as the claim authority itself answers; 0 when the site has none.
- *
- * @param string $claim One of StockPolicy::CLAIM_*.
- */
-$statusFor = static function (string $claim): int {
-    foreach (AlfaHelper::getOrderStatuses() as $statusId => $status) {
-        if ((int) $status->state === 1 && StockPolicy::claimFor((int) $statusId) === $claim) {
-            return (int) $statusId;
-        }
-    }
-
-    return 0;
-};
-
-/**
  * Inside the fixture transaction: point a fixture order at a status, re-state
  * its stock claim the way a transition does, and drain that obligation.
  *
@@ -909,24 +900,6 @@ $orderOperations = static function (int $orderId, string $command) use ($scalar,
     );
 };
 
-/**
- * The first published order status whose stock claim is the one asked for and
- * into which a new order may be created, as the order service answers; 0 when
- * the site has none.
- *
- * @param string $claim One of StockPolicy::CLAIM_*.
- */
-$creatableFor = static function (string $claim): int {
-    foreach (AlfaHelper::getOrderStatuses() as $statusId => $status) {
-        if ((int) $status->state === 1 && StockPolicy::claimFor((int) $statusId) === $claim
-            && Transition::isValidTarget((int) $statusId) && OrderCreator::mayCreateInto((int) $statusId)) {
-            return (int) $statusId;
-        }
-    }
-
-    return 0;
-};
-
 // ── the shop's stock policy, pinned in memory for an arm and restored after it ─
 $params = ComponentHelper::getParams('com_alfa');
 $policyOpening = [];
@@ -999,34 +972,6 @@ $floorRefusal = static fn (int $itemId, int $combinationId, int $locationId, flo
         minimum: InventoryReservedFloorException::minimumFor(onHand: $onHand, reserved: $reserved),
         command: 'commit',
     );
-
-/**
- * The first published deducting order status an order can be moved into with
- * nothing else happening: it is neither a completion nor a cancellation,
- * requires no payment, grants no download and issues no document; 0 when the
- * site has none. A move that cannot be made silent asks for a status that also
- * notifies neither the customer nor an administrator; a silent move sends no
- * mail whatever the status says, so it takes any such status.
- *
- * @param bool $sendsNoMail Whether the status must also send no mail on entry.
- */
-$plainDeducting = static function (bool $sendsNoMail) use ($db, $p): int {
-    $statusId = (int) $db->setQuery(
-        "SELECT s.id FROM `{$p}alfa_orders_statuses` s"
-        . ' WHERE s.state = 1 AND s.stock_operation = 0 AND s.is_cancelled = 0 AND s.is_completed = 0'
-        . ' AND s.requires_paid = 0 AND s.grants_downloads = 0 AND s.issues_delivery_note = 0'
-        . " AND (s.issues_doc_rules IS NULL OR s.issues_doc_rules IN ('', '[]', '{}'))"
-        . ($sendsNoMail
-            ? ' AND s.notify_customer = 0'
-                . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orderstatus_recipients` r WHERE r.id_orderstatus = s.id)"
-            : '')
-        . ' ORDER BY s.ordering, s.id',
-        0,
-        1,
-    )->loadResult();
-
-    return $statusId > 0 && StockPolicy::claimFor($statusId) === StockPolicy::CLAIM_PHYSICAL ? $statusId : 0;
-};
 
 /** Point a fixture order at a status, raw: no transition runs and nothing is queued. */
 $setStatus = static function (int $orderId, int $statusId) use ($db, $p, $fx): void {
@@ -1450,98 +1395,90 @@ try {
 echo "\n[E6] cancelling an order whose line names a deleted combination settles its effect as refused\n";
 
 try {
-    $cancelled = (int) $scalar(
-        "SELECT id FROM `{$p}alfa_orders_statuses` WHERE is_cancelled = 1 AND state = 1 ORDER BY ordering, id",
+    $fx->begin();
+
+    $sold = $stageSoldLine();
+    $retireSoldUnit($sold);
+    $assertGone('E6', $sold);
+
+    // The fixture order moves to the cancellation status, and its claim is owed.
+    $db->setQuery(
+        "UPDATE `{$p}alfa_orders` SET id_order_status = {$cancelling}"
+        . " WHERE id = {$sold['order']} AND customer_email = " . $db->quote($fx->customerEmail()),
+    )->execute();
+    InventoryEffectOutbox::enqueue(
+        sourceType: 'order_claim',
+        sourceId: $sold['order'],
+        orderId: $sold['order'],
+        payload: (string) $cancelling,
+        restate: true,
     );
 
-    if ($cancelled <= 0) {
-        $skipped('[E6] no published cancellation status on this site');
-    } else {
-        $fx->begin();
+    $ledger = $ledgerChecksum($sold['item']);
+    $mark = \count($logged);
+    $first = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $sold['order'], onlySourceType: 'order_claim');
+    $named = 'Order line #' . $sold['line'] . ' refers to combination #' . $sold['combination'];
+    $settled = $obligation('order_claim', $sold['order']);
 
-        $sold = $stageSoldLine();
-        $retireSoldUnit($sold);
-        $assertGone('E6', $sold);
+    $check('[E6] the drain claims it once and reports it failed and refused, with the refusal named for the order', [
+        $first['claimed'],
+        $first['applied'],
+        $first['failed'],
+        $first['refused'] ?? null,
+        str_contains((string) ($first['refusals'][$sold['order']] ?? ''), $named),
+    ], [1, 0, 1, 1, true]);
+    $check('[E6] the obligation is settled refused with the refusal as its last error; nothing moved', [
+        $settled['status'] ?? null,
+        str_contains((string) ($settled['last_error'] ?? ''), $named),
+        $ledgerChecksum($sold['item']),
+    ], ['refused', true, $ledger]);
 
-        // The fixture order moves to the cancellation status, and its claim is owed.
-        $db->setQuery(
-            "UPDATE `{$p}alfa_orders` SET id_order_status = {$cancelled}"
-            . " WHERE id = {$sold['order']} AND customer_email = " . $db->quote($fx->customerEmail()),
-        )->execute();
-        InventoryEffectOutbox::enqueue(
-            sourceType: 'order_claim',
-            sourceId: $sold['order'],
-            orderId: $sold['order'],
-            payload: (string) $cancelled,
-            restate: true,
-        );
+    // The drain announces the refusal itself: the order's notice stands with the
+    // translated line sentence, whichever request's drain met it.
+    $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination']);
+    $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $sold['order']);
+    $raisedKeys[] = $orderKey;
+    // Raised inside the arm's transaction, the notice is read with the writes it journaled.
+    $orderNotice = $noticeOf(key: $orderKey);
 
-        $ledger = $ledgerChecksum($sold['item']);
-        $mark = \count($logged);
-        $first = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $sold['order'], onlySourceType: 'order_claim');
-        $named = 'Order line #' . $sold['line'] . ' refers to combination #' . $sold['combination'];
-        $settled = $obligation('order_claim', $sold['order']);
+    $check('[E6] the summary gives the refusal as the operator reads it, and the order\'s notice stands with it', [
+        $first['refusalReasons'][$sold['order']] ?? null,
+        $orderNotice['open'] ?? false,
+        (string) ($orderNotice['title'] ?? ''),
+        (string) ($orderNotice['message'] ?? ''),
+    ], [
+        $operatorReason,
+        true,
+        $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $sold['order']),
+        // The drain gives the notice the line's sentence as its key and values.
+        $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', NotificationText::join(
+            items: [NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination'])],
+            separator: ' ',
+        )),
+    ]);
 
-        $check('[E6] the drain claims it once and reports it failed and refused, with the refusal named for the order', [
-            $first['claimed'],
-            $first['applied'],
-            $first['failed'],
-            $first['refused'] ?? null,
-            str_contains((string) ($first['refusals'][$sold['order']] ?? ''), $named),
-        ], [1, 0, 1, 1, true]);
-        $check('[E6] the obligation is settled refused with the refusal as its last error; nothing moved', [
-            $settled['status'] ?? null,
-            str_contains((string) ($settled['last_error'] ?? ''), $named),
-            $ledgerChecksum($sold['item']),
-        ], ['refused', true, $ledger]);
+    $said = array_values(array_filter(
+        \array_slice($logged, $mark),
+        static fn (array $entry): bool => $entry['priority'] === Log::ERROR
+            && str_starts_with($entry['message'], 'Inventory effect for order_claim #' . $sold['order'] . ' '),
+    ));
+    $check('[E6] the log says operator resolution is required, not that it remains retryable', [
+        \count($said),
+        isset($said[0]) && str_contains($said[0]['message'], 'refused: operator resolution required'),
+    ], [1, true]);
 
-        // The drain announces the refusal itself: the order's notice stands with the
-        // translated line sentence, whichever request's drain met it.
-        $operatorReason = Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination']);
-        $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $sold['order']);
-        $raisedKeys[] = $orderKey;
-        // Raised inside the arm's transaction, the notice is read with the writes it journaled.
-        $orderNotice = $noticeOf(key: $orderKey);
+    $second = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $sold['order'], onlySourceType: 'order_claim');
+    $check('[E6] a second drain claims nothing', [$second['claimed'], $ledgerChecksum($sold['item'])], [0, $ledger]);
 
-        $check('[E6] the summary gives the refusal as the operator reads it, and the order\'s notice stands with it', [
-            $first['refusalReasons'][$sold['order']] ?? null,
-            $orderNotice['open'] ?? false,
-            (string) ($orderNotice['title'] ?? ''),
-            (string) ($orderNotice['message'] ?? ''),
-        ], [
-            $operatorReason,
-            true,
-            $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $sold['order']),
-            // The drain gives the notice the line's sentence as its key and values.
-            $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_REFUSED_MSG', NotificationText::join(
-                items: [NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $sold['line'], $sold['combination'])],
-                separator: ' ',
-            )),
-        ]);
-
-        $said = array_values(array_filter(
-            \array_slice($logged, $mark),
-            static fn (array $entry): bool => $entry['priority'] === Log::ERROR
-                && str_starts_with($entry['message'], 'Inventory effect for order_claim #' . $sold['order'] . ' '),
-        ));
-        $check('[E6] the log says operator resolution is required, not that it remains retryable', [
-            \count($said),
-            isset($said[0]) && str_contains($said[0]['message'], 'refused: operator resolution required'),
-        ], [1, true]);
-
-        $second = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $sold['order'], onlySourceType: 'order_claim');
-        $check('[E6] a second drain claims nothing', [$second['claimed'], $ledgerChecksum($sold['item'])], [0, $ledger]);
-
-        InventoryEffectOutbox::enqueue(
-            sourceType: 'order_claim',
-            sourceId: $sold['order'],
-            orderId: $sold['order'],
-            payload: (string) $cancelled,
-            restate: true,
-        );
-        $check('[E6] re-stating the order\'s claim re-opens the refused obligation',
-            $obligation('order_claim', $sold['order'])['status'] ?? null, 'pending');
-    }
+    InventoryEffectOutbox::enqueue(
+        sourceType: 'order_claim',
+        sourceId: $sold['order'],
+        orderId: $sold['order'],
+        payload: (string) $cancelling,
+        restate: true,
+    );
+    $check('[E6] re-stating the order\'s claim re-opens the refused obligation',
+        $obligation('order_claim', $sold['order'])['status'] ?? null, 'pending');
 } catch (\Throwable $e) {
     $armFailed('E6', $e);
 } finally {
@@ -1714,42 +1651,36 @@ try {
 echo "\n[E7] a line sold on the product itself before it had combinations is deducted there, not refused\n";
 
 try {
-    $deducting = $statusFor(StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
 
-    if ($deducting <= 0) {
-        $skipped('[E7] no published deducting order status on this site');
-    } else {
-        $fx->begin();
+    $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [0.0], placedTracked: true);
+    $lineId = $legacy['line_ids'][0];
+    $before = $figures($legacy['item_id']);
 
-        $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [0.0], placedTracked: true);
-        $lineId = $legacy['line_ids'][0];
-        $before = $figures($legacy['item_id']);
+    $check('[E7] precondition: the product holds 5 on its own records, bears a combination holding nothing, and the line is sold on the product itself, placed while it tracked stock', [
+        $unitHeld($legacy['item_id'], 0),
+        $unitHeld($legacy['item_id'], $legacy['combination_id']),
+        (int) $scalar("SELECT COALESCE(id_combination, 0) FROM `{$p}alfa_order_items` WHERE id = {$lineId}"),
+        $lineMoves($lineId),
+        $placement($lineId),
+    ], [5.0, 0.0, 0, [], [$legacy['order_id'], $legacy['item_id'], 0, 1]]);
 
-        $check('[E7] precondition: the product holds 5 on its own records, bears a combination holding nothing, and the line is sold on the product itself, placed while it tracked stock', [
-            $unitHeld($legacy['item_id'], 0),
-            $unitHeld($legacy['item_id'], $legacy['combination_id']),
-            (int) $scalar("SELECT COALESCE(id_combination, 0) FROM `{$p}alfa_order_items` WHERE id = {$lineId}"),
-            $lineMoves($lineId),
-            $placement($lineId),
-        ], [5.0, 0.0, 0, [], [$legacy['order_id'], $legacy['item_id'], 0, 1]]);
+    $drained = $moveOrder($legacy['order_id'], $deducting);
 
-        $drained = $moveOrder($legacy['order_id'], $deducting);
+    $check('[E7] the order\'s stock claim is applied, not refused, and reports a deduction', [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['refused'],
+        (string) ($drained['results'][$legacy['order_id']]['action'] ?? ''),
+        $obligation('order_claim', $legacy['order_id'])['status'] ?? null,
+    ], [1, 1, 0, 'deducted', 'applied']);
 
-        $check('[E7] the order\'s stock claim is applied, not refused, and reports a deduction', [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['refused'],
-            (string) ($drained['results'][$legacy['order_id']]['action'] ?? ''),
-            $obligation('order_claim', $legacy['order_id'])['status'] ?? null,
-        ], [1, 1, 0, 'deducted', 'applied']);
-
-        $check('[E7] the line is deducted on the product\'s own records; its combination and the product\'s figures do not move', [
-            $lineMoves($lineId),
-            $unitHeld($legacy['item_id'], 0),
-            $unitHeld($legacy['item_id'], $legacy['combination_id']),
-            $figures($legacy['item_id']),
-        ], [[[-2.0, 'deduct', 0]], 3.0, 0.0, $before]);
-    }
+    $check('[E7] the line is deducted on the product\'s own records; its combination and the product\'s figures do not move', [
+        $lineMoves($lineId),
+        $unitHeld($legacy['item_id'], 0),
+        $unitHeld($legacy['item_id'], $legacy['combination_id']),
+        $figures($legacy['item_id']),
+    ], [[[-2.0, 'deduct', 0]], 3.0, 0.0, $before]);
 } catch (\Throwable $e) {
     $armFailed('E7', $e);
 } finally {
@@ -1762,49 +1693,43 @@ try {
 echo "\n[E7b] a line with no placement record and no stock history of its own is fulfilled with no deduction\n";
 
 try {
-    $deducting = $statusFor(StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
 
-    if ($deducting <= 0) {
-        $skipped('[E7b] no published deducting order status on this site');
-    } else {
-        $fx->begin();
+    // The line exists as a line placed before placements were recorded:
+    // no record, no reservation and no deduction of its own.
+    $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [0.0], placedTracked: false);
+    $lineId = $legacy['line_ids'][0];
+    $before = $figures($legacy['item_id']);
+    $identity = $k()->lineIdentities(lines: [[
+        'line_id' => $lineId,
+        'item_id' => $legacy['item_id'],
+        'combination_id' => null,
+    ]], current: false)[$lineId] ?? [];
 
-        // The line exists as a line placed before placements were recorded:
-        // no record, no reservation and no deduction of its own.
-        $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [0.0], placedTracked: false);
-        $lineId = $legacy['line_ids'][0];
-        $before = $figures($legacy['item_id']);
-        $identity = $k()->lineIdentities(lines: [[
-            'line_id' => $lineId,
-            'item_id' => $legacy['item_id'],
-            'combination_id' => null,
-        ]], current: false)[$lineId] ?? [];
+    $check('[E7b] precondition: the product holds 5 on its own records; the line has no placement record and no movement, so the service reads it as no stock claim', [
+        $unitHeld($legacy['item_id'], 0),
+        $placement($lineId),
+        $lineMoves($lineId),
+        isset($identity['placed_tracked']) ? (bool) $identity['placed_tracked'] : null,
+        isset($identity['reservable']) ? (bool) $identity['reservable'] : null,
+    ], [5.0, null, [], false, false]);
 
-        $check('[E7b] precondition: the product holds 5 on its own records; the line has no placement record and no movement, so the service reads it as no stock claim', [
-            $unitHeld($legacy['item_id'], 0),
-            $placement($lineId),
-            $lineMoves($lineId),
-            isset($identity['placed_tracked']) ? (bool) $identity['placed_tracked'] : null,
-            isset($identity['reservable']) ? (bool) $identity['reservable'] : null,
-        ], [5.0, null, [], false, false]);
+    $drained = $moveOrder($legacy['order_id'], $deducting);
 
-        $drained = $moveOrder($legacy['order_id'], $deducting);
+    $check('[E7b] the order\'s stock claim is applied, not refused', [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['refused'],
+        $drained['errors'],
+        $obligation('order_claim', $legacy['order_id'])['status'] ?? null,
+    ], [1, 1, 0, [], 'applied']);
 
-        $check('[E7b] the order\'s stock claim is applied, not refused', [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['refused'],
-            $drained['errors'],
-            $obligation('order_claim', $legacy['order_id'])['status'] ?? null,
-        ], [1, 1, 0, [], 'applied']);
-
-        $check('[E7b] nothing is deducted: no movement on the line, the product\'s own records keep 5, and no figure moves', [
-            $lineMoves($lineId),
-            $unitHeld($legacy['item_id'], 0),
-            $unitHeld($legacy['item_id'], $legacy['combination_id']),
-            $figures($legacy['item_id']),
-        ], [[], 5.0, 0.0, $before]);
-    }
+    $check('[E7b] nothing is deducted: no movement on the line, the product\'s own records keep 5, and no figure moves', [
+        $lineMoves($lineId),
+        $unitHeld($legacy['item_id'], 0),
+        $unitHeld($legacy['item_id'], $legacy['combination_id']),
+        $figures($legacy['item_id']),
+    ], [[], 5.0, 0.0, $before]);
 } catch (\Throwable $e) {
     $armFailed('E7b', $e);
 } finally {
@@ -1817,46 +1742,40 @@ try {
 echo "\n[E8] in a reserving status nothing is reserved on the product itself, nothing is refused, and its current line is reserved\n";
 
 try {
-    $reserving = $statusFor(StockPolicy::CLAIM_RESERVATION);
+    $fx->begin();
 
-    if ($reserving <= 0) {
-        $skipped('[E8] no published reserving order status on this site');
-    } else {
-        $fx->begin();
+    // The legacy shape with a second line on the product's current
+    // combination: the product's own records received 5 before it had
+    // combinations, the combination receives 3 after.
+    $item = $fx->item(columns: []);
+    $fx->receive(itemId: $item, combinationId: null, quantity: 5.0);
+    $unit = $fx->combination(itemId: $item, columns: []);
+    $fx->reconcile(itemId: $item);
+    $fx->receive(itemId: $item, combinationId: $unit, quantity: 3.0);
+    $order = $fx->order(lines: [
+        ['item_id' => $item, 'combination_id' => null, 'quantity' => 2],
+        ['item_id' => $item, 'combination_id' => $unit, 'quantity' => 1],
+    ]);
+    [$legacyLine, $currentLine] = $order['line_ids'];
 
-        // The legacy shape with a second line on the product's current
-        // combination: the product's own records received 5 before it had
-        // combinations, the combination receives 3 after.
-        $item = $fx->item(columns: []);
-        $fx->receive(itemId: $item, combinationId: null, quantity: 5.0);
-        $unit = $fx->combination(itemId: $item, columns: []);
-        $fx->reconcile(itemId: $item);
-        $fx->receive(itemId: $item, combinationId: $unit, quantity: 3.0);
-        $order = $fx->order(lines: [
-            ['item_id' => $item, 'combination_id' => null, 'quantity' => 2],
-            ['item_id' => $item, 'combination_id' => $unit, 'quantity' => 1],
-        ]);
-        [$legacyLine, $currentLine] = $order['line_ids'];
+    $drained = $moveOrder($order['order_id'], $reserving);
 
-        $drained = $moveOrder($order['order_id'], $reserving);
+    $check('[E8] the order\'s stock claim is applied with no refusal and no error', [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['refused'],
+        $drained['errors'],
+        $obligation('order_claim', $order['order_id'])['status'] ?? null,
+    ], [1, 1, 0, [], 'applied']);
 
-        $check('[E8] the order\'s stock claim is applied with no refusal and no error', [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['refused'],
-            $drained['errors'],
-            $obligation('order_claim', $order['order_id'])['status'] ?? null,
-        ], [1, 1, 0, [], 'applied']);
-
-        $check('[E8] nothing is held on the product itself; the current line holds 1 on its combination; no stock moved', [
-            $lineHold($legacyLine, $item, 0),
-            $lineHold($currentLine, $item, $unit),
-            $lineMoves($legacyLine),
-            $lineMoves($currentLine),
-            $unitHeld($item, 0),
-            $unitHeld($item, $unit),
-        ], [0.0, 1.0, [], [], 5.0, 3.0]);
-    }
+    $check('[E8] nothing is held on the product itself; the current line holds 1 on its combination; no stock moved', [
+        $lineHold($legacyLine, $item, 0),
+        $lineHold($currentLine, $item, $unit),
+        $lineMoves($legacyLine),
+        $lineMoves($currentLine),
+        $unitHeld($item, 0),
+        $unitHeld($item, $unit),
+    ], [0.0, 1.0, [], [], 5.0, 3.0]);
 } catch (\Throwable $e) {
     $armFailed('E8', $e);
 } finally {
@@ -1869,41 +1788,35 @@ try {
 echo "\n[E9] cancelling an order whose line was deducted on the product itself brings the units back there\n";
 
 try {
-    $cancelling = $statusFor(StockPolicy::CLAIM_NONE);
+    $fx->begin();
 
-    if ($cancelling <= 0) {
-        $skipped('[E9] no published cancellation status on this site');
-    } else {
-        $fx->begin();
+    $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [2.0], placedTracked: true);
+    $lineId = $legacy['line_ids'][0];
+    $before = $figures($legacy['item_id']);
 
-        $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [2.0], placedTracked: true);
-        $lineId = $legacy['line_ids'][0];
-        $before = $figures($legacy['item_id']);
+    $check('[E9] precondition: 2 were deducted on the product itself before it had combinations, the line placed while it tracked stock', [
+        $lineMoves($lineId),
+        $unitHeld($legacy['item_id'], 0),
+        $placement($lineId),
+    ], [[[-2.0, 'deduct', 0]], 3.0, [$legacy['order_id'], $legacy['item_id'], 0, 1]]);
 
-        $check('[E9] precondition: 2 were deducted on the product itself before it had combinations, the line placed while it tracked stock', [
-            $lineMoves($lineId),
-            $unitHeld($legacy['item_id'], 0),
-            $placement($lineId),
-        ], [[[-2.0, 'deduct', 0]], 3.0, [$legacy['order_id'], $legacy['item_id'], 0, 1]]);
+    $drained = $moveOrder($legacy['order_id'], $cancelling);
 
-        $drained = $moveOrder($legacy['order_id'], $cancelling);
+    $check('[E9] the order\'s stock claim is applied, not refused, and reports 2 restored', [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['refused'],
+        (string) ($drained['results'][$legacy['order_id']]['action'] ?? ''),
+        (int) ($drained['results'][$legacy['order_id']]['count'] ?? -1),
+    ], [1, 1, 0, 'restored', 2]);
 
-        $check('[E9] the order\'s stock claim is applied, not refused, and reports 2 restored', [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['refused'],
-            (string) ($drained['results'][$legacy['order_id']]['action'] ?? ''),
-            (int) ($drained['results'][$legacy['order_id']]['count'] ?? -1),
-        ], [1, 1, 0, 'restored', 2]);
-
-        $check('[E9] +2 comes back onto the product\'s own records; nothing was held; the combination and the figures do not move', [
-            $lineMoves($lineId),
-            $unitHeld($legacy['item_id'], 0),
-            $lineHold($lineId, $legacy['item_id'], 0),
-            $unitHeld($legacy['item_id'], $legacy['combination_id']),
-            $figures($legacy['item_id']),
-        ], [[[-2.0, 'deduct', 0], [2.0, 'restore', 0]], 5.0, 0.0, 0.0, $before]);
-    }
+    $check('[E9] +2 comes back onto the product\'s own records; nothing was held; the combination and the figures do not move', [
+        $lineMoves($lineId),
+        $unitHeld($legacy['item_id'], 0),
+        $lineHold($lineId, $legacy['item_id'], 0),
+        $unitHeld($legacy['item_id'], $legacy['combination_id']),
+        $figures($legacy['item_id']),
+    ], [[[-2.0, 'deduct', 0], [2.0, 'restore', 0]], 5.0, 0.0, 0.0, $before]);
 } catch (\Throwable $e) {
     $armFailed('E9', $e);
 } finally {
@@ -1917,84 +1830,74 @@ try {
 echo "\n[E10] resolving a refused line queues its effect again, and the next drain applies it on the bound combination\n";
 
 try {
-    $deducting = $statusFor(StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
 
-    if ($deducting <= 0) {
-        $skipped('[E10] no published deducting order status on this site');
-        $skipped('[E11] no published deducting order status on this site');
-    } elseif ($ctx->userId <= 0) {
-        $skipped('[E10] the site has no unblocked Super User to record a resolution');
-        $skipped('[E11] the site has no unblocked Super User to record a resolution');
-    } else {
-        $fx->begin();
+    $item = $fx->item(columns: []);
+    $gone = $fx->combination(itemId: $item, columns: []);
+    $bound = $fx->combination(itemId: $item, columns: []);
+    $fx->receive(itemId: $item, combinationId: $bound, quantity: 5.0);
+    // Placed while the combination tracked stock: a stock claim, so once it
+    // is bound its fulfilment deducts on the bound combination.
+    $vanished = $fx->vanishedCombinationLine(itemId: $item, combinationId: $gone, quantity: 2, deducted: 0.0, placedTracked: true);
+    $orderId = $vanished['order_id'];
+    $lineId = $vanished['line_id'];
+    $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    $raisedKeys[] = $orderKey;
 
-        $item = $fx->item(columns: []);
-        $gone = $fx->combination(itemId: $item, columns: []);
-        $bound = $fx->combination(itemId: $item, columns: []);
-        $fx->receive(itemId: $item, combinationId: $bound, quantity: 5.0);
-        // Placed while the combination tracked stock: a stock claim, so once it
-        // is bound its fulfilment deducts on the bound combination.
-        $vanished = $fx->vanishedCombinationLine(itemId: $item, combinationId: $gone, quantity: 2, deducted: 0.0, placedTracked: true);
-        $orderId = $vanished['order_id'];
-        $lineId = $vanished['line_id'];
-        $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
-        $raisedKeys[] = $orderKey;
+    $first = $moveOrder($orderId, $deducting);
 
-        $first = $moveOrder($orderId, $deducting);
+    $check('[E10] precondition: the line sold as the gone combination is refused, nothing moved, the order\'s notice stands', [
+        $first['refused'],
+        $obligation('order_claim', $orderId)['status'] ?? null,
+        $lineMoves($lineId),
+        NotificationHelper::isOpen(dedupKey: $orderKey),
+    ], [1, 'refused', [], true]);
 
-        $check('[E10] precondition: the line sold as the gone combination is refused, nothing moved, the order\'s notice stands', [
-            $first['refused'],
-            $obligation('order_claim', $orderId)['status'] ?? null,
-            $lineMoves($lineId),
-            NotificationHelper::isOpen(dedupKey: $orderKey),
-        ], [1, 'refused', [], true]);
+    $resolution = $k()->resolveLine(
+        orderItemId: $lineId,
+        action: InventoryService::RESOLVE_BIND_UNIT,
+        resolvedCombinationId: $bound,
+        reason: InventoryFixtures::MARKER . ' ' . $token . ' E10 bind',
+        supersedes: null,
+        context: $ctx,
+    );
+    $rearmed = $obligation('order_claim', $orderId);
 
-        $resolution = $k()->resolveLine(
-            orderItemId: $lineId,
-            action: InventoryService::RESOLVE_BIND_UNIT,
-            resolvedCombinationId: $bound,
-            reason: InventoryFixtures::MARKER . ' ' . $token . ' E10 bind',
-            supersedes: null,
-            context: $ctx,
-        );
-        $rearmed = $obligation('order_claim', $orderId);
+    $check('[E10] recording the resolution queues the order\'s refused claim again: pending, unclaimed, no error; nothing moved yet', [
+        $resolution['rearmed'] ?? null,
+        $rearmed['status'] ?? null,
+        $rearmed === null ? 'missing' : $rearmed['claim_token'],
+        $rearmed['last_error'] ?? null,
+        $lineMoves($lineId),
+    ], [[['source_type' => 'order_claim', 'source_id' => $orderId]], 'pending', null, '', []]);
 
-        $check('[E10] recording the resolution queues the order\'s refused claim again: pending, unclaimed, no error; nothing moved yet', [
-            $resolution['rearmed'] ?? null,
-            $rearmed['status'] ?? null,
-            $rearmed === null ? 'missing' : $rearmed['claim_token'],
-            $rearmed['last_error'] ?? null,
-            $lineMoves($lineId),
-        ], [[['source_type' => 'order_claim', 'source_id' => $orderId]], 'pending', null, '', []]);
+    $second = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
 
-        $second = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+    $check('[E10] the next drain applies it on the bound combination and retires the order\'s notice', [
+        $second['claimed'],
+        $second['applied'],
+        $second['refused'],
+        $obligation('order_claim', $orderId)['status'] ?? null,
+        $lineMoves($lineId),
+        $unitHeld($item, $bound),
+        NotificationHelper::isOpen(dedupKey: $orderKey),
+    ], [1, 1, 0, 'applied', [[-2.0, 'deduct', $bound]], 3.0, false]);
 
-        $check('[E10] the next drain applies it on the bound combination and retires the order\'s notice', [
-            $second['claimed'],
-            $second['applied'],
-            $second['refused'],
-            $obligation('order_claim', $orderId)['status'] ?? null,
-            $lineMoves($lineId),
-            $unitHeld($item, $bound),
-            NotificationHelper::isOpen(dedupKey: $orderKey),
-        ], [1, 1, 0, 'applied', [[-2.0, 'deduct', $bound]], 3.0, false]);
+    echo "\n[E11] re-saving the order of the bound line moves nothing\n";
 
-        echo "\n[E11] re-saving the order of the bound line moves nothing\n";
+    // Before, the line's deduction on the bound combination was read as a
+    // stale claim (the line names the gone one): given back, then deducted
+    // again on every save.
+    $movesBefore = $lineMoves($lineId);
+    $ledgerBefore = $ledgerChecksum($item);
 
-        // Before, the line's deduction on the bound combination was read as a
-        // stale claim (the line names the gone one): given back, then deducted
-        // again on every save.
-        $movesBefore = $lineMoves($lineId);
-        $ledgerBefore = $ledgerChecksum($item);
+    InventoryBridge::syncOrderLines(orderId: $orderId, context: $ctx);
 
-        InventoryBridge::syncOrderLines(orderId: $orderId, context: $ctx);
-
-        $check('[E11] syncOrderLines writes no movement; the deduction stays on the bound combination', [
-            $lineMoves($lineId),
-            $ledgerChecksum($item),
-            $unitHeld($item, $bound),
-        ], [$movesBefore, $ledgerBefore, 3.0]);
-    }
+    $check('[E11] syncOrderLines writes no movement; the deduction stays on the bound combination', [
+        $lineMoves($lineId),
+        $ledgerChecksum($item),
+        $unitHeld($item, $bound),
+    ], [$movesBefore, $ledgerBefore, 3.0]);
 } catch (\Throwable $e) {
     $armFailed('E10/E11', $e);
 } finally {
@@ -2029,34 +1932,28 @@ try {
         str_contains($refusal->getMessage(), $sentences[0]),
     ], [4, [], false]);
 
-    $deducting = $statusFor(StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
 
-    if ($deducting <= 0) {
-        $skipped('[E12] no published deducting order status on this site');
-    } else {
-        $fx->begin();
+    $item = $fx->item(columns: []);
+    $gone = $fx->combination(itemId: $item, columns: []);
+    $vanished = $fx->vanishedCombinationLine(itemId: $item, combinationId: $gone, quantity: 1, deducted: 0.0, placedTracked: true);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $vanished['order_id']);
 
-        $item = $fx->item(columns: []);
-        $gone = $fx->combination(itemId: $item, columns: []);
-        $vanished = $fx->vanishedCombinationLine(itemId: $item, combinationId: $gone, quantity: 1, deducted: 0.0, placedTracked: true);
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $vanished['order_id']);
+    $drained = $moveOrder($vanished['order_id'], $deducting);
+    $settled = $obligation('order_claim', $vanished['order_id']);
+    $serviceText = (string) ($drained['refusals'][$vanished['order_id']] ?? '');
 
-        $drained = $moveOrder($vanished['order_id'], $deducting);
-        $settled = $obligation('order_claim', $vanished['order_id']);
-        $serviceText = (string) ($drained['refusals'][$vanished['order_id']] ?? '');
-
-        $check('[E12] the refused obligation keeps the service\'s English as its last error; the operator reads the sentence', [
-            $drained['refused'],
-            str_starts_with($serviceText, 'Inventory: '),
-            $settled['last_error'] ?? null,
-            $drained['refusalReasons'][$vanished['order_id']] ?? null,
-        ], [
-            1,
-            true,
-            mb_substr($serviceText, 0, 500),
-            Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $vanished['line_id'], $gone),
-        ]);
-    }
+    $check('[E12] the refused obligation keeps the service\'s English as its last error; the operator reads the sentence', [
+        $drained['refused'],
+        str_starts_with($serviceText, 'Inventory: '),
+        $settled['last_error'] ?? null,
+        $drained['refusalReasons'][$vanished['order_id']] ?? null,
+    ], [
+        1,
+        true,
+        mb_substr($serviceText, 0, 500),
+        Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $vanished['line_id'], $gone),
+    ]);
 } catch (\Throwable $e) {
     $armFailed('E12', $e);
 } finally {
@@ -2109,71 +2006,65 @@ try {
         $mixed === null ? null : $classify->invoke(null, $mixed),
     ], ['InventoryLineUnresolvedException', ['identity_gone', 'not_current'], InventoryEffectOutbox::STATUS_REFUSED]);
 
-    $reserving = $statusFor(StockPolicy::CLAIM_RESERVATION);
-
-    if ($reserving <= 0) {
-        $skipped('[E13] no published reserving order status on this site');
-    } else {
-        if (!$notCurrent instanceof \Throwable) {
-            throw new \RuntimeException('the not_current refusal was not raised, so its retry cannot be staged');
-        }
-
-        // An order of the archived and the current combination in a reserving
-        // status, whose stock claim met that refusal on its first attempt: the
-        // outbox's own claim and settle record the classification's verdict.
-        $order = $fx->order(lines: [
-            ['item_id' => $item, 'combination_id' => $archived, 'quantity' => 1],
-            ['item_id' => $item, 'combination_id' => $current, 'quantity' => 1],
-        ]);
-        $orderId = $order['order_id'];
-        [$historyLine, $currentLine] = $order['line_ids'];
-        $db->setQuery(
-            "UPDATE `{$p}alfa_orders` SET id_order_status = {$reserving}"
-            . " WHERE id = {$orderId} AND customer_email = " . $db->quote($fx->customerEmail()),
-        )->execute();
-        InventoryEffectOutbox::enqueue(
-            sourceType: 'order_claim',
-            sourceId: $orderId,
-            orderId: $orderId,
-            payload: (string) $reserving,
-            restate: true,
-        );
-        $rowId = (int) $scalar("SELECT id FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'order_claim' AND source_id = {$orderId}");
-        $attempt = bin2hex(random_bytes(16));
-        $claimed = (new \ReflectionMethod(InventoryEffectOutbox::class, 'claim'))
-            ->invoke(null, $db, $rowId, $attempt, InventoryEffectOutbox::STALE_CLAIM_SECONDS);
-        (new \ReflectionMethod(InventoryEffectOutbox::class, 'settle'))
-            ->invoke(null, $db, $rowId, $attempt, $classify->invoke(null, $notCurrent), $notCurrent->getMessage(), (string) $reserving);
-        $first = $obligation('order_claim', $orderId);
-
-        $check('[E13] the first attempt settles failed, claimable again, keeping the service\'s message', [
-            $claimed,
-            $first['status'] ?? null,
-            $first['attempts'] ?? null,
-            $first['last_error'] ?? null,
-        ], [true, InventoryEffectOutbox::STATUS_FAILED, 1, mb_substr($notCurrent->getMessage(), 0, 500)]);
-
-        // A failed movement is claimable again once the first wait of the task engine's
-        // ladder has passed since its last try: that try is moved back by the wait.
-        $waitPassed($rowId);
-        $drained = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
-
-        $check('[E13] the next drain claims it again and applies it, with no refusal and no error', [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['refused'],
-            $drained['errors'],
-            $obligation('order_claim', $orderId)['status'] ?? null,
-        ], [1, 1, 0, [], InventoryEffectOutbox::STATUS_APPLIED]);
-
-        $check('[E13] nothing is held on the archived combination; the current line holds 1; no stock moved', [
-            $lineHold($historyLine, $item, $archived),
-            $lineHold($currentLine, $item, $current),
-            $lineMoves($historyLine),
-            $lineMoves($currentLine),
-            $unitHeld($item, $current),
-        ], [0.0, 1.0, [], [], 3.0]);
+    if (!$notCurrent instanceof \Throwable) {
+        throw new \RuntimeException('the not_current refusal was not raised, so its retry cannot be staged');
     }
+
+    // An order of the archived and the current combination in a reserving
+    // status, whose stock claim met that refusal on its first attempt: the
+    // outbox's own claim and settle record the classification's verdict.
+    $order = $fx->order(lines: [
+        ['item_id' => $item, 'combination_id' => $archived, 'quantity' => 1],
+        ['item_id' => $item, 'combination_id' => $current, 'quantity' => 1],
+    ]);
+    $orderId = $order['order_id'];
+    [$historyLine, $currentLine] = $order['line_ids'];
+    $db->setQuery(
+        "UPDATE `{$p}alfa_orders` SET id_order_status = {$reserving}"
+        . " WHERE id = {$orderId} AND customer_email = " . $db->quote($fx->customerEmail()),
+    )->execute();
+    InventoryEffectOutbox::enqueue(
+        sourceType: 'order_claim',
+        sourceId: $orderId,
+        orderId: $orderId,
+        payload: (string) $reserving,
+        restate: true,
+    );
+    $rowId = (int) $scalar("SELECT id FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'order_claim' AND source_id = {$orderId}");
+    $attempt = bin2hex(random_bytes(16));
+    $claimed = (new \ReflectionMethod(InventoryEffectOutbox::class, 'claim'))
+        ->invoke(null, $db, $rowId, $attempt, InventoryEffectOutbox::STALE_CLAIM_SECONDS);
+    (new \ReflectionMethod(InventoryEffectOutbox::class, 'settle'))
+        ->invoke(null, $db, $rowId, $attempt, $classify->invoke(null, $notCurrent), $notCurrent->getMessage(), (string) $reserving);
+    $first = $obligation('order_claim', $orderId);
+
+    $check('[E13] the first attempt settles failed, claimable again, keeping the service\'s message', [
+        $claimed,
+        $first['status'] ?? null,
+        $first['attempts'] ?? null,
+        $first['last_error'] ?? null,
+    ], [true, InventoryEffectOutbox::STATUS_FAILED, 1, mb_substr($notCurrent->getMessage(), 0, 500)]);
+
+    // A failed movement is claimable again once the first wait of the task engine's
+    // ladder has passed since its last try: that try is moved back by the wait.
+    $waitPassed($rowId);
+    $drained = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+
+    $check('[E13] the next drain claims it again and applies it, with no refusal and no error', [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['refused'],
+        $drained['errors'],
+        $obligation('order_claim', $orderId)['status'] ?? null,
+    ], [1, 1, 0, [], InventoryEffectOutbox::STATUS_APPLIED]);
+
+    $check('[E13] nothing is held on the archived combination; the current line holds 1; no stock moved', [
+        $lineHold($historyLine, $item, $archived),
+        $lineHold($currentLine, $item, $current),
+        $lineMoves($historyLine),
+        $lineMoves($currentLine),
+        $unitHeld($item, $current),
+    ], [0.0, 1.0, [], [], 3.0]);
 } catch (\Throwable $e) {
     $armFailed('E13', $e);
 } finally {
@@ -2217,87 +2108,76 @@ try {
         'InventoryBridge::reserveOrder(',
     ]), true);
 
-    $reserving = $creatableFor(StockPolicy::CLAIM_RESERVATION);
-    $cancelling = $creatableFor(StockPolicy::CLAIM_NONE);
+    $fx->begin();
 
-    if ($reserving <= 0) {
-        $skipped('[E14] no published reserving order status a new order may be created into on this site');
-    } else {
-        $fx->begin();
+    // One product that tracks stock and holds 5, one that tracks nothing.
+    $tracked = $fx->item(columns: []);
+    $untracked = $fx->item(columns: ['manage_stock' => 0]);
+    $fx->receive(itemId: $tracked, combinationId: null, quantity: 5.0);
 
-        // One product that tracks stock and holds 5, one that tracks nothing.
-        $tracked = $fx->item(columns: []);
-        $untracked = $fx->item(columns: ['manage_stock' => 0]);
-        $fx->receive(itemId: $tracked, combinationId: null, quantity: 5.0);
-
-        $draft = static fn (int $statusId): array => [
-            'source'          => 'admin',
-            'id_order_status' => $statusId,
-            'customer_name'   => InventoryFixtures::MARKER . ' ' . $token,
-            'customer_email'  => $fx->customerEmail(),
-            'lines'           => [
-                [
-                    'id_item'             => $tracked,
-                    'id_combination'      => null,
-                    'quantity'            => 2,
-                    'name'                => json_encode(['en-GB' => InventoryFixtures::MARKER . ' ' . $token . ' E14 tracked']),
-                    'total_price_tax_excl' => 0.0,
-                    'total_price_tax_incl' => 0.0,
-                ],
-                [
-                    'id_item'             => $untracked,
-                    'id_combination'      => null,
-                    'quantity'            => 1,
-                    'name'                => json_encode(['en-GB' => InventoryFixtures::MARKER . ' ' . $token . ' E14 untracked']),
-                    'total_price_tax_excl' => 0.0,
-                    'total_price_tax_incl' => 0.0,
-                ],
+    $draft = static fn (int $statusId): array => [
+        'source'          => 'admin',
+        'id_order_status' => $statusId,
+        'customer_name'   => InventoryFixtures::MARKER . ' ' . $token,
+        'customer_email'  => $fx->customerEmail(),
+        'lines'           => [
+            [
+                'id_item'             => $tracked,
+                'id_combination'      => null,
+                'quantity'            => 2,
+                'name'                => json_encode(['en-GB' => InventoryFixtures::MARKER . ' ' . $token . ' E14 tracked']),
+                'total_price_tax_excl' => 0.0,
+                'total_price_tax_incl' => 0.0,
             ],
-        ];
+            [
+                'id_item'             => $untracked,
+                'id_combination'      => null,
+                'quantity'            => 1,
+                'name'                => json_encode(['en-GB' => InventoryFixtures::MARKER . ' ' . $token . ' E14 untracked']),
+                'total_price_tax_excl' => 0.0,
+                'total_price_tax_incl' => 0.0,
+            ],
+        ],
+    ];
 
-        // Placed through the order service, nested in the fixture transaction.
-        $placed = OrderCreator::create(draft: $draft($reserving));
-        [$trackedLine, $untrackedLine] = $placed->lineIds;
+    // Placed through the order service, nested in the fixture transaction.
+    $placed = OrderCreator::create(draft: $draft($reserving));
+    [$trackedLine, $untrackedLine] = $placed->lineIds;
 
-        $check('[E14] placed into a reserving status: one record per line under its order, tracked 1 and untracked 0', [
-            (int) $placed->statusId,
-            $placement($trackedLine),
-            $placement($untrackedLine),
-        ], [
-            $reserving,
-            [(int) $placed->orderId, $tracked, 0, 1],
-            [(int) $placed->orderId, $untracked, 0, 0],
-        ]);
+    $check('[E14] placed into a reserving status: one record per line under its order, tracked 1 and untracked 0', [
+        (int) $placed->statusId,
+        $placement($trackedLine),
+        $placement($untrackedLine),
+    ], [
+        $reserving,
+        [(int) $placed->orderId, $tracked, 0, 1],
+        [(int) $placed->orderId, $untracked, 0, 0],
+    ]);
 
-        // The service reserves only a line that was a stock claim when placed,
-        // so the tracked line's hold shows its record was written first.
-        $check('[E14] the tracked line is reserved at placement, which needs its record to exist already; the untracked line holds nothing', [
-            $lineHold($trackedLine, $tracked, 0),
-            $lineHold($untrackedLine, $untracked, 0),
-            $orderOperations((int) $placed->orderId, 'reserve'),
-        ], [2.0, 0.0, 1]);
+    // The service reserves only a line that was a stock claim when placed,
+    // so the tracked line's hold shows its record was written first.
+    $check('[E14] the tracked line is reserved at placement, which needs its record to exist already; the untracked line holds nothing', [
+        $lineHold($trackedLine, $tracked, 0),
+        $lineHold($untrackedLine, $untracked, 0),
+        $orderOperations((int) $placed->orderId, 'reserve'),
+    ], [2.0, 0.0, 1]);
 
-        if ($cancelling <= 0) {
-            $skipped('[E14] no published cancellation status a new order may be created into on this site');
-        } else {
-            $landed = OrderCreator::create(draft: $draft($cancelling));
-            [$trackedNone, $untrackedNone] = $landed->lineIds;
+    $landed = OrderCreator::create(draft: $draft($cancelling));
+    [$trackedNone, $untrackedNone] = $landed->lineIds;
 
-            $check('[E14] placed into a status that claims nothing: both lines are recorded all the same, and nothing is reserved', [
-                (int) $landed->statusId,
-                $placement($trackedNone),
-                $placement($untrackedNone),
-                $lineHold($trackedNone, $tracked, 0),
-                $orderOperations((int) $landed->orderId, 'reserve'),
-            ], [
-                $cancelling,
-                [(int) $landed->orderId, $tracked, 0, 1],
-                [(int) $landed->orderId, $untracked, 0, 0],
-                0.0,
-                0,
-            ]);
-        }
-    }
+    $check('[E14] placed into a status that claims nothing: both lines are recorded all the same, and nothing is reserved', [
+        (int) $landed->statusId,
+        $placement($trackedNone),
+        $placement($untrackedNone),
+        $lineHold($trackedNone, $tracked, 0),
+        $orderOperations((int) $landed->orderId, 'reserve'),
+    ], [
+        $cancelling,
+        [(int) $landed->orderId, $tracked, 0, 1],
+        [(int) $landed->orderId, $untracked, 0, 0],
+        0.0,
+        0,
+    ]);
 } catch (\Throwable $e) {
     $armFailed('E14', $e);
 } finally {
@@ -2310,66 +2190,60 @@ try {
 echo "\n[E15] in a reserving status, a line placed while its unit tracked nothing is not reserved once the unit tracks stock\n";
 
 try {
-    $reserving = $statusFor(StockPolicy::CLAIM_RESERVATION);
+    $fx->begin();
 
-    if ($reserving <= 0) {
-        $skipped('[E15] no published reserving order status on this site');
-    } else {
-        $fx->begin();
+    // Sold while the product tracked nothing; by the time its order moves
+    // to a reserving status the product tracks stock and holds 5.
+    $item = $fx->item(columns: ['manage_stock' => 0]);
+    $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 2]]);
+    $lineId = $order['line_ids'][0];
+    $fx->setManageStock(itemId: $item, combinationId: null, value: 1);
+    $fx->receive(itemId: $item, combinationId: null, quantity: 5.0);
+    $identity = $k()->lineIdentities(lines: [[
+        'line_id' => $lineId,
+        'item_id' => $item,
+        'combination_id' => null,
+    ]], current: false)[$lineId] ?? [];
 
-        // Sold while the product tracked nothing; by the time its order moves
-        // to a reserving status the product tracks stock and holds 5.
-        $item = $fx->item(columns: ['manage_stock' => 0]);
-        $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 2]]);
-        $lineId = $order['line_ids'][0];
-        $fx->setManageStock(itemId: $item, combinationId: null, value: 1);
-        $fx->receive(itemId: $item, combinationId: null, quantity: 5.0);
-        $identity = $k()->lineIdentities(lines: [[
-            'line_id' => $lineId,
-            'item_id' => $item,
-            'combination_id' => null,
-        ]], current: false)[$lineId] ?? [];
+    $check('[E15] precondition: the line was placed untracked; its product is a current unit that tracks stock and holds 5; the service reads the line as not reservable', [
+        $placement($lineId),
+        $identity['role'] ?? null,
+        isset($identity['placed_tracked']) ? (bool) $identity['placed_tracked'] : null,
+        isset($identity['reservable']) ? (bool) $identity['reservable'] : null,
+        $unitHeld($item, 0),
+    ], [[$order['order_id'], $item, 0, 0], InventoryService::ROLE_CURRENT, false, false, 5.0]);
 
-        $check('[E15] precondition: the line was placed untracked; its product is a current unit that tracks stock and holds 5; the service reads the line as not reservable', [
-            $placement($lineId),
-            $identity['role'] ?? null,
-            isset($identity['placed_tracked']) ? (bool) $identity['placed_tracked'] : null,
-            isset($identity['reservable']) ? (bool) $identity['reservable'] : null,
-            $unitHeld($item, 0),
-        ], [[$order['order_id'], $item, 0, 0], InventoryService::ROLE_CURRENT, false, false, 5.0]);
+    $drained = $moveOrder($order['order_id'], $reserving);
 
-        $drained = $moveOrder($order['order_id'], $reserving);
+    $check('[E15] the order\'s stock claim is applied with no refusal and no error', [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['refused'],
+        $drained['errors'],
+        $obligation('order_claim', $order['order_id'])['status'] ?? null,
+    ], [1, 1, 0, [], 'applied']);
 
-        $check('[E15] the order\'s stock claim is applied with no refusal and no error', [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['refused'],
-            $drained['errors'],
-            $obligation('order_claim', $order['order_id'])['status'] ?? null,
-        ], [1, 1, 0, [], 'applied']);
+    $check('[E15] nothing is reserved for the line and the order wrote no reserve operation; no stock moved', [
+        $lineHold($lineId, $item, 0),
+        $orderOperations($order['order_id'], 'reserve'),
+        $lineMoves($lineId),
+        $unitHeld($item, 0),
+    ], [0.0, 0, [], 5.0]);
 
-        $check('[E15] nothing is reserved for the line and the order wrote no reserve operation; no stock moved', [
-            $lineHold($lineId, $item, 0),
-            $orderOperations($order['order_id'], 'reserve'),
-            $lineMoves($lineId),
-            $unitHeld($item, 0),
-        ], [0.0, 0, [], 5.0]);
+    // Control: a line placed while its product tracked stock is reserved by
+    // the same move.
+    $control = $fx->item(columns: []);
+    $fx->receive(itemId: $control, combinationId: null, quantity: 3.0);
+    $controlOrder = $fx->order(lines: [['item_id' => $control, 'combination_id' => null, 'quantity' => 1]]);
+    $controlLine = $controlOrder['line_ids'][0];
+    $controlDrained = $moveOrder($controlOrder['order_id'], $reserving);
 
-        // Control: a line placed while its product tracked stock is reserved by
-        // the same move.
-        $control = $fx->item(columns: []);
-        $fx->receive(itemId: $control, combinationId: null, quantity: 3.0);
-        $controlOrder = $fx->order(lines: [['item_id' => $control, 'combination_id' => null, 'quantity' => 1]]);
-        $controlLine = $controlOrder['line_ids'][0];
-        $controlDrained = $moveOrder($controlOrder['order_id'], $reserving);
-
-        $check('[E15] control: a line placed tracked holds 1 after the same move, through one reserve operation', [
-            $placement($controlLine),
-            $controlDrained['applied'],
-            $lineHold($controlLine, $control, 0),
-            $orderOperations($controlOrder['order_id'], 'reserve'),
-        ], [[$controlOrder['order_id'], $control, 0, 1], 1, 1.0, 1]);
-    }
+    $check('[E15] control: a line placed tracked holds 1 after the same move, through one reserve operation', [
+        $placement($controlLine),
+        $controlDrained['applied'],
+        $lineHold($controlLine, $control, 0),
+        $orderOperations($controlOrder['order_id'], 'reserve'),
+    ], [[$controlOrder['order_id'], $control, 0, 1], 1, 1.0, 1]);
 } catch (\Throwable $e) {
     $armFailed('E15', $e);
 } finally {
@@ -2393,97 +2267,89 @@ try {
         $methodCode(path: $bridgeFile, method: 'forgetPlacement'),
     ], want: [false, false, null]);
 
-    $cancelling = $statusFor(StockPolicy::CLAIM_NONE);
+    $fx->begin();
 
-    if ($cancelling <= 0) {
-        $skipped('[E16] no published cancellation status on this site');
-    } elseif ($superId <= 0) {
-        $skipped('[E16] the site has no unblocked Super User to delete an order');
-    } else {
-        $fx->begin();
+    // A product that tracks nothing, and orders in a cancellation status:
+    // the models' own reconciliation of what remains has nothing to move.
+    // Each order names the shop's currency, as a placed order does: the
+    // order model edits no order that names none.
+    $item = $fx->item(columns: ['manage_stock' => 0]);
+    $edited = $fx->order(lines: [
+        ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
+        ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
+    ]);
+    $removed = $fx->order(lines: [
+        ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
+        ['item_id' => $item, 'combination_id' => null, 'quantity' => 2],
+    ]);
+    $bystander = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1]]);
 
-        // A product that tracks nothing, and orders in a cancellation status:
-        // the models' own reconciliation of what remains has nothing to move.
-        // Each order names the shop's currency, as a placed order does: the
-        // order model edits no order that names none.
-        $item = $fx->item(columns: ['manage_stock' => 0]);
-        $edited = $fx->order(lines: [
-            ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
-            ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
-        ]);
-        $removed = $fx->order(lines: [
-            ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
-            ['item_id' => $item, 'combination_id' => null, 'quantity' => 2],
-        ]);
-        $bystander = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1]]);
-
-        foreach ([$edited['order_id'], $removed['order_id'], $bystander['order_id']] as $orderId) {
-            $db->setQuery(
-                "UPDATE `{$p}alfa_orders` SET id_order_status = {$cancelling}"
-                . " WHERE id = {$orderId} AND customer_email = " . $db->quote($fx->customerEmail()),
-            )->execute();
-            $stateCurrency(orderId: $orderId);
-        }
-
-        [$goneLine, $keptLine] = $edited['line_ids'];
-        $bystanderLine = $bystander['line_ids'][0];
-
-        $check('[E16] precondition: every line of the three orders has its placement record',
-            $placementCount([...$edited['line_ids'], ...$removed['line_ids'], $bystanderLine]), 5);
-
-        $orderModel = static fn () => $app->bootComponent('com_alfa')->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-        $app->getMessageQueue(true);
-        $lineDeleted = (bool) $orderModel()->deleteOrderItem(id: $goneLine, orderId: $edited['order_id']);
-        $app->getMessageQueue(true);
-
-        $check('[E16] deleteOrderItem removes the line and its placement record; the order\'s other line and the other orders keep theirs', [
-            $lineDeleted,
-            (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id = {$goneLine}"),
-            $placement($goneLine),
-            $placement($keptLine),
-            $placementCount([...$removed['line_ids'], $bystanderLine]),
-        ], [true, 0, null, [$edited['order_id'], $item, 0, 0], 3]);
-
-        // A record naming the line just deleted: the database refuses it, and the
-        // failed statement leaves the arm's transaction usable.
-        $orphanRow = (object) [
-            'order_item_id'  => $goneLine,
-            'order_id'       => $edited['order_id'],
-            'item_id'        => $item,
-            'combination_id' => 0,
-            'tracked'        => 0,
-            'created'        => Factory::getDate(time: 'now', tzOffset: 'UTC')->toSql(),
-            'created_by'     => 0,
-        ];
-        $orphanRefusal = null;
-
-        try {
-            $db->insertObject(table: '#__alfa_inventory_line_provenance', object: $orphanRow, key: 'id');
-        } catch (\Throwable $orphanError) {
-            $orphanRefusal = $orphanError;
-        }
-
-        $check(label: '[E16] a placement record for an order line that no longer exists is refused by the database\'s foreign key, and none is written', got: [
-            $orphanRefusal !== null
-                && ((int) $orphanRefusal->getCode() === 1452 || stripos(haystack: $orphanRefusal->getMessage(), needle: 'foreign key') !== false),
-            $placement(lineId: $goneLine),
-        ], want: [true, null]);
-
-        $pks = [$removed['order_id']];
-        $orderDeleted = (bool) $orderModel()->delete($pks);
-        $app->getMessageQueue(true);
-
-        $check('[E16] OrderModel::delete removes the order and the placement records of all its lines; the other orders keep theirs', [
-            $orderDeleted,
-            (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$removed['order_id']}"),
-            (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_inventory_line_provenance` WHERE order_id = {$removed['order_id']}"),
-            $placementCount($removed['line_ids']),
-            $placement($keptLine),
-            $placement($bystanderLine),
-        ], [true, 0, 0, 0, [$edited['order_id'], $item, 0, 0], [$bystander['order_id'], $item, 0, 0]]);
+    foreach ([$edited['order_id'], $removed['order_id'], $bystander['order_id']] as $orderId) {
+        $db->setQuery(
+            "UPDATE `{$p}alfa_orders` SET id_order_status = {$cancelling}"
+            . " WHERE id = {$orderId} AND customer_email = " . $db->quote($fx->customerEmail()),
+        )->execute();
+        $stateCurrency(orderId: $orderId);
     }
+
+    [$goneLine, $keptLine] = $edited['line_ids'];
+    $bystanderLine = $bystander['line_ids'][0];
+
+    $check('[E16] precondition: every line of the three orders has its placement record',
+        $placementCount([...$edited['line_ids'], ...$removed['line_ids'], $bystanderLine]), 5);
+
+    $orderModel = static fn () => $app->bootComponent('com_alfa')->getMVCFactory()
+        ->createModel('Order', 'Administrator', ['ignore_request' => true]);
+
+    $app->getMessageQueue(true);
+    $lineDeleted = (bool) $orderModel()->deleteOrderItem(id: $goneLine, orderId: $edited['order_id']);
+    $app->getMessageQueue(true);
+
+    $check('[E16] deleteOrderItem removes the line and its placement record; the order\'s other line and the other orders keep theirs', [
+        $lineDeleted,
+        (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id = {$goneLine}"),
+        $placement($goneLine),
+        $placement($keptLine),
+        $placementCount([...$removed['line_ids'], $bystanderLine]),
+    ], [true, 0, null, [$edited['order_id'], $item, 0, 0], 3]);
+
+    // A record naming the line just deleted: the database refuses it, and the
+    // failed statement leaves the arm's transaction usable.
+    $orphanRow = (object) [
+        'order_item_id'  => $goneLine,
+        'order_id'       => $edited['order_id'],
+        'item_id'        => $item,
+        'combination_id' => 0,
+        'tracked'        => 0,
+        'created'        => Factory::getDate(time: 'now', tzOffset: 'UTC')->toSql(),
+        'created_by'     => 0,
+    ];
+    $orphanRefusal = null;
+
+    try {
+        $db->insertObject(table: '#__alfa_inventory_line_provenance', object: $orphanRow, key: 'id');
+    } catch (\Throwable $orphanError) {
+        $orphanRefusal = $orphanError;
+    }
+
+    $check(label: '[E16] a placement record for an order line that no longer exists is refused by the database\'s foreign key, and none is written', got: [
+        $orphanRefusal !== null
+            && ((int) $orphanRefusal->getCode() === 1452 || stripos(haystack: $orphanRefusal->getMessage(), needle: 'foreign key') !== false),
+        $placement(lineId: $goneLine),
+    ], want: [true, null]);
+
+    $pks = [$removed['order_id']];
+    $orderDeleted = (bool) $orderModel()->delete($pks);
+    $app->getMessageQueue(true);
+
+    $check('[E16] OrderModel::delete removes the order and the placement records of all its lines; the other orders keep theirs', [
+        $orderDeleted,
+        (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$removed['order_id']}"),
+        (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_inventory_line_provenance` WHERE order_id = {$removed['order_id']}"),
+        $placementCount($removed['line_ids']),
+        $placement($keptLine),
+        $placement($bystanderLine),
+    ], [true, 0, 0, 0, [$edited['order_id'], $item, 0, 0], [$bystander['order_id'], $item, 0, 0]]);
 } catch (\Throwable $e) {
     $armFailed('E16', $e);
 } finally {
@@ -2661,106 +2527,100 @@ try {
         'InventoryBridge::syncOrderLines(',
     ]), want: true);
 
-    $reserving = $creatableFor(claim: StockPolicy::CLAIM_RESERVATION);
+    $fx->begin();
 
-    if ($reserving <= 0) {
-        $skipped(reason: '[E17] no published reserving order status a new order may be created into on this site');
-    } else {
-        $fx->begin();
+    // A tracked product with two current combinations holding 5 each, and an
+    // order of this run in a reserving status.
+    $product = $variantProduct(labels: ['E17 first', 'E17 other'], columns: [['manage_stock' => 1], ['manage_stock' => 1]]);
+    [$first, $other] = $product['combinations'];
+    $fx->receive(itemId: $product['item'], combinationId: $first, quantity: 5.0);
+    $fx->receive(itemId: $product['item'], combinationId: $other, quantity: 5.0);
+    $orderId = $editableOrder(statusId: $reserving);
 
-        // A tracked product with two current combinations holding 5 each, and an
-        // order of this run in a reserving status.
-        $product = $variantProduct(labels: ['E17 first', 'E17 other'], columns: [['manage_stock' => 1], ['manage_stock' => 1]]);
-        [$first, $other] = $product['combinations'];
-        $fx->receive(itemId: $product['item'], combinationId: $first, quantity: 5.0);
-        $fx->receive(itemId: $product['item'], combinationId: $other, quantity: 5.0);
-        $orderId = $editableOrder(statusId: $reserving);
+    // Added as a REST line verb adds it: the combination named alone.
+    $added = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product['item'], 'id_combination' => $first, 'quantity' => 2]);
+    $lineId = $added['line'];
 
-        // Added as a REST line verb adds it: the combination named alone.
-        $added = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product['item'], 'id_combination' => $first, 'quantity' => 2]);
-        $lineId = $added['line'];
+    $check(label: '[E17] a new line on a tracked current combination is saved with its placement record (tracked) and holds its quantity there, which only that record makes it eligible for', got: [
+        $added['saved'],
+        $added['error'],
+        $placement(lineId: $lineId),
+        $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $first),
+    ], want: [true, '', [$orderId, $product['item'], $first, 1], 2.0]);
 
-        $check(label: '[E17] a new line on a tracked current combination is saved with its placement record (tracked) and holds its quantity there, which only that record makes it eligible for', got: [
-            $added['saved'],
-            $added['error'],
-            $placement(lineId: $lineId),
-            $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $first),
-        ], want: [true, '', [$orderId, $product['item'], $first, 1], 2.0]);
+    $raised = $saveLine(data: ['id' => $lineId, 'id_order' => $orderId, 'id_item' => $product['item'], 'quantity' => 3]);
 
-        $raised = $saveLine(data: ['id' => $lineId, 'id_order' => $orderId, 'id_item' => $product['item'], 'quantity' => 3]);
+    $check(label: '[E17] raising it on its current combination is saved, keeps its placement record and holds the new quantity', got: [
+        $raised['saved'],
+        $raised['error'],
+        $placement(lineId: $lineId),
+        $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $first),
+    ], want: [true, '', [$orderId, $product['item'], $first, 1], 3.0]);
 
-        $check(label: '[E17] raising it on its current combination is saved, keeps its placement record and holds the new quantity', got: [
-            $raised['saved'],
-            $raised['error'],
-            $placement(lineId: $lineId),
-            $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $first),
-        ], want: [true, '', [$orderId, $product['item'], $first, 1], 3.0]);
+    // Moved as the popup moves it: another selection, repriced from the catalogue.
+    $moved = $saveLine(
+        data: ['id' => $lineId, 'id_order' => $orderId, 'id_item' => $product['item'], 'quantity' => 3],
+        price: CustomPriceCommand::clear(),
+        configuration: ['selection' => [$product['field'] => $product['values'][1]], 'optionValueIds' => [], 'payloads' => []],
+    );
 
-        // Moved as the popup moves it: another selection, repriced from the catalogue.
-        $moved = $saveLine(
-            data: ['id' => $lineId, 'id_order' => $orderId, 'id_item' => $product['item'], 'quantity' => 3],
-            price: CustomPriceCommand::clear(),
-            configuration: ['selection' => [$product['field'] => $product['values'][1]], 'optionValueIds' => [], 'payloads' => []],
-        );
+    $check(label: '[E17] moving it onto the other current combination is saved, places it there and moves its hold with it', got: [
+        $moved['saved'],
+        $moved['error'],
+        (int) $scalar(sql: "SELECT COALESCE(id_combination, 0) FROM `{$p}alfa_order_items` WHERE id = {$lineId}"),
+        $placement(lineId: $lineId),
+        $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $first),
+        $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $other),
+    ], want: [true, '', $other, [$orderId, $product['item'], $other, 1], 0.0, 3.0]);
 
-        $check(label: '[E17] moving it onto the other current combination is saved, places it there and moves its hold with it', got: [
-            $moved['saved'],
-            $moved['error'],
-            (int) $scalar(sql: "SELECT COALESCE(id_combination, 0) FROM `{$p}alfa_order_items` WHERE id = {$lineId}"),
-            $placement(lineId: $lineId),
-            $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $first),
-            $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $other),
-        ], want: [true, '', $other, [$orderId, $product['item'], $other, 1], 0.0, 3.0]);
+    // Re-staged 2026-10-08 (the kernel's after-commit envelope). A listener of the
+    // reservation is told only once the outermost transaction commits, never
+    // inside the save's own: here that is the arm's fixture transaction, which is
+    // never committed, so the listener is not run and the save stands.
+    $heardInside = false;
+    $hearOnReserve = static function () use (&$heardInside): void {
+        $heardInside = true;
+    };
+    $app->getDispatcher()->addListener(eventName: 'onInventoryReserved', callback: $hearOnReserve);
 
-        // Re-staged 2026-10-08 (the kernel's after-commit envelope). A listener of the
-        // reservation is told only once the outermost transaction commits, never
-        // inside the save's own: here that is the arm's fixture transaction, which is
-        // never committed, so the listener is not run and the save stands.
-        $heardInside = false;
-        $hearOnReserve = static function () use (&$heardInside): void {
-            $heardInside = true;
-        };
-        $app->getDispatcher()->addListener(eventName: 'onInventoryReserved', callback: $hearOnReserve);
-
-        try {
-            $quiet = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product['item'], 'id_combination' => $first, 'quantity' => 1]);
-        } finally {
-            $app->getDispatcher()->removeListener(eventName: 'onInventoryReserved', listener: $hearOnReserve);
-        }
-
-        $check(label: '[E17] a listener of the reservation is not run inside the save\'s own transaction: the new line is saved and nothing acts on it before the outermost commit', got: [
-            $heardInside,
-            $quiet['saved'],
-            $quiet['error'],
-        ], want: [false, true, '']);
-
-        // A new line on the first combination, which is removed inside the save's own
-        // transaction after the first judgement passed: by a listener of the
-        // reservation's BEFORE event, which still runs inside it.
-        $removed = false;
-        $removeBeforeReserve = static function () use (&$removed, $fx, $first): void {
-            if (!$removed) {
-                $removed = true;
-                $fx->dropCombinationRow(combinationId: $first);
-            }
-        };
-        $before = $orderFootprint(orderId: $orderId);
-        $app->getDispatcher()->addListener(eventName: 'onInventoryBeforeReserve', callback: $removeBeforeReserve);
-
-        try {
-            $late = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product['item'], 'id_combination' => $first, 'quantity' => 1]);
-        } finally {
-            $app->getDispatcher()->removeListener(eventName: 'onInventoryBeforeReserve', listener: $removeBeforeReserve);
-        }
-
-        $check(label: '[E17] a new line whose combination is removed inside the save\'s own transaction is refused, and the whole save rolls back, the removal with it', got: [
-            $removed,
-            $late['saved'],
-            str_starts_with($late['error'], Text::sprintf('COM_ALFA_ORDER_ITEM_INSERT_ERROR', 'Inventory: reserve refused and nothing was moved.')),
-            $orderFootprint(orderId: $orderId),
-            (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_item_combinations` WHERE id = {$first}"),
-        ], want: [true, false, true, $before, 1]);
+    try {
+        $quiet = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product['item'], 'id_combination' => $first, 'quantity' => 1]);
+    } finally {
+        $app->getDispatcher()->removeListener(eventName: 'onInventoryReserved', listener: $hearOnReserve);
     }
+
+    $check(label: '[E17] a listener of the reservation is not run inside the save\'s own transaction: the new line is saved and nothing acts on it before the outermost commit', got: [
+        $heardInside,
+        $quiet['saved'],
+        $quiet['error'],
+    ], want: [false, true, '']);
+
+    // A new line on the first combination, which is removed inside the save's own
+    // transaction after the first judgement passed: by a listener of the
+    // reservation's BEFORE event, which still runs inside it.
+    $removed = false;
+    $removeBeforeReserve = static function () use (&$removed, $fx, $first): void {
+        if (!$removed) {
+            $removed = true;
+            $fx->dropCombinationRow(combinationId: $first);
+        }
+    };
+    $before = $orderFootprint(orderId: $orderId);
+    $app->getDispatcher()->addListener(eventName: 'onInventoryBeforeReserve', callback: $removeBeforeReserve);
+
+    try {
+        $late = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product['item'], 'id_combination' => $first, 'quantity' => 1]);
+    } finally {
+        $app->getDispatcher()->removeListener(eventName: 'onInventoryBeforeReserve', listener: $removeBeforeReserve);
+    }
+
+    $check(label: '[E17] a new line whose combination is removed inside the save\'s own transaction is refused, and the whole save rolls back, the removal with it', got: [
+        $removed,
+        $late['saved'],
+        str_starts_with($late['error'], Text::sprintf('COM_ALFA_ORDER_ITEM_INSERT_ERROR', 'Inventory: reserve refused and nothing was moved.')),
+        $orderFootprint(orderId: $orderId),
+        (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_item_combinations` WHERE id = {$first}"),
+    ], want: [true, false, true, $before, 1]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E17', e: $e);
 } finally {
@@ -2773,325 +2633,315 @@ try {
 echo "\n[E18] a new line, a larger quantity or a moved line is refused on an identity kept only for order history or gone, and writes nothing; the line's own checks come first; a larger quantity keeps the stock tracking the line was placed with\n";
 
 try {
-    $reserving = $creatableFor(claim: StockPolicy::CLAIM_RESERVATION);
+    $fx->begin();
 
-    if ($reserving <= 0) {
-        $skipped(reason: '[E18] no published reserving order status a new order may be created into on this site');
-    } else {
-        $fx->begin();
+    // The editor's refusal of a claim on an identity kept only for order
+    // history, naming it, and of one on an identity that no longer exists.
+    $notCurrent = static fn (int $itemId, int $combinationId): string => Text::sprintf(
+        'COM_ALFA_ORDER_ITEM_REFUSED_NOT_CURRENT',
+        InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId),
+    );
+    $gone = Text::_('COM_ALFA_ORDER_ITEM_REFUSED_IDENTITY_GONE');
+    $lineQuantity = static fn (int $lineId): int => (int) $scalar(sql: "SELECT quantity FROM `{$p}alfa_order_items` WHERE id = {$lineId}");
+    $lineCombination = static fn (int $lineId): int => (int) $scalar(
+        sql: "SELECT COALESCE(id_combination, 0) FROM `{$p}alfa_order_items` WHERE id = {$lineId}",
+    );
 
-        // The editor's refusal of a claim on an identity kept only for order
-        // history, naming it, and of one on an identity that no longer exists.
-        $notCurrent = static fn (int $itemId, int $combinationId): string => Text::sprintf(
-            'COM_ALFA_ORDER_ITEM_REFUSED_NOT_CURRENT',
-            InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId),
-        );
-        $gone = Text::_('COM_ALFA_ORDER_ITEM_REFUSED_IDENTITY_GONE');
-        $lineQuantity = static fn (int $lineId): int => (int) $scalar(sql: "SELECT quantity FROM `{$p}alfa_order_items` WHERE id = {$lineId}");
-        $lineCombination = static fn (int $lineId): int => (int) $scalar(
-            sql: "SELECT COALESCE(id_combination, 0) FROM `{$p}alfa_order_items` WHERE id = {$lineId}",
-        );
+    $orderId = $editableOrder(statusId: $reserving);
 
-        $orderId = $editableOrder(statusId: $reserving);
+    // The product itself, beside a current combination that is unpublished,
+    // so the editor offers no combination and plans the line on the product.
+    $parent = $fx->item(columns: []);
+    $fx->combination(itemId: $parent, columns: ['state' => 0, 'manage_stock' => 1]);
+    $fx->price(itemId: $parent, combinationId: null, value: 10.0);
+    $before = $orderFootprint(orderId: $orderId);
+    $onParent = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $parent, 'quantity' => 1]);
 
-        // The product itself, beside a current combination that is unpublished,
-        // so the editor offers no combination and plans the line on the product.
-        $parent = $fx->item(columns: []);
-        $fx->combination(itemId: $parent, columns: ['state' => 0, 'manage_stock' => 1]);
-        $fx->price(itemId: $parent, combinationId: null, value: 10.0);
-        $before = $orderFootprint(orderId: $orderId);
-        $onParent = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $parent, 'quantity' => 1]);
+    $check(label: '[E18] a new line on the product itself, which has a current combination, is refused naming it, and writes nothing', got: [
+        $onParent['saved'],
+        $onParent['error'],
+        $orderFootprint(orderId: $orderId),
+    ], want: [false, $notCurrent(itemId: $parent, combinationId: 0), $before]);
 
-        $check(label: '[E18] a new line on the product itself, which has a current combination, is refused naming it, and writes nothing', got: [
-            $onParent['saved'],
-            $onParent['error'],
-            $orderFootprint(orderId: $orderId),
-        ], want: [false, $notCurrent(itemId: $parent, combinationId: 0), $before]);
+    // A plain product, archived.
+    $archived = $fx->item(columns: []);
+    $fx->price(itemId: $archived, combinationId: null, value: 10.0);
+    $fx->archiveItem(itemId: $archived);
+    $before = $orderFootprint(orderId: $orderId);
+    $onArchived = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $archived, 'quantity' => 1]);
 
-        // A plain product, archived.
-        $archived = $fx->item(columns: []);
-        $fx->price(itemId: $archived, combinationId: null, value: 10.0);
-        $fx->archiveItem(itemId: $archived);
-        $before = $orderFootprint(orderId: $orderId);
-        $onArchived = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $archived, 'quantity' => 1]);
+    $check(label: '[E18] a new line on an archived product is refused naming it, and writes nothing', got: [
+        $onArchived['saved'],
+        $onArchived['error'],
+        $orderFootprint(orderId: $orderId),
+    ], want: [false, $notCurrent(itemId: $archived, combinationId: 0), $before]);
 
-        $check(label: '[E18] a new line on an archived product is refused naming it, and writes nothing', got: [
-            $onArchived['saved'],
-            $onArchived['error'],
-            $orderFootprint(orderId: $orderId),
-        ], want: [false, $notCurrent(itemId: $archived, combinationId: 0), $before]);
+    // A product with a current combination holding 3 and an archived one.
+    $variants = $variantProduct(
+        labels: ['E18 current', 'E18 archived'],
+        columns: [['manage_stock' => 1], ['manage_stock' => 1, 'state' => 2]],
+    );
+    [$current, $archivedCombination] = $variants['combinations'];
+    $fx->receive(itemId: $variants['item'], combinationId: $current, quantity: 3.0);
+    $before = $orderFootprint(orderId: $orderId);
+    $onArchivedCombination = $saveLine(data: [
+        'id' => 0, 'id_order' => $orderId, 'id_item' => $variants['item'], 'id_combination' => $archivedCombination, 'quantity' => 1,
+    ]);
 
-        // A product with a current combination holding 3 and an archived one.
-        $variants = $variantProduct(
-            labels: ['E18 current', 'E18 archived'],
-            columns: [['manage_stock' => 1], ['manage_stock' => 1, 'state' => 2]],
-        );
-        [$current, $archivedCombination] = $variants['combinations'];
-        $fx->receive(itemId: $variants['item'], combinationId: $current, quantity: 3.0);
-        $before = $orderFootprint(orderId: $orderId);
-        $onArchivedCombination = $saveLine(data: [
-            'id' => 0, 'id_order' => $orderId, 'id_item' => $variants['item'], 'id_combination' => $archivedCombination, 'quantity' => 1,
-        ]);
+    $check(label: '[E18] a new line on an archived combination meets the line\'s own check first (the editor does not offer it) and writes nothing; the claim itself is refused naming it', got: [
+        $onArchivedCombination['saved'],
+        $onArchivedCombination['error'],
+        $orderFootprint(orderId: $orderId),
+        InventoryBridge::claimRefusal(lineId: 0, itemId: $variants['item'], combinationId: $archivedCombination, keepsPlacement: false, beforeCommit: false),
+    ], want: [
+        false,
+        Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $archivedCombination),
+        $before,
+        $notCurrent(itemId: $variants['item'], combinationId: $archivedCombination),
+    ]);
 
-        $check(label: '[E18] a new line on an archived combination meets the line\'s own check first (the editor does not offer it) and writes nothing; the claim itself is refused naming it', got: [
-            $onArchivedCombination['saved'],
-            $onArchivedCombination['error'],
-            $orderFootprint(orderId: $orderId),
-            InventoryBridge::claimRefusal(lineId: 0, itemId: $variants['item'], combinationId: $archivedCombination, keepsPlacement: false, beforeCommit: false),
-        ], want: [
-            false,
-            Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $archivedCombination),
-            $before,
-            $notCurrent(itemId: $variants['item'], combinationId: $archivedCombination),
-        ]);
+    // A combination of the same product whose row was deleted.
+    $vanished = $fx->combination(itemId: $variants['item'], columns: ['manage_stock' => 1]);
+    $fx->dropCombinationRow(combinationId: $vanished);
+    $before = $orderFootprint(orderId: $orderId);
+    $onVanished = $saveLine(data: [
+        'id' => 0, 'id_order' => $orderId, 'id_item' => $variants['item'], 'id_combination' => $vanished, 'quantity' => 1,
+    ]);
 
-        // A combination of the same product whose row was deleted.
-        $vanished = $fx->combination(itemId: $variants['item'], columns: ['manage_stock' => 1]);
-        $fx->dropCombinationRow(combinationId: $vanished);
-        $before = $orderFootprint(orderId: $orderId);
-        $onVanished = $saveLine(data: [
-            'id' => 0, 'id_order' => $orderId, 'id_item' => $variants['item'], 'id_combination' => $vanished, 'quantity' => 1,
-        ]);
+    $check(label: '[E18] a new line on a deleted combination meets the line\'s own check first and writes nothing; the claim itself is refused as gone', got: [
+        $onVanished['saved'],
+        $onVanished['error'],
+        $orderFootprint(orderId: $orderId),
+        InventoryBridge::claimRefusal(lineId: 0, itemId: $variants['item'], combinationId: $vanished, keepsPlacement: false, beforeCommit: false),
+    ], want: [false, Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $vanished), $before, $gone]);
 
-        $check(label: '[E18] a new line on a deleted combination meets the line\'s own check first and writes nothing; the claim itself is refused as gone', got: [
-            $onVanished['saved'],
-            $onVanished['error'],
-            $orderFootprint(orderId: $orderId),
-            InventoryBridge::claimRefusal(lineId: 0, itemId: $variants['item'], combinationId: $vanished, keepsPlacement: false, beforeCommit: false),
-        ], want: [false, Text::sprintf('COM_ALFA_ORDER_ITEM_ERROR_COMBINATION_NOT_OF_ITEM', $vanished), $before, $gone]);
+    // A line on the current combination, then a posted selection of the
+    // archived one's value.
+    $onCurrent = $saveLine(data: [
+        'id' => 0, 'id_order' => $orderId, 'id_item' => $variants['item'], 'id_combination' => $current, 'quantity' => 1,
+    ]);
+    $before = $orderFootprint(orderId: $orderId);
+    $toArchived = $saveLine(
+        data: ['id' => $onCurrent['line'], 'id_order' => $orderId, 'id_item' => $variants['item'], 'quantity' => 1],
+        price: CustomPriceCommand::clear(),
+        configuration: ['selection' => [$variants['field'] => $variants['values'][1]], 'optionValueIds' => [], 'payloads' => []],
+    );
 
-        // A line on the current combination, then a posted selection of the
-        // archived one's value.
-        $onCurrent = $saveLine(data: [
-            'id' => 0, 'id_order' => $orderId, 'id_item' => $variants['item'], 'id_combination' => $current, 'quantity' => 1,
-        ]);
-        $before = $orderFootprint(orderId: $orderId);
-        $toArchived = $saveLine(
-            data: ['id' => $onCurrent['line'], 'id_order' => $orderId, 'id_item' => $variants['item'], 'quantity' => 1],
-            price: CustomPriceCommand::clear(),
-            configuration: ['selection' => [$variants['field'] => $variants['values'][1]], 'optionValueIds' => [], 'payloads' => []],
-        );
+    $check(label: '[E18] moving a line onto an archived combination meets the line\'s own check first (a choice left out) and writes nothing', got: [
+        $onCurrent['saved'],
+        $toArchived['saved'],
+        $toArchived['error'],
+        $lineCombination(lineId: $onCurrent['line']),
+        $placement(lineId: $onCurrent['line']),
+        $orderFootprint(orderId: $orderId),
+    ], want: [true, false, Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'), $current, [$orderId, $variants['item'], $current, 1], $before]);
 
-        $check(label: '[E18] moving a line onto an archived combination meets the line\'s own check first (a choice left out) and writes nothing', got: [
-            $onCurrent['saved'],
-            $toArchived['saved'],
-            $toArchived['error'],
-            $lineCombination(lineId: $onCurrent['line']),
-            $placement(lineId: $onCurrent['line']),
-            $orderFootprint(orderId: $orderId),
-        ], want: [true, false, Text::_('COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS'), $current, [$orderId, $variants['item'], $current, 1], $before]);
+    // A line sold on a plain product holding 5, which then gains a current
+    // combination: the line's identity is kept only for order history.
+    $legacy = $fx->item(columns: []);
+    $fx->price(itemId: $legacy, combinationId: null, value: 10.0);
+    $fx->receive(itemId: $legacy, combinationId: null, quantity: 5.0);
+    $sold = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 2]);
+    $fx->combination(itemId: $legacy, columns: ['state' => 0, 'manage_stock' => 1]);
+    $before = $orderFootprint(orderId: $orderId);
+    $raisedLegacy = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 3]);
 
-        // A line sold on a plain product holding 5, which then gains a current
-        // combination: the line's identity is kept only for order history.
-        $legacy = $fx->item(columns: []);
-        $fx->price(itemId: $legacy, combinationId: null, value: 10.0);
-        $fx->receive(itemId: $legacy, combinationId: null, quantity: 5.0);
-        $sold = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 2]);
-        $fx->combination(itemId: $legacy, columns: ['state' => 0, 'manage_stock' => 1]);
-        $before = $orderFootprint(orderId: $orderId);
-        $raisedLegacy = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 3]);
+    $check(label: '[E18] raising a line sold on the product before it had combinations is refused naming the product, and writes nothing', got: [
+        $sold['saved'],
+        $raisedLegacy['saved'],
+        $raisedLegacy['error'],
+        $lineQuantity(lineId: $sold['line']),
+        $orderFootprint(orderId: $orderId),
+    ], want: [true, false, $notCurrent(itemId: $legacy, combinationId: 0), 2, $before]);
 
-        $check(label: '[E18] raising a line sold on the product before it had combinations is refused naming the product, and writes nothing', got: [
-            $sold['saved'],
-            $raisedLegacy['saved'],
-            $raisedLegacy['error'],
-            $lineQuantity(lineId: $sold['line']),
-            $orderFootprint(orderId: $orderId),
-        ], want: [true, false, $notCurrent(itemId: $legacy, combinationId: 0), 2, $before]);
+    $unreadable = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 'abc']);
 
-        $unreadable = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 'abc']);
+    $check(label: '[E18] an unreadable quantity on that line meets the line\'s own check, not the claim\'s', got: [
+        $unreadable['saved'],
+        $unreadable['error'],
+    ], want: [false, Text::_('COM_ALFA_ORDER_ITEM_ERROR_QUANTITY_INVALID')]);
 
-        $check(label: '[E18] an unreadable quantity on that line meets the line\'s own check, not the claim\'s', got: [
-            $unreadable['saved'],
-            $unreadable['error'],
-        ], want: [false, Text::_('COM_ALFA_ORDER_ITEM_ERROR_QUANTITY_INVALID')]);
+    $lowered = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 1]);
+    $repriced = $saveLine(
+        data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 1],
+        price: CustomPriceCommand::set(amount: '12.00'),
+    );
 
-        $lowered = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 1]);
-        $repriced = $saveLine(
-            data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $legacy, 'quantity' => 1],
-            price: CustomPriceCommand::set(amount: '12.00'),
-        );
+    $check(label: '[E18] lowering that line, then setting its price at the same quantity, are both saved', got: [
+        $lowered['saved'],
+        $lowered['error'],
+        $repriced['saved'],
+        $repriced['error'],
+        $lineQuantity(lineId: $sold['line']),
+    ], want: [true, '', true, '', 1]);
 
-        $check(label: '[E18] lowering that line, then setting its price at the same quantity, are both saved', got: [
-            $lowered['saved'],
-            $lowered['error'],
-            $repriced['saved'],
-            $repriced['error'],
-            $lineQuantity(lineId: $sold['line']),
-        ], want: [true, '', true, '', 1]);
+    // A line sold as a combination that tracks nothing, whose row was then
+    // deleted; on an order of its own, whose reconciliation it would refuse.
+    $goneOrder = $editableOrder(statusId: $reserving);
+    $goneProduct = $variantProduct(
+        labels: ['E18 sold', 'E18 kept', 'E18 bound'],
+        columns: [['manage_stock' => 0], ['manage_stock' => 0], ['manage_stock' => 0, 'state' => 2]],
+    );
+    [$soldCombination, , $boundCombination] = $goneProduct['combinations'];
+    $goneLine = $saveLine(data: [
+        'id' => 0, 'id_order' => $goneOrder, 'id_item' => $goneProduct['item'], 'id_combination' => $soldCombination, 'quantity' => 2,
+    ]);
+    $fx->dropCombinationRow(combinationId: $soldCombination);
+    $before = $orderFootprint(orderId: $goneOrder);
+    $raisedGone = $saveLine(data: ['id' => $goneLine['line'], 'id_order' => $goneOrder, 'id_item' => $goneProduct['item'], 'quantity' => 3]);
 
-        // A line sold as a combination that tracks nothing, whose row was then
-        // deleted; on an order of its own, whose reconciliation it would refuse.
-        $goneOrder = $editableOrder(statusId: $reserving);
-        $goneProduct = $variantProduct(
-            labels: ['E18 sold', 'E18 kept', 'E18 bound'],
-            columns: [['manage_stock' => 0], ['manage_stock' => 0], ['manage_stock' => 0, 'state' => 2]],
-        );
-        [$soldCombination, , $boundCombination] = $goneProduct['combinations'];
-        $goneLine = $saveLine(data: [
-            'id' => 0, 'id_order' => $goneOrder, 'id_item' => $goneProduct['item'], 'id_combination' => $soldCombination, 'quantity' => 2,
-        ]);
-        $fx->dropCombinationRow(combinationId: $soldCombination);
-        $before = $orderFootprint(orderId: $goneOrder);
-        $raisedGone = $saveLine(data: ['id' => $goneLine['line'], 'id_order' => $goneOrder, 'id_item' => $goneProduct['item'], 'quantity' => 3]);
+    $check(label: '[E18] raising a line whose combination was deleted is refused as gone, and writes nothing', got: [
+        $goneLine['saved'],
+        $raisedGone['saved'],
+        $raisedGone['error'],
+        $lineQuantity(lineId: $goneLine['line']),
+        $orderFootprint(orderId: $goneOrder),
+    ], want: [true, false, $gone, 2, $before]);
 
-        $check(label: '[E18] raising a line whose combination was deleted is refused as gone, and writes nothing', got: [
-            $goneLine['saved'],
-            $raisedGone['saved'],
-            $raisedGone['error'],
-            $lineQuantity(lineId: $goneLine['line']),
-            $orderFootprint(orderId: $goneOrder),
-        ], want: [true, false, $gone, 2, $before]);
+    // The same line bound by an operator resolution to the product's archived
+    // combination: it acts there, so a larger quantity is refused naming
+    // that combination, not the deleted one the line names.
+    $k()->resolveLine(
+        orderItemId: $goneLine['line'],
+        action: InventoryService::RESOLVE_BIND_UNIT,
+        resolvedCombinationId: $boundCombination,
+        reason: InventoryFixtures::MARKER . ' ' . $token . ' E18 bind',
+        supersedes: null,
+        context: $ctx,
+    );
+    $boundRefusal = $notCurrent(itemId: $goneProduct['item'], combinationId: $boundCombination);
+    $before = $orderFootprint(orderId: $goneOrder);
+    $raisedBound = $saveLine(data: ['id' => $goneLine['line'], 'id_order' => $goneOrder, 'id_item' => $goneProduct['item'], 'quantity' => 3]);
 
-        // The same line bound by an operator resolution to the product's archived
-        // combination: it acts there, so a larger quantity is refused naming
-        // that combination, not the deleted one the line names.
-        if ($ctx->userId <= 0) {
-            $skipped(reason: '[E18] the site has no unblocked Super User to record a resolution');
-        } else {
-            $k()->resolveLine(
-                orderItemId: $goneLine['line'],
-                action: InventoryService::RESOLVE_BIND_UNIT,
-                resolvedCombinationId: $boundCombination,
-                reason: InventoryFixtures::MARKER . ' ' . $token . ' E18 bind',
-                supersedes: null,
-                context: $ctx,
-            );
-            $boundRefusal = $notCurrent(itemId: $goneProduct['item'], combinationId: $boundCombination);
-            $before = $orderFootprint(orderId: $goneOrder);
-            $raisedBound = $saveLine(data: ['id' => $goneLine['line'], 'id_order' => $goneOrder, 'id_item' => $goneProduct['item'], 'quantity' => 3]);
+    $check(label: '[E18] raising a line bound by a resolution to an archived combination is refused naming the combination it acts on, and writes nothing', got: [
+        InventoryBridge::claimRefusal(
+            lineId: $goneLine['line'],
+            itemId: $goneProduct['item'],
+            combinationId: $soldCombination,
+            keepsPlacement: true,
+            beforeCommit: false,
+        ),
+        $raisedBound['saved'],
+        $raisedBound['error'],
+        $lineQuantity(lineId: $goneLine['line']),
+        $orderFootprint(orderId: $goneOrder),
+    ], want: [$boundRefusal, false, $boundRefusal, 2, $before]);
 
-            $check(label: '[E18] raising a line bound by a resolution to an archived combination is refused naming the combination it acts on, and writes nothing', got: [
-                InventoryBridge::claimRefusal(
-                    lineId: $goneLine['line'],
-                    itemId: $goneProduct['item'],
-                    combinationId: $soldCombination,
-                    keepsPlacement: true,
-                    beforeCommit: false,
-                ),
-                $raisedBound['saved'],
-                $raisedBound['error'],
-                $lineQuantity(lineId: $goneLine['line']),
-                $orderFootprint(orderId: $goneOrder),
-            ], want: [$boundRefusal, false, $boundRefusal, 2, $before]);
-        }
+    // A line on a combination that tracks nothing, of a product then
+    // archived, on an order of its own; the other combination's value is
+    // named with markup, so the escaping is visible.
+    $retiredOrder = $editableOrder(statusId: $reserving);
+    $retired = $variantProduct(
+        labels: ['E18 first', 'E18 <i>second</i> & co'],
+        columns: [['manage_stock' => 0], ['manage_stock' => 0]],
+    );
+    [$retiredFirst, $retiredSecond] = $retired['combinations'];
+    $retiredLine = $saveLine(data: [
+        'id' => 0, 'id_order' => $retiredOrder, 'id_item' => $retired['item'], 'id_combination' => $retiredFirst, 'quantity' => 1,
+    ]);
+    $fx->archiveItem(itemId: $retired['item']);
+    $before = $orderFootprint(orderId: $retiredOrder);
+    $movedRetired = $saveLine(
+        data: ['id' => $retiredLine['line'], 'id_order' => $retiredOrder, 'id_item' => $retired['item'], 'quantity' => 1],
+        price: CustomPriceCommand::clear(),
+        configuration: ['selection' => [$retired['field'] => $retired['values'][1]], 'optionValueIds' => [], 'payloads' => []],
+    );
+    $retiredRefusal = $notCurrent(itemId: $retired['item'], combinationId: $retiredSecond);
 
-        // A line on a combination that tracks nothing, of a product then
-        // archived, on an order of its own; the other combination's value is
-        // named with markup, so the escaping is visible.
-        $retiredOrder = $editableOrder(statusId: $reserving);
-        $retired = $variantProduct(
-            labels: ['E18 first', 'E18 <i>second</i> & co'],
-            columns: [['manage_stock' => 0], ['manage_stock' => 0]],
-        );
-        [$retiredFirst, $retiredSecond] = $retired['combinations'];
-        $retiredLine = $saveLine(data: [
-            'id' => 0, 'id_order' => $retiredOrder, 'id_item' => $retired['item'], 'id_combination' => $retiredFirst, 'quantity' => 1,
-        ]);
-        $fx->archiveItem(itemId: $retired['item']);
-        $before = $orderFootprint(orderId: $retiredOrder);
-        $movedRetired = $saveLine(
-            data: ['id' => $retiredLine['line'], 'id_order' => $retiredOrder, 'id_item' => $retired['item'], 'quantity' => 1],
-            price: CustomPriceCommand::clear(),
-            configuration: ['selection' => [$retired['field'] => $retired['values'][1]], 'optionValueIds' => [], 'payloads' => []],
-        );
-        $retiredRefusal = $notCurrent(itemId: $retired['item'], combinationId: $retiredSecond);
+    $check(label: '[E18] moving a line of an archived product onto its other combination is refused naming it, and writes nothing', got: [
+        $retiredLine['saved'],
+        $movedRetired['saved'],
+        $movedRetired['error'],
+        $lineCombination(lineId: $retiredLine['line']),
+        $placement(lineId: $retiredLine['line']),
+        $orderFootprint(orderId: $retiredOrder),
+    ], want: [true, false, $retiredRefusal, $retiredFirst, [$retiredOrder, $retired['item'], $retiredFirst, 0], $before]);
 
-        $check(label: '[E18] moving a line of an archived product onto its other combination is refused naming it, and writes nothing', got: [
-            $retiredLine['saved'],
-            $movedRetired['saved'],
-            $movedRetired['error'],
-            $lineCombination(lineId: $retiredLine['line']),
-            $placement(lineId: $retiredLine['line']),
-            $orderFootprint(orderId: $retiredOrder),
-        ], want: [true, false, $retiredRefusal, $retiredFirst, [$retiredOrder, $retired['item'], $retiredFirst, 0], $before]);
+    $check(label: '[E18] a REST line verb reads that refusal raw, and the admin queue carries it escaped once', got: [
+        str_contains(haystack: $movedRetired['error'], needle: '<i>second</i> & co'),
+        $movedRetired['queue'],
+    ], want: [true, [htmlspecialchars(string: $retiredRefusal, flags: ENT_QUOTES, encoding: 'UTF-8')]]);
 
-        $check(label: '[E18] a REST line verb reads that refusal raw, and the admin queue carries it escaped once', got: [
-            str_contains(haystack: $movedRetired['error'], needle: '<i>second</i> & co'),
-            $movedRetired['queue'],
-        ], want: [true, [htmlspecialchars(string: $retiredRefusal, flags: ENT_QUOTES, encoding: 'UTF-8')]]);
+    // A product with a combination that tracks nothing and a tracked one
+    // holding 4, one line sold on each. A line keeps the stock tracking it
+    // was placed with, and so would more of it: once the first combination
+    // tracks stock (flipped on the row as the harness models a switch, then
+    // given 4), a larger quantity of its line would take that stock with no
+    // reservation or deduction.
+    $placedOrder = $editableOrder(statusId: $reserving);
+    $switched = $variantProduct(
+        labels: ['E18 untracked then', 'E18 tracked then'],
+        columns: [['manage_stock' => 0], ['manage_stock' => 1]],
+    );
+    [$untrackedThen, $trackedThen] = $switched['combinations'];
+    $fx->receive(itemId: $switched['item'], combinationId: $trackedThen, quantity: 4.0);
+    $untrackedLine = $saveLine(data: [
+        'id' => 0, 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'id_combination' => $untrackedThen, 'quantity' => 1,
+    ]);
+    $trackedLine = $saveLine(data: [
+        'id' => 0, 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'id_combination' => $trackedThen, 'quantity' => 1,
+    ]);
+    $fx->setManageStock(itemId: $switched['item'], combinationId: $untrackedThen, value: 1);
+    $fx->receive(itemId: $switched['item'], combinationId: $untrackedThen, quantity: 4.0);
+    $placedTracking = static fn (int $combinationId): string => Text::sprintf(
+        'COM_ALFA_ORDER_ITEM_REFUSED_PLACED_TRACKING',
+        InventoryUnitException::labelFor(itemId: $switched['item'], combinationId: $combinationId),
+    );
+    $before = $orderFootprint(orderId: $placedOrder);
+    $raisedUntracked = $saveLine(data: [
+        'id' => $untrackedLine['line'], 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'quantity' => 3,
+    ]);
 
-        // A product with a combination that tracks nothing and a tracked one
-        // holding 4, one line sold on each. A line keeps the stock tracking it
-        // was placed with, and so would more of it: once the first combination
-        // tracks stock (flipped on the row as the harness models a switch, then
-        // given 4), a larger quantity of its line would take that stock with no
-        // reservation or deduction.
-        $placedOrder = $editableOrder(statusId: $reserving);
-        $switched = $variantProduct(
-            labels: ['E18 untracked then', 'E18 tracked then'],
-            columns: [['manage_stock' => 0], ['manage_stock' => 1]],
-        );
-        [$untrackedThen, $trackedThen] = $switched['combinations'];
-        $fx->receive(itemId: $switched['item'], combinationId: $trackedThen, quantity: 4.0);
-        $untrackedLine = $saveLine(data: [
-            'id' => 0, 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'id_combination' => $untrackedThen, 'quantity' => 1,
-        ]);
-        $trackedLine = $saveLine(data: [
-            'id' => 0, 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'id_combination' => $trackedThen, 'quantity' => 1,
-        ]);
-        $fx->setManageStock(itemId: $switched['item'], combinationId: $untrackedThen, value: 1);
-        $fx->receive(itemId: $switched['item'], combinationId: $untrackedThen, quantity: 4.0);
-        $placedTracking = static fn (int $combinationId): string => Text::sprintf(
-            'COM_ALFA_ORDER_ITEM_REFUSED_PLACED_TRACKING',
-            InventoryUnitException::labelFor(itemId: $switched['item'], combinationId: $combinationId),
-        );
-        $before = $orderFootprint(orderId: $placedOrder);
-        $raisedUntracked = $saveLine(data: [
-            'id' => $untrackedLine['line'], 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'quantity' => 3,
-        ]);
+    $check(label: '[E18] raising a line placed while its combination tracked nothing, which now tracks stock, is refused naming it, and writes nothing', got: [
+        $untrackedLine['saved'],
+        $trackedLine['saved'],
+        $raisedUntracked['saved'],
+        $raisedUntracked['error'],
+        $lineQuantity(lineId: $untrackedLine['line']),
+        $placement(lineId: $untrackedLine['line']),
+        $orderFootprint(orderId: $placedOrder),
+    ], want: [
+        true,
+        true,
+        false,
+        $placedTracking(combinationId: $untrackedThen),
+        1,
+        [$placedOrder, $switched['item'], $untrackedThen, 0],
+        $before,
+    ]);
 
-        $check(label: '[E18] raising a line placed while its combination tracked nothing, which now tracks stock, is refused naming it, and writes nothing', got: [
-            $untrackedLine['saved'],
-            $trackedLine['saved'],
-            $raisedUntracked['saved'],
-            $raisedUntracked['error'],
-            $lineQuantity(lineId: $untrackedLine['line']),
-            $placement(lineId: $untrackedLine['line']),
-            $orderFootprint(orderId: $placedOrder),
-        ], want: [
-            true,
-            true,
-            false,
-            $placedTracking(combinationId: $untrackedThen),
-            1,
-            [$placedOrder, $switched['item'], $untrackedThen, 0],
-            $before,
-        ]);
+    $extra = $saveLine(data: [
+        'id' => 0, 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'id_combination' => $untrackedThen, 'quantity' => 2,
+    ]);
 
-        $extra = $saveLine(data: [
-            'id' => 0, 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'id_combination' => $untrackedThen, 'quantity' => 2,
-        ]);
+    $check(label: '[E18] the extra quantity saved as a new line on that combination is placed tracked and held there; the first line still holds nothing', got: [
+        $extra['saved'],
+        $extra['error'],
+        $placement(lineId: $extra['line']),
+        $lineHold(lineId: $extra['line'], itemId: $switched['item'], combinationId: $untrackedThen),
+        $lineHold(lineId: $untrackedLine['line'], itemId: $switched['item'], combinationId: $untrackedThen),
+    ], want: [true, '', [$placedOrder, $switched['item'], $untrackedThen, 1], 2.0, 0.0]);
 
-        $check(label: '[E18] the extra quantity saved as a new line on that combination is placed tracked and held there; the first line still holds nothing', got: [
-            $extra['saved'],
-            $extra['error'],
-            $placement(lineId: $extra['line']),
-            $lineHold(lineId: $extra['line'], itemId: $switched['item'], combinationId: $untrackedThen),
-            $lineHold(lineId: $untrackedLine['line'], itemId: $switched['item'], combinationId: $untrackedThen),
-        ], want: [true, '', [$placedOrder, $switched['item'], $untrackedThen, 1], 2.0, 0.0]);
+    // The reverse: the tracked combination stops tracking stock (flipped on
+    // the row, its line's hold left as it was); more of that line would be
+    // reserved and deducted on a unit that no longer tracks stock. The
+    // product itself refuses this switch while the line's reservation
+    // stands, and while an open order line placed as a stock claim still
+    // has quantity to deliver, so the leg stages the state with the
+    // harness's raw flag flip.
+    $fx->setManageStock(itemId: $switched['item'], combinationId: $trackedThen, value: 0);
+    $before = $orderFootprint(orderId: $placedOrder);
+    $raisedTracked = $saveLine(data: [
+        'id' => $trackedLine['line'], 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'quantity' => 2,
+    ]);
 
-        // The reverse: the tracked combination stops tracking stock (flipped on
-        // the row, its line's hold left as it was); more of that line would be
-        // reserved and deducted on a unit that no longer tracks stock. The
-        // product itself refuses this switch while the line's reservation
-        // stands, and while an open order line placed as a stock claim still
-        // has quantity to deliver, so the leg stages the state with the
-        // harness's raw flag flip.
-        $fx->setManageStock(itemId: $switched['item'], combinationId: $trackedThen, value: 0);
-        $before = $orderFootprint(orderId: $placedOrder);
-        $raisedTracked = $saveLine(data: [
-            'id' => $trackedLine['line'], 'id_order' => $placedOrder, 'id_item' => $switched['item'], 'quantity' => 2,
-        ]);
-
-        $check(label: '[E18] raising a line placed as a stock claim, whose combination no longer tracks stock, is refused naming it, and writes nothing', got: [
-            $raisedTracked['saved'],
-            $raisedTracked['error'],
-            $lineQuantity(lineId: $trackedLine['line']),
-            $placement(lineId: $trackedLine['line']),
-            $orderFootprint(orderId: $placedOrder),
-        ], want: [false, $placedTracking(combinationId: $trackedThen), 1, [$placedOrder, $switched['item'], $trackedThen, 1], $before]);
-    }
+    $check(label: '[E18] raising a line placed as a stock claim, whose combination no longer tracks stock, is refused naming it, and writes nothing', got: [
+        $raisedTracked['saved'],
+        $raisedTracked['error'],
+        $lineQuantity(lineId: $trackedLine['line']),
+        $placement(lineId: $trackedLine['line']),
+        $orderFootprint(orderId: $placedOrder),
+    ], want: [false, $placedTracking(combinationId: $trackedThen), 1, [$placedOrder, $switched['item'], $trackedThen, 1], $before]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E18', e: $e);
 } finally {
@@ -3143,166 +2993,154 @@ $stageHeldStock = static function (float $onHand, int $held) use ($fx, $k, $ctx,
 echo "\n[E19a] a status change into a deducting status takes no stock another order reserves: the movement stays owed and the operator reads why\n";
 
 try {
-    // The move below is made silent, so the status may be one that sends mail.
-    $deducting = $plainDeducting(sendsNoMail: false);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($deducting <= 0 || $cancelling <= 0) {
-        $missing = $deducting <= 0
-            ? 'no published deducting order status on this site that requires no payment, grants no download and issues nothing'
-            : 'no published cancellation status on this site';
-        $skipped(reason: '[E19a] ' . $missing);
-        $skipped(reason: '[E19b] ' . $missing);
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // 5 on hand, 3 of them reserved by another order. This order's line was
+    // placed as a stock claim, holds no reservation and needs 3. The order
+    // is staged cancelled and then moved with force, as an administrator
+    // moves a cancelled order.
+    $held = $stageHeldStock(onHand: 5.0, held: 3);
+    $order = $fx->order(lines: [['item_id' => $held['item'], 'combination_id' => $held['combination'], 'quantity' => 3]]);
+    $orderId = $order['order_id'];
+    $lineId = $order['line_ids'][0];
+    $setStatus(orderId: $orderId, statusId: $cancelling);
+    $stateCurrency(orderId: $orderId);
+    $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    $raisedKeys[] = $orderKey;
 
-        // 5 on hand, 3 of them reserved by another order. This order's line was
-        // placed as a stock claim, holds no reservation and needs 3. The order
-        // is staged cancelled and then moved with force, as an administrator
-        // moves a cancelled order.
-        $held = $stageHeldStock(onHand: 5.0, held: 3);
-        $order = $fx->order(lines: [['item_id' => $held['item'], 'combination_id' => $held['combination'], 'quantity' => 3]]);
-        $orderId = $order['order_id'];
-        $lineId = $order['line_ids'][0];
-        $setStatus(orderId: $orderId, statusId: $cancelling);
-        $stateCurrency(orderId: $orderId);
-        $orderKey = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
-        $raisedKeys[] = $orderKey;
+    // What the service refuses with: the record holds 5 with 3 reserved, the
+    // line wanted 3 of it, so 2 would be left where 3 must stay.
+    $refusal = $floorRefusal(
+        itemId: $held['item'],
+        combinationId: $held['combination'],
+        locationId: $defaultLocation,
+        onHand: 5.0,
+        reserved: 3.0,
+        wanted: 3.0,
+    );
+    $sentence = $refusal->operatorMessage();
+    // The notice is given the sentence as its keys and values, and keeps it in the shop's default
+    // administrator language.
+    $keptSentence = $keptText(NotificationText::SENTENCES, $refusal->noticeText());
+    $noticeText = $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG', $refusal->noticeText());
+    $ledger = $ledgerChecksum(itemId: $held['item']);
 
-        // What the service refuses with: the record holds 5 with 3 reserved, the
-        // line wanted 3 of it, so 2 would be left where 3 must stay.
-        $refusal = $floorRefusal(
-            itemId: $held['item'],
-            combinationId: $held['combination'],
-            locationId: $defaultLocation,
-            onHand: 5.0,
-            reserved: 3.0,
-            wanted: 3.0,
-        );
-        $sentence = $refusal->operatorMessage();
-        // The notice is given the sentence as its keys and values, and keeps it in the shop's default
-        // administrator language.
-        $keptSentence = $keptText(NotificationText::SENTENCES, $refusal->noticeText());
-        $noticeText = $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_RESERVED_MSG', $refusal->noticeText());
-        $ledger = $ledgerChecksum(itemId: $held['item']);
+    $check(label: '[E19a] precondition: the line was placed as a stock claim and holds nothing; the record holds 5 with the other order\'s 3 reserved; the refusal\'s sentence names the unit as it is, markup included', got: [
+        $placement(lineId: $lineId),
+        $lineHold(lineId: $lineId, itemId: $held['item'], combinationId: $held['combination']),
+        $lineHold(lineId: $held['holder_line'], itemId: $held['item'], combinationId: $held['combination']),
+        $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
+        str_contains(haystack: $sentence, needle: 'E19 <i>held</i> & co'),
+        str_contains(haystack: $sentence, needle: 'COM_ALFA_'),
+    ], want: [[$orderId, $held['item'], $held['combination'], 1], 0.0, 3.0, [5.0, 3.0], true, false]);
 
-        $check(label: '[E19a] precondition: the line was placed as a stock claim and holds nothing; the record holds 5 with the other order\'s 3 reserved; the refusal\'s sentence names the unit as it is, markup included', got: [
-            $placement(lineId: $lineId),
-            $lineHold(lineId: $lineId, itemId: $held['item'], combinationId: $held['combination']),
-            $lineHold(lineId: $held['holder_line'], itemId: $held['item'], combinationId: $held['combination']),
-            $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
-            str_contains(haystack: $sentence, needle: 'E19 <i>held</i> & co'),
-            str_contains(haystack: $sentence, needle: 'COM_ALFA_'),
-        ], want: [[$orderId, $held['item'], $held['combination'], 1], 0.0, 3.0, [5.0, 3.0], true, false]);
+    $transition = Transition::for(orderId: $orderId)
+        ->to(statusId: $deducting)
+        ->force()
+        ->silent()
+        ->note(note: InventoryFixtures::MARKER . ' ' . $token . ' E19a');
+    $moved = $transition->save();
+    // The change's stock single, run as the change's commit runs it.
+    $ranSingle = $runStockSingle(orderId: $orderId);
 
-        $transition = Transition::for(orderId: $orderId)
-            ->to(statusId: $deducting)
-            ->force()
-            ->silent()
-            ->note(note: InventoryFixtures::MARKER . ' ' . $token . ' E19a');
-        $moved = $transition->save();
-        // The change's stock single, run as the change's commit runs it.
-        $ranSingle = $runStockSingle(orderId: $orderId);
+    $check(label: '[E19a] the status change is saved and owes its stock single; its stock effect is neither applied nor refused for good, and the transition keeps the refusal for its caller as the operator reads it', got: [
+        $moved,
+        $ranSingle,
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $transition->getStockResult(),
+        $transition->getStockRefusal(),
+        $transition->getStockReservedFloor(),
+    ], want: [true, true, $deducting, null, null, $sentence]);
 
-        $check(label: '[E19a] the status change is saved and owes its stock single; its stock effect is neither applied nor refused for good, and the transition keeps the refusal for its caller as the operator reads it', got: [
-            $moved,
-            $ranSingle,
-            (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
-            $transition->getStockResult(),
-            $transition->getStockRefusal(),
-            $transition->getStockReservedFloor(),
-        ], want: [true, true, $deducting, null, null, $sentence]);
+    $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
 
-        $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
+    $check(label: '[E19a] the order\'s stock effect stays owed: failed after one attempt, with the service\'s own text as its last error', got: [
+        $settled['status'] ?? null,
+        $settled['attempts'] ?? null,
+        $settled['last_error'] ?? null,
+    ], want: [InventoryEffectOutbox::STATUS_FAILED, 1, mb_substr(string: $refusal->getMessage(), start: 0, length: 500)]);
 
-        $check(label: '[E19a] the order\'s stock effect stays owed: failed after one attempt, with the service\'s own text as its last error', got: [
-            $settled['status'] ?? null,
-            $settled['attempts'] ?? null,
-            $settled['last_error'] ?? null,
-        ], want: [InventoryEffectOutbox::STATUS_FAILED, 1, mb_substr(string: $refusal->getMessage(), start: 0, length: 500)]);
+    $check(label: '[E19a] nothing moved: the record keeps 5 with 3 reserved, the line has no movement, the order wrote no commit operation and the other order still holds its 3', got: [
+        $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
+        $lineMoves(lineId: $lineId),
+        $ledgerChecksum(itemId: $held['item']),
+        $orderOperations(orderId: $orderId, command: 'commit'),
+        $lineHold(lineId: $held['holder_line'], itemId: $held['item'], combinationId: $held['combination']),
+    ], want: [[5.0, 3.0], [], $ledger, 0, 3.0]);
 
-        $check(label: '[E19a] nothing moved: the record keeps 5 with 3 reserved, the line has no movement, the order wrote no commit operation and the other order still holds its 3', got: [
-            $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
-            $lineMoves(lineId: $lineId),
-            $ledgerChecksum(itemId: $held['item']),
-            $orderOperations(orderId: $orderId, command: 'commit'),
-            $lineHold(lineId: $held['holder_line'], itemId: $held['item'], combinationId: $held['combination']),
-        ], want: [[5.0, 3.0], [], $ledger, 0, 3.0]);
+    $notice = $noticeOf(key: $orderKey);
 
-        $notice = $noticeOf(key: $orderKey);
+    $check(label: '[E19a] the order\'s notice stands with that sentence, as it is, inside the text that says the stock is reserved (a resolved string), and sends the operator to the Background screen', got: [
+        $notice['open'] ?? null,
+        $notice['title'] ?? null,
+        $notice['message'] ?? null,
+        str_contains(haystack: $noticeText, needle: $keptSentence),
+        str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tasks'),
+        $notice['access'] ?? null,
+    ], want: [true, $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $orderId), $noticeText, true, true, 'alfa.tools']);
 
-        $check(label: '[E19a] the order\'s notice stands with that sentence, as it is, inside the text that says the stock is reserved (a resolved string), and sends the operator to the Background screen', got: [
-            $notice['open'] ?? null,
-            $notice['title'] ?? null,
-            $notice['message'] ?? null,
-            str_contains(haystack: $noticeText, needle: $keptSentence),
-            str_contains(haystack: (string) ($notice['url'] ?? ''), needle: 'view=tasks'),
-            $notice['access'] ?? null,
-        ], want: [true, $keptText('COM_ALFA_NOTIFY_STOCK_ORDER_TITLE', $orderId), $noticeText, true, true, 'alfa.tools']);
+    $activity = $db->setQuery(
+        "SELECT summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}"
+        . " AND event = 'order.stock_failed' ORDER BY id DESC",
+        0,
+        1,
+    )->loadObject();
+    $context = $activity === null ? [] : (array) json_decode(json: (string) $activity->context, associative: true);
 
-        $activity = $db->setQuery(
-            "SELECT summary, context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}"
-            . " AND event = 'order.stock_failed' ORDER BY id DESC",
-            0,
-            1,
-        )->loadObject();
-        $context = $activity === null ? [] : (array) json_decode(json: (string) $activity->context, associative: true);
+    $check(label: '[E19a] the activity record keeps the service\'s text, says the order still owes the movement and does not call it refused for good', got: [
+        $context['error'] ?? null,
+        $context['refused'] ?? null,
+        $activity !== null && str_contains(haystack: (string) $activity->summary, needle: 'the order still owes it'),
+    ], want: [$refusal->getMessage(), false, true]);
 
-        $check(label: '[E19a] the activity record keeps the service\'s text, says the order still owes the movement and does not call it refused for good', got: [
-            $context['error'] ?? null,
-            $context['refused'] ?? null,
-            $activity !== null && str_contains(haystack: (string) $activity->summary, needle: 'the order still owes it'),
-        ], want: [$refusal->getMessage(), false, true]);
+    // The same refusal met by a drain alone, as the stock drain job meets it once
+    // the wait of the obligation's first failed try has passed. The notice is
+    // removed first, so what stands afterwards is the drain's own.
+    NotificationHelper::clear(dedupKey: $orderKey, hard: true);
+    $claimWaitPassed($orderId);
+    $again = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+    $renotice = $noticeOf(key: $orderKey);
 
-        // The same refusal met by a drain alone, as the stock drain job meets it once
-        // the wait of the obligation's first failed try has passed. The notice is
-        // removed first, so what stands afterwards is the drain's own.
-        NotificationHelper::clear(dedupKey: $orderKey, hard: true);
-        $claimWaitPassed($orderId);
-        $again = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
-        $renotice = $noticeOf(key: $orderKey);
+    $check(label: '[E19a] the obligation is claimable again: a later drain claims it, meets the same refusal, reports it under reservedFloor and not as a refusal for good, and raises the order\'s notice itself', got: [
+        $again['claimed'],
+        $again['applied'],
+        $again['failed'],
+        $again['refused'],
+        $again['refusals'],
+        $again['refusalReasons'],
+        $again['reservedFloor'] ?? null,
+        $again['errors'],
+        $obligation(sourceType: 'order_claim', sourceId: $orderId)['attempts'] ?? null,
+        $renotice['open'] ?? null,
+        $renotice['message'] ?? null,
+    ], want: [1, 0, 1, 0, [], [], [$orderId => $sentence], [$orderId => $refusal->getMessage()], 2, true, $noticeText]);
 
-        $check(label: '[E19a] the obligation is claimable again: a later drain claims it, meets the same refusal, reports it under reservedFloor and not as a refusal for good, and raises the order\'s notice itself', got: [
-            $again['claimed'],
-            $again['applied'],
-            $again['failed'],
-            $again['refused'],
-            $again['refusals'],
-            $again['refusalReasons'],
-            $again['reservedFloor'] ?? null,
-            $again['errors'],
-            $obligation(sourceType: 'order_claim', sourceId: $orderId)['attempts'] ?? null,
-            $renotice['open'] ?? null,
-            $renotice['message'] ?? null,
-        ], want: [1, 0, 1, 0, [], [], [$orderId => $sentence], [$orderId => $refusal->getMessage()], 2, true, $noticeText]);
+    echo "\n[E19b] once the other order lets go of that stock, the next drain applies the movement and retires the notice\n";
 
-        echo "\n[E19b] once the other order lets go of that stock, the next drain applies the movement and retires the notice\n";
+    $released = $moveOrder(orderId: $held['holder'], statusId: $cancelling);
 
-        $released = $moveOrder(orderId: $held['holder'], statusId: $cancelling);
+    $check(label: '[E19b] precondition: the other order is cancelled and its reservation released; the record holds 5 with nothing reserved', got: [
+        $released['applied'],
+        $lineHold(lineId: $held['holder_line'], itemId: $held['item'], combinationId: $held['combination']),
+        $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
+    ], want: [1, 0.0, [5.0, 0.0]]);
 
-        $check(label: '[E19b] precondition: the other order is cancelled and its reservation released; the record holds 5 with nothing reserved', got: [
-            $released['applied'],
-            $lineHold(lineId: $held['holder_line'], itemId: $held['item'], combinationId: $held['combination']),
-            $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
-        ], want: [1, 0.0, [5.0, 0.0]]);
+    // The next drain comes once the wait of the obligation's second failed try has passed.
+    $claimWaitPassed($orderId);
+    $applied = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
 
-        // The next drain comes once the wait of the obligation's second failed try has passed.
-        $claimWaitPassed($orderId);
-        $applied = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
-
-        $check(label: '[E19b] the order\'s movement is applied: 3 deducted on its line, 2 left on the record, the obligation settled and the notice retired', got: [
-            $applied['claimed'],
-            $applied['applied'],
-            $applied['failed'],
-            $applied['reservedFloor'] ?? null,
-            (string) ($applied['results'][$orderId]['action'] ?? ''),
-            $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
-            $lineMoves(lineId: $lineId),
-            $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
-            NotificationHelper::isOpen(dedupKey: $orderKey),
-        ], want: [1, 1, 0, [], 'deducted', InventoryEffectOutbox::STATUS_APPLIED, [[-3.0, 'deduct', $held['combination']]], [2.0, 0.0], false]);
-    }
+    $check(label: '[E19b] the order\'s movement is applied: 3 deducted on its line, 2 left on the record, the obligation settled and the notice retired', got: [
+        $applied['claimed'],
+        $applied['applied'],
+        $applied['failed'],
+        $applied['reservedFloor'] ?? null,
+        (string) ($applied['results'][$orderId]['action'] ?? ''),
+        $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
+        $lineMoves(lineId: $lineId),
+        $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
+        NotificationHelper::isOpen(dedupKey: $orderKey),
+    ], want: [1, 1, 0, [], 'deducted', InventoryEffectOutbox::STATUS_APPLIED, [[-3.0, 'deduct', $held['combination']]], [2.0, 0.0], false]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19a/E19b', e: $e);
 } finally {
@@ -3316,58 +3154,48 @@ try {
 echo "\n[E19c] the admin status change shows that refusal to the operator once, escaped once\n";
 
 try {
-    // The admin status change cannot be made silent, so the status sends no mail.
-    $quiet = $plainDeducting(sendsNoMail: true);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($quiet <= 0) {
-        $skipped(reason: '[E19c] no published deducting order status on this site that requires no payment, notifies nobody, grants no download and issues nothing');
-    } elseif ($cancelling <= 0) {
-        $skipped(reason: '[E19c] no published cancellation status on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // The same shape: 5 on hand, 3 reserved by another order, and a cancelled
+    // order of this run whose unreserved line needs 3.
+    $held = $stageHeldStock(onHand: 5.0, held: 3);
+    $order = $fx->order(lines: [['item_id' => $held['item'], 'combination_id' => $held['combination'], 'quantity' => 3]]);
+    $orderId = $order['order_id'];
+    $setStatus(orderId: $orderId, statusId: $cancelling);
+    $stateCurrency(orderId: $orderId);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    $sentence = $floorRefusal(
+        itemId: $held['item'],
+        combinationId: $held['combination'],
+        locationId: $defaultLocation,
+        onHand: 5.0,
+        reserved: 3.0,
+        wanted: 3.0,
+    )->operatorMessage();
+    $escapedSentence = htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8');
+    $shown = Text::sprintf('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE', $escapedSentence);
 
-        // The same shape: 5 on hand, 3 reserved by another order, and a cancelled
-        // order of this run whose unreserved line needs 3.
-        $held = $stageHeldStock(onHand: 5.0, held: 3);
-        $order = $fx->order(lines: [['item_id' => $held['item'], 'combination_id' => $held['combination'], 'quantity' => 3]]);
-        $orderId = $order['order_id'];
-        $setStatus(orderId: $orderId, statusId: $cancelling);
-        $stateCurrency(orderId: $orderId);
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
-        $sentence = $floorRefusal(
-            itemId: $held['item'],
-            combinationId: $held['combination'],
-            locationId: $defaultLocation,
-            onHand: 5.0,
-            reserved: 3.0,
-            wanted: 3.0,
-        )->operatorMessage();
-        $escapedSentence = htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8');
-        $shown = Text::sprintf('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE', $escapedSentence);
+    // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+    // where the change's commit runs it, and the model says what is true afterwards.
+    ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $deducting);
 
-        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
-        // where the change's commit runs it, and the model says what is true afterwards.
-        ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
-
-        $check(label: '[E19c] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE (a resolved string), and nothing else; nothing moved', got: [
-            (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
-            $reports,
-            $warnings,
-            $errors,
-            $others,
-            $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
-            Text::_('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE') !== 'COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',
-        ], want: [$quiet, [true], [$shown], [], [], [5.0, 3.0], true]);
-        $check(label: '[E19c] the operator reads the refusal\'s sentence once in the whole queue, and the unit\'s name, which carries markup, is in it escaped exactly once: no raw tag and no second escape', got: [
-            substr_count(haystack: implode("\n", [...$warnings, ...$errors, ...$others]), needle: $escapedSentence),
-            substr_count(haystack: $warnings[0] ?? '', needle: 'E19 &lt;i&gt;held&lt;/i&gt; &amp; co'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '<i>held</i>'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
-        ], want: [1, 1, false, false, false]);
-    }
+    $check(label: '[E19c] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE (a resolved string), and nothing else; nothing moved', got: [
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $reports,
+        $warnings,
+        $errors,
+        $others,
+        $record(itemId: $held['item'], combinationId: $held['combination'], locationId: $defaultLocation),
+        Text::_('COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE') !== 'COM_ALFA_ORDER_STOCK_RESERVED_ELSEWHERE',
+    ], want: [$deducting, [true], [$shown], [], [], [5.0, 3.0], true]);
+    $check(label: '[E19c] the operator reads the refusal\'s sentence once in the whole queue, and the unit\'s name, which carries markup, is in it escaped exactly once: no raw tag and no second escape', got: [
+        substr_count(haystack: implode("\n", [...$warnings, ...$errors, ...$others]), needle: $escapedSentence),
+        substr_count(haystack: $warnings[0] ?? '', needle: 'E19 &lt;i&gt;held&lt;/i&gt; &amp; co'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '<i>held</i>'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
+    ], want: [1, 1, false, false, false]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19c', e: $e);
 } finally {
@@ -3566,145 +3394,139 @@ try {
 echo "\n[E19e] in a deducting status the order-line editor refuses a larger quantity and a new line that would take reserved stock, and the removal of a line while the order still owes one that would, and writes nothing\n";
 
 try {
-    $deducting = $creatableFor(claim: StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($deducting <= 0) {
-        $skipped(reason: '[E19e] no published deducting order status a new order may be created into on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // An order of this run in a deducting status sells 1 of a plain product
+    // holding 5, deducted as the line is saved (4 left). Another order then
+    // reserves 3 of the 4, so 1 is free.
+    $orderId = $editableOrder(statusId: $deducting);
+    $product = $fx->item(columns: []);
+    $fx->price(itemId: $product, combinationId: null, value: 10.0);
+    $fx->receive(itemId: $product, combinationId: null, quantity: 5.0);
+    $sold = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product, 'quantity' => 1]);
+    $holder = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3]]);
+    $k()->reserve(
+        lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3.0, 'line_id' => $holder['line_ids'][0]]],
+        sourceType: 'order',
+        sourceId: $holder['order_id'],
+        context: $ctx,
+    );
 
-        // An order of this run in a deducting status sells 1 of a plain product
-        // holding 5, deducted as the line is saved (4 left). Another order then
-        // reserves 3 of the 4, so 1 is free.
-        $orderId = $editableOrder(statusId: $deducting);
-        $product = $fx->item(columns: []);
-        $fx->price(itemId: $product, combinationId: null, value: 10.0);
-        $fx->receive(itemId: $product, combinationId: null, quantity: 5.0);
-        $sold = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product, 'quantity' => 1]);
-        $holder = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3]]);
-        $k()->reserve(
-            lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3.0, 'line_id' => $holder['line_ids'][0]]],
-            sourceType: 'order',
-            sourceId: $holder['order_id'],
-            context: $ctx,
-        );
+    $check(label: '[E19e] precondition: the line of 1 is saved and deducted; the record holds 4 with the other order\'s 3 reserved', got: [
+        $sold['saved'],
+        $sold['error'],
+        $lineMoves(lineId: $sold['line']),
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+        $lineHold(lineId: $holder['line_ids'][0], itemId: $product, combinationId: 0),
+    ], want: [true, '', [[-1.0, 'deduct', 0]], [4.0, 3.0], 3.0]);
 
-        $check(label: '[E19e] precondition: the line of 1 is saved and deducted; the record holds 4 with the other order\'s 3 reserved', got: [
-            $sold['saved'],
-            $sold['error'],
-            $lineMoves(lineId: $sold['line']),
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-            $lineHold(lineId: $holder['line_ids'][0], itemId: $product, combinationId: 0),
-        ], want: [true, '', [[-1.0, 'deduct', 0]], [4.0, 3.0], 3.0]);
+    // Either save still needs 2 from a record that holds 4 with 3 reserved.
+    // The caller reads the refusal with its four figures: in the editor's
+    // own error around the service's text, or as the operator's sentence.
+    // The editor's own error must carry the service's words: were its
+    // wrapper missing from the loaded strings, the error and the expected
+    // text would both be the bare key, with no figure shown.
+    $refusal = $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 2.0);
+    $carriesFigures = static fn (string $error, string $wrapper): string => (
+        ($error === Text::sprintf($wrapper, $refusal->getMessage()) && str_contains(haystack: $error, needle: $refusal->getMessage()))
+        || $error === $refusal->operatorMessage()
+    ) ? 'the refusal with its four figures' : $error;
+    $lineQuantityOf = static fn (int $lineId): int => (int) $scalar(sql: "SELECT quantity FROM `{$p}alfa_order_items` WHERE id = {$lineId}");
+    $before = $orderFootprint(orderId: $orderId);
+    $ledger = $ledgerChecksum(itemId: $product);
 
-        // Either save still needs 2 from a record that holds 4 with 3 reserved.
-        // The caller reads the refusal with its four figures: in the editor's
-        // own error around the service's text, or as the operator's sentence.
-        // The editor's own error must carry the service's words: were its
-        // wrapper missing from the loaded strings, the error and the expected
-        // text would both be the bare key, with no figure shown.
-        $refusal = $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 2.0);
-        $carriesFigures = static fn (string $error, string $wrapper): string => (
-            ($error === Text::sprintf($wrapper, $refusal->getMessage()) && str_contains(haystack: $error, needle: $refusal->getMessage()))
-            || $error === $refusal->operatorMessage()
-        ) ? 'the refusal with its four figures' : $error;
-        $lineQuantityOf = static fn (int $lineId): int => (int) $scalar(sql: "SELECT quantity FROM `{$p}alfa_order_items` WHERE id = {$lineId}");
-        $before = $orderFootprint(orderId: $orderId);
-        $ledger = $ledgerChecksum(itemId: $product);
+    $raised = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $product, 'quantity' => 3]);
 
-        $raised = $saveLine(data: ['id' => $sold['line'], 'id_order' => $orderId, 'id_item' => $product, 'quantity' => 3]);
+    $check(label: '[E19e] raising the line from 1 to 3 would take 1 of the reserved stock: refused, and nothing is written (the line keeps 1, no movement, the record as it was)', got: [
+        $raised['saved'],
+        $carriesFigures(error: $raised['error'], wrapper: 'COM_ALFA_ORDER_ITEM_UPDATE_ERROR'),
+        $lineQuantityOf(lineId: $sold['line']),
+        $orderFootprint(orderId: $orderId),
+        $ledgerChecksum(itemId: $product),
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+    ], want: [false, 'the refusal with its four figures', 1, $before, $ledger, [4.0, 3.0]]);
 
-        $check(label: '[E19e] raising the line from 1 to 3 would take 1 of the reserved stock: refused, and nothing is written (the line keeps 1, no movement, the record as it was)', got: [
-            $raised['saved'],
-            $carriesFigures(error: $raised['error'], wrapper: 'COM_ALFA_ORDER_ITEM_UPDATE_ERROR'),
-            $lineQuantityOf(lineId: $sold['line']),
-            $orderFootprint(orderId: $orderId),
-            $ledgerChecksum(itemId: $product),
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-        ], want: [false, 'the refusal with its four figures', 1, $before, $ledger, [4.0, 3.0]]);
+    $added = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product, 'quantity' => 2]);
 
-        $added = $saveLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $product, 'quantity' => 2]);
+    $check(label: '[E19e] adding a line of 2 is refused the same way: no line, no placement record, no movement, the record as it was', got: [
+        $added['saved'],
+        $carriesFigures(error: $added['error'], wrapper: 'COM_ALFA_ORDER_ITEM_INSERT_ERROR'),
+        $orderFootprint(orderId: $orderId),
+        $ledgerChecksum(itemId: $product),
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+    ], want: [false, 'the refusal with its four figures', $before, $ledger, [4.0, 3.0]]);
 
-        $check(label: '[E19e] adding a line of 2 is refused the same way: no line, no placement record, no movement, the record as it was', got: [
-            $added['saved'],
-            $carriesFigures(error: $added['error'], wrapper: 'COM_ALFA_ORDER_ITEM_INSERT_ERROR'),
-            $orderFootprint(orderId: $orderId),
-            $ledgerChecksum(itemId: $product),
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-        ], want: [false, 'the refusal with its four figures', $before, $ledger, [4.0, 3.0]]);
+    // The order bridge alone, on an order of this run pointed at the same
+    // status: its unreserved line needs 3 where 1 is free.
+    $bare = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3]]);
+    $setStatus(orderId: $bare['order_id'], statusId: $deducting);
+    $alone = $threw(call: static fn () => InventoryBridge::syncOrderLines(orderId: $bare['order_id'], context: $ctx));
 
-        // The order bridge alone, on an order of this run pointed at the same
-        // status: its unreserved line needs 3 where 1 is free.
-        $bare = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3]]);
-        $setStatus(orderId: $bare['order_id'], statusId: $deducting);
-        $alone = $threw(call: static fn () => InventoryBridge::syncOrderLines(orderId: $bare['order_id'], context: $ctx));
+    $check(label: '[E19e] the order bridge itself throws the service\'s refusal with its figures, and leaves nothing behind', got: [
+        $floorOf(e: $alone),
+        $lineMoves(lineId: $bare['line_ids'][0]),
+        $ledgerChecksum(itemId: $product),
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+    ], want: [
+        $floorOf(e: $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 3.0)),
+        [],
+        $ledger,
+        [4.0, 3.0],
+    ]);
 
-        $check(label: '[E19e] the order bridge itself throws the service\'s refusal with its figures, and leaves nothing behind', got: [
-            $floorOf(e: $alone),
-            $lineMoves(lineId: $bare['line_ids'][0]),
-            $ledgerChecksum(itemId: $product),
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-        ], want: [
-            $floorOf(e: $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 3.0)),
-            [],
-            $ledger,
-            [4.0, 3.0],
-        ]);
+    // Removing a line reconciles the lines that stay. This order of the run
+    // sits in the same status and still owes its line of 3, which needs
+    // stock the other order reserves: removing its second line would fulfil
+    // the owed one, so the removal is refused whole. The caller reads the
+    // refusal with its four figures: the service's text in the queue, or
+    // the operator's sentence on the model and in the queue.
+    $spare = $fx->item(columns: ['manage_stock' => 0]);
+    $owing = $fx->order(lines: [
+        ['item_id' => $product, 'combination_id' => null, 'quantity' => 3],
+        ['item_id' => $spare, 'combination_id' => null, 'quantity' => 1],
+    ]);
+    [$owedLine, $spareLine] = $owing['line_ids'];
+    $setStatus(orderId: $owing['order_id'], statusId: $deducting);
+    $stateCurrency(orderId: $owing['order_id']);
+    $owedRefusal = $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 3.0);
+    $escaped = static fn (string $text): string => htmlspecialchars(string: $text, flags: ENT_QUOTES, encoding: 'UTF-8');
+    $owingBefore = $orderFootprint(orderId: $owing['order_id']);
 
-        // Removing a line reconciles the lines that stay. This order of the run
-        // sits in the same status and still owes its line of 3, which needs
-        // stock the other order reserves: removing its second line would fulfil
-        // the owed one, so the removal is refused whole. The caller reads the
-        // refusal with its four figures: the service's text in the queue, or
-        // the operator's sentence on the model and in the queue.
-        $spare = $fx->item(columns: ['manage_stock' => 0]);
-        $owing = $fx->order(lines: [
-            ['item_id' => $product, 'combination_id' => null, 'quantity' => 3],
-            ['item_id' => $spare, 'combination_id' => null, 'quantity' => 1],
-        ]);
-        [$owedLine, $spareLine] = $owing['line_ids'];
-        $setStatus(orderId: $owing['order_id'], statusId: $deducting);
-        $stateCurrency(orderId: $owing['order_id']);
-        $owedRefusal = $floorRefusal(itemId: $product, combinationId: 0, locationId: $defaultLocation, onHand: 4.0, reserved: 3.0, wanted: 3.0);
-        $escaped = static fn (string $text): string => htmlspecialchars(string: $text, flags: ENT_QUOTES, encoding: 'UTF-8');
-        $owingBefore = $orderFootprint(orderId: $owing['order_id']);
+    $app->getMessageQueue(clear: true);
+    $remover = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
+        ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
+    $lineRemoved = (bool) $remover->deleteOrderItem(id: $spareLine, orderId: $owing['order_id']);
+    $told = [(string) ($remover->getError() ?: ''), []];
 
-        $app->getMessageQueue(clear: true);
-        $remover = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-            ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-        $lineRemoved = (bool) $remover->deleteOrderItem(id: $spareLine, orderId: $owing['order_id']);
-        $told = [(string) ($remover->getError() ?: ''), []];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'error') {
-                $told[1][] = (string) $message['message'];
-            }
+    foreach ($app->getMessageQueue(clear: true) as $message) {
+        if (($message['type'] ?? '') === 'error') {
+            $told[1][] = (string) $message['message'];
         }
-
-        $check(label: '[E19e] removing the other line of an order that still owes a line needing reserved stock would fulfil that line: refused, and nothing is written (both lines stay with their placement records, no movement, the record as it was)', got: [
-            $lineRemoved,
-            \in_array(needle: $told, haystack: [
-                ['', [$escaped(text: $owedRefusal->getMessage())]],
-                [$owedRefusal->operatorMessage(), [$escaped(text: $owedRefusal->operatorMessage())]],
-            ], strict: true) ? 'the refusal with its four figures' : $told,
-            $placement(lineId: $owedLine),
-            $placement(lineId: $spareLine),
-            $orderFootprint(orderId: $owing['order_id']),
-            $lineMoves(lineId: $owedLine),
-            $ledgerChecksum(itemId: $product),
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-        ], want: [
-            false,
-            'the refusal with its four figures',
-            [$owing['order_id'], $product, 0, 1],
-            [$owing['order_id'], $spare, 0, 0],
-            $owingBefore,
-            [],
-            $ledger,
-            [4.0, 3.0],
-        ]);
     }
+
+    $check(label: '[E19e] removing the other line of an order that still owes a line needing reserved stock would fulfil that line: refused, and nothing is written (both lines stay with their placement records, no movement, the record as it was)', got: [
+        $lineRemoved,
+        \in_array(needle: $told, haystack: [
+            ['', [$escaped(text: $owedRefusal->getMessage())]],
+            [$owedRefusal->operatorMessage(), [$escaped(text: $owedRefusal->operatorMessage())]],
+        ], strict: true) ? 'the refusal with its four figures' : $told,
+        $placement(lineId: $owedLine),
+        $placement(lineId: $spareLine),
+        $orderFootprint(orderId: $owing['order_id']),
+        $lineMoves(lineId: $owedLine),
+        $ledgerChecksum(itemId: $product),
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+    ], want: [
+        false,
+        'the refusal with its four figures',
+        [$owing['order_id'], $product, 0, 1],
+        [$owing['order_id'], $spare, 0, 0],
+        $owingBefore,
+        [],
+        $ledger,
+        [4.0, 3.0],
+    ]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19e', e: $e);
 } finally {
@@ -3718,51 +3540,45 @@ try {
 echo "\n[E19f] control: an order whose lines are all reserved is fulfilled as before\n";
 
 try {
-    $deducting = $statusFor(claim: StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($deducting <= 0) {
-        $skipped(reason: '[E19f] no published deducting order status on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // 5 on hand, all of them reserved: 3 by this order's own line, 2 by
+    // another order's.
+    $product = $fx->item(columns: []);
+    $fx->receive(itemId: $product, combinationId: null, quantity: 5.0);
+    $order = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3]]);
+    $other = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 2]]);
 
-        // 5 on hand, all of them reserved: 3 by this order's own line, 2 by
-        // another order's.
-        $product = $fx->item(columns: []);
-        $fx->receive(itemId: $product, combinationId: null, quantity: 5.0);
-        $order = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 3]]);
-        $other = $fx->order(lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => 2]]);
-
-        foreach ([[$order, 3.0], [$other, 2.0]] as [$holding, $quantity]) {
-            $k()->reserve(
-                lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => $quantity, 'line_id' => $holding['line_ids'][0]]],
-                sourceType: 'order',
-                sourceId: $holding['order_id'],
-                context: $ctx,
-            );
-        }
-
-        $check(label: '[E19f] precondition: all 5 on hand are reserved, 3 of them by the order\'s own line', got: [
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-            $lineHold(lineId: $order['line_ids'][0], itemId: $product, combinationId: 0),
-            $lineHold(lineId: $other['line_ids'][0], itemId: $product, combinationId: 0),
-        ], want: [[5.0, 5.0], 3.0, 2.0]);
-
-        $drained = $moveOrder(orderId: $order['order_id'], statusId: $deducting);
-
-        $check(label: '[E19f] its move to a deducting status is applied: the line\'s own reservation becomes its deduction, and the other order keeps its hold', got: [
-            $drained['claimed'],
-            $drained['applied'],
-            $drained['failed'],
-            $drained['errors'],
-            $drained['reservedFloor'] ?? null,
-            (string) ($drained['results'][$order['order_id']]['action'] ?? ''),
-            $obligation(sourceType: 'order_claim', sourceId: $order['order_id'])['status'] ?? null,
-            $lineMoves(lineId: $order['line_ids'][0]),
-            $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
-            $lineHold(lineId: $other['line_ids'][0], itemId: $product, combinationId: 0),
-        ], want: [1, 1, 0, [], [], 'deducted', InventoryEffectOutbox::STATUS_APPLIED, [[-3.0, 'deduct', 0]], [2.0, 2.0], 2.0]);
+    foreach ([[$order, 3.0], [$other, 2.0]] as [$holding, $quantity]) {
+        $k()->reserve(
+            lines: [['item_id' => $product, 'combination_id' => null, 'quantity' => $quantity, 'line_id' => $holding['line_ids'][0]]],
+            sourceType: 'order',
+            sourceId: $holding['order_id'],
+            context: $ctx,
+        );
     }
+
+    $check(label: '[E19f] precondition: all 5 on hand are reserved, 3 of them by the order\'s own line', got: [
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+        $lineHold(lineId: $order['line_ids'][0], itemId: $product, combinationId: 0),
+        $lineHold(lineId: $other['line_ids'][0], itemId: $product, combinationId: 0),
+    ], want: [[5.0, 5.0], 3.0, 2.0]);
+
+    $drained = $moveOrder(orderId: $order['order_id'], statusId: $deducting);
+
+    $check(label: '[E19f] its move to a deducting status is applied: the line\'s own reservation becomes its deduction, and the other order keeps its hold', got: [
+        $drained['claimed'],
+        $drained['applied'],
+        $drained['failed'],
+        $drained['errors'],
+        $drained['reservedFloor'] ?? null,
+        (string) ($drained['results'][$order['order_id']]['action'] ?? ''),
+        $obligation(sourceType: 'order_claim', sourceId: $order['order_id'])['status'] ?? null,
+        $lineMoves(lineId: $order['line_ids'][0]),
+        $record(itemId: $product, combinationId: 0, locationId: $defaultLocation),
+        $lineHold(lineId: $other['line_ids'][0], itemId: $product, combinationId: 0),
+    ], want: [1, 1, 0, [], [], 'deducted', InventoryEffectOutbox::STATUS_APPLIED, [[-3.0, 'deduct', 0]], [2.0, 2.0], 2.0]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19f', e: $e);
 } finally {
@@ -4004,93 +3820,84 @@ $liveOrder = static function (int $orderId) use ($db, $p, $fx, $transactionOpen)
 echo "\n[E19h] the admin status change names a stock movement that failed and stays owed, its words escaped once\n";
 
 try {
-    $quiet = $plainDeducting(sendsNoMail: true);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($quiet <= 0) {
-        $skipped(reason: '[E19h] no published deducting order status on this site that requires no payment, notifies nobody, grants no download and issues nothing');
-    } elseif ($cancelling <= 0) {
-        $skipped(reason: '[E19h] no published cancellation status on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
+    $product = $variantProduct(labels: ['E19h plain'], columns: [['manage_stock' => 1]]);
+    $combination = $product['combinations'][0];
+    $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
+    $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
+    $orderId = $order['order_id'];
+    $lineId = $order['line_ids'][0];
+    $setStatus(orderId: $orderId, statusId: $cancelling);
+    $stateCurrency(orderId: $orderId);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
 
-        // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
-        $product = $variantProduct(labels: ['E19h plain'], columns: [['manage_stock' => 1]]);
-        $combination = $product['combinations'][0];
-        $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
-        $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
-        $orderId = $order['order_id'];
-        $lineId = $order['line_ids'][0];
-        $setStatus(orderId: $orderId, statusId: $cancelling);
-        $stateCurrency(orderId: $orderId);
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    // A package vetoes the commit of this order's stock, in words that carry markup.
+    $vetoWords = 'E19h <b>vetoed</b> & held';
+    $veto = static function (\Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryBeforeCommitEvent $event) use ($orderId, $vetoWords): void {
+        $request = $event->getRequest();
 
-        // A package vetoes the commit of this order's stock, in words that carry markup.
-        $vetoWords = 'E19h <b>vetoed</b> & held';
-        $veto = static function (\Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryBeforeCommitEvent $event) use ($orderId, $vetoWords): void {
-            $request = $event->getRequest();
-
-            if ($request->sourceType === 'order' && $request->sourceId === $orderId) {
-                throw new \RuntimeException(message: $vetoWords);
-            }
-        };
-        $dispatcher = $app->getDispatcher();
-        $dispatcher->addListener('onInventoryBeforeCommit', $veto);
-
-        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
-        // where the change's commit runs it, and the model says what is true afterwards.
-        try {
-            ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
-        } finally {
-            $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
+        if ($request->sourceType === 'order' && $request->sourceId === $orderId) {
+            throw new \RuntimeException(message: $vetoWords);
         }
+    };
+    $dispatcher = $app->getDispatcher();
+    $dispatcher->addListener('onInventoryBeforeCommit', $veto);
 
-        $owed = $obligation(sourceType: 'order_claim', sourceId: $orderId);
-        $shown = Text::sprintf(
-            'COM_ALFA_ORDER_STOCK_NOT_MOVED',
-            htmlspecialchars(string: $vetoWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
-        );
-
-        $check(label: '[E19h] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED (a resolved string), and nothing else; nothing moved; the stock claim stays owed, failed and claimable again, with the failure', got: [
-            (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
-            $reports,
-            $warnings,
-            $errors,
-            $others,
-            $lineMoves(lineId: $lineId),
-            $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
-            $owed['status'] ?? null,
-            $owed['last_error'] ?? null,
-            Text::_('COM_ALFA_ORDER_STOCK_NOT_MOVED') !== 'COM_ALFA_ORDER_STOCK_NOT_MOVED',
-        ], want: [$quiet, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_FAILED, $vetoWords, true]);
-        $check(label: '[E19h] the failure\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
-            substr_count(haystack: $warnings[0] ?? '', needle: 'E19h &lt;b&gt;vetoed&lt;/b&gt; &amp; held'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '<b>vetoed</b>'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
-        ], want: [1, false, false, false]);
-        // Added 2026-10-09 (FROZEN-STACK fix pass, review F1): the sentence keeps what the deferral said before
-        // B8: the movement is still owed, Apply outstanding stock movements applies it, and stock is not adjusted by hand.
-        $check(label: '[E19h] that warning says the movement stays owed, names Apply outstanding stock movements in Background, and says not to adjust the stock by hand', got: [
-            str_contains(haystack: $warnings[0] ?? '', needle: 'The movement stays owed'),
-            // The warning names the action and the Background screen it runs on.
-            str_contains(haystack: $warnings[0] ?? '', needle: 'Apply outstanding stock movements in Background'),
-            str_contains(haystack: $warnings[0] ?? '', needle: 'do not adjust the stock by hand'),
-        ], want: [true, true, true]);
-
-        // Control: with the veto gone, the next attempt applies the owed movement. It comes
-        // once the wait of the failed try has passed.
-        $claimWaitPassed($orderId);
-        $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
-
-        $check(label: '[E19h] control: once nothing vetoes it, the next drain applies the owed movement and the line is deducted', got: [
-            $retried['applied'],
-            $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
-            $lineMoves(lineId: $lineId),
-            $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
-        ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, [[-2.0, 'deduct', $combination]], [3.0, 0.0]]);
+    // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+    // where the change's commit runs it, and the model says what is true afterwards.
+    try {
+        ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $deducting);
+    } finally {
+        $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
     }
+
+    $owed = $obligation(sourceType: 'order_claim', sourceId: $orderId);
+    $shown = Text::sprintf(
+        'COM_ALFA_ORDER_STOCK_NOT_MOVED',
+        htmlspecialchars(string: $vetoWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
+    );
+
+    $check(label: '[E19h] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED (a resolved string), and nothing else; nothing moved; the stock claim stays owed, failed and claimable again, with the failure', got: [
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $reports,
+        $warnings,
+        $errors,
+        $others,
+        $lineMoves(lineId: $lineId),
+        $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
+        $owed['status'] ?? null,
+        $owed['last_error'] ?? null,
+        Text::_('COM_ALFA_ORDER_STOCK_NOT_MOVED') !== 'COM_ALFA_ORDER_STOCK_NOT_MOVED',
+    ], want: [$deducting, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_FAILED, $vetoWords, true]);
+    $check(label: '[E19h] the failure\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
+        substr_count(haystack: $warnings[0] ?? '', needle: 'E19h &lt;b&gt;vetoed&lt;/b&gt; &amp; held'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '<b>vetoed</b>'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
+    ], want: [1, false, false, false]);
+    // Added 2026-10-09 (FROZEN-STACK fix pass, review F1): the sentence keeps what the deferral said before
+    // B8: the movement is still owed, Apply outstanding stock movements applies it, and stock is not adjusted by hand.
+    $check(label: '[E19h] that warning says the movement stays owed, names Apply outstanding stock movements in Background, and says not to adjust the stock by hand', got: [
+        str_contains(haystack: $warnings[0] ?? '', needle: 'The movement stays owed'),
+        // The warning names the action and the Background screen it runs on.
+        str_contains(haystack: $warnings[0] ?? '', needle: 'Apply outstanding stock movements in Background'),
+        str_contains(haystack: $warnings[0] ?? '', needle: 'do not adjust the stock by hand'),
+    ], want: [true, true, true]);
+
+    // Control: with the veto gone, the next attempt applies the owed movement. It comes
+    // once the wait of the failed try has passed.
+    $claimWaitPassed($orderId);
+    $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+
+    $check(label: '[E19h] control: once nothing vetoes it, the next drain applies the owed movement and the line is deducted', got: [
+        $retried['applied'],
+        $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
+        $lineMoves(lineId: $lineId),
+        $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
+    ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, [[-2.0, 'deduct', $combination]], [3.0, 0.0]]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19h', e: $e);
 } finally {
@@ -4107,77 +3914,68 @@ try {
 echo "\n[E19i] the admin status change names a stock movement refused for good, its words escaped once\n";
 
 try {
-    $quiet = $plainDeducting(sendsNoMail: true);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($quiet <= 0) {
-        $skipped(reason: '[E19i] no published deducting order status on this site that requires no payment, notifies nobody, grants no download and issues nothing');
-    } elseif ($cancelling <= 0) {
-        $skipped(reason: '[E19i] no published cancellation status on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
+    $product = $variantProduct(labels: ['E19i plain'], columns: [['manage_stock' => 1]]);
+    $combination = $product['combinations'][0];
+    $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
+    $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
+    $orderId = $order['order_id'];
+    $lineId = $order['line_ids'][0];
+    $setStatus(orderId: $orderId, statusId: $cancelling);
+    $stateCurrency(orderId: $orderId);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
 
-        // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
-        $product = $variantProduct(labels: ['E19i plain'], columns: [['manage_stock' => 1]]);
-        $combination = $product['combinations'][0];
-        $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
-        $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
-        $orderId = $order['order_id'];
-        $lineId = $order['line_ids'][0];
-        $setStatus(orderId: $orderId, statusId: $cancelling);
-        $stateCurrency(orderId: $orderId);
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    // The inventory service refuses this order's stock for good (its unit is
+    // gone), in words that carry markup: a refusal that names no order line
+    // reaches the operator in the service's own words.
+    $refusedWords = 'E19i <b>refused</b> & gone';
+    $refusal = new InventoryUnitException(itemId: $product['item'], combinationId: $combination, reason: InventoryUnitException::COMBINATION_GONE);
+    (new \ReflectionProperty(\Exception::class, 'message'))->setValue($refusal, $refusedWords);
+    $veto = static function (\Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryBeforeCommitEvent $event) use ($orderId, $refusal): void {
+        $request = $event->getRequest();
 
-        // The inventory service refuses this order's stock for good (its unit is
-        // gone), in words that carry markup: a refusal that names no order line
-        // reaches the operator in the service's own words.
-        $refusedWords = 'E19i <b>refused</b> & gone';
-        $refusal = new InventoryUnitException(itemId: $product['item'], combinationId: $combination, reason: InventoryUnitException::COMBINATION_GONE);
-        (new \ReflectionProperty(\Exception::class, 'message'))->setValue($refusal, $refusedWords);
-        $veto = static function (\Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryBeforeCommitEvent $event) use ($orderId, $refusal): void {
-            $request = $event->getRequest();
-
-            if ($request->sourceType === 'order' && $request->sourceId === $orderId) {
-                throw $refusal;
-            }
-        };
-        $dispatcher = $app->getDispatcher();
-        $dispatcher->addListener('onInventoryBeforeCommit', $veto);
-
-        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
-        // where the change's commit runs it, and the model says what is true afterwards.
-        try {
-            ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
-        } finally {
-            $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
+        if ($request->sourceType === 'order' && $request->sourceId === $orderId) {
+            throw $refusal;
         }
+    };
+    $dispatcher = $app->getDispatcher();
+    $dispatcher->addListener('onInventoryBeforeCommit', $veto);
 
-        $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
-        $shown = Text::sprintf(
-            'COM_ALFA_ORDER_STOCK_REFUSED',
-            htmlspecialchars(string: $refusedWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
-        );
-
-        $check(label: '[E19i] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_REFUSED (a resolved string), and nothing else; nothing moved; the stock claim is refused for good, with the refusal', got: [
-            (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
-            $reports,
-            $warnings,
-            $errors,
-            $others,
-            $lineMoves(lineId: $lineId),
-            $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
-            $settled['status'] ?? null,
-            $settled['last_error'] ?? null,
-            Text::_('COM_ALFA_ORDER_STOCK_REFUSED') !== 'COM_ALFA_ORDER_STOCK_REFUSED',
-        ], want: [$quiet, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_REFUSED, $refusedWords, true]);
-        $check(label: '[E19i] the refusal\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
-            substr_count(haystack: $warnings[0] ?? '', needle: 'E19i &lt;b&gt;refused&lt;/b&gt; &amp; gone'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '<b>refused</b>'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
-        ], want: [1, false, false, false]);
+    // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+    // where the change's commit runs it, and the model says what is true afterwards.
+    try {
+        ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $deducting);
+    } finally {
+        $dispatcher->removeListener('onInventoryBeforeCommit', $veto);
     }
+
+    $settled = $obligation(sourceType: 'order_claim', sourceId: $orderId);
+    $shown = Text::sprintf(
+        'COM_ALFA_ORDER_STOCK_REFUSED',
+        htmlspecialchars(string: $refusedWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
+    );
+
+    $check(label: '[E19i] the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the refusal inside COM_ALFA_ORDER_STOCK_REFUSED (a resolved string), and nothing else; nothing moved; the stock claim is refused for good, with the refusal', got: [
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $reports,
+        $warnings,
+        $errors,
+        $others,
+        $lineMoves(lineId: $lineId),
+        $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
+        $settled['status'] ?? null,
+        $settled['last_error'] ?? null,
+        Text::_('COM_ALFA_ORDER_STOCK_REFUSED') !== 'COM_ALFA_ORDER_STOCK_REFUSED',
+    ], want: [$deducting, [true], [$shown], [], [], [], [5.0, 0.0], InventoryEffectOutbox::STATUS_REFUSED, $refusedWords, true]);
+    $check(label: '[E19i] the refusal\'s markup is in that warning escaped exactly once: no raw tag and no second escape', got: [
+        substr_count(haystack: $warnings[0] ?? '', needle: 'E19i &lt;b&gt;refused&lt;/b&gt; &amp; gone'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '<b>refused</b>'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
+    ], want: [1, false, false, false]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19i', e: $e);
 } finally {
@@ -4196,98 +3994,89 @@ try {
 echo "\n[E19j] the admin status change names a drain that failed after the status committed, its words escaped once\n";
 
 try {
-    $quiet = $plainDeducting(sendsNoMail: true);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($quiet <= 0) {
-        $skipped(reason: '[E19j] no published deducting order status on this site that requires no payment, notifies nobody, grants no download and issues nothing');
-    } elseif ($cancelling <= 0) {
-        $skipped(reason: '[E19j] no published cancellation status on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
+    $product = $variantProduct(labels: ['E19j plain'], columns: [['manage_stock' => 1]]);
+    $combination = $product['combinations'][0];
+    $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
+    $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
+    $orderId = $order['order_id'];
+    $lineId = $order['line_ids'][0];
+    $setStatus(orderId: $orderId, statusId: $cancelling);
+    $stateCurrency(orderId: $orderId);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
 
-        // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
-        $product = $variantProduct(labels: ['E19j plain'], columns: [['manage_stock' => 1]]);
-        $combination = $product['combinations'][0];
-        $fx->receive(itemId: $product['item'], combinationId: $combination, quantity: 5.0);
-        $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $combination, 'quantity' => 2]]);
-        $orderId = $order['order_id'];
-        $lineId = $order['line_ids'][0];
-        $setStatus(orderId: $orderId, statusId: $cancelling);
-        $stateCurrency(orderId: $orderId);
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    // The drain's claim of an obligation (its UPDATE that stamps a claim token)
+    // fails once, in words that carry markup and a quote.
+    $drainWords = "E19j <i>claim</i> failed & 'q'";
+    $injector = new class ($p, $drainWords) implements \Joomla\Database\QueryMonitorInterface {
+        public int $thrown = 0;
 
-        // The drain's claim of an obligation (its UPDATE that stamps a claim token)
-        // fails once, in words that carry markup and a quote.
-        $drainWords = "E19j <i>claim</i> failed & 'q'";
-        $injector = new class ($p, $drainWords) implements \Joomla\Database\QueryMonitorInterface {
-            public int $thrown = 0;
-
-            public function __construct(private string $prefix, private string $words)
-            {
-            }
-
-            public function startQuery(string $sql, ?array $boundParams = null): void
-            {
-                if ($this->thrown > 0
-                    || !preg_match('/^\s*UPDATE\s+`?' . preg_quote($this->prefix, '/') . 'alfa_inventory_effect_outbox`?\s.*`?claim_token`?\s*=\s*\'[0-9a-f]{32}\'/is', $sql)
-                ) {
-                    return;
-                }
-
-                $this->thrown++;
-
-                throw new \RuntimeException($this->words);
-            }
-
-            public function stopQuery(): void
-            {
-            }
-        };
-
-        // The order model's own step after it saved the order: it moves the order, the change's stock single runs
-        // where the change's commit runs it, and the model says what is true afterwards.
-        $db->setMonitor($injector);
-
-        try {
-            ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $quiet);
-        } finally {
-            $db->setMonitor(null);
+        public function __construct(private string $prefix, private string $words)
+        {
         }
 
-        $shown = Text::sprintf(
-            'COM_ALFA_ORDER_STOCK_NOT_MOVED',
-            htmlspecialchars(string: $drainWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
-        );
+        public function startQuery(string $sql, ?array $boundParams = null): void
+        {
+            if ($this->thrown > 0
+                || !preg_match('/^\s*UPDATE\s+`?' . preg_quote($this->prefix, '/') . 'alfa_inventory_effect_outbox`?\s.*`?claim_token`?\s*=\s*\'[0-9a-f]{32}\'/is', $sql)
+            ) {
+                return;
+            }
 
-        $check(label: '[E19j] the drain\'s claim fails once after the status committed: the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED, and nothing else; nothing moved', got: [
-            $injector->thrown,
-            (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
-            $reports,
-            $warnings,
-            $errors,
-            $others,
-            $lineMoves(lineId: $lineId),
-            $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
-        ], want: [1, $quiet, [true], [$shown], [], [], [], [5.0, 0.0]]);
-        $check(label: '[E19j] the failure\'s markup and quote are in that warning escaped exactly once: no raw tag and no second escape', got: [
-            substr_count(haystack: $warnings[0] ?? '', needle: 'E19j &lt;i&gt;claim&lt;/i&gt; failed &amp; &#039;q&#039;'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '<i>claim</i>'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
-        ], want: [1, false, false, false]);
+            $this->thrown++;
 
-        // Control: the movement stayed owed, and the next drain applies it.
-        $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+            throw new \RuntimeException($this->words);
+        }
 
-        $check(label: '[E19j] control: the movement stayed owed; the next drain applies it and the line is deducted', got: [
-            $retried['applied'],
-            $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
-            $lineMoves(lineId: $lineId),
-            $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
-        ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, [[-2.0, 'deduct', $combination]], [3.0, 0.0]]);
+        public function stopQuery(): void
+        {
+        }
+    };
+
+    // The order model's own step after it saved the order: it moves the order, the change's stock single runs
+    // where the change's commit runs it, and the model says what is true afterwards.
+    $db->setMonitor($injector);
+
+    try {
+        ['reports' => $reports, 'warnings' => $warnings, 'errors' => $errors, 'others' => $others] = $adminStatusChange(orderId: $orderId, target: $deducting);
+    } finally {
+        $db->setMonitor(null);
     }
+
+    $shown = Text::sprintf(
+        'COM_ALFA_ORDER_STOCK_NOT_MOVED',
+        htmlspecialchars(string: $drainWords, flags: ENT_QUOTES, encoding: 'UTF-8'),
+    );
+
+    $check(label: '[E19j] the drain\'s claim fails once after the status committed: the order model moves the order and reports once, after the change\'s stock single ran; the application\'s message queue then holds one warning, the failure inside COM_ALFA_ORDER_STOCK_NOT_MOVED, and nothing else; nothing moved', got: [
+        $injector->thrown,
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $reports,
+        $warnings,
+        $errors,
+        $others,
+        $lineMoves(lineId: $lineId),
+        $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
+    ], want: [1, $deducting, [true], [$shown], [], [], [], [5.0, 0.0]]);
+    $check(label: '[E19j] the failure\'s markup and quote are in that warning escaped exactly once: no raw tag and no second escape', got: [
+        substr_count(haystack: $warnings[0] ?? '', needle: 'E19j &lt;i&gt;claim&lt;/i&gt; failed &amp; &#039;q&#039;'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '<i>claim</i>'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;amp;'),
+    ], want: [1, false, false, false]);
+
+    // Control: the movement stayed owed, and the next drain applies it.
+    $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $orderId, onlySourceType: 'order_claim');
+
+    $check(label: '[E19j] control: the movement stayed owed; the next drain applies it and the line is deducted', got: [
+        $retried['applied'],
+        $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null,
+        $lineMoves(lineId: $lineId),
+        $record(itemId: $product['item'], combinationId: $combination, locationId: $defaultLocation),
+    ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, [[-2.0, 'deduct', $combination]], [3.0, 0.0]]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E19j', e: $e);
 } finally {
@@ -4302,180 +4091,168 @@ try {
 echo "\n[E20] a status commit deducts the order's own share of each line: what a delivery note already has out is not taken again, whichever of the two moved first\n";
 
 try {
-    $deducting = $statusFor(claim: StockPolicy::CLAIM_PHYSICAL);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
-    $holding = $statusFor(claim: StockPolicy::CLAIM_RESERVATION);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($deducting <= 0 || $cancelling <= 0) {
-        $skipped(reason: '[E20] ' . ($deducting <= 0 ? 'no published deducting order status on this site' : 'no published cancellation status on this site'));
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    /** A plain tracked product holding 10 and a one-line order of this run for $quantity of it. */
+    $stageLine = static function (int $quantity) use ($fx): array {
+        $item = $fx->item(columns: []);
+        $fx->receive(itemId: $item, combinationId: null, quantity: 10.0);
+        $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => $quantity]]);
 
-        /** A plain tracked product holding 10 and a one-line order of this run for $quantity of it. */
-        $stageLine = static function (int $quantity) use ($fx): array {
-            $item = $fx->item(columns: []);
-            $fx->receive(itemId: $item, combinationId: null, quantity: 10.0);
-            $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => $quantity]]);
+        return ['item' => $item, 'order' => $order['order_id'], 'line' => $order['line_ids'][0]];
+    };
+    $claimStatus = static fn (int $orderId): ?string => $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null;
 
-            return ['item' => $item, 'order' => $order['order_id'], 'line' => $order['line_ids'][0]];
-        };
-        $claimStatus = static fn (int $orderId): ?string => $obligation(sourceType: 'order_claim', sourceId: $orderId)['status'] ?? null;
+    // (a) A cancelled order whose whole line a delivery note shipped is
+    // forced into a deducting status.
+    $a = $stageLine(quantity: 2);
+    $setStatus(orderId: $a['order'], statusId: $cancelling);
+    $noted = $noteEffect(lineId: $a['line'], itemId: $a['item'], combinationId: null, quantity: 2.0, bound: 2.0);
+    $forced = $moveOrder(orderId: $a['order'], statusId: $deducting);
 
-        // (a) A cancelled order whose whole line a delivery note shipped is
-        // forced into a deducting status.
-        $a = $stageLine(quantity: 2);
-        $setStatus(orderId: $a['order'], statusId: $cancelling);
-        $noted = $noteEffect(lineId: $a['line'], itemId: $a['item'], combinationId: null, quantity: 2.0, bound: 2.0);
-        $forced = $moveOrder(orderId: $a['order'], statusId: $deducting);
+    $check(label: '[E20a] a cancelled order, a delivery note for its whole line, then a deducting status: the claim is applied and deducts nothing more, the line\'s 2 are out once', got: [
+        $noted,
+        $forced['applied'],
+        $forced['failed'],
+        $claimStatus(orderId: $a['order']),
+        $lineOut(lineId: $a['line']),
+        $record(itemId: $a['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [2.0, 1, 0, InventoryEffectOutbox::STATUS_APPLIED, ['document' => 2.0], [8.0, 0.0]]);
 
-        $check(label: '[E20a] a cancelled order, a delivery note for its whole line, then a deducting status: the claim is applied and deducts nothing more, the line\'s 2 are out once', got: [
-            $noted,
-            $forced['applied'],
-            $forced['failed'],
-            $claimStatus(orderId: $a['order']),
-            $lineOut(lineId: $a['line']),
-            $record(itemId: $a['item'], combinationId: 0, locationId: $defaultLocation),
-        ], want: [2.0, 1, 0, InventoryEffectOutbox::STATUS_APPLIED, ['document' => 2.0], [8.0, 0.0]]);
+    // (b) The same from a status that holds reservations: the note ships
+    // the reserved units, and the order then owes nothing; with a note for
+    // part of the line the order deducts the rest from its own reservation.
+    $b = $stageLine(quantity: 2);
+    $moveOrder(orderId: $b['order'], statusId: $reserving);
+    $heldBefore = $lineHold(lineId: $b['line'], itemId: $b['item'], combinationId: 0);
+    $noteEffect(lineId: $b['line'], itemId: $b['item'], combinationId: null, quantity: 2.0, bound: 2.0);
+    $moved = $moveOrder(orderId: $b['order'], statusId: $deducting);
 
-        // (b) The same from a status that holds reservations: the note ships
-        // the reserved units, and the order then owes nothing; with a note for
-        // part of the line the order deducts the rest from its own reservation.
-        if ($holding <= 0) {
-            $skipped(reason: '[E20b] no published reserving order status on this site');
-        } else {
-            $b = $stageLine(quantity: 2);
-            $moveOrder(orderId: $b['order'], statusId: $holding);
-            $heldBefore = $lineHold(lineId: $b['line'], itemId: $b['item'], combinationId: 0);
-            $noteEffect(lineId: $b['line'], itemId: $b['item'], combinationId: null, quantity: 2.0, bound: 2.0);
-            $moved = $moveOrder(orderId: $b['order'], statusId: $deducting);
+    $check(label: '[E20b] an order holding its reservation, a delivery note for its whole line, then a deducting status: the note shipped the reserved units and the order deducts nothing more', got: [
+        $heldBefore,
+        $moved['applied'],
+        $lineOut(lineId: $b['line']),
+        $lineHold(lineId: $b['line'], itemId: $b['item'], combinationId: 0),
+        $record(itemId: $b['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [2.0, 1, ['document' => 2.0], 0.0, [8.0, 0.0]]);
 
-            $check(label: '[E20b] an order holding its reservation, a delivery note for its whole line, then a deducting status: the note shipped the reserved units and the order deducts nothing more', got: [
-                $heldBefore,
-                $moved['applied'],
-                $lineOut(lineId: $b['line']),
-                $lineHold(lineId: $b['line'], itemId: $b['item'], combinationId: 0),
-                $record(itemId: $b['item'], combinationId: 0, locationId: $defaultLocation),
-            ], want: [2.0, 1, ['document' => 2.0], 0.0, [8.0, 0.0]]);
+    $part = $stageLine(quantity: 3);
+    $moveOrder(orderId: $part['order'], statusId: $reserving);
+    $noteEffect(lineId: $part['line'], itemId: $part['item'], combinationId: null, quantity: 2.0, bound: 3.0);
+    $moved = $moveOrder(orderId: $part['order'], statusId: $deducting);
 
-            $part = $stageLine(quantity: 3);
-            $moveOrder(orderId: $part['order'], statusId: $holding);
-            $noteEffect(lineId: $part['line'], itemId: $part['item'], combinationId: null, quantity: 2.0, bound: 3.0);
-            $moved = $moveOrder(orderId: $part['order'], statusId: $deducting);
+    $check(label: '[E20b] a delivery note for 2 of a line of 3: the order deducts the 1 the note left, from its own reservation, and holds nothing after', got: [
+        $moved['applied'],
+        $lineOut(lineId: $part['line']),
+        $lineHold(lineId: $part['line'], itemId: $part['item'], combinationId: 0),
+        $record(itemId: $part['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [1, ['document' => 2.0, 'order' => 1.0], 0.0, [7.0, 0.0]]);
 
-            $check(label: '[E20b] a delivery note for 2 of a line of 3: the order deducts the 1 the note left, from its own reservation, and holds nothing after', got: [
-                $moved['applied'],
-                $lineOut(lineId: $part['line']),
-                $lineHold(lineId: $part['line'], itemId: $part['item'], combinationId: 0),
-                $record(itemId: $part['item'], combinationId: 0, locationId: $defaultLocation),
-            ], want: [1, ['document' => 2.0, 'order' => 1.0], 0.0, [7.0, 0.0]]);
-        }
+    // (c) The status commit is refused whole for stock another order
+    // reserves and stays owed; a delivery note ships the line that is free;
+    // the other order lets go and the owed claim is applied.
+    $blocked = $fx->item(columns: []);
+    $free = $fx->item(columns: []);
+    $fx->receive(itemId: $blocked, combinationId: null, quantity: 5.0);
+    $fx->receive(itemId: $free, combinationId: null, quantity: 5.0);
+    $holder = $fx->order(lines: [['item_id' => $blocked, 'combination_id' => null, 'quantity' => 3]]);
+    $k()->reserve(
+        lines: [['item_id' => $blocked, 'combination_id' => null, 'quantity' => 3.0, 'line_id' => $holder['line_ids'][0]]],
+        sourceType: 'order',
+        sourceId: $holder['order_id'],
+        context: $ctx,
+    );
+    $owing = $fx->order(lines: [
+        ['item_id' => $blocked, 'combination_id' => null, 'quantity' => 3],
+        ['item_id' => $free, 'combination_id' => null, 'quantity' => 1],
+    ]);
+    [$blockedLine, $freeLine] = $owing['line_ids'];
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $owing['order_id']);
+    $refusedCommit = $moveOrder(orderId: $owing['order_id'], statusId: $deducting);
 
-        // (c) The status commit is refused whole for stock another order
-        // reserves and stays owed; a delivery note ships the line that is free;
-        // the other order lets go and the owed claim is applied.
-        $blocked = $fx->item(columns: []);
-        $free = $fx->item(columns: []);
-        $fx->receive(itemId: $blocked, combinationId: null, quantity: 5.0);
-        $fx->receive(itemId: $free, combinationId: null, quantity: 5.0);
-        $holder = $fx->order(lines: [['item_id' => $blocked, 'combination_id' => null, 'quantity' => 3]]);
-        $k()->reserve(
-            lines: [['item_id' => $blocked, 'combination_id' => null, 'quantity' => 3.0, 'line_id' => $holder['line_ids'][0]]],
-            sourceType: 'order',
-            sourceId: $holder['order_id'],
-            context: $ctx,
-        );
-        $owing = $fx->order(lines: [
-            ['item_id' => $blocked, 'combination_id' => null, 'quantity' => 3],
-            ['item_id' => $free, 'combination_id' => null, 'quantity' => 1],
-        ]);
-        [$blockedLine, $freeLine] = $owing['line_ids'];
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $owing['order_id']);
-        $refusedCommit = $moveOrder(orderId: $owing['order_id'], statusId: $deducting);
+    $check(label: '[E20c] precondition: the status commit is refused whole for the reserved stock and stays owed; neither line moved', got: [
+        $refusedCommit['applied'],
+        $refusedCommit['failed'],
+        isset($refusedCommit['reservedFloor'][$owing['order_id']]),
+        $claimStatus(orderId: $owing['order_id']),
+        $lineOut(lineId: $blockedLine),
+        $lineOut(lineId: $freeLine),
+    ], want: [0, 1, true, InventoryEffectOutbox::STATUS_FAILED, [], []]);
 
-        $check(label: '[E20c] precondition: the status commit is refused whole for the reserved stock and stays owed; neither line moved', got: [
-            $refusedCommit['applied'],
-            $refusedCommit['failed'],
-            isset($refusedCommit['reservedFloor'][$owing['order_id']]),
-            $claimStatus(orderId: $owing['order_id']),
-            $lineOut(lineId: $blockedLine),
-            $lineOut(lineId: $freeLine),
-        ], want: [0, 1, true, InventoryEffectOutbox::STATUS_FAILED, [], []]);
+    $noted = $noteEffect(lineId: $freeLine, itemId: $free, combinationId: null, quantity: 1.0, bound: 1.0);
+    $k()->release(sourceType: 'order', sourceId: $holder['order_id'], context: $ctx);
+    // The next drain comes once the wait of the failed try has passed.
+    $claimWaitPassed($owing['order_id']);
+    $owedApplied = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $owing['order_id'], onlySourceType: 'order_claim');
 
-        $noted = $noteEffect(lineId: $freeLine, itemId: $free, combinationId: null, quantity: 1.0, bound: 1.0);
-        $k()->release(sourceType: 'order', sourceId: $holder['order_id'], context: $ctx);
-        // The next drain comes once the wait of the failed try has passed.
-        $claimWaitPassed($owing['order_id']);
-        $owedApplied = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $owing['order_id'], onlySourceType: 'order_claim');
+    $check(label: '[E20c] the delivery note ships the free line; once the other order lets go, the owed claim is applied: the noted line stays at its 1, the blocked line is deducted', got: [
+        $noted,
+        $owedApplied['applied'],
+        $claimStatus(orderId: $owing['order_id']),
+        $lineOut(lineId: $freeLine),
+        $record(itemId: $free, combinationId: 0, locationId: $defaultLocation),
+        $lineOut(lineId: $blockedLine),
+        $record(itemId: $blocked, combinationId: 0, locationId: $defaultLocation),
+    ], want: [1.0, 1, InventoryEffectOutbox::STATUS_APPLIED, ['document' => 1.0], [4.0, 0.0], ['order' => 3.0], [2.0, 0.0]]);
 
-        $check(label: '[E20c] the delivery note ships the free line; once the other order lets go, the owed claim is applied: the noted line stays at its 1, the blocked line is deducted', got: [
-            $noted,
-            $owedApplied['applied'],
-            $claimStatus(orderId: $owing['order_id']),
-            $lineOut(lineId: $freeLine),
-            $record(itemId: $free, combinationId: 0, locationId: $defaultLocation),
-            $lineOut(lineId: $blockedLine),
-            $record(itemId: $blocked, combinationId: 0, locationId: $defaultLocation),
-        ], want: [1.0, 1, InventoryEffectOutbox::STATUS_APPLIED, ['document' => 1.0], [4.0, 0.0], ['order' => 3.0], [2.0, 0.0]]);
+    // (d) The reverse order: the status first, then the note.
+    $d = $stageLine(quantity: 2);
+    $moved = $moveOrder(orderId: $d['order'], statusId: $deducting);
+    $noted = $noteEffect(lineId: $d['line'], itemId: $d['item'], combinationId: null, quantity: 2.0, bound: 2.0);
 
-        // (d) The reverse order: the status first, then the note.
-        $d = $stageLine(quantity: 2);
-        $moved = $moveOrder(orderId: $d['order'], statusId: $deducting);
-        $noted = $noteEffect(lineId: $d['line'], itemId: $d['item'], combinationId: null, quantity: 2.0, bound: 2.0);
+    $check(label: '[E20d] the status first, then the delivery note: the order deducted the line and the note deducts nothing', got: [
+        $moved['applied'],
+        $noted,
+        $lineOut(lineId: $d['line']),
+        $record(itemId: $d['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [1, 0.0, ['order' => 2.0], [8.0, 0.0]]);
 
-        $check(label: '[E20d] the status first, then the delivery note: the order deducted the line and the note deducts nothing', got: [
-            $moved['applied'],
-            $noted,
-            $lineOut(lineId: $d['line']),
-            $record(itemId: $d['item'], combinationId: 0, locationId: $defaultLocation),
-        ], want: [1, 0.0, ['order' => 2.0], [8.0, 0.0]]);
+    // (e) A credit note counts as a negative figure among what other
+    // sources have out. The order deducted its line and a credit note put
+    // one unit back: applying the claim again takes nothing more.
+    $credited = $creditEffect(lineId: $d['line'], itemId: $d['item'], combinationId: null, quantity: 1.0);
+    $again = $moveOrder(orderId: $d['order'], statusId: $deducting);
 
-        // (e) A credit note counts as a negative figure among what other
-        // sources have out. The order deducted its line and a credit note put
-        // one unit back: applying the claim again takes nothing more.
-        $credited = $creditEffect(lineId: $d['line'], itemId: $d['item'], combinationId: null, quantity: 1.0);
-        $again = $moveOrder(orderId: $d['order'], statusId: $deducting);
+    $check(label: '[E20e] the order deducted its line and a credit note put 1 back: the claim applied again deducts nothing, and the returned unit stays on the shelf', got: [
+        $credited,
+        $again['applied'],
+        $lineOut(lineId: $d['line']),
+        $record(itemId: $d['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [1.0, 1, ['document' => -1.0, 'order' => 2.0], [9.0, 0.0]]);
 
-        $check(label: '[E20e] the order deducted its line and a credit note put 1 back: the claim applied again deducts nothing, and the returned unit stays on the shelf', got: [
-            $credited,
-            $again['applied'],
-            $lineOut(lineId: $d['line']),
-            $record(itemId: $d['item'], combinationId: 0, locationId: $defaultLocation),
-        ], want: [1.0, 1, ['document' => -1.0, 'order' => 2.0], [9.0, 0.0]]);
+    // A delivery note, then a credit note for one unit, then the status:
+    // the documents have 1 out, so the order's share is the other 1.
+    $e = $stageLine(quantity: 2);
+    $setStatus(orderId: $e['order'], statusId: $cancelling);
+    $noteEffect(lineId: $e['line'], itemId: $e['item'], combinationId: null, quantity: 2.0, bound: 2.0);
+    $creditEffect(lineId: $e['line'], itemId: $e['item'], combinationId: null, quantity: 1.0);
+    $moved = $moveOrder(orderId: $e['order'], statusId: $deducting);
 
-        // A delivery note, then a credit note for one unit, then the status:
-        // the documents have 1 out, so the order's share is the other 1.
-        $e = $stageLine(quantity: 2);
-        $setStatus(orderId: $e['order'], statusId: $cancelling);
-        $noteEffect(lineId: $e['line'], itemId: $e['item'], combinationId: null, quantity: 2.0, bound: 2.0);
-        $creditEffect(lineId: $e['line'], itemId: $e['item'], combinationId: null, quantity: 1.0);
-        $moved = $moveOrder(orderId: $e['order'], statusId: $deducting);
+    $check(label: '[E20e] a delivery note for 2, a credit note for 1, then a deducting status: the line\'s net deduction is its ordered 2, never more', got: [
+        $moved['applied'],
+        array_sum(array: $lineOut(lineId: $e['line'])),
+        $lineOut(lineId: $e['line']),
+        $record(itemId: $e['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [1, 2.0, ['document' => 1.0, 'order' => 1.0], [8.0, 0.0]]);
 
-        $check(label: '[E20e] a delivery note for 2, a credit note for 1, then a deducting status: the line\'s net deduction is its ordered 2, never more', got: [
-            $moved['applied'],
-            array_sum(array: $lineOut(lineId: $e['line'])),
-            $lineOut(lineId: $e['line']),
-            $record(itemId: $e['item'], combinationId: 0, locationId: $defaultLocation),
-        ], want: [1, 2.0, ['document' => 1.0, 'order' => 1.0], [8.0, 0.0]]);
+    // (f) Measured, not a rule of its own: a delivery note is issued but its
+    // stock effect has not run when the status commits. No movement of the
+    // note exists yet, so the order deducts the whole line; the note's
+    // effect, applied afterwards, is capped by the line's net of every
+    // source and deducts nothing.
+    $f = $stageLine(quantity: 2);
+    $moved = $moveOrder(orderId: $f['order'], statusId: $deducting);
+    $afterCommit = [$lineOut(lineId: $f['line']), $record(itemId: $f['item'], combinationId: 0, locationId: $defaultLocation)];
+    $late = $noteEffect(lineId: $f['line'], itemId: $f['item'], combinationId: null, quantity: 2.0, bound: 2.0);
 
-        // (f) Measured, not a rule of its own: a delivery note is issued but its
-        // stock effect has not run when the status commits. No movement of the
-        // note exists yet, so the order deducts the whole line; the note's
-        // effect, applied afterwards, is capped by the line's net of every
-        // source and deducts nothing.
-        $f = $stageLine(quantity: 2);
-        $moved = $moveOrder(orderId: $f['order'], statusId: $deducting);
-        $afterCommit = [$lineOut(lineId: $f['line']), $record(itemId: $f['item'], combinationId: 0, locationId: $defaultLocation)];
-        $late = $noteEffect(lineId: $f['line'], itemId: $f['item'], combinationId: null, quantity: 2.0, bound: 2.0);
-
-        $check(label: '[E20f] measured: with the note\'s effect still to run, the status commit deducts the whole line; the note\'s effect then deducts nothing, and the line\'s 2 are out once, under the order', got: [
-            $moved['applied'],
-            $afterCommit,
-            $late,
-            $lineOut(lineId: $f['line']),
-            $record(itemId: $f['item'], combinationId: 0, locationId: $defaultLocation),
-        ], want: [1, [['order' => 2.0], [8.0, 0.0]], 0.0, ['order' => 2.0], [8.0, 0.0]]);
-    }
+    $check(label: '[E20f] measured: with the note\'s effect still to run, the status commit deducts the whole line; the note\'s effect then deducts nothing, and the line\'s 2 are out once, under the order', got: [
+        $moved['applied'],
+        $afterCommit,
+        $late,
+        $lineOut(lineId: $f['line']),
+        $record(itemId: $f['item'], combinationId: 0, locationId: $defaultLocation),
+    ], want: [1, [['order' => 2.0], [8.0, 0.0]], 0.0, ['order' => 2.0], [8.0, 0.0]]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E20', e: $e);
 } finally {
@@ -4484,33 +4261,6 @@ try {
 }
 
 // ── an order line that would wait for stock without a reservation ───────────
-
-/**
- * The first published order status that holds reservations and that an order
- * can be moved into with nothing else happening: it is neither a completion nor
- * a cancellation, requires no payment, grants no download and issues no
- * document; 0 when the site has none. A move that cannot be made silent asks for
- * a status that also notifies neither the customer nor an administrator.
- *
- * @param bool $sendsNoMail Whether the status must also send no mail on entry.
- */
-$plainHolding = static function (bool $sendsNoMail) use ($db, $p): int {
-    $statusId = (int) $db->setQuery(
-        query: "SELECT s.id FROM `{$p}alfa_orders_statuses` s"
-        . ' WHERE s.state = 1 AND s.stock_operation = 1 AND s.is_cancelled = 0 AND s.is_completed = 0'
-        . ' AND s.requires_paid = 0 AND s.grants_downloads = 0 AND s.issues_delivery_note = 0'
-        . " AND (s.issues_doc_rules IS NULL OR s.issues_doc_rules IN ('', '[]', '{}'))"
-        . ($sendsNoMail
-            ? ' AND s.notify_customer = 0'
-                . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orderstatus_recipients` r WHERE r.id_orderstatus = s.id)"
-            : '')
-        . ' ORDER BY s.ordering, s.id',
-        offset: 0,
-        limit: 1,
-    )->loadResult();
-
-    return $statusId > 0 && StockPolicy::claimFor(statusId: $statusId) === StockPolicy::CLAIM_RESERVATION ? $statusId : 0;
-};
 
 /** The sentence the operator reads for one line that would wait for stock without a reservation. */
 $unheldSentence = static fn (int $lineId, int $itemId, int $combinationId, string $quantity): string => Text::sprintf(
@@ -4540,204 +4290,192 @@ $refusedMoves = static function (int $orderId) use ($db, $p): array {
 echo "\n[E21] an order line placed as a stock claim never waits for its stock without a reservation: a status that holds reservations refuses the order before it is saved\n";
 
 try {
-    $holding = $plainHolding(sendsNoMail: false);
-    $deducting = $plainDeducting(sendsNoMail: false);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($holding <= 0 || $deducting <= 0 || $cancelling <= 0) {
-        $skipped(reason: '[E21] ' . match (true) {
-            $holding <= 0    => 'no published reserving order status on this site that requires no payment, grants no download and issues nothing',
-            $deducting <= 0  => 'no published deducting order status on this site that requires no payment, grants no download and issues nothing',
-            default          => 'no published cancellation status on this site',
-        });
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    /**
+     * A product whose combination tracks stock and holds 5, and a live
+     * one-line order of this run for $quantity of it, placed as a stock claim.
+     */
+    $stageClaim = static function (int $quantity) use ($fx, $liveOrder, $stateCurrency, &$raisedKeys): array {
+        $item = $fx->item(columns: []);
+        $variant = $fx->combination(itemId: $item, columns: ['manage_stock' => 1]);
+        $fx->combination(itemId: $item, columns: ['manage_stock' => 1]);
+        $fx->receive(itemId: $item, combinationId: $variant, quantity: 5.0);
+        $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => $variant, 'quantity' => $quantity]]);
+        $liveOrder(orderId: $order['order_id']);
+        $stateCurrency(orderId: $order['order_id']);
+        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $order['order_id']);
 
-        /**
-         * A product whose combination tracks stock and holds 5, and a live
-         * one-line order of this run for $quantity of it, placed as a stock claim.
-         */
-        $stageClaim = static function (int $quantity) use ($fx, $liveOrder, $stateCurrency, &$raisedKeys): array {
-            $item = $fx->item(columns: []);
-            $variant = $fx->combination(itemId: $item, columns: ['manage_stock' => 1]);
-            $fx->combination(itemId: $item, columns: ['manage_stock' => 1]);
-            $fx->receive(itemId: $item, combinationId: $variant, quantity: 5.0);
-            $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => $variant, 'quantity' => $quantity]]);
-            $liveOrder(orderId: $order['order_id']);
-            $stateCurrency(orderId: $order['order_id']);
-            $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $order['order_id']);
+        return ['item' => $item, 'variant' => $variant, 'order' => $order['order_id'], 'line' => $order['line_ids'][0]];
+    };
+    $statusOf = static fn (int $orderId): int => (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}");
+    $transition = static fn (int $orderId, int $statusId): Transition => Transition::for(orderId: $orderId)
+        ->to(statusId: $statusId)
+        ->force()
+        ->silent()
+        ->note(note: InventoryFixtures::MARKER . ' ' . $token . ' E21');
 
-            return ['item' => $item, 'variant' => $variant, 'order' => $order['order_id'], 'line' => $order['line_ids'][0]];
-        };
-        $statusOf = static fn (int $orderId): int => (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}");
-        $transition = static fn (int $orderId, int $statusId): Transition => Transition::for(orderId: $orderId)
-            ->to(statusId: $statusId)
-            ->force()
-            ->silent()
-            ->note(note: InventoryFixtures::MARKER . ' ' . $token . ' E21');
+    // The order holds its reservation, is cancelled (the reservation is
+    // released), and the variant then stops tracking stock: the inventory
+    // service allows the switch, since a cancelled order is not open.
+    $s = $stageClaim(quantity: 2);
+    $reserved = $moveOrder(orderId: $s['order'], statusId: $reserving);
+    $heldThen = [$lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']), $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation)];
+    $cancelled = $moveOrder(orderId: $s['order'], statusId: $cancelling);
+    $switched = $k()->changeTracking(itemId: $s['item'], combinationId: $s['variant'], value: 0, openingTargets: null, context: $ctx);
 
-        // The order holds its reservation, is cancelled (the reservation is
-        // released), and the variant then stops tracking stock: the inventory
-        // service allows the switch, since a cancelled order is not open.
-        $s = $stageClaim(quantity: 2);
-        $reserved = $moveOrder(orderId: $s['order'], statusId: $holding);
-        $heldThen = [$lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']), $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation)];
-        $cancelled = $moveOrder(orderId: $s['order'], statusId: $cancelling);
-        $switched = $k()->changeTracking(itemId: $s['item'], combinationId: $s['variant'], value: 0, openingTargets: null, context: $ctx);
+    $check(label: '[E21] precondition: the line was placed as a stock claim and held its 2; cancelled, it holds nothing; the variant is then switched to untracked through the inventory service, which allows it', got: [
+        $placement(lineId: $s['line']),
+        $reserved['applied'],
+        $heldThen,
+        $cancelled['applied'],
+        $lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']),
+        $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
+        $switched['operation_id'] !== null,
+    ], want: [[$s['order'], $s['item'], $s['variant'], 1], 1, [2.0, [5.0, 2.0]], 1, 0.0, [5.0, 0.0], true]);
 
-        $check(label: '[E21] precondition: the line was placed as a stock claim and held its 2; cancelled, it holds nothing; the variant is then switched to untracked through the inventory service, which allows it', got: [
-            $placement(lineId: $s['line']),
-            $reserved['applied'],
-            $heldThen,
-            $cancelled['applied'],
-            $lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']),
-            $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
-            $switched['operation_id'] !== null,
-        ], want: [[$s['order'], $s['item'], $s['variant'], 1], 1, [2.0, [5.0, 2.0]], 1, 0.0, [5.0, 0.0], true]);
+    $sentence = $unheldSentence(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant'], quantity: '2');
+    $reason = rtrim(string: $sentence, characters: '.');
 
-        $sentence = $unheldSentence(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant'], quantity: '2');
-        $reason = rtrim(string: $sentence, characters: '.');
+    $check(label: '[E21] the check a screen makes before it saves names the line, its unit and the 2 a reservation would cover, in a resolved string, and gives up the sentence\'s full stop', got: [
+        Transition::refusalReason(orderId: $s['order'], toStatusId: $reserving),
+        str_contains(haystack: $sentence, needle: '#' . $s['line'] . ' '),
+        str_contains(haystack: $sentence, needle: 'COM_ALFA_'),
+        str_ends_with(haystack: $sentence, needle: '.'),
+    ], want: [$reason, true, false, true]);
 
-        $check(label: '[E21] the check a screen makes before it saves names the line, its unit and the 2 a reservation would cover, in a resolved string, and gives up the sentence\'s full stop', got: [
-            Transition::refusalReason(orderId: $s['order'], toStatusId: $holding),
-            str_contains(haystack: $sentence, needle: '#' . $s['line'] . ' '),
-            str_contains(haystack: $sentence, needle: 'COM_ALFA_'),
-            str_ends_with(haystack: $sentence, needle: '.'),
-        ], want: [$reason, true, false, true]);
+    $before = [$obligation(sourceType: 'order_claim', sourceId: $s['order']), $orderFootprint(orderId: $s['order'])];
+    $refusedBefore = \count(value: $refusedMoves(orderId: $s['order']));
+    $back = $transition(orderId: $s['order'], statusId: $reserving);
+    $moved = $back->save();
+    $told = $refusedMoves(orderId: $s['order']);
 
-        $before = [$obligation(sourceType: 'order_claim', sourceId: $s['order']), $orderFootprint(orderId: $s['order'])];
-        $refusedBefore = \count(value: $refusedMoves(orderId: $s['order']));
-        $back = $transition(orderId: $s['order'], statusId: $holding);
-        $moved = $back->save();
-        $told = $refusedMoves(orderId: $s['order']);
+    $check(label: '[E21] bringing the order back into the status that holds reservations is refused before the status is saved: the status is unchanged, its stock claim is not queued again, nothing is reserved or moved, and one timeline entry carries the reason', got: [
+        $moved,
+        $statusOf(orderId: $s['order']),
+        [$obligation(sourceType: 'order_claim', sourceId: $s['order']), $orderFootprint(orderId: $s['order'])],
+        $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
+        \count(value: $told) - $refusedBefore,
+        $told === [] ? null : end(array: $told),
+    ], want: [false, $cancelling, $before, [5.0, 0.0], 1, [
+        // Re-authored (copy-clean 2026-10-12, owner ruling): the timeline refusal reads 'Refused A -> B: ...'.
+        mb_substr(string: 'Refused ' . $cancelling . ' -> ' . $reserving . ': ' . $reason, start: 0, length: 500),
+        $reason,
+    ]]);
 
-        $check(label: '[E21] bringing the order back into the status that holds reservations is refused before the status is saved: the status is unchanged, its stock claim is not queued again, nothing is reserved or moved, and one timeline entry carries the reason', got: [
-            $moved,
-            $statusOf(orderId: $s['order']),
-            [$obligation(sourceType: 'order_claim', sourceId: $s['order']), $orderFootprint(orderId: $s['order'])],
-            $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
-            \count(value: $told) - $refusedBefore,
-            $told === [] ? null : end(array: $told),
-        ], want: [false, $cancelling, $before, [5.0, 0.0], 1, [
-            // Re-authored (copy-clean 2026-10-12, owner ruling): the timeline refusal reads 'Refused A -> B: ...'.
-            mb_substr(string: 'Refused ' . $cancelling . ' -> ' . $holding . ': ' . $reason, start: 0, length: 500),
-            $reason,
-        ]]);
+    // A status that deducts is still allowed: the line deducts as it was placed.
+    $ship = $transition(orderId: $s['order'], statusId: $deducting);
+    $shipped = $ship->save();
+    // The change's stock single, run as the change's commit runs it.
+    $runStockSingle(orderId: $s['order']);
 
-        // A status that deducts is still allowed: the line deducts as it was placed.
-        $ship = $transition(orderId: $s['order'], statusId: $deducting);
-        $shipped = $ship->save();
-        // The change's stock single, run as the change's commit runs it.
-        $runStockSingle(orderId: $s['order']);
+    $check(label: '[E21] a deducting status is still allowed, and the line deducts as it was placed', got: [
+        Transition::refusalReason(orderId: $s['order'], toStatusId: $deducting),
+        $shipped,
+        $statusOf(orderId: $s['order']),
+        $ship->getStockResult(),
+        $lineMoves(lineId: $s['line']),
+        $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
+    ], want: [null, true, $deducting, ['action' => 'deducted', 'count' => 1], [[-2.0, 'deduct', $s['variant']]], [3.0, 0.0]]);
 
-        $check(label: '[E21] a deducting status is still allowed, and the line deducts as it was placed', got: [
-            Transition::refusalReason(orderId: $s['order'], toStatusId: $deducting),
-            $shipped,
-            $statusOf(orderId: $s['order']),
-            $ship->getStockResult(),
-            $lineMoves(lineId: $s['line']),
-            $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
-        ], want: [null, true, $deducting, ['action' => 'deducted', 'count' => 1], [[-2.0, 'deduct', $s['variant']]], [3.0, 0.0]]);
+    // The shipped order is refused the way back as well.
+    $return = $transition(orderId: $s['order'], statusId: $reserving);
+    $returned = $return->save();
 
-        // The shipped order is refused the way back as well.
-        $return = $transition(orderId: $s['order'], statusId: $holding);
-        $returned = $return->save();
+    $check(label: '[E21] the shipped order moved back to the status that holds reservations is refused too: its units stay out and nothing is reserved', got: [
+        Transition::refusalReason(orderId: $s['order'], toStatusId: $reserving),
+        $returned,
+        $statusOf(orderId: $s['order']),
+        $lineMoves(lineId: $s['line']),
+        $lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']),
+        $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
+    ], want: [$reason, false, $deducting, [[-2.0, 'deduct', $s['variant']]], 0.0, [3.0, 0.0]]);
 
-        $check(label: '[E21] the shipped order moved back to the status that holds reservations is refused too: its units stay out and nothing is reserved', got: [
-            Transition::refusalReason(orderId: $s['order'], toStatusId: $holding),
-            $returned,
-            $statusOf(orderId: $s['order']),
-            $lineMoves(lineId: $s['line']),
-            $lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']),
-            $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
-        ], want: [$reason, false, $deducting, [[-2.0, 'deduct', $s['variant']]], 0.0, [3.0, 0.0]]);
+    // Stock tracking is switched back on with the quantity on hand: the
+    // move is accepted, the order's units come back and the line is reserved.
+    $k()->changeTracking(itemId: $s['item'], combinationId: $s['variant'], value: 1, openingTargets: [$defaultLocation => 3.0], context: $ctx);
+    $accept = $transition(orderId: $s['order'], statusId: $reserving);
+    $accepted = $accept->save();
+    $runStockSingle(orderId: $s['order']);
 
-        // Stock tracking is switched back on with the quantity on hand: the
-        // move is accepted, the order's units come back and the line is reserved.
-        $k()->changeTracking(itemId: $s['item'], combinationId: $s['variant'], value: 1, openingTargets: [$defaultLocation => 3.0], context: $ctx);
-        $accept = $transition(orderId: $s['order'], statusId: $holding);
-        $accepted = $accept->save();
-        $runStockSingle(orderId: $s['order']);
+    $check(label: '[E21] once the variant tracks stock again the same move is accepted: the status is saved, the order\'s 2 come back and the line holds them reserved', got: [
+        $accepted,
+        $statusOf(orderId: $s['order']),
+        $accept->getStockResult(),
+        $lineMoves(lineId: $s['line']),
+        $lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']),
+        $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
+        Transition::refusalReason(orderId: $s['order'], toStatusId: $reserving),
+    ], want: [true, $reserving, ['action' => 'reserved', 'count' => 0], [[-2.0, 'deduct', $s['variant']], [2.0, 'restore', $s['variant']]], 2.0, [5.0, 2.0], null]);
 
-        $check(label: '[E21] once the variant tracks stock again the same move is accepted: the status is saved, the order\'s 2 come back and the line holds them reserved', got: [
-            $accepted,
-            $statusOf(orderId: $s['order']),
-            $accept->getStockResult(),
-            $lineMoves(lineId: $s['line']),
-            $lineHold(lineId: $s['line'], itemId: $s['item'], combinationId: $s['variant']),
-            $record(itemId: $s['item'], combinationId: $s['variant'], locationId: $defaultLocation),
-            Transition::refusalReason(orderId: $s['order'], toStatusId: $holding),
-        ], want: [true, $holding, ['action' => 'reserved', 'count' => 0], [[-2.0, 'deduct', $s['variant']], [2.0, 'restore', $s['variant']]], 2.0, [5.0, 2.0], null]);
+    // What is counted: a line a delivery note shipped in full needs no
+    // reservation; one shipped in part counts for the rest.
+    $full = $stageClaim(quantity: 2);
+    $setStatus(orderId: $full['order'], statusId: $cancelling);
+    $noteEffect(lineId: $full['line'], itemId: $full['item'], combinationId: $full['variant'], quantity: 2.0, bound: 2.0);
+    $fx->setManageStock(itemId: $full['item'], combinationId: $full['variant'], value: 0);
+    $partly = $stageClaim(quantity: 3);
+    $setStatus(orderId: $partly['order'], statusId: $cancelling);
+    $noteEffect(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: 1.0, bound: 3.0);
+    $fx->setManageStock(itemId: $partly['item'], combinationId: $partly['variant'], value: 0);
 
-        // What is counted: a line a delivery note shipped in full needs no
-        // reservation; one shipped in part counts for the rest.
-        $full = $stageClaim(quantity: 2);
-        $setStatus(orderId: $full['order'], statusId: $cancelling);
-        $noteEffect(lineId: $full['line'], itemId: $full['item'], combinationId: $full['variant'], quantity: 2.0, bound: 2.0);
-        $fx->setManageStock(itemId: $full['item'], combinationId: $full['variant'], value: 0);
-        $partly = $stageClaim(quantity: 3);
-        $setStatus(orderId: $partly['order'], statusId: $cancelling);
-        $noteEffect(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: 1.0, bound: 3.0);
-        $fx->setManageStock(itemId: $partly['item'], combinationId: $partly['variant'], value: 0);
+    $check(label: '[E21] a line a delivery note shipped in full is not counted; one shipped for 1 of its 3 is refused for the other 2; neither is refused a deducting status or a cancellation', got: [
+        Transition::refusalReason(orderId: $full['order'], toStatusId: $reserving),
+        Transition::refusalReason(orderId: $partly['order'], toStatusId: $reserving),
+        Transition::refusalReason(orderId: $partly['order'], toStatusId: $deducting),
+        InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_NONE, lock: false),
+        InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true),
+    ], want: [
+        null,
+        rtrim(string: $unheldSentence(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: '2'), characters: '.'),
+        null,
+        null,
+        $unheldSentence(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: '2'),
+    ]);
 
-        $check(label: '[E21] a line a delivery note shipped in full is not counted; one shipped for 1 of its 3 is refused for the other 2; neither is refused a deducting status or a cancellation', got: [
-            Transition::refusalReason(orderId: $full['order'], toStatusId: $holding),
-            Transition::refusalReason(orderId: $partly['order'], toStatusId: $holding),
-            Transition::refusalReason(orderId: $partly['order'], toStatusId: $deducting),
-            InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_NONE, lock: false),
-            InventoryBridge::unheldClaimRefusal(orderId: $partly['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true),
-        ], want: [
-            null,
-            rtrim(string: $unheldSentence(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: '2'), characters: '.'),
-            null,
-            null,
-            $unheldSentence(lineId: $partly['line'], itemId: $partly['item'], combinationId: $partly['variant'], quantity: '2'),
-        ]);
+    // The hold is judged again where it is taken. An order of this run is
+    // pointed at the status raw, with its variant untracked, the state a
+    // tracking switch saved between the gate and the hold would leave: its
+    // stock claim stays owed with the sentence, and nothing is reserved.
+    $raced = $stageClaim(quantity: 2);
+    $setStatus(orderId: $raced['order'], statusId: $cancelling);
+    $fx->setManageStock(itemId: $raced['item'], combinationId: $raced['variant'], value: 0);
+    $owed = $moveOrder(orderId: $raced['order'], statusId: $reserving);
+    $racedSentence = $unheldSentence(lineId: $raced['line'], itemId: $raced['item'], combinationId: $raced['variant'], quantity: '2');
+    $owedRow = $obligation(sourceType: 'order_claim', sourceId: $raced['order']);
 
-        // The hold is judged again where it is taken. An order of this run is
-        // pointed at the status raw, with its variant untracked, the state a
-        // tracking switch saved between the gate and the hold would leave: its
-        // stock claim stays owed with the sentence, and nothing is reserved.
-        $raced = $stageClaim(quantity: 2);
-        $setStatus(orderId: $raced['order'], statusId: $cancelling);
-        $fx->setManageStock(itemId: $raced['item'], combinationId: $raced['variant'], value: 0);
-        $owed = $moveOrder(orderId: $raced['order'], statusId: $holding);
-        $racedSentence = $unheldSentence(lineId: $raced['line'], itemId: $raced['item'], combinationId: $raced['variant'], quantity: '2');
-        $owedRow = $obligation(sourceType: 'order_claim', sourceId: $raced['order']);
+    $check(label: '[E21] an order that reached the status without the gate has its stock claim judged again where the hold is taken: it stays owed (failed, claimable again) with the sentence, and nothing is reserved', got: [
+        $owed['applied'],
+        $owed['failed'],
+        $owed['refused'],
+        $owed['errors'],
+        $owedRow['status'] ?? null,
+        $owedRow['last_error'] ?? null,
+        $lineHold(lineId: $raced['line'], itemId: $raced['item'], combinationId: $raced['variant']),
+        $record(itemId: $raced['item'], combinationId: $raced['variant'], locationId: $defaultLocation),
+    ], want: [
+        0,
+        1,
+        0,
+        [$raced['order'] => $racedSentence],
+        InventoryEffectOutbox::STATUS_FAILED,
+        mb_substr(string: $racedSentence, start: 0, length: 500),
+        0.0,
+        [5.0, 0.0],
+    ]);
 
-        $check(label: '[E21] an order that reached the status without the gate has its stock claim judged again where the hold is taken: it stays owed (failed, claimable again) with the sentence, and nothing is reserved', got: [
-            $owed['applied'],
-            $owed['failed'],
-            $owed['refused'],
-            $owed['errors'],
-            $owedRow['status'] ?? null,
-            $owedRow['last_error'] ?? null,
-            $lineHold(lineId: $raced['line'], itemId: $raced['item'], combinationId: $raced['variant']),
-            $record(itemId: $raced['item'], combinationId: $raced['variant'], locationId: $defaultLocation),
-        ], want: [
-            0,
-            1,
-            0,
-            [$raced['order'] => $racedSentence],
-            InventoryEffectOutbox::STATUS_FAILED,
-            mb_substr(string: $racedSentence, start: 0, length: 500),
-            0.0,
-            [5.0, 0.0],
-        ]);
+    $fx->setManageStock(itemId: $raced['item'], combinationId: $raced['variant'], value: 1);
+    // The next drain comes once the wait of the failed try has passed.
+    $claimWaitPassed($raced['order']);
+    $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $raced['order'], onlySourceType: 'order_claim');
 
-        $fx->setManageStock(itemId: $raced['item'], combinationId: $raced['variant'], value: 1);
-        // The next drain comes once the wait of the failed try has passed.
-        $claimWaitPassed($raced['order']);
-        $retried = InventoryEffectOutbox::drain(limit: 1, onlySourceId: $raced['order'], onlySourceType: 'order_claim');
-
-        $check(label: '[E21] once the variant tracks stock again, the next drain applies that claim and the line is reserved', got: [
-            $retried['applied'],
-            $obligation(sourceType: 'order_claim', sourceId: $raced['order'])['status'] ?? null,
-            $lineHold(lineId: $raced['line'], itemId: $raced['item'], combinationId: $raced['variant']),
-            $record(itemId: $raced['item'], combinationId: $raced['variant'], locationId: $defaultLocation),
-        ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, 2.0, [5.0, 2.0]]);
-    }
+    $check(label: '[E21] once the variant tracks stock again, the next drain applies that claim and the line is reserved', got: [
+        $retried['applied'],
+        $obligation(sourceType: 'order_claim', sourceId: $raced['order'])['status'] ?? null,
+        $lineHold(lineId: $raced['line'], itemId: $raced['item'], combinationId: $raced['variant']),
+        $record(itemId: $raced['item'], combinationId: $raced['variant'], locationId: $defaultLocation),
+    ], want: [1, InventoryEffectOutbox::STATUS_APPLIED, 2.0, [5.0, 2.0]]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E21', e: $e);
 } finally {
@@ -4754,72 +4492,60 @@ try {
 echo "\n[E21b] the admin save asked for a status that holds reservations, which the order cannot enter, says why with the unit's label escaped once\n";
 
 try {
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
+    $fx->begin();
+    $pinPolicy();
 
-    if ($superId <= 0) {
-        $skipped(reason: '[E21b] no unblocked Super User on this site to change an order\'s status');
-    } elseif ($cancelling <= 0) {
-        $skipped(reason: '[E21b] no published cancellation status on this site');
-    } else {
-        $fx->begin();
-        $pinPolicy();
+    // A tracked combination whose label carries markup holds 5; a live order of
+    // this run for 2 of it, placed as a stock claim, holds its reservation, is
+    // cancelled, and the combination then stops tracking stock.
+    $product = $variantProduct(labels: ['E21b <i>untracked</i> & co'], columns: [['manage_stock' => 1]]);
+    $variant = $product['combinations'][0];
+    $fx->receive(itemId: $product['item'], combinationId: $variant, quantity: 5.0);
+    $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $variant, 'quantity' => 2]]);
+    $orderId = $order['order_id'];
+    $lineId = $order['line_ids'][0];
+    $liveOrder(orderId: $orderId);
+    $stateCurrency(orderId: $orderId);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
+    $reserved = $moveOrder(orderId: $orderId, statusId: $reserving);
+    $heldThen = $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $variant);
+    $cancelled = $moveOrder(orderId: $orderId, statusId: $cancelling);
+    $switched = $k()->changeTracking(itemId: $product['item'], combinationId: $variant, value: 0, openingTargets: null, context: $ctx);
+    $reason = rtrim(string: $unheldSentence(lineId: $lineId, itemId: $product['item'], combinationId: $variant, quantity: '2'), characters: '.');
 
-        // The run's status that holds reservations, notifies nobody, issues
-        // nothing and asks no payment.
-        $holding = $ownReserving;
+    $check(label: '[E21b] precondition: the line held its 2 and was released by the cancellation; the combination stopped tracking stock; the status check names the unit, with its markup', got: [
+        $reserved['applied'],
+        $heldThen,
+        $cancelled['applied'],
+        $switched['operation_id'] !== null,
+        Transition::refusalReason(orderId: $orderId, toStatusId: $reserving),
+        str_contains(haystack: $reason, needle: 'E21b <i>untracked</i> & co'),
+    ], want: [1, 2.0, 1, true, $reason, true]);
 
-        // A tracked combination whose label carries markup holds 5; a live order of
-        // this run for 2 of it, placed as a stock claim, holds its reservation, is
-        // cancelled, and the combination then stops tracking stock.
-        $product = $variantProduct(labels: ['E21b <i>untracked</i> & co'], columns: [['manage_stock' => 1]]);
-        $variant = $product['combinations'][0];
-        $fx->receive(itemId: $product['item'], combinationId: $variant, quantity: 5.0);
-        $order = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $variant, 'quantity' => 2]]);
-        $orderId = $order['order_id'];
-        $lineId = $order['line_ids'][0];
-        $liveOrder(orderId: $orderId);
-        $stateCurrency(orderId: $orderId);
-        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $orderId);
-        $reserved = $moveOrder(orderId: $orderId, statusId: $holding);
-        $heldThen = $lineHold(lineId: $lineId, itemId: $product['item'], combinationId: $variant);
-        $cancelled = $moveOrder(orderId: $orderId, statusId: $cancelling);
-        $switched = $k()->changeTracking(itemId: $product['item'], combinationId: $variant, value: 0, openingTargets: null, context: $ctx);
-        $reason = rtrim(string: $unheldSentence(lineId: $lineId, itemId: $product['item'], combinationId: $variant, quantity: '2'), characters: '.');
+    // The order screen's save, asked for that status.
+    $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
+        ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
+    $app->getMessageQueue(clear: true);
+    $saved = (bool) $model->save($model->prefillData($orderId, ['id_order_status' => $reserving]));
+    $errors = [];
 
-        $check(label: '[E21b] precondition: the line held its 2 and was released by the cancellation; the combination stopped tracking stock; the status check names the unit, with its markup', got: [
-            $reserved['applied'],
-            $heldThen,
-            $cancelled['applied'],
-            $switched['operation_id'] !== null,
-            Transition::refusalReason(orderId: $orderId, toStatusId: $holding),
-            str_contains(haystack: $reason, needle: 'E21b <i>untracked</i> & co'),
-        ], want: [1, 2.0, 1, true, $reason, true]);
-
-        // The order screen's save, asked for that status.
-        $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-            ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-        $app->getMessageQueue(clear: true);
-        $saved = (bool) $model->save($model->prefillData($orderId, ['id_order_status' => $holding]));
-        $errors = [];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'error') {
-                $errors[] = (string) $message['message'];
-            }
+    foreach ($app->getMessageQueue(clear: true) as $message) {
+        if (($message['type'] ?? '') === 'error') {
+            $errors[] = (string) $message['message'];
         }
-
-        $check(label: '[E21b] the save is refused before it writes: the order keeps its status, and exactly one error is queued, COM_ALFA_ERROR_ORDER_STATUS_REFUSED around the reason', got: [
-            $saved,
-            (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
-            $errors,
-        ], want: [false, $cancelling, [Text::sprintf('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', htmlspecialchars(string: $reason, flags: ENT_QUOTES, encoding: 'UTF-8'))]]);
-        $check(label: '[E21b] the unit\'s label, which carries markup, is in that error escaped exactly once: no raw tag and no second escape', got: [
-            substr_count(haystack: $errors[0] ?? '', needle: 'E21b &lt;i&gt;untracked&lt;/i&gt; &amp; co'),
-            str_contains(haystack: $errors[0] ?? '', needle: '<i>untracked</i>'),
-            str_contains(haystack: $errors[0] ?? '', needle: '&amp;lt;'),
-            str_contains(haystack: $errors[0] ?? '', needle: '&amp;amp;'),
-        ], want: [1, false, false, false]);
     }
+
+    $check(label: '[E21b] the save is refused before it writes: the order keeps its status, and exactly one error is queued, COM_ALFA_ERROR_ORDER_STATUS_REFUSED around the reason', got: [
+        $saved,
+        (int) $scalar(sql: "SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
+        $errors,
+    ], want: [false, $cancelling, [Text::sprintf('COM_ALFA_ERROR_ORDER_STATUS_REFUSED', htmlspecialchars(string: $reason, flags: ENT_QUOTES, encoding: 'UTF-8'))]]);
+    $check(label: '[E21b] the unit\'s label, which carries markup, is in that error escaped exactly once: no raw tag and no second escape', got: [
+        substr_count(haystack: $errors[0] ?? '', needle: 'E21b &lt;i&gt;untracked&lt;/i&gt; &amp; co'),
+        str_contains(haystack: $errors[0] ?? '', needle: '<i>untracked</i>'),
+        str_contains(haystack: $errors[0] ?? '', needle: '&amp;lt;'),
+        str_contains(haystack: $errors[0] ?? '', needle: '&amp;amp;'),
+    ], want: [1, false, false, false]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E21b', e: $e);
 } finally {
@@ -4833,86 +4559,77 @@ try {
 echo "\n[E22] an order trashed in a status that holds reservations is asked the same before it comes back from the trash\n";
 
 try {
-    $holding = $statusFor(claim: StockPolicy::CLAIM_RESERVATION);
-    $deducting = $statusFor(claim: StockPolicy::CLAIM_PHYSICAL);
+    $fx->begin();
 
-    if ($holding <= 0 || $deducting <= 0) {
-        $skipped(reason: '[E22] ' . ($holding <= 0 ? 'no published reserving order status on this site' : 'no published deducting order status on this site'));
-    } elseif ($superId <= 0) {
-        $skipped(reason: '[E22] no unblocked Super User on this site to restore an order as');
-    } else {
-        $fx->begin();
+    // Two orders of this run, in the trash as every fixture order is made:
+    // one in a status that holds reservations, one in a deducting status,
+    // each selling 2 of a variant whose label carries markup. Nothing is
+    // reserved for either, and a trashed order is not open, so the
+    // inventory service lets the variant stop tracking stock.
+    $product = $variantProduct(labels: ['E22 <i>kept</i> & co'], columns: [['manage_stock' => 1]]);
+    $variant = $product['combinations'][0];
+    $fx->receive(itemId: $product['item'], combinationId: $variant, quantity: 5.0);
+    $waiting = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $variant, 'quantity' => 2]]);
+    $shipping = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $variant, 'quantity' => 2]]);
+    $setStatus(orderId: $waiting['order_id'], statusId: $reserving);
+    $setStatus(orderId: $shipping['order_id'], statusId: $deducting);
+    $switched = $k()->changeTracking(itemId: $product['item'], combinationId: $variant, value: 0, openingTargets: null, context: $ctx);
+    $stateOf = static fn (int $orderId): int => (int) $scalar(sql: "SELECT state FROM `{$p}alfa_orders` WHERE id = {$orderId}");
+    $sentence = $unheldSentence(lineId: $waiting['line_ids'][0], itemId: $product['item'], combinationId: $variant, quantity: '2');
 
-        // Two orders of this run, in the trash as every fixture order is made:
-        // one in a status that holds reservations, one in a deducting status,
-        // each selling 2 of a variant whose label carries markup. Nothing is
-        // reserved for either, and a trashed order is not open, so the
-        // inventory service lets the variant stop tracking stock.
-        $product = $variantProduct(labels: ['E22 <i>kept</i> & co'], columns: [['manage_stock' => 1]]);
-        $variant = $product['combinations'][0];
-        $fx->receive(itemId: $product['item'], combinationId: $variant, quantity: 5.0);
-        $waiting = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $variant, 'quantity' => 2]]);
-        $shipping = $fx->order(lines: [['item_id' => $product['item'], 'combination_id' => $variant, 'quantity' => 2]]);
-        $setStatus(orderId: $waiting['order_id'], statusId: $holding);
-        $setStatus(orderId: $shipping['order_id'], statusId: $deducting);
-        $switched = $k()->changeTracking(itemId: $product['item'], combinationId: $variant, value: 0, openingTargets: null, context: $ctx);
-        $stateOf = static fn (int $orderId): int => (int) $scalar(sql: "SELECT state FROM `{$p}alfa_orders` WHERE id = {$orderId}");
-        $sentence = $unheldSentence(lineId: $waiting['line_ids'][0], itemId: $product['item'], combinationId: $variant, quantity: '2');
+    $check(label: '[E22] precondition: both orders are in the trash; the variant is switched to untracked through the inventory service; the order bridge refuses the one whose status holds reservations, naming its line and the unit as it is, markup included', got: [
+        [$stateOf(orderId: $waiting['order_id']), $stateOf(orderId: $shipping['order_id'])],
+        $switched['operation_id'] !== null,
+        InventoryBridge::untrashRefusal(orderId: $waiting['order_id']),
+        InventoryBridge::untrashRefusal(orderId: $shipping['order_id']),
+        str_contains(haystack: $sentence, needle: 'E22 <i>kept</i> & co'),
+    ], want: [[-2, -2], true, $sentence, null, true]);
 
-        $check(label: '[E22] precondition: both orders are in the trash; the variant is switched to untracked through the inventory service; the order bridge refuses the one whose status holds reservations, naming its line and the unit as it is, markup included', got: [
-            [$stateOf(orderId: $waiting['order_id']), $stateOf(orderId: $shipping['order_id'])],
-            $switched['operation_id'] !== null,
-            InventoryBridge::untrashRefusal(orderId: $waiting['order_id']),
-            InventoryBridge::untrashRefusal(orderId: $shipping['order_id']),
-            str_contains(haystack: $sentence, needle: 'E22 <i>kept</i> & co'),
-        ], want: [[-2, -2], true, $sentence, null, true]);
+    // The orders list's own step: the list controller hands the selected
+    // ids to the order model's publish.
+    $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
+        ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
+    $app->getMessageQueue(clear: true);
+    $selected = [$waiting['order_id'], $shipping['order_id']];
+    $restored = $model->publish(pks: $selected, value: 1);
+    $warnings = [];
 
-        // The orders list's own step: the list controller hands the selected
-        // ids to the order model's publish.
-        $model = $app->bootComponent(component: 'com_alfa')->getMVCFactory()
-            ->createModel(name: 'Order', prefix: 'Administrator', config: ['ignore_request' => true]);
-        $app->getMessageQueue(clear: true);
-        $selected = [$waiting['order_id'], $shipping['order_id']];
-        $restored = $model->publish(pks: $selected, value: 1);
-        $warnings = [];
-
-        foreach ($app->getMessageQueue(clear: true) as $message) {
-            if (($message['type'] ?? '') === 'warning') {
-                $warnings[] = (string) $message['message'];
-            }
+    foreach ($app->getMessageQueue(clear: true) as $message) {
+        if (($message['type'] ?? '') === 'warning') {
+            $warnings[] = (string) $message['message'];
         }
-
-        $check(label: '[E22] restoring both: the order whose status holds reservations stays in the trash and is taken off the selection; the order in a deducting status is restored', got: [
-            $restored,
-            array_values(array: $selected),
-            $stateOf(orderId: $waiting['order_id']),
-            $stateOf(orderId: $shipping['order_id']),
-        ], want: [true, [$shipping['order_id']], -2, 1]);
-        $check(label: '[E22] one warning names the order left in the trash and carries the sentence, the unit\'s name escaped exactly once', got: [
-            $warnings,
-            substr_count(haystack: $warnings[0] ?? '', needle: 'E22 &lt;i&gt;kept&lt;/i&gt; &amp; co'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '<i>kept</i>'),
-            str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
-        ], want: [
-            [Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', $waiting['order_id'], htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8'))],
-            1,
-            false,
-            false,
-        ]);
-
-        // Once the variant tracks stock again the same order comes back.
-        $fx->setManageStock(itemId: $product['item'], combinationId: $variant, value: 1);
-        $app->getMessageQueue(clear: true);
-        $selected = [$waiting['order_id']];
-        $restored = $model->publish(pks: $selected, value: 1);
-
-        $check(label: '[E22] once the variant tracks stock again the same order is restored, with no warning', got: [
-            $restored,
-            array_values(array: $selected),
-            $stateOf(orderId: $waiting['order_id']),
-            \count(value: array_filter(array: $app->getMessageQueue(clear: true), callback: static fn (array $message): bool => ($message['type'] ?? '') === 'warning')),
-        ], want: [true, [$waiting['order_id']], 1, 0]);
     }
+
+    $check(label: '[E22] restoring both: the order whose status holds reservations stays in the trash and is taken off the selection; the order in a deducting status is restored', got: [
+        $restored,
+        array_values(array: $selected),
+        $stateOf(orderId: $waiting['order_id']),
+        $stateOf(orderId: $shipping['order_id']),
+    ], want: [true, [$shipping['order_id']], -2, 1]);
+    $check(label: '[E22] one warning names the order left in the trash and carries the sentence, the unit\'s name escaped exactly once', got: [
+        $warnings,
+        substr_count(haystack: $warnings[0] ?? '', needle: 'E22 &lt;i&gt;kept&lt;/i&gt; &amp; co'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '<i>kept</i>'),
+        str_contains(haystack: $warnings[0] ?? '', needle: '&amp;lt;'),
+    ], want: [
+        [Text::sprintf('COM_ALFA_ORDERS_UNTRASH_REFUSED', $waiting['order_id'], htmlspecialchars(string: $sentence, flags: ENT_QUOTES, encoding: 'UTF-8'))],
+        1,
+        false,
+        false,
+    ]);
+
+    // Once the variant tracks stock again the same order comes back.
+    $fx->setManageStock(itemId: $product['item'], combinationId: $variant, value: 1);
+    $app->getMessageQueue(clear: true);
+    $selected = [$waiting['order_id']];
+    $restored = $model->publish(pks: $selected, value: 1);
+
+    $check(label: '[E22] once the variant tracks stock again the same order is restored, with no warning', got: [
+        $restored,
+        array_values(array: $selected),
+        $stateOf(orderId: $waiting['order_id']),
+        \count(value: array_filter(array: $app->getMessageQueue(clear: true), callback: static fn (array $message): bool => ($message['type'] ?? '') === 'warning')),
+    ], want: [true, [$waiting['order_id']], 1, 0]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E22', e: $e);
 } finally {
@@ -5410,16 +5127,9 @@ echo "\n[E25] once the drain has applied a delivery note's stock effect, the ord
 
 try {
     $noteType = $deductingType();
-    $deducting = $statusFor(claim: StockPolicy::CLAIM_PHYSICAL);
-    $cancelling = $statusFor(claim: StockPolicy::CLAIM_NONE);
-    $holding = $statusFor(claim: StockPolicy::CLAIM_RESERVATION);
 
-    if ($noteType === null || $deducting <= 0 || $cancelling <= 0) {
-        $skipped(reason: '[E25] ' . match (true) {
-            $noteType === null => 'no document type deducts stock on this site',
-            $deducting <= 0    => 'no published deducting order status on this site',
-            default            => 'no published cancellation status on this site',
-        });
+    if ($noteType === null) {
+        $skipped(reason: '[E25] no document type deducts stock on this site');
     } else {
         $fx->begin();
         $pinPolicy();
@@ -5546,23 +5256,19 @@ try {
             $movedSince(mark: $mark, itemId: $idle['item']),
         ], want: [[1, 1, 0, ''], [['document', 'deduct', -2.0, $idle['a']]]]);
 
-        if ($holding <= 0) {
-            $skipped(reason: '[E25d] no published reserving order status on this site');
-        } else {
-            $held = $twoVariantLine(quantity: 2, statusId: $deducting);
-            $moveOrder(orderId: $held['order'], statusId: $holding);
-            $heldNote = $owedNote(docType: $noteType, orderId: $held['order'], lineId: $held['line'], itemId: $held['item'], combinationId: $held['a'], quantity: 2, bound: 2, arm: 'E25');
-            $repointLine(orderId: $held['order'], lineId: $held['line'], combinationId: $held['c']);
-            InventoryBridge::syncOrderLines(orderId: $held['order'], context: $ctx);
-            $mark = $movementMark();
-            $heldDrain = $drainNote(documentId: $heldNote);
+        $held = $twoVariantLine(quantity: 2, statusId: $deducting);
+        $moveOrder(orderId: $held['order'], statusId: $reserving);
+        $heldNote = $owedNote(docType: $noteType, orderId: $held['order'], lineId: $held['line'], itemId: $held['item'], combinationId: $held['a'], quantity: 2, bound: 2, arm: 'E25');
+        $repointLine(orderId: $held['order'], lineId: $held['line'], combinationId: $held['c']);
+        InventoryBridge::syncOrderLines(orderId: $held['order'], context: $ctx);
+        $mark = $movementMark();
+        $heldDrain = $drainNote(documentId: $heldNote);
 
-            $check(label: '[E25d] an order whose status holds a reservation gets nothing written by the drain either: only the note\'s own deduction; its hold on C stays while that status holds it, as the order\'s reconciliation sizes it on the variant the line sells, and goes when the order moves into a deducting status ([E27])', got: [
-                $heldDrain,
-                $movedSince(mark: $mark, itemId: $held['item']),
-                $lineHold(lineId: $held['line'], itemId: $held['item'], combinationId: $held['c']),
-            ], want: [[1, 1, 0, ''], [['document', 'deduct', -2.0, $held['a']]], 2.0]);
-        }
+        $check(label: '[E25d] an order whose status holds a reservation gets nothing written by the drain either: only the note\'s own deduction; its hold on C stays while that status holds it, as the order\'s reconciliation sizes it on the variant the line sells, and goes when the order moves into a deducting status ([E27])', got: [
+            $heldDrain,
+            $movedSince(mark: $mark, itemId: $held['item']),
+            $lineHold(lineId: $held['line'], itemId: $held['item'], combinationId: $held['c']),
+        ], want: [[1, 1, 0, ''], [['document', 'deduct', -2.0, $held['a']]], 2.0]);
 
         // (e) The note voided after the convergence: a void takes no deduction
         // back, so nothing converges the other way and the line keeps its 2 out.
@@ -5807,150 +5513,140 @@ echo "\n[E27] once an order's stock claim has applied in a deducting status, no 
 
 try {
     $noteType = $deductingType();
-    $deducting = $statusFor(claim: StockPolicy::CLAIM_PHYSICAL);
-    $holding = $statusFor(claim: StockPolicy::CLAIM_RESERVATION);
 
-    if ($deducting <= 0) {
-        $skipped(reason: '[E27] no published deducting order status on this site');
+    $fx->begin();
+    $pinPolicy();
+
+    if ($noteType === null) {
+        $skipped(reason: '[E27a] [E27b] no document type deducts stock on this site');
     } else {
-        $fx->begin();
-        $pinPolicy();
+        // (a) An order holding its line's 2 on A; a delivery note for the line is
+        // drained (it takes the 2 the order held on A), then the order editor moves
+        // the line to C, where the order now holds 2.
+        $shipped = $twoVariantLine(quantity: 2, statusId: $deducting);
+        $moveOrder(orderId: $shipped['order'], statusId: $reserving);
+        $shippedNote = $owedNote(docType: $noteType, orderId: $shipped['order'], lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['a'], quantity: 2, bound: 2, arm: 'E27');
+        $shippedDrain = $drainNote(documentId: $shippedNote);
+        $repointLine(orderId: $shipped['order'], lineId: $shipped['line'], combinationId: $shipped['c']);
+        InventoryBridge::syncOrderLines(orderId: $shipped['order'], context: $ctx);
 
-        if ($noteType === null || $holding <= 0) {
-            $skipped(reason: '[E27a] [E27b] ' . ($noteType === null ? 'no document type deducts stock on this site' : 'no published reserving order status on this site'));
-        } else {
-            // (a) An order holding its line's 2 on A; a delivery note for the line is
-            // drained (it takes the 2 the order held on A), then the order editor moves
-            // the line to C, where the order now holds 2.
-            $shipped = $twoVariantLine(quantity: 2, statusId: $deducting);
-            $moveOrder(orderId: $shipped['order'], statusId: $holding);
-            $shippedNote = $owedNote(docType: $noteType, orderId: $shipped['order'], lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['a'], quantity: 2, bound: 2, arm: 'E27');
-            $shippedDrain = $drainNote(documentId: $shippedNote);
-            $repointLine(orderId: $shipped['order'], lineId: $shipped['line'], combinationId: $shipped['c']);
-            InventoryBridge::syncOrderLines(orderId: $shipped['order'], context: $ctx);
+        $check(label: '[E27a] precondition: a reserving order\'s line of 2, shipped by a delivery note on A and then moved to C, holds 2 on C; C has 10 on hand, 2 of them reserved', got: [
+            $shippedDrain,
+            $lineOut(lineId: $shipped['line']),
+            $lineHold(lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['a']),
+            $lineHold(lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['c']),
+            $record(itemId: $shipped['item'], combinationId: $shipped['c'], locationId: $defaultLocation),
+        ], want: [[1, 1, 0, ''], ['document' => 2.0], 0.0, 2.0, [10.0, 2.0]]);
 
-            $check(label: '[E27a] precondition: a reserving order\'s line of 2, shipped by a delivery note on A and then moved to C, holds 2 on C; C has 10 on hand, 2 of them reserved', got: [
-                $shippedDrain,
-                $lineOut(lineId: $shipped['line']),
-                $lineHold(lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['a']),
-                $lineHold(lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['c']),
-                $record(itemId: $shipped['item'], combinationId: $shipped['c'], locationId: $defaultLocation),
-            ], want: [[1, 1, 0, ''], ['document' => 2.0], 0.0, 2.0, [10.0, 2.0]]);
+        $shippedClaim = $moveOrder(orderId: $shipped['order'], statusId: $deducting);
 
-            $shippedClaim = $moveOrder(orderId: $shipped['order'], statusId: $deducting);
+        $check(label: '[E27a] the move into a deducting status applies, deducts nothing more and releases the 2 held on C: the line is out once, under the note, and holds nothing; C has 10 on hand, none reserved', got: [
+            $shippedClaim['applied'],
+            $lineOut(lineId: $shipped['line']),
+            $lineHold(lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['c']),
+            $record(itemId: $shipped['item'], combinationId: $shipped['c'], locationId: $defaultLocation),
+        ], want: [1, ['document' => 2.0], 0.0, [10.0, 0.0]]);
 
-            $check(label: '[E27a] the move into a deducting status applies, deducts nothing more and releases the 2 held on C: the line is out once, under the note, and holds nothing; C has 10 on hand, none reserved', got: [
-                $shippedClaim['applied'],
-                $lineOut(lineId: $shipped['line']),
-                $lineHold(lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['c']),
-                $record(itemId: $shipped['item'], combinationId: $shipped['c'], locationId: $defaultLocation),
-            ], want: [1, ['document' => 2.0], 0.0, [10.0, 0.0]]);
+        // A later order for all of C's stock ships it: nothing is held for the
+        // shipped order any more.
+        $later = $fx->order(lines: [['item_id' => $shipped['item'], 'combination_id' => $shipped['c'], 'quantity' => 10]]);
+        $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $later['order_id']);
+        $laterClaim = $moveOrder(orderId: $later['order_id'], statusId: $deducting);
 
-            // A later order for all of C's stock ships it: nothing is held for the
-            // shipped order any more.
-            $later = $fx->order(lines: [['item_id' => $shipped['item'], 'combination_id' => $shipped['c'], 'quantity' => 10]]);
-            $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $later['order_id']);
-            $laterClaim = $moveOrder(orderId: $later['order_id'], statusId: $deducting);
+        $check(label: '[E27a] a later order for all 10 of C then ships them', got: [
+            $laterClaim['applied'],
+            $lineOut(lineId: $later['line_ids'][0]),
+            $record(itemId: $shipped['item'], combinationId: $shipped['c'], locationId: $defaultLocation),
+        ], want: [1, ['order' => 10.0], [0.0, 0.0]]);
 
-            $check(label: '[E27a] a later order for all 10 of C then ships them', got: [
-                $laterClaim['applied'],
-                $lineOut(lineId: $later['line_ids'][0]),
-                $record(itemId: $shipped['item'], combinationId: $shipped['c'], locationId: $defaultLocation),
-            ], want: [1, ['order' => 10.0], [0.0, 0.0]]);
+        // (b) E25d's path: the line moved to C while the note's effect was owed,
+        // the note drained while the order holds reservations (its hold on C
+        // stands), then the move into a deducting status.
+        $held = $twoVariantLine(quantity: 2, statusId: $deducting);
+        $moveOrder(orderId: $held['order'], statusId: $reserving);
+        $heldNote = $owedNote(docType: $noteType, orderId: $held['order'], lineId: $held['line'], itemId: $held['item'], combinationId: $held['a'], quantity: 2, bound: 2, arm: 'E27');
+        $repointLine(orderId: $held['order'], lineId: $held['line'], combinationId: $held['c']);
+        InventoryBridge::syncOrderLines(orderId: $held['order'], context: $ctx);
+        $heldDrain = $drainNote(documentId: $heldNote);
+        $heldBefore = $lineHold(lineId: $held['line'], itemId: $held['item'], combinationId: $held['c']);
+        $heldClaim = $moveOrder(orderId: $held['order'], statusId: $deducting);
 
-            // (b) E25d's path: the line moved to C while the note's effect was owed,
-            // the note drained while the order holds reservations (its hold on C
-            // stands), then the move into a deducting status.
-            $held = $twoVariantLine(quantity: 2, statusId: $deducting);
-            $moveOrder(orderId: $held['order'], statusId: $holding);
-            $heldNote = $owedNote(docType: $noteType, orderId: $held['order'], lineId: $held['line'], itemId: $held['item'], combinationId: $held['a'], quantity: 2, bound: 2, arm: 'E27');
-            $repointLine(orderId: $held['order'], lineId: $held['line'], combinationId: $held['c']);
-            InventoryBridge::syncOrderLines(orderId: $held['order'], context: $ctx);
-            $heldDrain = $drainNote(documentId: $heldNote);
-            $heldBefore = $lineHold(lineId: $held['line'], itemId: $held['item'], combinationId: $held['c']);
-            $heldClaim = $moveOrder(orderId: $held['order'], statusId: $deducting);
+        $check(label: '[E27b] the line moved to C while its note was owed and the note drained in the reserving status (2 held on C), then the move into a deducting status: applied, the hold on C released, the line out once under the note on A, C 10 on hand with none reserved', got: [
+            $heldDrain,
+            $heldBefore,
+            $heldClaim['applied'],
+            $lineHold(lineId: $held['line'], itemId: $held['item'], combinationId: $held['c']),
+            $lineOut(lineId: $held['line']),
+            $record(itemId: $held['item'], combinationId: $held['c'], locationId: $defaultLocation),
+        ], want: [[1, 1, 0, ''], 2.0, 1, 0.0, ['document' => 2.0], [10.0, 0.0]]);
 
-            $check(label: '[E27b] the line moved to C while its note was owed and the note drained in the reserving status (2 held on C), then the move into a deducting status: applied, the hold on C released, the line out once under the note on A, C 10 on hand with none reserved', got: [
-                $heldDrain,
-                $heldBefore,
-                $heldClaim['applied'],
-                $lineHold(lineId: $held['line'], itemId: $held['item'], combinationId: $held['c']),
-                $lineOut(lineId: $held['line']),
-                $record(itemId: $held['item'], combinationId: $held['c'], locationId: $defaultLocation),
-            ], want: [[1, 1, 0, ''], 2.0, 1, 0.0, ['document' => 2.0], [10.0, 0.0]]);
-
-        }
-
-        // (c) An order in a deducting status whose line is out in full and still
-        // holds 2 (staged through the inventory service): the order editor's save,
-        // and for a second such order its status commit, let go of the 2.
-        $doubled = $fx->item(columns: []);
-        $fx->receive(itemId: $doubled, combinationId: null, quantity: 10.0);
-        $doubledLines = [];
-
-        foreach (['saved', 'committed'] as $name) {
-            $order = $fx->order(lines: [['item_id' => $doubled, 'combination_id' => null, 'quantity' => 2]]);
-            $moveOrder(orderId: $order['order_id'], statusId: $deducting);
-            $k()->reserve(
-                lines: [['item_id' => $doubled, 'combination_id' => null, 'quantity' => 2.0, 'line_id' => $order['line_ids'][0]]],
-                sourceType: 'order',
-                sourceId: $order['order_id'],
-                context: $ctx,
-                additive: true,
-            );
-            $doubledLines[$name] = ['order' => $order['order_id'], 'line' => $order['line_ids'][0]];
-        }
-
-        $doubledHolds = static function () use ($lineHold, $doubled, &$doubledLines): array {
-            return array_map(
-                callback: static fn (array $staged): float => $lineHold(lineId: $staged['line'], itemId: $doubled, combinationId: 0),
-                array: $doubledLines,
-            );
-        };
-
-        $check(label: '[E27c] precondition: two orders in a deducting status, each with its line of 2 out under the order and 2 more held; the record holds 6, 4 of them reserved', got: [
-            $doubledHolds(),
-            $record(itemId: $doubled, combinationId: 0, locationId: $defaultLocation),
-        ], want: [['saved' => 2.0, 'committed' => 2.0], [6.0, 4.0]]);
-
-        $mark = $movementMark();
-        InventoryBridge::syncOrderLines(orderId: $doubledLines['saved']['order'], context: $ctx);
-        $doubledClaim = $moveOrder(orderId: $doubledLines['committed']['order'], statusId: $deducting);
-
-        $check(label: '[E27c] the order editor\'s save and the status commit each release the 2 their line holds beyond what it owes; nothing moves, each line keeps its 2 out', got: [
-            $doubledHolds(),
-            $doubledClaim['applied'],
-            $movedSince(mark: $mark, itemId: $doubled),
-            [$lineOut(lineId: $doubledLines['saved']['line']), $lineOut(lineId: $doubledLines['committed']['line'])],
-            $record(itemId: $doubled, combinationId: 0, locationId: $defaultLocation),
-        ], want: [['saved' => 0.0, 'committed' => 0.0], 1, [], [['order' => 2.0], ['order' => 2.0]], [6.0, 0.0]]);
-
-        // (d) Backorders allowed: a first order holds 3 of 3 on hand, a second 2
-        // more; the second's status commit would take stock backing the first's
-        // reservation and is refused whole: it keeps its 2 as the claim it owes.
-        if ($holding <= 0) {
-            $skipped(reason: '[E27d] no published reserving order status on this site');
-        } else {
-            $params->set(path: 'backorder', value: 'allow');
-            $scarce = $fx->item(columns: []);
-            $fx->receive(itemId: $scarce, combinationId: null, quantity: 3.0);
-            $ahead = $fx->order(lines: [['item_id' => $scarce, 'combination_id' => null, 'quantity' => 3]]);
-            $moveOrder(orderId: $ahead['order_id'], statusId: $holding);
-            $behind = $fx->order(lines: [['item_id' => $scarce, 'combination_id' => null, 'quantity' => 2]]);
-            $moveOrder(orderId: $behind['order_id'], statusId: $holding);
-            $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $behind['order_id']);
-            $refusedClaim = $moveOrder(orderId: $behind['order_id'], statusId: $deducting);
-
-            $check(label: '[E27d] a status commit refused by the order of claims applies nothing and keeps its 2 reserved as the claim it still owes; its obligation stays owed', got: [
-                $refusedClaim['applied'],
-                isset($refusedClaim['reservedFloor'][$behind['order_id']]),
-                $lineHold(lineId: $behind['line_ids'][0], itemId: $scarce, combinationId: 0),
-                $lineOut(lineId: $behind['line_ids'][0]),
-                $record(itemId: $scarce, combinationId: 0, locationId: $defaultLocation),
-                $obligation(sourceType: 'order_claim', sourceId: $behind['order_id'])['status'] ?? null,
-            ], want: [0, true, 2.0, [], [3.0, 5.0], InventoryEffectOutbox::STATUS_FAILED]);
-        }
     }
+
+    // (c) An order in a deducting status whose line is out in full and still
+    // holds 2 (staged through the inventory service): the order editor's save,
+    // and for a second such order its status commit, let go of the 2.
+    $doubled = $fx->item(columns: []);
+    $fx->receive(itemId: $doubled, combinationId: null, quantity: 10.0);
+    $doubledLines = [];
+
+    foreach (['saved', 'committed'] as $name) {
+        $order = $fx->order(lines: [['item_id' => $doubled, 'combination_id' => null, 'quantity' => 2]]);
+        $moveOrder(orderId: $order['order_id'], statusId: $deducting);
+        $k()->reserve(
+            lines: [['item_id' => $doubled, 'combination_id' => null, 'quantity' => 2.0, 'line_id' => $order['line_ids'][0]]],
+            sourceType: 'order',
+            sourceId: $order['order_id'],
+            context: $ctx,
+            additive: true,
+        );
+        $doubledLines[$name] = ['order' => $order['order_id'], 'line' => $order['line_ids'][0]];
+    }
+
+    $doubledHolds = static function () use ($lineHold, $doubled, &$doubledLines): array {
+        return array_map(
+            callback: static fn (array $staged): float => $lineHold(lineId: $staged['line'], itemId: $doubled, combinationId: 0),
+            array: $doubledLines,
+        );
+    };
+
+    $check(label: '[E27c] precondition: two orders in a deducting status, each with its line of 2 out under the order and 2 more held; the record holds 6, 4 of them reserved', got: [
+        $doubledHolds(),
+        $record(itemId: $doubled, combinationId: 0, locationId: $defaultLocation),
+    ], want: [['saved' => 2.0, 'committed' => 2.0], [6.0, 4.0]]);
+
+    $mark = $movementMark();
+    InventoryBridge::syncOrderLines(orderId: $doubledLines['saved']['order'], context: $ctx);
+    $doubledClaim = $moveOrder(orderId: $doubledLines['committed']['order'], statusId: $deducting);
+
+    $check(label: '[E27c] the order editor\'s save and the status commit each release the 2 their line holds beyond what it owes; nothing moves, each line keeps its 2 out', got: [
+        $doubledHolds(),
+        $doubledClaim['applied'],
+        $movedSince(mark: $mark, itemId: $doubled),
+        [$lineOut(lineId: $doubledLines['saved']['line']), $lineOut(lineId: $doubledLines['committed']['line'])],
+        $record(itemId: $doubled, combinationId: 0, locationId: $defaultLocation),
+    ], want: [['saved' => 0.0, 'committed' => 0.0], 1, [], [['order' => 2.0], ['order' => 2.0]], [6.0, 0.0]]);
+
+    // (d) Backorders allowed: a first order holds 3 of 3 on hand, a second 2
+    // more; the second's status commit would take stock backing the first's
+    // reservation and is refused whole: it keeps its 2 as the claim it owes.
+    $params->set(path: 'backorder', value: 'allow');
+    $scarce = $fx->item(columns: []);
+    $fx->receive(itemId: $scarce, combinationId: null, quantity: 3.0);
+    $ahead = $fx->order(lines: [['item_id' => $scarce, 'combination_id' => null, 'quantity' => 3]]);
+    $moveOrder(orderId: $ahead['order_id'], statusId: $reserving);
+    $behind = $fx->order(lines: [['item_id' => $scarce, 'combination_id' => null, 'quantity' => 2]]);
+    $moveOrder(orderId: $behind['order_id'], statusId: $reserving);
+    $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $behind['order_id']);
+    $refusedClaim = $moveOrder(orderId: $behind['order_id'], statusId: $deducting);
+
+    $check(label: '[E27d] a status commit refused by the order of claims applies nothing and keeps its 2 reserved as the claim it still owes; its obligation stays owed', got: [
+        $refusedClaim['applied'],
+        isset($refusedClaim['reservedFloor'][$behind['order_id']]),
+        $lineHold(lineId: $behind['line_ids'][0], itemId: $scarce, combinationId: 0),
+        $lineOut(lineId: $behind['line_ids'][0]),
+        $record(itemId: $scarce, combinationId: 0, locationId: $defaultLocation),
+        $obligation(sourceType: 'order_claim', sourceId: $behind['order_id'])['status'] ?? null,
+    ], want: [0, true, 2.0, [], [3.0, 5.0], InventoryEffectOutbox::STATUS_FAILED]);
 } catch (\Throwable $e) {
     $armFailed(arm: 'E27', e: $e);
 } finally {
@@ -6099,15 +5795,14 @@ echo "\n[E29] a line a delivery note shipped on A, given back under its order by
  * the line per source, and what it holds on A and on C.
  *
  * @param int    $quantity The line's quantity.
- * @param array  $statuses The statuses it moves through: deducting, holding, cancelling.
  * @param string $noteType A document type whose stock effect deducts.
  * @param float  $onC      What C has on hand.
  * @param bool   $move     Whether the order editor moves the line to C.
  *
  * @return array{item: int, a: int, c: int, order: int, line: int, steps: array, out: array, held: array}
  */
-$reinstated = static function (int $quantity, array $statuses, string $noteType, float $onC = 10.0, bool $move = true) use (
-    $fx, $liveOrder, $setStatus, $moveOrder, $owedNote, $drainNote, $repointLine, $lineOut, $lineHold, $ctx
+$reinstated = static function (int $quantity, string $noteType, float $onC = 10.0, bool $move = true) use (
+    $deducting, $reserving, $cancelling, $fx, $liveOrder, $setStatus, $moveOrder, $owedNote, $drainNote, $repointLine, $lineOut, $lineHold, $ctx
 ): array {
     $item = $fx->item(columns: []);
     $a = $fx->combination(itemId: $item, columns: ['manage_stock' => 1]);
@@ -6117,13 +5812,13 @@ $reinstated = static function (int $quantity, array $statuses, string $noteType,
     $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => $a, 'quantity' => $quantity]]);
     $line = ['item' => $item, 'a' => $a, 'c' => $c, 'order' => $order['order_id'], 'line' => $order['line_ids'][0]];
     $liveOrder(orderId: $line['order']);
-    $setStatus(orderId: $line['order'], statusId: $statuses['deducting']);
-    $moveOrder(orderId: $line['order'], statusId: $statuses['holding']);
+    $setStatus(orderId: $line['order'], statusId: $deducting);
+    $moveOrder(orderId: $line['order'], statusId: $reserving);
     $note = $owedNote(docType: $noteType, orderId: $line['order'], lineId: $line['line'], itemId: $item, combinationId: $a, quantity: 2, bound: $quantity, arm: 'E29');
     $line['steps'] = [
         $drainNote(documentId: $note),
-        $moveOrder(orderId: $line['order'], statusId: $statuses['cancelling'])['applied'],
-        $moveOrder(orderId: $line['order'], statusId: $statuses['holding'])['applied'],
+        $moveOrder(orderId: $line['order'], statusId: $cancelling)['applied'],
+        $moveOrder(orderId: $line['order'], statusId: $reserving)['applied'],
     ];
 
     if ($move) {
@@ -6165,36 +5860,18 @@ $auditOf = static function (int $itemId): array {
     ];
 };
 
-/** The statuses a reinstated order moves through, and a deducting document type; a reason when the site lacks one. */
-$reinstatement = static function () use ($deductingType, $statusFor): array {
-    $statuses = [
-        'deducting'  => $statusFor(claim: StockPolicy::CLAIM_PHYSICAL),
-        'holding'    => $statusFor(claim: StockPolicy::CLAIM_RESERVATION),
-        'cancelling' => $statusFor(claim: StockPolicy::CLAIM_NONE),
-    ];
+try {
     $noteType = $deductingType();
 
-    return [$statuses, $noteType, match (true) {
-        $noteType === null              => 'no document type deducts stock on this site',
-        $statuses['deducting'] <= 0     => 'no published deducting order status on this site',
-        $statuses['holding'] <= 0       => 'no published reserving order status on this site',
-        $statuses['cancelling'] <= 0    => 'no published cancellation status on this site',
-        default                         => null,
-    }];
-};
-
-try {
-    [$statuses, $noteType, $lacking] = $reinstatement();
-
-    if ($lacking !== null) {
-        $skipped(reason: '[E29] ' . $lacking);
+    if ($noteType === null) {
+        $skipped(reason: '[E29] no document type deducts stock on this site');
     } else {
         $fx->begin();
         $pinPolicy();
 
         // (a) A line of 2: the order put the note's 2 back on A, so they are not out any
         // more and the line owes its 2 on C, where the order holds them.
-        $two = $reinstated(quantity: 2, statuses: $statuses, noteType: $noteType);
+        $two = $reinstated(quantity: 2, noteType: $noteType);
 
         $check(label: '[E29a] precondition: a line of 2 shipped by a delivery note on A, its order cancelled and reinstated, the line moved to C: the note has 2 out and the order -2, both on A; the line holds nothing on A and 2 on C', got: [
             $two['steps'],
@@ -6202,7 +5879,7 @@ try {
             $two['held'],
         ], want: [[[1, 1, 0, ''], 1, 1], ['document' => 2.0, 'order' => -2.0], [0.0, 2.0]]);
 
-        $twoClaim = $moveOrder(orderId: $two['order'], statusId: $statuses['deducting']);
+        $twoClaim = $moveOrder(orderId: $two['order'], statusId: $deducting);
 
         $check(label: '[E29a] the move into a deducting status deducts the line\'s 2 on C from its hold there, so 2 of 2 are out in all and nothing is held; C has 8 on hand, none reserved; the audit lists the line neither as short of its deduction nor as holding beyond what it owes', got: [
             $twoClaim['applied'],
@@ -6214,7 +5891,7 @@ try {
 
         $twoLater = $fx->order(lines: [['item_id' => $two['item'], 'combination_id' => $two['c'], 'quantity' => 8]]);
         $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $twoLater['order_id']);
-        $twoLaterClaim = $moveOrder(orderId: $twoLater['order_id'], statusId: $statuses['deducting']);
+        $twoLaterClaim = $moveOrder(orderId: $twoLater['order_id'], statusId: $deducting);
 
         $check(label: '[E29a] a later order for the 8 C has left then ships them: nothing is held for the reinstated order', got: [
             $twoLaterClaim['applied'],
@@ -6224,7 +5901,7 @@ try {
 
         // (b) A line of 4: the order holds its 4 on C, and the status commit deducts all
         // 4 there.
-        $four = $reinstated(quantity: 4, statuses: $statuses, noteType: $noteType);
+        $four = $reinstated(quantity: 4, noteType: $noteType);
 
         $check(label: '[E29b] precondition: a line of 4, the same route: the note has 2 out and the order -2, both on A; the line holds nothing on A and 4 on C', got: [
             $four['steps'],
@@ -6232,7 +5909,7 @@ try {
             $four['held'],
         ], want: [[[1, 1, 0, ''], 1, 1], ['document' => 2.0, 'order' => -2.0], [0.0, 4.0]]);
 
-        $fourClaim = $moveOrder(orderId: $four['order'], statusId: $statuses['deducting']);
+        $fourClaim = $moveOrder(orderId: $four['order'], statusId: $deducting);
 
         $check(label: '[E29b] the move into a deducting status deducts the line\'s 4 on C from its hold there, so 4 of 4 are out in all and nothing is held; C has 6 on hand, none reserved; the audit lists nothing for the line', got: [
             $fourClaim['applied'],
@@ -6244,7 +5921,7 @@ try {
 
         $fourLater = $fx->order(lines: [['item_id' => $four['item'], 'combination_id' => $four['c'], 'quantity' => 6]]);
         $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $fourLater['order_id']);
-        $fourLaterClaim = $moveOrder(orderId: $fourLater['order_id'], statusId: $statuses['deducting']);
+        $fourLaterClaim = $moveOrder(orderId: $fourLater['order_id'], statusId: $deducting);
 
         $check(label: '[E29b] a later order for the 6 C has left then ships them', got: [
             $fourLaterClaim['applied'],
@@ -6256,10 +5933,10 @@ try {
         // hold the 2 there): the status commit needs 2 on C and is refused whole for C's
         // stock, as every stock movement short of physical stock is.
         $params->set(path: 'backorder', value: 'allow');
-        $short = $reinstated(quantity: 2, statuses: $statuses, noteType: $noteType, onC: 1.0);
+        $short = $reinstated(quantity: 2, noteType: $noteType, onC: 1.0);
         $raisedKeys[] = InventoryEffectOutbox::orderNoticeKey(orderId: $short['order']);
         $shortMark = $movementMark();
-        $shortClaim = $moveOrder(orderId: $short['order'], statusId: $statuses['deducting']);
+        $shortClaim = $moveOrder(orderId: $short['order'], statusId: $deducting);
 
         $check(label: '[E29c] C holds 1 for the line of 2: the move into a deducting status is refused for C\'s physical stock with the stock refusal, and its stock movement stays owed; nothing moves, the line keeps its 2 reserved on C as the claim it still owes, and the audit lists the line under neither category while the movement is owed', got: [
             $short['steps'],
@@ -6281,8 +5958,8 @@ try {
         // applied since: it owes its 2 on C, so the audit lists it as short of its
         // deduction, not as holding beyond what it owes, and the order editor's save
         // deducts the 2 on C from its hold.
-        $left = $reinstated(quantity: 2, statuses: $statuses, noteType: $noteType);
-        $setStatus(orderId: $left['order'], statusId: $statuses['deducting']);
+        $left = $reinstated(quantity: 2, noteType: $noteType);
+        $setStatus(orderId: $left['order'], statusId: $deducting);
         $listed = $auditOf(itemId: $left['item']);
         InventoryBridge::syncOrderLines(orderId: $left['order'], context: $ctx);
 
@@ -6308,10 +5985,10 @@ try {
 echo "\n[E30] only the order's own give-back stops counting as out, and only once: on the variant the line still sells it is counted where the order's own deduction is measured; a physical return and the order's own deduction on another variant are no give-back; a later delivery note and the order editor converge on the same share, and a reinstated line's reservation covers what its order put back\n";
 
 try {
-    [$statuses, $noteType, $lacking] = $reinstatement();
+    $noteType = $deductingType();
 
-    if ($lacking !== null) {
-        $skipped(reason: '[E30] ' . $lacking);
+    if ($noteType === null) {
+        $skipped(reason: '[E30] no document type deducts stock on this site');
     } else {
         $fx->begin();
         $pinPolicy();
@@ -6320,8 +5997,8 @@ try {
         // are on the shelf again, so the reinstated line holds its 4 there; the order's
         // own net on A, which the status commit measures, already counts the 2 it put
         // back, so it is not counted again in the share.
-        $stays = $reinstated(quantity: 4, statuses: $statuses, noteType: $noteType, move: false);
-        $staysClaim = $moveOrder(orderId: $stays['order'], statusId: $statuses['deducting']);
+        $stays = $reinstated(quantity: 4, noteType: $noteType, move: false);
+        $staysClaim = $moveOrder(orderId: $stays['order'], statusId: $deducting);
 
         $check(label: '[E30a] a reinstated line of 4 left on A, a note\'s 2 out there and given back by its order, holds its 4 on A again: the move into a deducting status deducts 4 on A from that hold, so 4 of 4 are out in all, not 6; A has 6 on hand, nothing held; the audit lists nothing for the line', got: [
             $stays['steps'],
@@ -6336,8 +6013,8 @@ try {
 
         // (b) A physical return is no give-back by the order: a line of 2 shipped by a
         // delivery note on A, 1 of it returned to A by a return, then moved to C.
-        $returned = $twoVariantLine(quantity: 2, statusId: $statuses['deducting']);
-        $moveOrder(orderId: $returned['order'], statusId: $statuses['holding']);
+        $returned = $twoVariantLine(quantity: 2, statusId: $deducting);
+        $moveOrder(orderId: $returned['order'], statusId: $reserving);
         $returnedNote = $owedNote(docType: $noteType, orderId: $returned['order'], lineId: $returned['line'], itemId: $returned['item'], combinationId: $returned['a'], quantity: 2, bound: 2, arm: 'E30');
         $returnedDrain = $drainNote(documentId: $returnedNote);
         $k()->restore(
@@ -6349,7 +6026,7 @@ try {
         $repointLine(orderId: $returned['order'], lineId: $returned['line'], combinationId: $returned['c']);
         InventoryBridge::syncOrderLines(orderId: $returned['order'], context: $ctx);
         $returnedHeld = $heldOn(line: $returned);
-        $returnedClaim = $moveOrder(orderId: $returned['order'], statusId: $statuses['deducting']);
+        $returnedClaim = $moveOrder(orderId: $returned['order'], statusId: $deducting);
 
         $check(label: '[E30b] a line of 2 shipped by a delivery note on A, 1 of it returned to A by a return, moved to C and held there: the move into a deducting status deducts the 1 the line still owes on C and releases the other, so its net out is its 2 (the note\'s 2, the return\'s 1 back, the order\'s 1); C has 9 on hand, none reserved', got: [
             $returnedDrain,
@@ -6363,12 +6040,12 @@ try {
         // (c) The order's own deduction on another variant is no give-back: a deducting
         // line of 4 with a note's 2 and its order's own 2 out on A, moved to C by the
         // order editor.
-        $shipped = $twoVariantLine(quantity: 4, statusId: $statuses['deducting']);
-        $moveOrder(orderId: $shipped['order'], statusId: $statuses['holding']);
+        $shipped = $twoVariantLine(quantity: 4, statusId: $deducting);
+        $moveOrder(orderId: $shipped['order'], statusId: $reserving);
         $shippedNote = $owedNote(docType: $noteType, orderId: $shipped['order'], lineId: $shipped['line'], itemId: $shipped['item'], combinationId: $shipped['a'], quantity: 2, bound: 4, arm: 'E30');
         $shippedSteps = [
             $drainNote(documentId: $shippedNote),
-            $moveOrder(orderId: $shipped['order'], statusId: $statuses['deducting'])['applied'],
+            $moveOrder(orderId: $shipped['order'], statusId: $deducting)['applied'],
         ];
         $shippedBefore = [
             $lineOut(lineId: $shipped['line']),
@@ -6389,9 +6066,9 @@ try {
         // (d) A second delivery note frozen on A, its effect owed, lands after the order
         // deducted the reinstated line in full on C: the convergence after its effect
         // takes the status commit's share, so the order's 2 on C come back.
-        $later = $reinstated(quantity: 2, statuses: $statuses, noteType: $noteType);
+        $later = $reinstated(quantity: 2, noteType: $noteType);
         $laterNote = $owedNote(docType: $noteType, orderId: $later['order'], lineId: $later['line'], itemId: $later['item'], combinationId: $later['a'], quantity: 2, bound: 2, arm: 'E30');
-        $laterClaim = $moveOrder(orderId: $later['order'], statusId: $statuses['deducting']);
+        $laterClaim = $moveOrder(orderId: $later['order'], statusId: $deducting);
         $laterBefore = [
             $lineOut(lineId: $later['line']),
             $record(itemId: $later['item'], combinationId: $later['c'], locationId: $defaultLocation),
@@ -6409,8 +6086,8 @@ try {
 
         // (e) The order editor lowering the reinstated line to 1 after its order deducted
         // it in full on C converges on the same share: 1 comes back on C.
-        $lowered = $reinstated(quantity: 2, statuses: $statuses, noteType: $noteType);
-        $loweredClaim = $moveOrder(orderId: $lowered['order'], statusId: $statuses['deducting']);
+        $lowered = $reinstated(quantity: 2, noteType: $noteType);
+        $loweredClaim = $moveOrder(orderId: $lowered['order'], statusId: $deducting);
         $db->setQuery(query: "UPDATE `{$p}alfa_order_items` SET quantity = 1 WHERE id = {$lowered['line']} AND id_order = {$lowered['order']}")->execute();
         InventoryBridge::syncOrderLines(orderId: $lowered['order'], context: $ctx);
 
@@ -6424,7 +6101,7 @@ try {
         // (f) The route of E29 for a line of 2 a delivery note shipped in full, left on A:
         // the order put the note's 2 back on A, so in the reserving status the reinstated
         // line waits with its whole claim again, its 2 held on A.
-        $whole = $reinstated(quantity: 2, statuses: $statuses, noteType: $noteType, move: false);
+        $whole = $reinstated(quantity: 2, noteType: $noteType, move: false);
 
         $check(label: '[E30f] a reinstated line of 2 left on A whose delivery note shipped all of it, given back by its order\'s cancellation: in the reserving status it holds its 2 on A again; A has 10 on hand, 2 of them reserved', got: [
             $whole['steps'],
@@ -6433,11 +6110,10 @@ try {
             $record(itemId: $whole['item'], combinationId: $whole['a'], locationId: $defaultLocation),
         ], want: [[[1, 1, 0, ''], 1, 1], ['document' => 2.0, 'order' => -2.0], [2.0, 0.0], [10.0, 2.0]]);
 
-
         // (h) That line's move into a deducting status: the order's own net on A is -2
         // (it put the note's 2 back there), so the status commit deducts the 2 again, from
         // the line's hold, and the line is out once.
-        $wholeClaim = $moveOrder(orderId: $whole['order'], statusId: $statuses['deducting']);
+        $wholeClaim = $moveOrder(orderId: $whole['order'], statusId: $deducting);
 
         $check(label: '[E30h] the reinstated line of 2 left on A whose note shipped all of it: the move into a deducting status deducts its 2 on A from its hold, so 2 of 2 are out in all and nothing is held; A has 8 on hand, none reserved; the audit lists nothing for the line', got: [
             $wholeClaim['applied'],
@@ -6450,14 +6126,14 @@ try {
         // (g) The same line on its cancelled order, its variant then switched to untracked:
         // the 2 the order put back are to be covered again, so the order may not come
         // back into a status that holds reservations, which could hold none of them.
-        $untracked = $twoVariantLine(quantity: 2, statusId: $statuses['deducting']);
+        $untracked = $twoVariantLine(quantity: 2, statusId: $deducting);
         $liveOrder(orderId: $untracked['order']);
         $stateCurrency(orderId: $untracked['order']);
-        $moveOrder(orderId: $untracked['order'], statusId: $statuses['holding']);
+        $moveOrder(orderId: $untracked['order'], statusId: $reserving);
         $untrackedNote = $owedNote(docType: $noteType, orderId: $untracked['order'], lineId: $untracked['line'], itemId: $untracked['item'], combinationId: $untracked['a'], quantity: 2, bound: 2, arm: 'E30');
         $untrackedSteps = [
             $drainNote(documentId: $untrackedNote),
-            $moveOrder(orderId: $untracked['order'], statusId: $statuses['cancelling'])['applied'],
+            $moveOrder(orderId: $untracked['order'], statusId: $cancelling)['applied'],
         ];
         $untrackedSwitch = $k()->changeTracking(itemId: $untracked['item'], combinationId: $untracked['a'], value: 0, openingTargets: null, context: $ctx);
         $untrackedSentence = $unheldSentence(lineId: $untracked['line'], itemId: $untracked['item'], combinationId: $untracked['a'], quantity: '2');
@@ -6466,7 +6142,7 @@ try {
             $untrackedSteps,
             $lineOut(lineId: $untracked['line']),
             $untrackedSwitch['operation_id'] !== null,
-            Transition::refusalReason(orderId: $untracked['order'], toStatusId: $statuses['holding']),
+            Transition::refusalReason(orderId: $untracked['order'], toStatusId: $reserving),
             InventoryBridge::unheldClaimRefusal(orderId: $untracked['order'], claim: StockPolicy::CLAIM_RESERVATION, lock: true),
         ], want: [[[1, 1, 0, ''], 1], ['document' => 2.0, 'order' => -2.0], true, rtrim(string: $untrackedSentence, characters: '.'), $untrackedSentence]);
     }
