@@ -11,14 +11,31 @@
  * it runs.
  *
  * WHAT IT DOES. It holds the method tables, their names and their scope pivots in
- * this process's own copies (tests/harness/ProcessSeam.php): every shop method is
+ * this process's own copies (tests/harness/ProcessSeam.php), with the taxes a
+ * shipping method's charge carries (alfa_shipment_taxes): every shop method is
  * unpublished there, and one payment method and one shipping method of the
- * run's own are written there, open to every category, manufacturer, place,
- * group and user, each named in every language table; the shipping method's
- * Shipping tax is Fixed (its own rules, none here). The product's own queries
- * read the copies, so the run's carts and orders are offered exactly these two;
- * every other process, the shop's visitors included, reads the real tables,
- * which are never written. The copies go when the connection closes.
+ * run's own are written there, open to every category (unless it names its
+ * own), manufacturer, place, group and user, each named in every language
+ * table; the shipping method's
+ * Shipping tax is Fixed (its own rules: the taxes it names, none unless it names
+ * some). The product's own queries read the copies, so the run's carts and
+ * orders are offered exactly these two; every other process, the shop's visitors
+ * included, reads the real tables, which are never written. The copies go when
+ * the connection closes.
+ *
+ * A METHOD OF THE RUN'S OWN is given as an array:
+ *   - 'type'       the plugin; 'name' its name in every language; 'params' its
+ *                  settings, decoded;
+ *   - 'ordering'   0 when not given: the storefront offers the methods by their
+ *                  ordering, then by id;
+ *   - 'state'      1 (published) when not given; 0 writes a method the checkout
+ *                  does not offer, which an order may still name;
+ *   - 'categories' the categories it serves: every one when not given; a list of
+ *                  categories serves those and the ones below them; an empty list
+ *                  serves none (scoped to categories, none given), so every line
+ *                  is refused;
+ *   - 'taxes'      a shipping method only: the taxes its charge carries (Fixed),
+ *                  by id; none when not given, an untaxed charge.
  *
  * WHO CALLS IT. A golden master, once its container exists and before its first
  * fixture, outside a transaction:
@@ -54,12 +71,18 @@ use Joomla\Database\DatabaseInterface;
 
 final class OwnMethods
 {
-    /** Per kind: the scope pivots the storefront reads, table suffix => column. */
+    /** Per kind: the scope pivots the storefront reads, table suffix => column. Each holds the 0 row (everybody) unless a method names its own. */
     private const PIVOTS = [
         'payment'  => ['categories' => 'category_id', 'manufacturers' => 'manufacturer_id', 'users' => 'user_id',
             'usergroups' => 'usergroup_id', 'places' => 'place_id', 'shipments' => 'shipment_id'],
         'shipment' => ['categories' => 'category_id', 'manufacturers' => 'manufacturer_id', 'users' => 'user_id',
             'usergroups' => 'usergroup_id', 'places' => 'place_id'],
+    ];
+
+    /** Per kind: the tables of a method's own rules, table suffix => column, a row for each the method names and none else. */
+    private const RULES = [
+        'payment'  => [],
+        'shipment' => ['taxes' => 'tax_id'],
     ];
 
     /**
@@ -73,8 +96,8 @@ final class OwnMethods
      * Hold the method tables in this process's copies and offer one method of each kind of the run's own.
      *
      * @param DatabaseInterface $db       The process's driver.
-     * @param array             $payment  'type' (the plugin), 'name', 'params' (decoded settings).
-     * @param array             $shipment 'type' (the plugin), 'name', 'params' (decoded settings).
+     * @param array             $payment  The payment method, as the header describes a method of the run's own.
+     * @param array             $shipment The shipping method, as the header describes a method of the run's own.
      *
      * @return int[] The payment method's id and the shipping method's id, both of this run's range.
      *
@@ -91,8 +114,8 @@ final class OwnMethods
             $names[$kind] = ProcessSeam::languageTables($db, 'alfa_' . $kind . 's');
             array_push($tables, ...array_keys($names[$kind]));
 
-            foreach (array_keys(self::PIVOTS[$kind]) as $pivot) {
-                $tables[] = 'alfa_' . $kind . '_' . $pivot;
+            foreach ([...array_keys(self::PIVOTS[$kind]), ...array_keys(self::RULES[$kind])] as $suffix) {
+                $tables[] = 'alfa_' . $kind . '_' . $suffix;
             }
         }
 
@@ -110,10 +133,9 @@ final class OwnMethods
     }
 
     /**
-     * One more shipping method of the run's own, in this process's copies, open to everybody as engage()'s is.
+     * One more shipping method of the run's own, in this process's copies.
      *
-     * @param array $method 'type' (the plugin), 'name', 'params' (decoded settings), and 'ordering' (0 when not
-     *                      given): the storefront offers the methods by their ordering, then by id.
+     * @param array $method The method, as the header describes a method of the run's own.
      *
      * @return int Its id, of this run's range.
      *
@@ -131,11 +153,9 @@ final class OwnMethods
     }
 
     /**
-     * One more payment method of the run's own, in this process's copies, open to everybody as engage()'s is.
+     * One more payment method of the run's own, in this process's copies.
      *
-     * @param array $method 'type' (the plugin), 'name', 'params' (decoded settings), and optionally 'ordering' (0) and
-     *                      'state' (1, published; 0 writes a method the checkout does not offer, which an order may
-     *                      still name).
+     * @param array $method The method, as the header describes a method of the run's own.
      *
      * @return int Its id, of this run's range.
      *
@@ -153,11 +173,11 @@ final class OwnMethods
     }
 
     /**
-     * Write one method of the run's own in this process's copies: its row, its name in every language table and the
-     * 0 row of every scope.
+     * Write one method of the run's own in this process's copies: its row, its name in every language table, the 0
+     * row of every scope but the categories it names, and a row of each rule it names.
      *
      * @param string $kind   'payment' or 'shipment'.
-     * @param array  $method 'type', 'name', 'params', and optionally 'ordering' and 'state' (1 when not given).
+     * @param array  $method The method, as the header describes a method of the run's own.
      *
      * @return int Its id.
      *
@@ -167,6 +187,25 @@ final class OwnMethods
     {
         if (trim((string) ($method['type'] ?? '')) === '' || trim((string) ($method['name'] ?? '')) === '') {
             throw new \InvalidArgumentException('a method of the run\'s own needs a type and a name');
+        }
+
+        $unknown = array_keys(array_diff_key($method, array_flip(['type', 'name', 'params', 'ordering', 'state', 'categories', ...array_keys(self::RULES[$kind])])));
+
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException('a ' . $kind . ' method of the run\'s own takes no ' . implode(', ', $unknown));
+        }
+
+        // The categories and the rules it names, read before anything is written.
+        $named = [];
+
+        foreach (['categories', ...array_keys(self::RULES[$kind])] as $key) {
+            $list = $method[$key] ?? [];
+
+            if (!\is_array($list) || array_filter($list, static fn ($id): bool => !\is_int($id) || $id <= 0) !== []) {
+                throw new \InvalidArgumentException('the ' . $key . ' of a method of the run\'s own are a list of ids');
+            }
+
+            $named[$key] = array_values(array_unique($list));
         }
 
         $methodRow = [
@@ -199,9 +238,19 @@ final class OwnMethods
             ProcessSeam::link($table, $row);
         }
 
-        // Open to everybody: the 0 row of every scope.
+        // Open to everybody: the 0 row of every scope, but the categories when the method names its own (none, when it
+        // names an empty list).
         foreach (self::PIVOTS[$kind] as $pivot => $column) {
-            ProcessSeam::link('alfa_' . $kind . '_' . $pivot, [$kind . '_id' => $id, $column => 0]);
+            foreach ($pivot === 'categories' && \array_key_exists('categories', $method) ? $named['categories'] : [0] as $value) {
+                ProcessSeam::link('alfa_' . $kind . '_' . $pivot, [$kind . '_id' => $id, $column => $value]);
+            }
+        }
+
+        // Its own rules: a row of each it names.
+        foreach (self::RULES[$kind] as $rule => $column) {
+            foreach ($named[$rule] as $value) {
+                ProcessSeam::link('alfa_' . $kind . '_' . $rule, [$kind . '_id' => $id, $column => $value]);
+            }
         }
 
         return $id;
