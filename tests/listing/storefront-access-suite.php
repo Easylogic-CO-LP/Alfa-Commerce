@@ -12,7 +12,8 @@
  * buttons spoke English, a refresh applied on submit was silent; the search box had no name, its Escape threw the
  * focus away and its count was never said; the sliders did not say which dot is current; the cart rules' goals drew
  * in fixed colours. Found later (G99e): the customer's orders put Joomla's page navigation, a named region of its own,
- * inside a second one of the same name.
+ * inside a second one of the same name; the component's search never said how many results it found, and its
+ * no-results notice sat inside its list of results, where only options belong.
  *   [SA1] ★ every control drawn as the shop's layouts draw it has a name and hides its icon: the cart module's
  *         button (its name with its count) and drawer, the card's name, the method lists and their images, the
  *         option templates (out of stock said), the filters (counts in labels, named resets and openers, icons
@@ -32,6 +33,10 @@
  *         focus back to the Add button; the lightbox is a modal dialog named in the page's language, takes the focus
  *         on its close button and gives it back to the image on Escape; the gallery's dots are buttons named with
  *         their image, the current one marked; the search box keeps the focus when Escape closes its results.
+ *   [SA5] ★ measured in headless Chrome, the component's search as its layout draws it: a region beside the input,
+ *         outside the panel, says how many results the list shows, or that nothing matched (a completion offered
+ *         alone is no result); with no match the notice shows beside the list, never in it, the list is hidden and
+ *         the input not expanded; Escape empties the words. An override made before keeps working as it did.
  * The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, the rest runs, and the
  * suite's last line says "skipped: environment" with the checks not measured, exit 2 (skipped, never passed), unless a
  * check failed (exit 1). Nothing is written but the measured pages, in the system temp folder, removed.
@@ -429,6 +434,82 @@ if ($browser === '') {
         'after Escape' => 'the image',
     ]);
     $check('[SA4] ★ measured: Escape on the search\'s results closes them and puts the focus back in the search box', $searchMeasured, ['searchbar false']);
+}
+
+// SA5
+echo "SA5 the component's search says what it found\n";
+
+if ($browser === '') {
+    $noBrowser('[SA5]');
+} else {
+    // The layout as the shop draws it, its words from the component's en-GB file.
+    $searchTemplates = strtr((static function (string $file): string {
+        ob_start();
+        include $file;
+
+        return (string) ob_get_clean();
+    })($site . '/layouts/search/enhance_templates.php'), array_map(static fn (mixed $word): string => htmlspecialchars((string) $word, ENT_QUOTES, 'UTF-8'), $words['component']));
+    $answers = [
+        'tee' => ['query' => 'tee', 'sections' => ['products' => [['name' => 'Tee', 'url' => '#1', 'description' => 'Cotton'], ['name' => 'Tee two', 'url' => '#2']]], 'suggestions' => [['text' => 'tee shirt']], 'redirect' => null],
+        'zzz' => ['query' => 'zzz', 'sections' => [], 'suggestions' => [], 'redirect' => null],
+        'teee' => ['query' => 'teee', 'sections' => [], 'suggestions' => [['text' => 'tee']], 'redirect' => null],
+    ];
+    $html = $page(
+        '<script>window.Joomla = { getOptions: (key) => key === "com_alfa.search" ? { url: "file:///search", minChars: 2 } : null };'
+        . ' window.ANSWERS = ' . json_encode($answers) . '; window.fetch = async (url) => ({ json: async () => ({ data: ANSWERS[decodeURIComponent(url.split("q=")[1])] }) });</script>'
+        . '<link rel="stylesheet" href="file://' . $shopMedia . '/css/site/tokens.min.css"><link rel="stylesheet" href="file://' . $shopMedia . '/css/site/search.min.css">'
+        . $script($shopMedia . '/js/site/search/enhance.min.js'),
+        '<form><div class="search-host"><input type="text" name="filter[search]" aria-label="Search" data-search-enhance="1"></div></form>' . $searchTemplates,
+    );
+    $searchSays = static fn (string $html): mixed => HeadlessChrome::session($html, static function (HeadlessChromeTab $tab): array {
+        $state = "(() => { const input = document.querySelector('[data-search-enhance]'); const status = document.querySelector('[role=\"status\"]');"
+            . " const panel = document.querySelector('.search-enhance'); const list = document.getElementById(input.getAttribute('aria-controls') || '-'); const notice = document.querySelector('.search-empty');"
+            . " return { said: status ? status.textContent : null, beside: status ? !(panel && panel.contains(status)) : null, expanded: input.getAttribute('aria-expanded'),"
+            . " list: list ? list.getAttribute('role') + (list.hidden || (panel && panel.hidden) ? ' hidden' : ' shown') : null, options: list ? list.querySelectorAll('[role=\"option\"]').length : 0,"
+            . " notice: notice ? (notice.closest('[role=\"listbox\"]') ? 'in the list' : 'beside it') + (notice.offsetParent ? ' shown' : ' hidden') : null }; })()";
+        $type = static fn (string $words): string => "(() => { const input = document.querySelector('[data-search-enhance]'); input.focus(); input.value = '{$words}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()";
+        $tab->evaluate($type('tee'));
+        $tab->wait(700);
+        $out = ['found' => $tab->evaluate($state)];
+        $tab->evaluate($type('teee'));
+        $tab->wait(700);
+        $out['offered'] = $tab->evaluate($state);
+        $tab->evaluate($type('zzz'));
+        $tab->wait(700);
+        $out['nothing'] = $tab->evaluate($state);
+        $tab->key('Escape');
+        $tab->wait(200);
+        $out['closed'] = $tab->evaluate($state);
+
+        return $out;
+    });
+    $searchSaid = $searchSays($html);
+    // An override of the layout made before the list had a slot of its own: its panel is the list, it has no region
+    // for the words, and it keeps working as it did.
+    $before = (string) preg_replace(
+        ['~<template data-search-enhance-template="panel">.*?</template>~s', '~<template data-search-enhance-template="status">.*?</template>~s'],
+        ['<template data-search-enhance-template="panel"><div class="alfa-app search-enhance" role="listbox" aria-label="Search results" hidden></div></template>', ''],
+        $html,
+    );
+    $check('[SA5] the page of an override made before: the panel the list, no slot for it, no status fragment', [
+        substr_count($before, 'role="listbox" aria-label="Search results" hidden></div>'), substr_count($before, 'data-search-enhance-slot="options"'), substr_count($before, 'data-search-enhance-template="status"'),
+    ], [1, 0, 0]);
+    $searchBefore = $searchSays($before);
+    $check('[SA5] ★ measured: the count said beside the input, out of the panel (a completion alone is no result); with no match the notice beside the list, not in it, the list hidden and the input not expanded; Escape empties the words', $searchSaid, [
+        'found' => ['said' => 'Results: 2', 'beside' => true, 'expanded' => 'true', 'list' => 'listbox shown', 'options' => 3, 'notice' => null],
+        'offered' => ['said' => 'Nothing matched your search.', 'beside' => true, 'expanded' => 'true', 'list' => 'listbox shown', 'options' => 1, 'notice' => null],
+        'nothing' => ['said' => 'Nothing matched your search.', 'beside' => true, 'expanded' => 'false', 'list' => 'listbox hidden', 'options' => 0, 'notice' => 'beside it shown'],
+        'closed' => ['said' => '', 'beside' => true, 'expanded' => 'false', 'list' => 'listbox hidden', 'options' => 0, 'notice' => 'beside it hidden'],
+    ]);
+    $check('[SA5] measured: an override made before keeps its panel as the list, the notice in it, and says nothing', array_map(
+        static fn (?array $state): ?array => $state === null ? null : array_intersect_key($state, ['said' => 0, 'expanded' => 0, 'list' => 0, 'notice' => 0]),
+        (array) $searchBefore,
+    ), [
+        'found' => ['said' => null, 'expanded' => 'true', 'list' => 'listbox shown', 'notice' => null],
+        'offered' => ['said' => null, 'expanded' => 'true', 'list' => 'listbox shown', 'notice' => null],
+        'nothing' => ['said' => null, 'expanded' => 'true', 'list' => 'listbox shown', 'notice' => 'in the list shown'],
+        'closed' => ['said' => null, 'expanded' => 'false', 'list' => 'listbox hidden', 'notice' => 'in the list hidden'],
+    ]);
 }
 
 echo "\nstorefront access: {$pass} passed, {$fail} failed\n";
