@@ -22,7 +22,8 @@
  *         note, the one the sections and the fields have, under the corner: its ID and the property an override reads,
  *         with the label's name, colours and class, its key and how it says where it is drawn, and no code for a text;
  *         no example, no text code and no other extension named; a discount's badge positions say Not shown
- *         automatically and where an override finds its badge, through the product's price.
+ *         automatically and that a template override prints the badge, the product's price it reads named in the
+ *         form beside the fields, never in a help.
  *
  * Joomla is not booted and no database is read: the shop's labels, the product's ticks and the New label's look are
  * given to Labels' own memo of the request, a label's name in the shop's one language comes from a stand-in of
@@ -294,14 +295,14 @@ namespace {
     };
     $check('[LN5] ★ the card position\'s help, in plain words: where it sits, drawn nowhere by itself, a template override of the card prints it, as the note below says', [
         $holds('COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', [
-            'Where the label sits on the product\'s card', 'in the modules that show the shop\'s cards', 'Not shown automatically: the label is drawn nowhere by itself',
+            'Where the label sits on a product\'s card', 'Not shown automatically: the label is drawn nowhere by itself',
             'only where a template override of the card prints it, as the note below says.',
         ]),
         str_contains((string) ($words['COM_ALFA_FORM_DESC_LABEL_LIST_SLOT'] ?? ''), '$'),
     ], [[], false]);
     $check('[LN5] ★ the page position\'s help, in plain words: where it sits, drawn nowhere by itself, a template override of the page prints it, as the note below says', [
         $holds('COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', [
-            'Where the label sits on the product\'s own page', 'Not shown automatically: the label is drawn nowhere by itself',
+            'Where the label sits on the product page', 'Not shown automatically: the label is drawn nowhere by itself',
             'only where a template override of the page prints it, as the note below says.',
         ]),
         str_contains((string) ($words['COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT'] ?? ''), '$'),
@@ -317,10 +318,13 @@ namespace {
         (string) (simplexml_load_string($read('administrator/forms/label.xml'))?->xpath('//field[@name="record_note"]')[0]['kind'] ?? ''),
         str_contains($read('administrator/tmpl/label/edit.php'), "renderField('corner'); ?>\n                <?php echo \$this->form->renderField('record_note'); ?>"),
     ], [[], true, 0, 'label', true]);
-    $check('[LN5] ★ a discount\'s badge positions say Not shown automatically and where an override finds its badge', [
-        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
-        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT', ['Not shown automatically', '$this->item->price->getDiscounts()->getApplied()']),
-    ], [[], []]);
+    // The property an override finds the badge through is the form's, beside the fields, never the help's.
+    $check('[LN5] ★ a discount\'s badge positions say Not shown automatically and that a template override prints the badge; the property it reads is in the form, with no code in the help', [
+        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', ['Not shown automatically: no badge is drawn by itself', 'only where a template override of the card prints it.']),
+        $holds('COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT', ['Not shown automatically: no badge is drawn by itself', 'only where a template override of the page prints it.']),
+        str_contains((string) ($words['COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT'] ?? '') . ($words['COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT'] ?? ''), '$'),
+        str_contains($read('administrator/forms/discount.xml'), '($this->item->price->getDiscounts()->getApplied()) for an override'),
+    ], [[], [], false, true]);
     $helps = array_map(static fn (string $key): string => (string) ($words[$key] ?? ''), [
         'COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', 'COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT',
     ]);

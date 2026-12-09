@@ -483,7 +483,7 @@ $rowTexts = [
     'PLG_ALFA_ITEM_FIELDS_CHOICE_SWATCH_LABEL_DESC' => Text::_('PLG_ALFA_ITEM_FIELDS_CHOICE_SWATCH_LABEL_DESC'),
 ];
 $check('[FV7] ★ the code says what it is, who uses it, that the shop never shows it and what an empty one means, in four short sentences', $english['COM_ALFA_ITEMFIELDVALUES_CODE_DESC'] ?? '',
-    'A fixed name for the value, for programs that connect to the shop through the REST API or an extension. The shop never shows it. Left empty, they use the value\'s ID. Lowercase letters a to z, digits, - and _.');
+    'A fixed name for the value, for programs connected to the shop. The shop never shows it. Empty: they use the value\'s ID. Lowercase letters a to z, digits, - and _.');
 $check('[FV7] ★ the published switch says what No does, as the shop does it: no longer added to a product, out of the filters and the search, kept and sold where products have it', [
     str_contains($rowTexts['COM_ALFA_ITEMFIELDVALUES_STATE_DESC'], 'can no longer be added to a product'),
     str_contains($rowTexts['COM_ALFA_ITEMFIELDVALUES_STATE_DESC'], 'leaves the filters and the search'),

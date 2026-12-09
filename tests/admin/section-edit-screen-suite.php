@@ -183,7 +183,7 @@ $check('[E6] ★ the answer names it on a line of its own', [
 ], [true, 'Language: %s', '%1$s, opened by: %2$s.']);
 
 echo "\nE7 plain help texts\n";
-$check('[E7] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID', (string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? ''), "A short name for the section, to find it by search in the Page sections list. Left empty, it is made from the title. It cannot be a number alone, so that it never matches a section's ID.");
+$check('[E7] ★ the key\'s help: a name for search, made from the title, never a number alone so it never matches an ID', (string) ($words['COM_ALFA_FORM_DESC_PAGESECTION_KEY'] ?? ''), "A short name to find the section by in the Sections list. Empty: made from the title. Never a number alone, so it never matches a section's ID.");
 $helps = [
     'COM_ALFA_FORM_DESC_PAGESECTION_TITLE', 'COM_ALFA_FORM_DESC_PAGESECTION_KEY', 'COM_ALFA_FORM_DESC_PAGESECTION_PLACEMENT',
     'COM_ALFA_FORM_DESC_PAGESECTION_CATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_WITH_SUBCATEGORIES', 'COM_ALFA_FORM_DESC_PAGESECTION_EXCLUDED_CATEGORIES',

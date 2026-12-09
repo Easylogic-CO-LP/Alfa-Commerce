@@ -277,7 +277,7 @@ namespace {
     $words = \Joomla\CMS\Language\Text::$words;
     $check('[P6] the place and its help, in general words with no example case (the owner\'s ruling of 4 Dec)', [
         $words['COM_ALFA_FORM_LBL_ITEM_SECTION_PLACEMENT'] ?? null,
-        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'Any other place: right there, as a small block.'),
+        str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '', 'Where this product\'s page shows this section.'),
         str_contains($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED'] ?? '', 'The place of the section this row replaces: the row is shown there.'),
         preg_match('/for example|e\.g\./i', ($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACEMENT'] ?? '') . ($words['COM_ALFA_FORM_DESC_ITEM_SECTION_PLACE_REPLACED'] ?? '')),
         isset($words['COM_ALFA_SECTION_ROWS_PLACEMENT_REFUSED']),
