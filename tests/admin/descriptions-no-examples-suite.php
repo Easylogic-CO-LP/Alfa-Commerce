@@ -29,14 +29,14 @@
  *   [DN6] ★ no label, help, hint or choice of an administrator's form is copied into the storefront's com_alfa.ini
  *         unless a file of the storefront names it (the component's site folder, the package's modules and
  *         plugins): an administrator's screen loads the administrator's file, and the copy only replaced its words.
- *   [DN7] ★ every key of the component's two files has a reader: a file of the package names it (its code, forms,
+ *   [DN7] ★ every key of the component's three files has a reader: a file of the package names it (its code, forms,
  *         layouts and scripts, the tests and the language files aside), or builds it from a name it holds (a plural
  *         of a key it names, a key it names with an ending it names, a beginning it names ending in an underscore),
  *         or Joomla builds it (a list controller's text prefix with _N_ITEMS_, the Options' title), or a notification
  *         an earlier release wrote still carries it (the four chargeback keys: the bell says a row by its stored key).
- *         The administrator's file holds no key that only the storefront's own files read (its dispatcher,
- *         controllers, views, router and page layouts), which load the storefront's file; a menu item's XML is no
- *         reader of the storefront's file, which the menu manager does not load for it.
+ *         The administrator's file and the sys file hold no key that only the storefront's own files read (its
+ *         dispatcher, controllers, views, router and page layouts), which load the storefront's file; a menu item's
+ *         XML is no reader of the storefront's file, which the menu manager does not load for it.
  *
  * Reads files only: nothing is written.
  *
@@ -222,7 +222,7 @@ $copies = array_keys(array_filter(
 $check('[DN6] the administrator\'s forms and the storefront\'s files are read', [\count($formKeys) > 1000, \strlen($storefrontNames) > 100000], [true, true]);
 $check('[DN6] ★ no form word of the administrator is copied into the site\'s file without a storefront reader', $copies, []);
 
-echo "\nDN7 every key of the two files has a reader\n";
+echo "\nDN7 every key of the three files has a reader\n";
 
 /**
  * The keys a notification written by an earlier release carries: the bell says a row by its stored key in the
@@ -343,14 +343,18 @@ $read = static function (string $key, array $named) use (&$read, $beginnings, $t
 };
 
 $check('[DN7] the package\'s files are read', [\count($packageFiles) > 1000, \count($named) > 5000], [true, true]);
-$check('[DN7] ★ every key of the administrator\'s file and of the storefront\'s has a reader, a menu item\'s XML none of the storefront\'s', [
+$check('[DN7] ★ every key of the administrator\'s file, the sys file and the storefront\'s has a reader, a menu item\'s XML none of the storefront\'s', [
     'administrator' => array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => !$read($key, $named))),
+    'sys' => array_values(array_filter(array_keys($sysWords), static fn (string $key): bool => !$read($key, $named))),
     'storefront' => array_values(array_filter(array_keys($siteWords), static fn (string $key): bool => !$read($key, $namedOffMenu))),
-], ['administrator' => [], 'storefront' => []]);
+], ['administrator' => [], 'sys' => [], 'storefront' => []]);
+
+/** The keys of a file that only the storefront's own files read. */
+$storefrontOnlyKeys = static fn (array $words): array => array_values(array_filter(array_keys($words), static fn (string $key): bool => ($storefrontOnly[$key] ?? false) === true));
 $check(
-    '[DN7] ★ the administrator\'s file holds no key that only the storefront\'s own files read',
-    array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => ($storefrontOnly[$key] ?? false) === true)),
-    [],
+    '[DN7] ★ the administrator\'s file and the sys file hold no key that only the storefront\'s own files read',
+    ['administrator' => $storefrontOnlyKeys($adminWords), 'sys' => $storefrontOnlyKeys($sysWords)],
+    ['administrator' => [], 'sys' => []],
 );
 
 echo "\ndescriptions with no example: {$pass} passed, {$fail} failed\n";
