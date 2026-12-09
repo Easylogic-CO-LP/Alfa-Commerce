@@ -96,174 +96,23 @@ $flat = static fn (string $file): string => (string) preg_replace('/\s+/', ' ', 
 /** The declarations of one rule, found by its exact selector in a flattened stylesheet ('' when it has none). */
 $rule = static fn (string $sheet, string $selector): string => preg_match('/(?:^|\}) ?' . preg_quote($selector, '/') . ' ?\{([^}]*)\}/', $sheet, $match) === 1 ? trim($match[1]) : '';
 
-// Headless Chrome, where there is one.
-$browser = '';
-
-foreach ([(string) getenv('CHROME_BIN'), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'] as $candidate) {
-    if ($candidate !== '' && is_file($candidate) && is_executable($candidate)) {
-        $browser = $candidate;
-
-        break;
-    }
-}
+// Headless Chrome, where there is one: the suites' one helper for it.
+require_once __DIR__ . '/../harness/HeadlessChrome.php';
+$browser = HeadlessChrome::binary();
 
 /**
  * A page opened in headless Chrome, at one pixel a point: its DOM after its scripts ran, or its picture as a GD image.
- * Chrome lays the two out in windows of different heights, so a picture is read for itself, never with the geometry
- * of a DOM read.
- *
- * @param int $width The window's width.
  *
  * @return string|\GdImage|null The DOM, the picture, or null when Chrome gave nothing.
  */
-$open = static function (string $html, bool $picture, int $width = 1280) use ($browser) {
-    $folder = sys_get_temp_dir() . '/alfa-look-' . bin2hex(random_bytes(4));
-    mkdir($folder, 0700, true);
+$open = static fn (string $html, bool $picture, int $width = 1280): string|\GdImage|null => $picture ? HeadlessChrome::picture($html, $width) : HeadlessChrome::dom($html, $width);
 
-    try {
-        file_put_contents($folder . '/page.html', $html);
-        $flags = [
-            '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
-            '--disable-extensions', '--allow-file-access-from-files', '--force-device-scale-factor=1',
-            '--window-size=' . $width . ',800', '--virtual-time-budget=2000', '--user-data-dir=' . $folder . '/profile',
-            $picture ? '--screenshot=' . $folder . '/page.png' : '--dump-dom',
-        ];
-        $output = [];
-        exec('perl -e ' . escapeshellarg('alarm 60; exec @ARGV') . ' ' . escapeshellarg($browser) . ' '
-            . implode(' ', array_map('escapeshellarg', $flags)) . ' ' . escapeshellarg('file://' . $folder . '/page.html') . ' 2>/dev/null', $output);
-
-        if (!$picture) {
-            return $output === [] ? null : implode("\n", $output);
-        }
-
-        return is_file($folder . '/page.png') ? (imagecreatefrompng($folder . '/page.png') ?: null) : null;
-    } finally {
-        exec('rm -rf ' . escapeshellarg($folder));
-    }
-};
-
-/**
- * A page opened in headless Chrome through its DevTools protocol, the device's appearance set as Chrome's Developer
- * Tools set it (Rendering, Emulate CSS media feature prefers-color-scheme): the text of its <pre id="out"> once loaded.
- *
- * @param string $scheme The device's appearance: dark or light.
- *
- * @return string|null The text, or null when Chrome gave nothing.
- */
-$openAs = static function (string $html, string $scheme) use ($browser): ?string {
-    $folder = sys_get_temp_dir() . '/alfa-look-' . bin2hex(random_bytes(4));
-    mkdir($folder, 0700, true);
-    file_put_contents($folder . '/page.html', $html);
-    $process = proc_open([
-        $browser, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
-        '--disable-extensions', '--allow-file-access-from-files', '--force-device-scale-factor=1', '--window-size=1280,800',
-        '--remote-debugging-port=0', '--user-data-dir=' . $folder . '/profile', 'about:blank',
-    ], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-    $socket = null;
-
-    try {
-        // Chrome writes the port it listens on into its profile.
-        $deadline = microtime(true) + 30;
-        $port = 0;
-
-        while ($port === 0 && microtime(true) < $deadline) {
-            $port = (int) ((@file($folder . '/profile/DevToolsActivePort', FILE_IGNORE_NEW_LINES) ?: [])[0] ?? 0);
-            $port === 0 && usleep(100000);
-        }
-
-        $targets = $port === 0 ? [] : (json_decode((string) @file_get_contents('http://127.0.0.1:' . $port . '/json/list', false, stream_context_create(['http' => ['timeout' => 10]])), true) ?: []);
-        $target = (string) (array_values(array_filter($targets, static fn (array $one): bool => ($one['type'] ?? '') === 'page'))[0]['webSocketDebuggerUrl'] ?? '');
-        $socket = $target === '' ? false : @stream_socket_client('tcp://127.0.0.1:' . $port, $errorNumber, $errorText, 10);
-
-        if (!$socket) {
-            return null;
-        }
-
-        stream_set_timeout($socket, 30);
-        fwrite($socket, 'GET ' . parse_url($target, PHP_URL_PATH) . " HTTP/1.1\r\nHost: 127.0.0.1:{$port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-            . 'Sec-WebSocket-Key: ' . base64_encode(random_bytes(16)) . "\r\nSec-WebSocket-Version: 13\r\n\r\n");
-        $head = '';
-
-        while (!str_ends_with($head, "\r\n\r\n") && ($line = fgets($socket)) !== false) {
-            $head .= $line;
-        }
-
-        if (!str_starts_with($head, 'HTTP/1.1 101')) {
-            return null;
-        }
-
-        $exactly = static function (int $length) use ($socket): string {
-            $data = '';
-
-            while (\strlen($data) < $length) {
-                $chunk = fread($socket, $length - \strlen($data));
-
-                if ($chunk === false || ($chunk === '' && (feof($socket) || stream_get_meta_data($socket)['timed_out']))) {
-                    throw new \RuntimeException('Chrome closed the DevTools connection');
-                }
-
-                $data .= $chunk;
-            }
-
-            return $data;
-        };
-        // One message of the protocol: a text frame, masked as a client's must be; an answer, put together from its frames.
-        $send = static function (array $message) use ($socket): void {
-            $payload = json_encode($message, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-            $length = \strlen($payload);
-            $mask = random_bytes(4);
-            fwrite($socket, \chr(0x81) . ($length < 126 ? \chr(0x80 | $length) : ($length < 65536 ? \chr(0xfe) . pack('n', $length) : \chr(0xff) . pack('J', $length)))
-                . $mask . ($payload ^ str_repeat($mask, intdiv($length, 4) + 1)));
-        };
-        $receive = static function () use ($exactly): array {
-            $message = '';
-
-            do {
-                [$first, $second] = array_values(unpack('C2', $exactly(2)));
-                $length = $second & 0x7f;
-                $length = $length === 126 ? unpack('n', $exactly(2))[1] : ($length === 127 ? unpack('J', $exactly(8))[1] : $length);
-                $message .= $length > 0 ? $exactly($length) : '';
-            } while (($first & 0x80) === 0);
-
-            return json_decode($message, true) ?: [];
-        };
-        $events = [];
-        $sent = 0;
-        $call = static function (string $method, array $params = []) use (&$events, &$sent, $send, $receive): array {
-            $send(['id' => ++$sent, 'method' => $method, 'params' => (object) $params]);
-
-            while (true) {
-                $message = $receive();
-
-                if (isset($message['method'])) {
-                    $events[$message['method']] = true;
-                } elseif (($message['id'] ?? 0) === $sent) {
-                    return $message['result'] ?? [];
-                }
-            }
-        };
-
-        $call('Page.enable');
-        $call('Emulation.setEmulatedMedia', ['features' => [['name' => 'prefers-color-scheme', 'value' => $scheme]]]);
-        $call('Page.navigate', ['url' => 'file://' . $folder . '/page.html']);
-
-        while (!isset($events['Page.loadEventFired'])) {
-            $message = $receive();
-            isset($message['method']) && $events[$message['method']] = true;
-        }
-
-        $value = $call('Runtime.evaluate', ['expression' => "document.getElementById('out').textContent", 'returnByValue' => true])['result']['value'] ?? null;
-
-        return \is_string($value) ? $value : null;
-    } catch (\RuntimeException) {
-        return null;
-    } finally {
-        $socket && fclose($socket);
-        proc_terminate($process);
-        proc_close($process);
-        exec('rm -rf ' . escapeshellarg($folder));
-    }
-};
+/** The text of a page's <pre id="out"> once loaded, the device's appearance set as Chrome's Developer Tools set it. */
+$openAs = static fn (string $html, string $scheme): ?string => HeadlessChrome::session(
+    $html,
+    static fn (HeadlessChromeTab $tab): mixed => $tab->evaluate("document.getElementById('out').textContent"),
+    $scheme,
+);
 
 /** The JSON a measured page writes into its <pre id="out">, decoded. */
 $measured = static function (?string $dom): ?array {

@@ -68,6 +68,11 @@
     $wa->useStyle('com_alfa.item');
     $wa->useScript('com_alfa.item');
 
+    // The gallery's words (item.js): the slider's arrows and dots, and the lightbox, a dialog with its buttons.
+    foreach (['COM_ALFA_CARD_IMAGES_PREVIOUS', 'COM_ALFA_CARD_IMAGES_NEXT', 'COM_ALFA_CARD_IMAGES_SHOW', 'COM_ALFA_CLOSE', 'COM_ALFA_LIGHTBOX_LABEL'] as $galleryWord) {
+        Text::script($galleryWord);
+    }
+
     if ($sellsOnline) {
         \Alfa\Component\Alfa\Site\Helper\CardAssets::buy(document: $this->document);
         $wa->useScript('com_alfa.validate.engine')

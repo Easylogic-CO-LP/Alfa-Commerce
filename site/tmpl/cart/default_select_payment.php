@@ -31,7 +31,7 @@ $emptyKey = match (true) {
 };
 ?>
 
-<div class="cart-methods" data-cart-payments>
+<div class="cart-methods" data-cart-payments role="radiogroup" aria-labelledby="cart-payment-heading">
 
 	<?php foreach ($snapshot->offers->notices('payment') as $notice) : ?>
         <p class="cart-methods-notice" role="status"><?php echo htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p>
@@ -50,7 +50,7 @@ $emptyKey = match (true) {
 		// Each method in the order every method keeps: its radio, then in its label the image the shop set (none
 		// drawn without one) and its title, then the description the shop wrote, then what its plugin adds. The row
 		// is a grid (cart.css .cart-method): the radio in its own column, everything after it under the title.
-		$image = Layout::render('methods.image', ['image' => $snapshot->offers->imageFor('payment', (int) $payment->id), 'title' => (string) $payment->name]);
+		$image = Layout::render('methods.image', ['image' => $snapshot->offers->imageFor('payment', (int) $payment->id)]);
 		// The fee the method adds to the order, before it is chosen: the same figure the totals carry once it is.
 		$fee = $snapshot->offers->feeFor((int) $payment->id);
 		?>

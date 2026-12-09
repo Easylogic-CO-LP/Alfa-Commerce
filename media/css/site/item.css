@@ -213,6 +213,13 @@
     object-fit: cover;
 }
 
+/* The gallery's dots are buttons (item.js): the keyboard's focus shows on them, as on the storefront's other
+   controls, over the slider library's own rule that hides it. */
+:where(.alfa-app) .dots .dot:focus-visible {
+    outline: 2px solid var(--alfa-selected);
+    outline-offset: 2px;
+}
+
 :where(.alfa-app) .thumbnail-images {
     display: flex;
     flex-direction: row;
@@ -448,6 +455,14 @@
 :where(.alfa-app) .variant-option:has(> input:checked) {
     border-color: var(--alfa-selected);
     box-shadow: inset 0 0 0 1px var(--alfa-selected);
+}
+
+/* The keyboard's focus on a hidden radio shows on what draws it: the button, the swatch's chip, the card. */
+:where(.alfa-app) .variant-options--buttons .variant-option:has(> input:focus-visible),
+:where(.alfa-app) .variant-swatch:has(> input:focus-visible) .variant-swatch-chip,
+:where(.alfa-app) .variant-card:has(> input:focus-visible) {
+    outline: 2px solid var(--alfa-selected);
+    outline-offset: 2px;
 }
 
 :where(.alfa-app) .variant-option.is-out-of-stock .variant-option-label {

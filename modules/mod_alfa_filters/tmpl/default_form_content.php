@@ -82,7 +82,7 @@ foreach ($sectionOrder as $sectionKey) {
                 <legend class="visually-hidden"><?= Text::_('MOD_ALFAFILTERS_FILTER_PRICE') ?></legend>
                 <div class="af-price-header">
                     <span><?= Text::_('MOD_ALFAFILTERS_FILTER_PRICE') ?></span>
-                    <button type="button" class="af-price-reset">
+                    <button type="button" class="af-price-reset" aria-label="<?= htmlspecialchars(Text::sprintf('MOD_ALFAFILTERS_FILTER_RESET_OF', Text::_('MOD_ALFAFILTERS_FILTER_PRICE')), ENT_QUOTES, 'UTF-8') ?>">
                         <?= Text::_('MOD_ALFAFILTERS_FILTER_RESET_BTN'); ?>
                     </button>
                 </div>
@@ -181,10 +181,8 @@ foreach ($sectionOrder as $sectionKey) {
                                 value="<?= $stockValue ?>"
                                 <?= \in_array($stockValue, $stockActive, true) ? 'checked' : '' ?>
                             >
-                            <label class="af-label" for="<?= $inputId ?>"><?= Text::_($stockLabel) ?></label>
-                            <?php if (isset($stockCounts[$stockValue])): ?>
-                                <span class="af-count">(<?= (int) $stockCounts[$stockValue] ?>)</span>
-                            <?php endif; ?>
+                            <?php // The count inside the label, so a screen reader reads it with the name. ?>
+                            <label class="af-label" for="<?= $inputId ?>"><?= Text::_($stockLabel) ?><?php if (isset($stockCounts[$stockValue])): ?> <span class="af-count">(<?= (int) $stockCounts[$stockValue] ?>)</span><?php endif; ?></label>
                         </div>
                     </li>
                 <?php endforeach; ?>

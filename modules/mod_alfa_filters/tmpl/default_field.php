@@ -150,7 +150,8 @@ $chipInterior = static function (array $source) use ($fieldType): string {
             multiple
             aria-label="<?= $esc($fieldLabel) ?>"
             data-placeholder="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_PLACEHOLDER')) ?>"
-            data-no-results="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_NO_RESULTS')) ?>">
+            data-no-results="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_NO_RESULTS')) ?>"
+            data-remove-label="<?= $esc(Text::_('MOD_ALFAFILTERS_FILTER_SELECT_REMOVE')) ?>">
         <?php foreach ($fieldValues as $valueId => $value) : ?>
             <?php $valueId = (int) $valueId; ?>
             <option value="<?= $valueId ?>"<?= \in_array($valueId, $activeValues, true) ? ' selected' : '' ?>>
@@ -218,10 +219,8 @@ $chipInterior = static function (array $source) use ($fieldType): string {
                         value="<?= $valueId ?>"
                         <?= $isChecked ? 'checked' : '' ?>
                     >
-                    <label class="af-label" for="<?= $esc($inputId) ?>"><?= $esc($value['name'] ?? '') ?></label>
-                    <?php if (!empty($value['count'])) : ?>
-                        <span class="af-count">(<?= (int) $value['count'] ?>)</span>
-                    <?php endif; ?>
+                    <?php // The count inside the label, so a screen reader reads it with the name. ?>
+                    <label class="af-label" for="<?= $esc($inputId) ?>"><?= $esc($value['name'] ?? '') ?><?php if (!empty($value['count'])) : ?> <span class="af-count">(<?= (int) $value['count'] ?>)</span><?php endif; ?></label>
                 </div>
             </li>
         <?php endforeach; ?>

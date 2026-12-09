@@ -94,7 +94,7 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
 			// AJAX method changes replace the list container in place.
 			?>
 			<?php if ($this->snapshot->offers->hasShipments) : ?>
-                <h4><?php echo Text::_('COM_ALFA_FORM_SHIPMENT'); ?></h4>
+                <h4 id="cart-shipment-heading"><?php echo Text::_('COM_ALFA_FORM_SHIPMENT'); ?></h4>
 				<?php echo $this->loadTemplate($this->selectShipmentTpl); ?>
 			<?php endif; ?>
 
@@ -140,7 +140,7 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
 			<?php endif; ?>
 
 			<?php if ($this->snapshot->offers->hasPayments) : ?>
-                <h4><?php echo Text::_('COM_ALFA_FORM_PAYMENT'); ?></h4>
+                <h4 id="cart-payment-heading"><?php echo Text::_('COM_ALFA_FORM_PAYMENT'); ?></h4>
 				<?php echo $this->loadTemplate($this->selectPaymentTpl); ?>
 			<?php endif; ?>
         </div>

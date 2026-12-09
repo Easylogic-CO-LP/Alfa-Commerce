@@ -63,6 +63,8 @@
     let closeTimer = 0;
     let closeAt = 0;
     let remaining = 0;
+    // The Add button the card answers, where the keyboard's focus goes back when the card leaves with it.
+    let cardOpener = null;
 
     // Per button: the pending return to idle, and the title a retry label replaced.
     const idleTimers = new WeakMap();
@@ -221,11 +223,21 @@
         closeTimer = 0;
         card.setAttribute('data-state', 'closing');
 
+        const opener = cardOpener;
         let done = false;
         const finish = () => {
             if (!done) {
                 done = true;
+
+                // The focus inside the card, on its close button or its links, goes back to the Add button it
+                // answers rather than to the page's start.
+                const held = card.contains(document.activeElement);
+
                 card.remove();
+
+                if (held && opener && opener.isConnected) {
+                    opener.focus();
+                }
             }
         };
 
@@ -257,11 +269,20 @@
     /**
      * Mount the outcome card: parse the server fragment, drop any card already showing,
      * append the new one and open it. Nothing mounts when the fragment carries no
-     * [data-cart-added] root: an override that removed it fails closed.
+     * [data-cart-added] root: an override that removed it fails closed. A screen reader
+     * reads the card's name (its aria-labelledby) out, a card of role alert whole; with
+     * the card switched off, the Add button's added label.
+     *
+     * @param {string|undefined|null} html The card as the server rendered it.
+     * @param {Element} button The Add button the card answers.
      */
-    function showCard(html) {
+    function showCard(html, button) {
         // No card key at all = the confirmation is switched off; an empty card = a broken layout.
         if (html === undefined || html === null) {
+            if (button.getAttribute('data-state') === 'added') {
+                Alfa.cartSay(button.getAttribute('data-label-added') || '');
+            }
+
             return;
         }
 
@@ -280,9 +301,19 @@
         document.querySelectorAll(CARD).forEach((previous) => previous.remove());
 
         document.body.appendChild(document.adoptNode(card));
+        cardOpener = button;
         // Commit the closed styles first so the opening transition runs.
         void card.offsetWidth;
         card.setAttribute('data-state', 'open');
+
+        // An alert is read out as it appears; the others say their name through the page's one region.
+        if (card.getAttribute('role') !== 'alert') {
+            Alfa.cartSay((card.getAttribute('aria-labelledby') || '').split(/\s+/)
+                .map((id) => document.getElementById(id))
+                .filter(Boolean)
+                .map((part) => part.textContent)
+                .join(' '));
+        }
 
         const timeout = parseInt(card.getAttribute('data-timeout') || '0', 10);
 
@@ -451,7 +482,7 @@
             }
 
             setButtonState(button, null);
-            showCard(card);
+            showCard(card, button);
             return;
         }
 
@@ -471,12 +502,12 @@
             // for) is still shown, since the drawer does not say why; otherwise no
             // new card, and a card still on screen from an earlier add leaves.
             if (carriesNotice(card)) {
-                showCard(card);
+                showCard(card, button);
             } else {
                 closeCard(document.querySelector(CARD));
             }
         } else {
-            showCard(card);
+            showCard(card, button);
         }
 
         // The cart's contents changed: every cart surface on the page re-reads its own

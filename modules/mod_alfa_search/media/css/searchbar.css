@@ -199,3 +199,17 @@
 :where(.alfasearch-wrapper) .search-partial {
     color: var(--alfa-search-muted);
 }
+
+/* The status line a screen reader says (the count a search found, or its error): out of sight, as Joomla's
+   visually-hidden class draws it, whatever the template's own classes. */
+:where(.alfasearch-wrapper) .search-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}

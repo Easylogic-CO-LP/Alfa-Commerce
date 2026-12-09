@@ -105,17 +105,21 @@ $renderCategories = function (array $categories, array $activeCategories, int $d
         $html .= '<input type="checkbox" name="filter[category][]" value="' . $catId . '" '
             . $checked . ' id="' . $inputId . '">';
 
+        // The count inside the label, so a screen reader reads it with the name.
         $html .= '<label class="af-label" for="' . $inputId . '">';
         $html .= htmlspecialchars($category->name);
-        $html .= '</label>';
 
         if (!empty($product_count)) {
-            $html .= '<span class="af-count">(' . $product_count . ')</span>';
+            $html .= ' <span class="af-count">(' . $product_count . ')</span>';
         }
 
+        $html .= '</label>';
+
+        // The toggle names the category whose subcategories it shows, and the list it opens.
         if ($hasChildren) {
             $html .= '<button type="button" class="af-toggle"'
-                . ' aria-expanded="false" aria-label="' . Text::_('MOD_ALFAFILTERS_TOGGLE_SUBCATEGORIES') . '">';
+                . ' aria-expanded="false" aria-controls="' . $inputId . '-children" aria-label="'
+                . htmlspecialchars(Text::sprintf('MOD_ALFAFILTERS_TOGGLE_SUBCATEGORIES_OF', $category->name), ENT_QUOTES, 'UTF-8') . '">';
             $html .= $arrowSvg;
             $html .= '</button>';
         }
@@ -123,7 +127,7 @@ $renderCategories = function (array $categories, array $activeCategories, int $d
         $html .= '</div>';
 
         if ($hasChildren) {
-            $html .= '<div class="af-children">';
+            $html .= '<div class="af-children" id="' . $inputId . '-children">';
             $html .= $renderCategories($category->children, $activeCategories, $depth + 1);
             $html .= '</div>';
         }
@@ -237,7 +241,9 @@ $moreFrom = static function (string $sectionKey, int $options) use ($groupSettin
         $groupName = $afSectionKey;
         $groupLabel = Text::_('MOD_ALFAFILTERS_FILTER_' . strtoupper($afSectionKey));
         $groupClass = 'af-fieldset af-fieldset-' . $afSectionKey;
-        $resetButton = '<button type="button" class="af-reset af-reset-' . $afSectionKey . '">'
+        // Every group has a Reset: its name says which group it clears.
+        $resetButton = '<button type="button" class="af-reset af-reset-' . $afSectionKey . '" aria-label="'
+            . htmlspecialchars(Text::sprintf('MOD_ALFAFILTERS_FILTER_RESET_OF', $groupLabel), ENT_QUOTES, 'UTF-8') . '">'
             . Text::_('MOD_ALFAFILTERS_FILTER_RESET_BTN') . '</button>';
 
         if ($afSectionKey === 'category') {

@@ -37,9 +37,10 @@ $showManufacturers = $params->get('show_manufacturers', 0);
 // not appear; the search form's normal submit is the untouched fallback.
 if (!empty($suggestions)):
     ?>
-    <div class="search-suggestions" role="listbox" aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_SUGGESTIONS_HEADING'), ENT_QUOTES, 'UTF-8'); ?>">
+    <?php // A named group of buttons, each reached with Tab: not a list box, which the arrow keys would walk. ?>
+    <div class="search-suggestions" role="group" aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_SUGGESTIONS_HEADING'), ENT_QUOTES, 'UTF-8'); ?>">
         <?php foreach ($suggestions as $suggestion): ?>
-            <button type="button" class="search-suggestion" role="option"
+            <button type="button" class="search-suggestion"
                     data-suggestion="<?php echo htmlspecialchars($suggestion, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php echo htmlspecialchars($suggestion, ENT_QUOTES, 'UTF-8'); ?>
             </button>
@@ -63,7 +64,7 @@ if (!$hasResults):
     if (empty($suggestions)):
         ?>
         <div class="search-no-results">
-            <div class="search-no-results-icon">🔍</div>
+            <div class="search-no-results-icon" aria-hidden="true">🔍</div>
             <p><?php echo Text::_('MOD_ALFA_SEARCH_NO_RESULTS'); ?></p>
         </div>
 		<?php
@@ -128,8 +129,9 @@ endif;
 ?>
 <?php if ($showManufacturers && !empty($manufacturers)): ?>
     <h3><?php echo Text::_('MOD_ALFA_SEARCH_RESULT_MANUFACTURERS_HEADING'); ?></h3>
-		<?php foreach ($manufacturers as $manufacturer): //TODO ADD HREF?>
-            <a class="search-manufacturer-item" tabindex="0">
+		<?php foreach ($manufacturers as $manufacturer): ?>
+            <?php // A link to the maker's products, as the shop's list of manufacturers links it. ?>
+            <a class="search-manufacturer-item" href="<?php echo htmlspecialchars((string) ($manufacturer->link ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="search-manufacturer-title">
                     <h3><?php echo htmlspecialchars($manufacturer->name, ENT_QUOTES, 'UTF-8'); ?></h3>
                 </div>

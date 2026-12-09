@@ -33,7 +33,9 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             method="get"
             action="<?php echo $formAction; ?>"
             data-minchars="<?php echo $min_characters ?>"
-            data-action="<?php echo $ajaxAction; ?>">
+            data-action="<?php echo $ajaxAction; ?>"
+            data-error="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_GENERAL'), ENT_QUOTES, 'UTF-8'); ?>"
+            data-too-long="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_ERROR_TOO_LONG'), ENT_QUOTES, 'UTF-8'); ?>">
 
         <div class="search-container">
 
@@ -42,13 +44,16 @@ $loadingImageInline = $params->get('loadingImageInline', '');
                    class="searchbar"
                    id="search-container-input-<?php echo (int) $module->id; ?>"
                    autocomplete="off"
+                   aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_SEARCHBAR_PLACEHOLDER'), ENT_QUOTES, 'UTF-8'); ?>"
+                   aria-controls="search-container-popup-<?php echo (int) $module->id; ?>"
                    value="<?php echo htmlspecialchars($currentSearch, ENT_COMPAT, 'UTF-8'); ?>"
                    placeholder="<?php echo Text::_('MOD_ALFA_SEARCH_SEARCHBAR_PLACEHOLDER'); ?>">
 
 
-            <div class="loading-img" id="search-container-loading-img-<?php echo (int) $module->id; ?>">
+            <?php // A picture while the search runs; the status line below says the outcome. ?>
+            <div class="loading-img" id="search-container-loading-img-<?php echo (int) $module->id; ?>" aria-hidden="true">
                 <?php if ($loadingImageType == '0' && !empty($loadingImageFile)) {
-                    echo HtmlHelper::image($loadingImageFile, 'loading-img');
+                    echo HtmlHelper::image($loadingImageFile, '');
                 } elseif ($loadingImageType == '1' && !empty($loadingImageInline)) {
                     echo $loadingImageInline;
                 } elseif ($loadingImageType == '3') { ?>
@@ -70,6 +75,9 @@ $loadingImageInline = $params->get('loadingImageInline', '');
             </button>
         </div>
     </form>
-    <div class="searchbar-popup" id="search-container-popup-<?php echo (int) $module->id; ?>" tabindex="-1">
+    <div class="searchbar-popup" id="search-container-popup-<?php echo (int) $module->id; ?>" tabindex="-1" role="region"
+         aria-label="<?php echo htmlspecialchars(Text::_('MOD_ALFA_SEARCH_RESULTS_LABEL'), ENT_QUOTES, 'UTF-8'); ?>">
     </div>
+    <?php // What a search found, in words a screen reader says: the count, or that nothing matched. ?>
+    <p class="search-status" role="status" data-search-status></p>
 </div>

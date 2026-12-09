@@ -518,9 +518,20 @@
       }
     },
     {
+      "name": "com_alfa.cart.redraw",
+      "type": "script",
+      "uri": "com_alfa/site/cart/redraw.min.js",
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_alfa.item.addtocart",
       "type": "script",
       "uri": "com_alfa/site/cart/addtocart.min.js",
+      "dependencies": [
+        "com_alfa.cart.redraw"
+      ],
       "attributes": {
         "defer": true
       }
@@ -561,6 +572,9 @@
       "name": "com_alfa.cart",
       "type": "script",
       "uri": "com_alfa/site/cart/cart.min.js",
+      "dependencies": [
+        "com_alfa.cart.redraw"
+      ],
       "attributes": {
         "defer": true
       }

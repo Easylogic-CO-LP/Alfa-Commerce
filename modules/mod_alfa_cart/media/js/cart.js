@@ -311,7 +311,13 @@ function setUpCart(cartOuter) {
 
     /** Swap in the re-rendered drawer markup and refresh the toggler counter. */
     function applyCartResponse(payload) {
-        cartOuter.querySelector('[data-cart-items]').outerHTML = payload.tmpl;
+        // The drawer in place with the keyboard's focus kept, and what the cart said about the change read out.
+        const drawn = Alfa.cartRedraw(cartOuter.querySelector('[data-cart-items]'), payload.tmpl);
+        const said = drawn ? drawn.querySelector('[data-cart-messages]') : null;
+
+        if (said && said.textContent.trim() !== '') {
+            Alfa.cartSay(said.textContent);
+        }
 
         // What the counter counts, as the module's layout printed it on the toggler. A
         // layout that names no mode (an older override) keeps the counter it
@@ -319,7 +325,15 @@ function setUpCart(cartOuter) {
         const mode = cartToggler.getAttribute('data-counter-mode');
 
         if (mode === 'items' || mode === 'quantity') {
-            cartToggler.setAttribute('data-counter', mode === 'items' ? payload.total_items : payload.total_quantity);
+            const counter = mode === 'items' ? payload.total_items : payload.total_quantity;
+            const counted = cartToggler.getAttribute('data-label-counted');
+
+            cartToggler.setAttribute('data-counter', counter);
+
+            // The button's name says the figure its counter shows.
+            if (counted) {
+                cartToggler.setAttribute('aria-label', counted.replace('%d', String(counter)));
+            }
         }
     }
 
