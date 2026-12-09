@@ -191,6 +191,17 @@ class MultilingualHelper
     private static ?array $tableList = null;
 
     /**
+     * The columns of each table read in this process ({@see self::fetchColumnList()}), forgotten for a table this
+     * class adds a column to ({@see self::ensureColumnsExist()}): a column the language sync adds is read in the
+     * same request, where a list read before it said it was not there.
+     *
+     * @var array<string, string[]>
+     *
+     * @since  2.3.0
+     */
+    private static array $columnList = [];
+
+    /**
      * The default content language as resolved for this request ({@see self::getDefaultLanguageTag()}):
      * the configured site language and the language used, both lower-snake (configured '' when unset),
      * whether the configured one is a published content language, and whether the configuration could
@@ -1112,6 +1123,9 @@ class MultilingualHelper
      * A record as a message names it: its name in the current language, or else in the
      * default one, with its id; the id alone when it has no name. HTML-escaped.
      *
+     * A name that cannot be read does not stop the message: it names the record by its id,
+     * and the failure is written to the log.
+     *
      * @param int $id The record.
      * @param string $tableName Base main table (e.g. "#__alfa_categories").
      * @param string $primaryColumnName PK column of the language tables (e.g. "id_category").
@@ -1129,7 +1143,13 @@ class MultilingualHelper
                 primaryColumnName: $primaryColumnName,
                 field:             'name',
             )));
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            self::log(
+                callerMethod: __METHOD__,
+                message:      'The name of #' . $id . ' in "' . $tableName . '" could not be read, the message names it by its number: '
+                    . ErrorText::of($e),
+                priority:     Log::WARNING,
+            );
             $name = '';
         }
 
@@ -2598,7 +2618,10 @@ class MultilingualHelper
      * @param string $langTag Target language (lang_code or snake);
      *                        '' = current request language.
      *
-     * @return string The field value, or '' when no translation exists.
+     * @return string The field value, or '' when none of the languages read has a text in it.
+     *
+     * @throws RuntimeException When the read is refused, a language table's columns cannot be read, or the default
+     *                          language's table has no column for the field ({@see self::readFirstFilledField()}).
      *
      * @since  1.0.0
      */
@@ -2631,12 +2654,21 @@ class MultilingualHelper
      * in ONE statement: the router asks this for every link a page builds, so the default
      * language's read must not add a statement per link. '' when none has it.
      *
+     * A language whose table the language sync has not made yet, or whose table it has not given
+     * the column yet, is passed over, as a language with no text: quietly, with no log line, as a
+     * content language added later reads until the sync reaches it. A read the database refuses is
+     * an error that names the field, the record and the tables, and nothing of it is remembered.
+     * Before, it answered '' for the rest of the request: the links to the record were built with
+     * its number, an order kept "Payment Method 5" as its method's name, a ledger row an empty one.
+     *
      * @param int $id Record id.
      * @param string $tableName Base table with prefix (e.g. "#__alfa_items").
      * @param string $primaryColumnName PK column of the lang tables (e.g. "id_item").
      * @param string $field Field to read.
      * @param string[] $langTags Lower-snake tags, in the order they are tried.
      *
+     * @throws RuntimeException When the read is refused, a table's columns cannot be read, or the default language's
+     *                          table has no column for the field ({@see self::assertDefaultLanguageHas()}).
      *
      * @since  2.1.1
      */
@@ -2658,7 +2690,9 @@ class MultilingualHelper
 
         $db = self::getDb();
         $existingTables = self::fetchTableList(db: $db);
+        self::assertDefaultLanguageHas(db: $db, tableName: $tableName, field: $field, existingTables: $existingTables);
         $reads = [];
+        $tables = [];
 
         foreach ($langTags as $langTag) {
             $table = $db->replacePrefix($tableName . '_' . $langTag);
@@ -2666,6 +2700,7 @@ class MultilingualHelper
             if (\in_array($table, $existingTables, true) && \in_array($field, self::fetchColumnList(db: $db, table: $table), true)) {
                 $reads[] = 'NULLIF((SELECT ' . $db->qn($field) . ' FROM ' . $db->qn($table)
                     . ' WHERE ' . $db->qn($primaryColumnName) . ' = ' . (int) $id . " LIMIT 1), '')";
+                $tables[] = $table;
             }
         }
 
@@ -2676,7 +2711,11 @@ class MultilingualHelper
         try {
             $value = $db->setQuery('SELECT COALESCE(' . implode(', ', $reads) . ", '')")->loadResult();
         } catch (Throwable $e) {
-            return $cache[$cacheKey] = '';
+            throw new RuntimeException(
+                '[MultilingualHelper::readFirstFilledField] Could not read "' . $field . '" of #' . $id . ' from "'
+                . implode('", "', $tables) . '": ' . ErrorText::of($e),
+                previous: $e,
+            );
         }
 
         return $cache[$cacheKey] = (string) ($value ?? '');
@@ -2694,6 +2733,10 @@ class MultilingualHelper
      *
      * @return array<int, array{tag:string,label:string,value:string}>
      *                                                                 One entry per content language, in installed order.
+     *
+     * @throws RuntimeException When a language's read is refused, its table's columns cannot be read, or the default
+     *                          language's table has no column for the field: an editor never opens with a box the
+     *                          read could not fill, which Save would write back empty.
      *
      * @since  2.0.0
      */
@@ -2821,8 +2864,24 @@ class MultilingualHelper
     }
 
     /**
-     * Read one field for one record from a single language table, or '' if the
-     * table doesn't exist / the row is missing.
+     * Read one field for one record from one language's table, exactly as stored: '' where the record has no text
+     * in it.
+     *
+     * A language whose table the language sync has not made yet, or whose table it has not given the column yet, has
+     * no text there: '' with no error, as a language with no texts. A read the database refuses is an error that names
+     * the field, the record and the table, and nothing of it is remembered: getFieldTranslations() fills the inline
+     * editor's boxes from here and Save writes every box back, so a refused read taken for an empty text emptied the
+     * stored text at the next Save.
+     *
+     * @param int $id Record id.
+     * @param string $tableName Base table with prefix (e.g. "#__alfa_items").
+     * @param string $primaryColumnName PK column of the lang tables (e.g. "id_item").
+     * @param string $field Field to read.
+     * @param string $langTag Lower-snake tag of the language.
+     *
+     * @throws RuntimeException When the read is refused, a table's columns cannot be read, or the default language's
+     *                          table has no column for the field ({@see self::assertDefaultLanguageHas()}).
+     *
      * @since  1.0.0
      */
     private static function readFieldFromLangTable(
@@ -2843,9 +2902,12 @@ class MultilingualHelper
         }
 
         $db = self::getDb();
+        $existingTables = self::fetchTableList(db: $db);
+        self::assertDefaultLanguageHas(db: $db, tableName: $tableName, field: $field, existingTables: $existingTables);
         $table = $db->replacePrefix($tableName . '_' . $langTag);
 
-        if (!in_array($table, self::fetchTableList(db: $db), true)) {
+        // A language the sync has not reached yet, or whose table it has not given the column yet: no text there.
+        if (!\in_array($table, $existingTables, true) || !\in_array($field, self::fetchColumnList(db: $db, table: $table), true)) {
             return $cache[$cacheKey] = '';
         }
 
@@ -2859,7 +2921,11 @@ class MultilingualHelper
                 1,
             )->loadResult();
         } catch (Throwable $e) {
-            return $cache[$cacheKey] = '';
+            throw new RuntimeException(
+                '[MultilingualHelper::readFieldFromLangTable] Could not read "' . $field . '" of #' . $id . ' from "' . $table . '": '
+                . ErrorText::of($e),
+                previous: $e,
+            );
         }
 
         return $cache[$cacheKey] = (string) ($value ?? '');
@@ -2880,13 +2946,22 @@ class MultilingualHelper
     }
 
     /**
-     * Make the language tables and columns a save of $data is about to write, and
-     * nothing else. The DDL half of {@see self::saveMultilingualData()}, which runs
-     * it first; a caller that wraps that save in a transaction of its own MUST run
-     * it before opening the transaction, because MySQL commits implicitly on DDL.
+     * Make the language tables and columns a save of $data is about to write. The
+     * DDL half of {@see self::saveMultilingualData()}, which runs it first; a caller
+     * that wraps that save in a transaction of its own MUST run it before opening the
+     * transaction, because MySQL commits implicitly on DDL.
      *
      * Idempotent, and remembered per request: a second call for the same table,
      * language and fields costs nothing.
+     *
+     * A language table made here is made whole, as the language sync makes it: with
+     * every field the table translates ({@see self::declaredFields()}, the one schema
+     * the sync makes the tables from), not only the fields the save writes. Before, a
+     * quick edit of a name into a language the sync had not reached left a table with
+     * the name's columns alone, and the language's other texts nowhere to be read or
+     * written. A table that exists gets the columns the save writes, the others are
+     * the sync's; a table the component does not declare (an extension's own) is made
+     * with the fields the save writes, the only ones known.
      *
      * A language table made here gets the names the installation seeds for that
      * table and language ({@see SeededNames}), as the language sync gives them: a
@@ -2909,10 +2984,11 @@ class MultilingualHelper
         self::assertSafeIdentifier(name: $primaryColumnName, callerMethod: __METHOD__);
 
         // Only the fields the table translates: a stray key of the language shape creates no column.
+        $declared = self::declaredFields(tableName: $tableName);
         $languageData = self::extractLanguageData(
             data:      $data,
             langCodes: self::buildLangCodeList(languages: LanguageHelper::getLanguages('lang_code')),
-            fields:    self::declaredFields(tableName: $tableName),
+            fields:    $declared,
         );
 
         if (empty($languageData)) {
@@ -2935,11 +3011,12 @@ class MultilingualHelper
             $existingTables ??= self::fetchTableList(db: $db);
 
             if (!in_array($langTableName, $existingTables, true)) {
+                // Made whole: every field the table translates, as the sync makes it.
                 self::createLangTable(
                     db:                $db,
                     langTableName:     $langTableName,
                     primaryColumnName: $primaryColumnName,
-                    fields:            $langFields,
+                    fields:            array_fill_keys($declared ?? array_keys($langFields), ''),
                 );
                 $existingTables[] = $langTableName;
                 self::log(
@@ -4056,6 +4133,8 @@ class MultilingualHelper
                     . ' ' . self::columnTypeForField(fieldName: $fieldName),
                 )->execute();
 
+                // The rest of this request reads the table's columns again, the new one among them.
+                unset(self::$columnList[$bareTableName]);
                 self::log(
                     callerMethod: __METHOD__,
                     message:      'Added column "' . $fieldName . '" to "' . $langTableName . '".',
@@ -4160,7 +4239,8 @@ class MultilingualHelper
     }
 
     /**
-     * Column names of a (prefix-expanded) table, cached per request per table.
+     * Column names of a (prefix-expanded) table, read once per table ({@see self::$columnList}) and
+     * read again after this class adds a column to it.
      *
      * Used by addMultilingualJoinToQuery to skip a translatable field whose
      * per-language column has not been materialised yet. A read that fails is an
@@ -4174,11 +4254,9 @@ class MultilingualHelper
      */
     private static function fetchColumnList($db, string $table): array
     {
-        static $cache = [];
-
-        if (!array_key_exists($table, $cache)) {
+        if (!array_key_exists($table, self::$columnList)) {
             try {
-                $cache[$table] = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
+                self::$columnList[$table] = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
             } catch (Throwable $e) {
                 throw new RuntimeException(
                     '[MultilingualHelper::fetchColumnList] Could not read the columns of "' . $table . '": '
@@ -4188,7 +4266,36 @@ class MultilingualHelper
             }
         }
 
-        return $cache[$table];
+        return self::$columnList[$table];
+    }
+
+    /**
+     * Refuse a read of a field the default language's table has no column for. No language can hold a text
+     * of it: the caller asks for a field the table does not translate, or the language sync never gave the
+     * default language's table the column (Tools: Language tables makes it). A default language with no
+     * table at all is not refused: it is a language the sync has not reached yet, which reads as one with
+     * no texts.
+     *
+     * @param \Joomla\Database\DatabaseInterface $db The database.
+     * @param string $tableName Base table with prefix (e.g. "#__alfa_items").
+     * @param string $field The field read.
+     * @param string[] $existingTables The request's table list ({@see self::fetchTableList()}).
+     *
+     * @throws RuntimeException When the default language's table has no column for the field, or its columns
+     *                          cannot be read.
+     *
+     * @since  2.3.0
+     */
+    private static function assertDefaultLanguageHas($db, string $tableName, string $field, array $existingTables): void
+    {
+        $table = $db->replacePrefix($tableName . '_' . self::getDefaultLanguageTag());
+
+        if (\in_array($table, $existingTables, true) && !\in_array($field, self::fetchColumnList(db: $db, table: $table), true)) {
+            throw new RuntimeException(
+                '[MultilingualHelper] "' . $table . '", the default language\'s table, has no column "' . $field
+                . '": the field is not translated there, or the language sync has not added it (Tools: Language tables).',
+            );
+        }
     }
 
     /** Retrieve the DatabaseDriver from the Joomla DI container.
