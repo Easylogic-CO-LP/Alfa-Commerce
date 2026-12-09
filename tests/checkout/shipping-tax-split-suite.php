@@ -25,12 +25,13 @@
  *        choices, Proportional by default, and its Shipping taxes only under Fixed; the install SQL, the update file
  *        (an updated shop's methods at Fixed, a new method at Proportional) and script.php NEW_COLUMNS agree; no other
  *        path computes a shipping charge's tax.
- *   [T1]-[T3] every row the run wrote is gone and every table it can reach holds the rows it held; of the task queue,
+ *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue,
  *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
  *        own rows is left.
  *
- * FIXTURES. The shipping methods live in this process's own copies of the method tables (tests/harness/ProcessSeam.php):
- * no visitor sees them and no shop method is written. The run's products (unpublished, no stock), orders, parcels and
+ * FIXTURES. The shipping methods and the quiet status the orders are placed in live in this process's own copies of
+ * their tables (tests/harness/ProcessSeam.php, OwnStatuses.php): no visitor sees them and no shop row is written. The
+ * run acts as a Super User of its own (OwnShop.php). The run's products (unpublished, no stock), orders, parcels and
  * addresses are its own and removed by id on every exit path; every id is printed on the "fixture ids:" line. No mail
  * is sent: the orders are created through OrderCreator, which sends none.
  *
@@ -61,6 +62,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
@@ -81,7 +84,6 @@ use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxModeResolver;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
-use Joomla\CMS\Access\Access;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -175,23 +177,9 @@ $languageTables = static function (string $base, string $key) use ($oracle, $op,
 $itemNameTables = $languageTables('alfa_items', 'id_item');
 $methodNameTables = $languageTables('alfa_shipments', 'id_shipment');
 
-$censusTables = array_values(array_filter(array_merge(array_map(static fn (string $t): string => $op . $t, [
-    'alfa_orders', 'alfa_order_items', 'alfa_order_shipments', 'alfa_order_shipment_items', 'alfa_order_activity_log',
-    'alfa_order_cart_rule', 'alfa_order_item_fields', 'alfa_order_contributions', 'alfa_order_payments', 'alfa_user_info',
-    'alfa_items', 'alfa_items_categories', 'alfa_items_prices', 'alfa_items_price_index', 'alfa_shipments', 'alfa_shipment_taxes',
-    'alfa_inventory_stock', 'alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_operations',
-    'alfa_inventory_effect_outbox', 'alfa_inventory_line_provenance', 'alfa_outbound_deliveries', 'alfa_notifications', 'alfa_tasks',
-]), $itemNameTables, $methodNameTables), static fn (string $t): bool => \in_array($t, $existing, true)));
-
-$census = static function () use ($oracle, $censusTables): array {
-    $counts = [];
-
-    foreach ($censusTables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM `' . $table . '`')->loadResult();
-    }
-
-    return $counts;
-};
+// The census: every table of the site, on the oracle's connection, which never counts this process's copies
+// (harness BackgroundTables).
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
 $openingCensus = $census();
 // When the run began: the delayed runs of the shop's checks its writes owe are withdrawn from then (DelayedRuns).
 $since = DelayedRuns::since(db: $oracle);
@@ -307,14 +295,8 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
         + $countIn('alfa_user_info', 'id', $ids('userinfo')), 0);
     sts_check('[T2] no product of the run is left', $countIn('alfa_items', 'id', $ids('items')), 0);
 
-    $closing = $census();
-    $moved = [];
-
-    foreach ($openingCensus as $table => $before) {
-        if (($closing[$table] ?? -1) !== $before && !BackgroundTables::owns(table: $table, prefix: $op)) {
-            $moved[$table] = ['before' => $before, 'after' => $closing[$table] ?? -1];
-        }
-    }
+    $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $op);
+    $moved = $counted['moved'] + array_fill_keys($counted['left'], 'left');
 
     // The task queue, the bells and the price index are written by the shop meanwhile: the run's own rows in them are
     // counted instead, by its orders and its products.
@@ -339,13 +321,8 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
         $moved[$op . $table] = ['rows of the run' => $rows];
     }
 
-    $busy = BackgroundTables::movedLine(before: $openingCensus, after: $closing, prefix: $op);
-
-    if ($busy !== '') {
-        echo "  note [T3] {$busy}\n";
-    }
-
-    sts_check('[T3] every table the run can reach holds exactly the rows it held, the real method tables included (' . \count($openingCensus) . ' tables)', [$moved, ProcessSeam::untouched()], [[], []]);
+    BackgroundTables::say(judged: $counted, arm: 'T3');
+    sts_check('[T3] every table of the site holds exactly the rows it held, and no shop row of the method and status tables changed (' . \count($openingCensus) . ' tables)' . $counted['which'], [$moved, ProcessSeam::untouched()], [[], []]);
     echo "\nshipping tax split: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
 };
 
@@ -409,24 +386,10 @@ $weighted = static function (array $groups) use ($half): string {
 // [0] preconditions
 sts_section('[0] preconditions');
 
-$superUserId = 0;
-
-foreach ($db->setQuery("SELECT id FROM `{$p}users` WHERE block = 0 ORDER BY id ASC")->loadColumn() ?: [] as $candidate) {
-    if (Access::check((int) $candidate, 'core.admin')) {
-        $superUserId = (int) $candidate;
-        break;
-    }
-}
-
-$quietStatus = (int) $db->setQuery(
-    "SELECT id FROM `{$p}alfa_orders_statuses`
-      WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0 AND stock_operation = 0
-        AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-        AND grants_downloads = 0 AND requires_paid = 0
-      ORDER BY id ASC",
-    0,
-    1,
-)->loadResult();
+// The run acts as a Super User of its own (harness OwnShop), and places its orders in a quiet status of its own
+// (harness OwnStatuses, in this process's copies of the status tables), never the shop's.
+$superUserId = OwnShop::superUser($db, 'shipping-tax-split');
+$quietStatus = OwnStatuses::make($db, 'shipping-tax-split quiet');
 $currency = Currency::getDefault();
 $scale = $currency->getDecimalPlaces();
 $columns = static fn (string $table): array => array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM `' . $op . $table . '`')->loadColumn() ?: []);
