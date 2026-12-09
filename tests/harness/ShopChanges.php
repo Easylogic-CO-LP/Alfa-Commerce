@@ -12,6 +12,11 @@
  * ProcessSeam's): per row its id and a checksum of the columns named, or of every column. failures() reads them again
  * and judges every row that was added, removed or changed, by the kind of change:
  *
+ *   - A SHOP PRODUCT'S STOCK counts whoever it names (ProcessSeam::STOCK and stock(): a product's or a variant's stock
+ *     columns, a stock record, a reservation): tests never consume the shop's stock. The line says what changed, and
+ *     who is named on it at what time, or that no one is, between the window's opening and the end of the run. For a
+ *     table whose stock is some of its columns, start() also keeps their own checksum, so a change of its other
+ *     columns is judged as any other change.
  *   - A CHANGED ROW is the run's when it names the run, by the one rule ProcessSeam::untouched() counts a change by
  *     (ProcessSeam::attribution()): an id of the run's range, a record of the run (a product, variant, location, order
  *     or user the run made, as FixtureIds and OwnProduct recorded them; a task by the record it is about, its
@@ -90,6 +95,9 @@ final class ShopChanges
     /** @var array<string, list<string>|null> Per table: the columns compared, null for all. */
     private array $columns = [];
 
+    /** @var array<string, array<int|string, int>> Per table whose stock is some of its columns: id => their checksum, before the run. */
+    private array $stockBefore = [];
+
     /** @var array{failures: list<string>, environment: list<string>}|null The verdict, read once. */
     private ?array $verdict = null;
 
@@ -122,6 +130,7 @@ final class ShopChanges
             }
 
             $changes->before = $changes->read($db);
+            $changes->stockBefore = $changes->stockSums($db);
         } finally {
             $db->disconnect();
         }
@@ -195,7 +204,8 @@ final class ShopChanges
 
         try {
             $now = $this->read($db);
-            // Per group (a product, or one row): its rows, each [table, id, kind, row or null].
+            $stockNow = $this->stockSums($db);
+            // Per group (a product, or one row): its rows, each [table, id, kind, row or null, the stock columns that moved].
             $groups = [];
 
             foreach ($this->columns as $table => $columns) {
@@ -210,7 +220,9 @@ final class ShopChanges
                     foreach ($ids as $id) {
                         $row = $read[(string) $id] ?? null;
                         $item = $table === 'alfa_items' ? (int) $id : (int) ($row['item_id'] ?? $row['id_item'] ?? 0);
-                        $groups[$item > 0 ? 'product ' . $item : $table . ' row ' . $id][] = [$table, $id, $kind, $row];
+                        $moved = isset($this->stockBefore[$table]) && ($stockNow[$table][$id] ?? null) !== ($this->stockBefore[$table][$id] ?? null)
+                            ? (array) ProcessSeam::STOCK[$table] : [];
+                        $groups[$item > 0 ? 'product ' . $item : $table . ' row ' . $id][] = [$table, $id, $kind, $row, $moved];
                     }
                 }
             }
@@ -241,6 +253,7 @@ final class ShopChanges
      * Whether a group's change counts against the run, why, and the person named on it (the latest, when one is). A
      * group counts when any of its rows does:
      *
+     *   - a change of a shop product's stock (ProcessSeam::stock()), whoever it names, saying who is named on it;
      *   - a removed row: the run's own processes write the real tables directly, so a row gone may be the run's;
      *   - a changed row that names the run (ProcessSeam::attribution(), the one rule of it);
      *   - an added row whose author the run may be (authorOf() false), or an added row in a group where no row names a
@@ -248,7 +261,8 @@ final class ShopChanges
      *
      * Every other group is another writer's: the person named on it when one is, null when none is.
      *
-     * @param list<array{0: string, 1: int|string, 2: string, 3: array<string, mixed>|null}> $rows
+     * @param list<array{0: string, 1: int|string, 2: string, 3: array<string, mixed>|null, 4?: list<string>}> $rows Each
+     *        [table, id, kind, the row as it is now or null, the stock columns of a changed row that moved].
      *
      * @return array{0: bool, 1: string, 2: array{0: int, 1: string}|null}
      */
@@ -257,7 +271,18 @@ final class ShopChanges
         $person = null;
         $added = false;
 
-        foreach ($rows as [$table, $id, $kind, $row]) {
+        foreach ($rows as $entry) {
+            [$table, $id, $kind, $row] = $entry;
+            $stock = ProcessSeam::stock($table, $kind, $entry[4] ?? []);
+
+            if ($stock !== null) {
+                $author = $row === null ? null : self::authorOf(row: $row, since: $this->since, known: $this->known);
+
+                return [true, $table . ' ' . $id . ': ' . $stock . '; ' . (\is_array($author)
+                    ? 'user ' . $author[0] . ' is named on it at ' . $author[1] . ' UTC'
+                    : 'no one is named on it, between ' . $this->since . ' UTC and the end of the run'), \is_array($author) ? $author : null];
+            }
+
             if ($kind === 'removed' || $row === null) {
                 return [true, $table . ' ' . $id . ' is gone, and a process of the run writes this table itself', null];
             }
@@ -424,6 +449,35 @@ final class ShopChanges
 
             $out[$table] = array_map('intval', array_column(
                 $db->setQuery('SELECT ' . $db->quoteName('id') . ' AS row_id, ' . $sum . ' AS row_sum FROM ' . $db->quoteName($name))->loadAssocList() ?: [],
+                'row_sum',
+                'row_id',
+            ));
+        }
+
+        return $out;
+    }
+
+    /**
+     * Per table compared whose stock is some of its columns (ProcessSeam::STOCK), when content is compared: its rows'
+     * checksums of those columns alone, so a changed row tells whether its stock moved.
+     *
+     * @return array<string, array<int|string, int>>
+     */
+    private function stockSums(DatabaseInterface $db): array
+    {
+        $out = [];
+
+        foreach (array_keys($this->columns) as $table) {
+            $stock = ProcessSeam::STOCK[$table] ?? null;
+            $name = $db->replacePrefix('#__' . $table);
+
+            if ($this->rows || $stock === null || $db->setQuery('SHOW TABLES LIKE ' . $db->quote($name))->loadResult() === null) {
+                continue;
+            }
+
+            $out[$table] = array_map('intval', array_column(
+                $db->setQuery('SELECT ' . $db->quoteName('id') . ' AS row_id, CRC32(JSON_ARRAY(' . implode(', ', array_map([$db, 'quoteName'], $stock))
+                    . ')) AS row_sum FROM ' . $db->quoteName($name))->loadAssocList() ?: [],
                 'row_sum',
                 'row_id',
             ));
