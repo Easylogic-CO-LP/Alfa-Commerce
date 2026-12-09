@@ -263,6 +263,16 @@
                     inheritlabel="JGLOBAL_USE_GLOBAL"
                     label="COM_ALFA_LAYOUT_ITEMS_CATEGORIES_LABEL"
             />
+        </fieldset>
+
+        <!-- The product page opened through this menu item, when a product's address goes through it: the same
+             settings as the single product menu item and the Options, read by the product page's own chain. The
+             list's cards read none of them. -->
+        <fieldset
+                name="product_page"
+                label="COM_ALFA_MENU_FIELDSET_PRODUCT_PAGE"
+                description="COM_ALFA_MENU_FIELDSET_PRODUCT_PAGE_DESC"
+                addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
 
             <field
                     name="item_layout"
@@ -311,6 +321,41 @@
                     slot="categories"
                     inheritlabel="JGLOBAL_USE_GLOBAL"
                     label="COM_ALFA_LAYOUT_ITEM_CATEGORIES_LABEL"
+            />
+
+            <!-- The buy box's payment and shipping methods: in their frame, or not shown. -->
+            <field
+                    name="item_methods"
+                    type="list"
+                    label="COM_ALFA_LAYOUT_ITEM_METHODS"
+                    description="COM_ALFA_LAYOUT_ITEM_METHODS_DESC"
+                    validate="options"
+            >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
+                <option value="frame">COM_ALFA_LAYOUT_ITEM_METHODS_FRAME</option>
+                <option value="none">COM_ALFA_LAYOUT_ITEM_METHODS_NONE</option>
+            </field>
+
+            <field
+                    name="item_sections"
+                    type="list"
+                    label="COM_ALFA_LAYOUT_ITEM_SECTIONS"
+                    description="COM_ALFA_LAYOUT_ITEM_SECTIONS_DESC"
+                    validate="options"
+            >
+                <option value="">JGLOBAL_USE_GLOBAL</option>
+                <option value="stacked">COM_ALFA_LAYOUT_ITEM_SECTIONS_STACKED</option>
+                <option value="tabs">COM_ALFA_LAYOUT_ITEM_SECTIONS_TABS</option>
+                <option value="accordion">COM_ALFA_LAYOUT_ITEM_SECTIONS_ACCORDION</option>
+            </field>
+
+            <field
+                    name="item_related_layout"
+                    type="subtemplate"
+                    view="item"
+                    slot="related"
+                    inheritlabel="JGLOBAL_USE_GLOBAL"
+                    label="COM_ALFA_LAYOUT_ITEM_RELATED_LABEL"
             />
         </fieldset>
     </fields>

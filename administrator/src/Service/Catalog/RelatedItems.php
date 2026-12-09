@@ -88,26 +88,22 @@ final class RelatedItems
      *
      * @param DatabaseInterface $db The database.
      * @param int $itemId The product.
-     * @param int $limit How many at most; 0 for every one.
-     * @param int $offset How many to skip first.
      *
      * @return list<RelatedLink>
      *
      * @since  2.3.0
      */
-    public static function links(DatabaseInterface $db, int $itemId, int $limit = 0, int $offset = 0): array
+    public static function links(DatabaseInterface $db, int $itemId): array
     {
         if ($itemId <= 0) {
             return [];
         }
 
-        // The page of links first, then its values joined: one statement, the paging on the links alone.
+        // The links, then their values joined: one statement.
         $page = 'SELECT ' . $db->quoteName('linked_item_id') . ', ' . $db->quoteName('linked_combination_id') . ', ' . $db->quoteName('ordering')
             . ' FROM ' . $db->quoteName(self::TABLE)
             . ' WHERE ' . $db->quoteName('item_id') . ' = ' . $itemId
-            . ' AND ' . $db->quoteName('link_type') . ' = ' . $db->quote(self::TYPE_RELATED)
-            . ' ORDER BY ' . $db->quoteName('ordering') . ' ASC, ' . $db->quoteName('linked_item_id') . ' ASC'
-            . ($limit > 0 ? ' LIMIT ' . max(0, $offset) . ', ' . $limit : ($offset > 0 ? ' LIMIT ' . $offset . ', 18446744073709551615' : ''));
+            . ' AND ' . $db->quoteName('link_type') . ' = ' . $db->quote(self::TYPE_RELATED);
         $rows = $db->setQuery(
             'SELECT l.' . $db->quoteName('linked_item_id') . ', l.' . $db->quoteName('linked_combination_id')
             . ', v.' . $db->quoteName('field_id') . ', v.' . $db->quoteName('value_id')
