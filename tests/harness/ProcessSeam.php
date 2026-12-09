@@ -550,6 +550,20 @@ final class ProcessSeam
     }
 
     /**
+     * Whether this process holds a copy of the table: its reads and writes of it reach the copy, not the shop's.
+     *
+     * @param string $table The table, without the prefix ('users') or with #__.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function holds(string $table): bool
+    {
+        return isset(self::$tables[self::name($table)]);
+    }
+
+    /**
      * The first id of this run's range: every row a copy numbers is above it.
      *
      * @return int
