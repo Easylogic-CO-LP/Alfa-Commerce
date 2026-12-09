@@ -510,11 +510,7 @@ try {
 } finally {
     // Teardown: only this run's own rows.
     if ($orderId > 0) {
-        foreach (['alfa_order_activity_log' => 'id_order', 'alfa_inventory_effect_outbox' => 'order_id'] as $table => $column) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE `{$column}` = {$orderId}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id = {$orderId}")->execute();
+        $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
     }

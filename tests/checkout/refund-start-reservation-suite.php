@@ -79,7 +79,6 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\RefundMark;
-use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
@@ -313,9 +312,8 @@ $teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn,
              UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
         )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one): their
-        // outgoing rows, then the records, before the payment rows they name.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic = " . $db->quote(OutboundTopics::ORDER_DISPUTE) . " AND subject_id IN ({$list})")->execute());
+        // The disputes that booked the run's chargebacks (the refused variant of the two-actor arms commits one), before
+        // the payment rows they name; what they owe the shop's receivers is this process's copy (ProcessSeam).
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->execute());
 
         foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {

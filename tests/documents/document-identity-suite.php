@@ -262,9 +262,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn)
             $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . $docId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . $docId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . $docId)->execute();
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = " . $docId,
-            )->execute();
         });
     }
 
@@ -304,8 +301,6 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCodes, &$torn)
             )->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . $orderId)->execute();
-            // The work the order's changes owed after their commit goes with the order.
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }

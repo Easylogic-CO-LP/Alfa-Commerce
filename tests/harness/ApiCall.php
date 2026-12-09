@@ -14,9 +14,9 @@
  *   $api = ApiCall::open($db, $app->get('secret'));
  *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner']
  *
- * 'runner' is what the request wrote to the runner's tables (its queue, its bells, its slots and its own rows), which
- * the request's process holds copies of when the suite holds the seam (ProcessSeam::runnerWrites()): the suite never
- * reads them otherwise.
+ * 'runner' is what the request wrote to the runner's tables (its queue, the work it owes, its bells, its slots and its
+ * own rows), which the request's process holds copies of when the suite holds the seam (ProcessSeam::runnerWrites()):
+ * the suite never reads them otherwise.
  *   $api->close();
  *
  * @package    Alfa Commerce

@@ -303,12 +303,8 @@ $teardown = static function () use (
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$orderList})")->execute());
         }
 
-        // The work the order's changes owed after their commit goes with the order.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orderList})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$orderList})")->execute());
-
-        // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$orderList})")->execute());
     }
 
     foreach (array_unique(array_map('intval', $createdOptionRows)) as $id) {

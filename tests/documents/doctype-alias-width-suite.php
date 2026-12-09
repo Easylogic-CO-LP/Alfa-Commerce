@@ -248,12 +248,9 @@ $teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCo
             $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
             // Belt and braces: the draft asks for no stock claim and the fixture type
-            // owes no stock effect, so neither of these should ever hold a row. A leak
-            // in the first fails the whole gate run; a leak in the second is invisible
-            // to it, which is the better reason to sweep it here.
+            // owes no stock effect, so the order should never journal a stock
+            // command; a leak fails the whole gate run.
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . $orderId)->execute();
-            // The work the order's changes owed after their commit goes with the order.
             $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
         });
     }

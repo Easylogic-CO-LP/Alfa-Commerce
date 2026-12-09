@@ -451,7 +451,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
         }
 
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = {$documentId}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = {$documentId}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE source_type = 'credit_note' AND source_id = {$documentId}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = {$documentId}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = {$documentId}")->execute());
@@ -467,9 +466,6 @@ $sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
         }
 
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . (int) $orderId)->execute());
-
-        // The work the order's changes owed after their commit goes with the order.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 
@@ -8212,7 +8208,6 @@ CHILD;
 
     foreach ([
         ['alfa_inventory_operations', "source_type = 'document' AND source_id", $documentIds],
-        ['alfa_inventory_effect_outbox', "source_type = 'document' AND source_id", $documentIds],
         ['alfa_customer_credit_transactions', "source_type = 'credit_note' AND source_id", $documentIds],
         ['alfa_document_taxes', 'id_document', $documentIds],
         ['alfa_document_items', 'id_document', $documentIds],
@@ -8224,7 +8219,6 @@ CHILD;
         ['alfa_order_payments', 'id_order', $orderIds],
         ['alfa_order_shipments', 'id_order', $orderIds],
         ['alfa_order_cart_rule', 'id_order', $orderIds],
-        ['alfa_inventory_effect_outbox', 'order_id', $orderIds],
         ['alfa_orders', 'id', $orderIds],
         ['alfa_customer_credit_transactions', 'id_user', $state['users']],
         ['alfa_customer_credit_accounts', 'id_user', $state['users']],

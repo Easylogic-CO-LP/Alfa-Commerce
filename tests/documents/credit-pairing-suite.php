@@ -277,7 +277,6 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
 
     if ($documentList !== '') {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$documentList})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$documentList})")->execute());
     }
 
     $guarded(static fn () => $delete('alfa_document_taxes', 'id_document', $documents));
@@ -291,7 +290,6 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
         $guarded(static fn () => $delete($table, 'id_order', $state['orders']));
     }
 
-    $guarded(static fn () => $delete('alfa_inventory_effect_outbox', 'order_id', $state['orders']));
     $guarded(static fn () => $delete('alfa_orders', 'id', $state['orders']));
     // The run's product, after the orders and documents that named it: its rows, its stock ledger and its location,
     // by their ids.

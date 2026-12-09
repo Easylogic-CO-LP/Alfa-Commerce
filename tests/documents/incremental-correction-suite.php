@@ -208,8 +208,6 @@ $sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes): void {
 
     foreach (array_unique($documents) as $documentId) {
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = " . (int) $documentId)->execute());
-        // The stock-effect obligation issue() writes beside the document.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = " . (int) $documentId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . (int) $documentId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $documentId)->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . (int) $documentId)->execute());
@@ -224,8 +222,6 @@ $sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes): void {
             $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
         }
 
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . (int) $orderId)->execute());
-        // The work the order's changes owed after their commit goes with the order.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
     }
 

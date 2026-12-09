@@ -390,11 +390,10 @@ $teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated
     // business records.
     if (!empty($documentsCreated)) {
         // Added 2026-10-01 (unit P-W4): a note [6c.16] issued has lines and
-        // VAT rows, which go before it, with any stock obligation it left.
+        // VAT rows, which go before it.
         $issued = implode(',', array_map('intval', $documentsCreated));
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document IN ({$issued})")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$issued})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$issued})")->execute());
 
         // Added 2026-10-01 (unit P-W3): [6c.15] voids one of these headers,
         // and a void journals one stock operation under the document it

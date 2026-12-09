@@ -1615,8 +1615,7 @@ try {
     foreach ($created['orders'] as $id) {
         foreach (['alfa_order_activity_log' => 'id_order', 'alfa_order_items' => 'id_order',
                   'alfa_order_downloads' => 'id_order', 'alfa_document_items' => 'id_document',
-                  'alfa_order_payments' => 'id_order', 'alfa_order_shipments' => 'id_order',
-                  'alfa_inventory_effect_outbox' => 'order_id'] as $table => $column) {
+                  'alfa_order_payments' => 'id_order', 'alfa_order_shipments' => 'id_order'] as $table => $column) {
             if ($column === 'id_document') {
                 continue;
             }
