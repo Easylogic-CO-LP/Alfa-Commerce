@@ -15,7 +15,7 @@
  *   [FD2] ★ and the field is as it was: its row, its texts in every language, its visibility and its column.
  *   [FD3] ★ the plant taken away, the delete deletes the row, its texts, its visibility and the column.
  *   [FD4] ★ a field whose column holds a value of a placed order's address: deleted, the column kept, and the notice
- *         names it.
+ *         names it. The order is the run's own, in a stand-in for the orders only the run's connection sees.
  *   [FD5] ★ a field whose column is already missing: deleted, with no error.
  *   [FD6] ★ the removal waits for the customers' details at most SchemaChange::LOCK_WAIT seconds: while another
  *         connection holds them in an open transaction, the delete is refused after that wait, saying why, and the
@@ -292,26 +292,28 @@ try {
     }
 
     // ── FD4 a column of placed orders ───────────────────────────────────────
+    // The run's own placed order: an address of the run's stand-in for the customers' details, and an order of its
+    // own naming it, in a stand-in for the orders that only this run's connection sees (a temporary table of the same
+    // name hides the shop's from that connection alone, and from no other). No order of the shop is read or written.
     echo "FD4 a column holding a value of a placed order's address\n";
-    $address = (int) $db->setQuery(
-        'SELECT ' . $db->quoteName('id_address_delivery') . ' FROM ' . $db->quoteName('#__alfa_orders')
-        . ' WHERE ' . $db->quoteName('id_address_delivery') . ' > 0 ORDER BY ' . $db->quoteName('id'),
-        0,
-        1,
-    )->loadResult();
+    [$id, $name] = $makeField('b');
+    $db->setQuery('INSERT INTO ' . $db->quoteName($scratch) . ' (' . $db->quoteName($name) . ") VALUES ('kept')")->execute();
+    $address = (int) $db->insertid();
+    $db->setQuery('CREATE TEMPORARY TABLE ' . $db->quoteName('#__alfa_orders') . ' (' . $db->quoteName('id') . ' int(11) NOT NULL PRIMARY KEY, '
+        . $db->quoteName('id_address_delivery') . ' int(11) NOT NULL, ' . $db->quoteName('id_address_invoice') . ' int(11) NOT NULL)')->execute();
 
-    if ($address <= 0) {
-        skip('[FD4] the shop has no order with a delivery address');
-    } else {
-        [$id, $name] = $makeField('b');
-        $db->setQuery('INSERT INTO ' . $db->quoteName($scratch) . ' (' . $db->quoteName('id') . ', ' . $db->quoteName($name) . ") VALUES ({$address}, 'kept')")->execute();
+    try {
+        $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_orders') . " VALUES (1, {$address}, 0)")->execute();
         $deleted = $delete($id);
-        check(
-            '[FD4] ★ deleted, the column kept, and the notice names it',
-            [$deleted['deleted'], $deleted['error'], $left($id, $name), \in_array('notice: ' . Text::sprintf('COM_ALFA_FORMFIELD_COLUMNS_PRESERVED', $name), $deleted['messages'], true)],
-            [true, '', ['row' => 0, 'texts' => 0, 'visibility' => 0, 'column' => 1], true],
-        );
+    } finally {
+        $db->setQuery('DROP TEMPORARY TABLE IF EXISTS ' . $db->quoteName('#__alfa_orders'))->execute();
     }
+
+    check(
+        '[FD4] ★ deleted, the column kept, and the notice names it',
+        [$address > 0, $deleted['deleted'], $deleted['error'], $left($id, $name), \in_array('notice: ' . Text::sprintf('COM_ALFA_FORMFIELD_COLUMNS_PRESERVED', $name), $deleted['messages'], true)],
+        [true, true, '', ['row' => 0, 'texts' => 0, 'visibility' => 0, 'column' => 1], true],
+    );
 
     // ── FD5 a column already missing ────────────────────────────────────────
     echo "FD5 a field whose column is already missing\n";
@@ -394,7 +396,15 @@ foreach ($before as $key => $count) {
     }
 }
 
-check('[T1] every table holds exactly the rows it held, and no table of this run is left', [$moved, array_values(array_diff(array_keys($after), array_keys($before)))], [[], []]);
+$stayed = array_values(array_diff(array_keys($after), array_keys($before)));
+// A table that moved is named in the failure's own line, with its counts and never a row, so a run that keeps only the
+// labels of its failures (tests/harness/InstallCompare.php) still says which table it was.
+$named = static fn (string $table): string => '#__' . substr($table, \strlen($p));
+$which = implode('; ', [
+    ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($moved), $moved),
+    ...array_map(static fn (string $table): string => $named($table) . ' left', $stayed),
+]);
+check('[T1] every table holds exactly the rows it held, and no table of this run is left' . ($which === '' ? '' : ': ' . $which), [$moved, $stayed], [[], []]);
 $busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
 
 if ($busy !== '') {

@@ -580,14 +580,17 @@ try {
     check('[PN2] ★ a content language is named by its title, never by its tag, and its names job says which language it is about', $tagged, []);
     check('[PN2] ★ a regions job says which country it is about, by its name', str_contains(PlaceRegionsJob::covers(scopeKey: PlaceRegionsJob::scopeFor('QZ')), 'Qz Land'), true);
 
-    // [PN1] a content language's names, from a file: written where the list's text is still there, never over the shop's.
-    $firstSuffix = $suffixes[0];
+    // [PN1] a content language's names, from a file, in the language where the shop changed QX's name: written where
+    // the list's text is still there (QU, a place of the list no one renamed), never over the shop's (QX there, QY, the
+    // region QZ-1). The suite's own places make both conditions in that one language, so the arm means the same on a
+    // site of one content language or of several.
     $import = new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder5));
-    $shopText = $namesOf($b)[$firstSuffix];
+    $quId = (int) ($byKey('QU')['id'] ?? 0);
+    $shopText = $namesOf($b)[$editedSuffix];
     $done = 0;
-    $apply = static function (array $source, array $names) use ($import, $firstSuffix, &$done): void {
+    $apply = static function (array $source, array $names) use ($import, $editedSuffix, &$done): void {
         for ($after = 0, $guard = 0; $guard < 100; $guard++) {
-            $step = $import->applyLanguage(suffix: $firstSuffix, source: $source, names: $names, after: $after, limit: 500);
+            $step = $import->applyLanguage(suffix: $editedSuffix, source: $source, names: $names, after: $after, limit: 500);
             $done += $step['written'];
             $after = $step['last'];
 
@@ -596,15 +599,15 @@ try {
             }
         }
     };
-    $apply(['kind' => 'cdn', 'id' => 'qq-QQ'], ['QX' => 'Qx in qq', 'QY' => 'Qy in qq', 'QZ-1' => 'Qz one in qq']);
+    $apply(['kind' => 'cdn', 'id' => 'qq-QQ'], ['QU' => 'Qu in qq', 'QX' => 'Qx in qq', 'QY' => 'Qy in qq', 'QZ-1' => 'Qz one in qq']);
     check('[PN1] ★ a language\'s names are written where the list\'s text is still there and never over the shop\'s',
-        [$namesOf($a)[$firstSuffix], $namesOf($b)[$firstSuffix], $namesOf($shopRegion)[$firstSuffix], $done >= 1],
-        [$firstSuffix === $editedSuffix ? 'Our own Qx' : 'Qx in qq', $shopText, 'Shop Qz one', true]);
+        [$quId > 0, $namesOf($quId)[$editedSuffix], $namesOf($a)[$editedSuffix], $namesOf($b)[$editedSuffix], $namesOf($shopRegion)[$editedSuffix], $done >= 1],
+        [true, 'Qu in qq', 'Our own Qx', $shopText, 'Shop Qz one', true]);
 
     $apply(['kind' => 'english', 'id' => ''], []);
-    check('[PN1] a language that reads English gets the English name where the list\'s text is still there',
-        $namesOf($a)[$firstSuffix],
-        $firstSuffix === $editedSuffix ? 'Our own Qx' : 'Qx Republic');
+    check('[PN1] a language that reads English gets the English name where the list\'s text is still there, and keeps the shop\'s',
+        [$namesOf($quId)[$editedSuffix], $namesOf($a)[$editedSuffix]],
+        ['Qu Land', 'Our own Qx']);
 
     // [PS1] the installed extension names no source of the list, no licence of it and no locale code of it. The words
     // are encoded, so this file names them neither.
