@@ -142,10 +142,13 @@
  * was attached before it). After a statement that removes rows from a table
  * such a copy refers to, and before the next statement runs, it deletes the
  * copy's rows that no longer find the row they refer to, and on down, as the
- * server would. A suite that sets a monitor of its own for one operation hands
- * back the one it found. The statements run meanwhile were not watched, so the
- * seam then sweeps every copy that refers to another table: it counts the
- * driver's statements. untouched() fails when the watch was not handed back.
+ * server would. A suite runs an operation under a monitor of its own with
+ * monitored(), which hands back the monitor it found, the seam's watch, however
+ * the operation ends; a suite never sets a monitor itself (build 80: two suites
+ * set theirs by hand and put none back). The statements run meanwhile were not
+ * watched, so the seam then sweeps every copy that refers to another table: it
+ * counts the driver's statements. untouched() fails when the watch was not
+ * handed back.
  *
  * A process the suite starts gets the same copies: every write is also kept in
  * the environment variable ALFA_TEST_SEAM, which a child inherits, and the
@@ -182,7 +185,8 @@
  *   ProcessSeam::engage($db, 'assets', 'usergroups');
  *
  * then writes through it, never with its own statement: update(), insert(),
- * link(), delete(), column(), group() and carry(), and names with readBack()
+ * link(), delete(), column(), group() and carry(), runs an operation under a
+ * monitor of its own with monitored(), and names with readBack()
  * the tables beside the runner's whose rows its processes write and it reads.
  * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
@@ -841,6 +845,37 @@ final class ProcessSeam
         self::addColumn($table, $column, $definition);
         self::$writes[] = ['column', $table, $column, $definition];
         self::export();
+    }
+
+    /**
+     * Run one operation under a monitor of the suite's own (a statement made to fail, the statements recorded), in the
+     * place of the monitor the driver holds, and hand that one back however the operation ends: the seam's watch over
+     * this process's statements, where the seam holds copies (the header). A null monitor runs the operation as it is.
+     *
+     * @template T
+     *
+     * @param DatabaseDriver $db The process's driver.
+     * @param QueryMonitorInterface|null $monitor The suite's monitor.
+     * @param callable(): T $work The operation.
+     *
+     * @return T What the operation returned; what it threw is thrown on.
+     *
+     * @since  2.3.0
+     */
+    public static function monitored(DatabaseDriver $db, ?QueryMonitorInterface $monitor, callable $work): mixed
+    {
+        if ($monitor === null) {
+            return $work();
+        }
+
+        $found = $db->getMonitor();
+        $db->setMonitor($monitor);
+
+        try {
+            return $work();
+        } finally {
+            $db->setMonitor($found);
+        }
     }
 
     /**

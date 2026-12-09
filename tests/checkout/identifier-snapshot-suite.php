@@ -322,9 +322,6 @@ $taxNameTables = array_values(array_filter(
         && array_diff(['id_tax', 'name'], $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName('#__' . $table))->loadColumn()) === [],
 ));
 ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
-// The monitor the seam watches this process's statements with (tests/harness/ProcessSeam.php): a monitor of the
-// suite's own stands in its place for one operation and hands it back.
-$seamWatch = $db->getMonitor();
 
 // ── the census this run is measured against ─────────────────────────────────
 // The gate's own census covers the order, cart and catalogue tables. It does
@@ -664,17 +661,11 @@ try {
 
     $placement = new OrderPlacement(PlacementCart::named($cartId, CartSubject::ambient()), new User(0));
     $emitted = new Emitted();
-    $db->setMonitor($emitted);
-
-    try {
-        $placed = $placement->place(new PlacementCommand(
-            delivery: $details,
-            paymentMethodId: $payment,
-            shipmentMethodId: $shipment,
-        ));
-    } finally {
-        $db->setMonitor($seamWatch);
-    }
+    $placed = ProcessSeam::monitored($db, $emitted, static fn (): bool => $placement->place(new PlacementCommand(
+        delivery: $details,
+        paymentMethodId: $payment,
+        shipmentMethodId: $shipment,
+    )));
 
     if ($placed !== true) {
         echo '  DIAG failures: ', json_encode(array_map(static fn (array $f): string => (string) $f['code'], $placement->getOutcome()->failures())), "\n";
@@ -727,13 +718,7 @@ try {
     $orderModel  = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
     $lineData    = ['id' => 0, 'id_order' => $orderId, 'id_item' => $itemId, 'quantity' => 1];
     $emitted     = new Emitted();
-    $db->setMonitor($emitted);
-
-    try {
-        $added = $orderModel->saveOrderItem($lineData);
-    } finally {
-        $db->setMonitor($seamWatch);
-    }
+    $added       = ProcessSeam::monitored($db, $emitted, static fn (): mixed => $orderModel->saveOrderItem($lineData));
 
     check('9. a line added from the back office is saved', [$added, (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult()], [true, $linesBefore + 1]);
     check('   and no statement that save ran names a stock snapshot', array_values(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'quantity_in_stock'))), []);

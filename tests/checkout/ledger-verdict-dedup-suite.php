@@ -621,14 +621,7 @@ $onActivityInsert = static function (\Closure $onInsert, \Closure $call) use ($d
         }
     };
 
-    $previous = $db->getMonitor();
-    $db->setMonitor($monitor);
-
-    try {
-        return $call();
-    } finally {
-        $db->setMonitor($previous);
-    }
+    return ProcessSeam::monitored($db, $monitor, $call);
 };
 
 $depthAtActivity = [];
@@ -1166,18 +1159,11 @@ $monitor = new class (static function (string $sql) use (&$seen, $look, $windowI
 };
 
 $activityBefore = $activityCount($orderId);
-$previous       = $db->getMonitor();
-$db->setMonitor($monitor);
-
-try {
-    $d13 = PaymentLedger::refundPayment($windowId, null, [
-        'transaction_id' => $refW,
-        'gateway_moved'  => true,
-        'reason'         => 'LG the row before the flip',
-    ]);
-} finally {
-    $db->setMonitor($previous);
-}
+$d13 = ProcessSeam::monitored($db, $monitor, static fn (): mixed => PaymentLedger::refundPayment($windowId, null, [
+    'transaction_id' => $refW,
+    'gateway_moved'  => true,
+    'reason'         => 'LG the row before the flip',
+]));
 
 $firstFlip = array_values(array_filter($seen, static fn (array $s): bool => $s[0] === 'flip'))[0] ?? null;
 $check(

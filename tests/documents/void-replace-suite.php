@@ -6101,14 +6101,7 @@ try {
         {
         }
     };
-    $monitorBeforeW = $db->getMonitor();
-    $db->setMonitor($failWriteW);
-
-    try {
-        $postedW4 = $replaceThroughScreen($w4, (string) $proposalW4->fingerprint, 'the account write fails');
-    } finally {
-        $db->setMonitor($monitorBeforeW);
-    }
+    $postedW4 = ProcessSeam::monitored($db, $failWriteW, static fn (): mixed => $replaceThroughScreen($w4, (string) $proposalW4->fingerprint, 'the account write fails'));
 
     $r4 = $replacementOfW($w4['note']);
 
@@ -7055,15 +7048,8 @@ try {
         {
         }
     };
-    $monitorBeforeW18 = $db->getMonitor();
     $creditMarkW18 = $logSize($creditLog);
-    $db->setMonitor($failWriteW18);
-
-    try {
-        $failedW18 = $postProfile('addCredit', '1', 'goodwill');
-    } finally {
-        $db->setMonitor($monitorBeforeW18);
-    }
+    $failedW18 = ProcessSeam::monitored($db, $failWriteW18, static fn (): mixed => $postProfile('addCredit', '1', 'goodwill'));
 
     $loggedW18 = $logSince($creditLog, $creditMarkW18);
     $afterW18 = $writtenW18();

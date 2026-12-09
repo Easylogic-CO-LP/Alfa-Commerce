@@ -62,13 +62,19 @@
  *         is handed a statement on a table it holds: the worker does not start and the plain process is refused, each
  *         named with what it lacked, untouched() counts both, and the run ends failed; the run itself, a process of
  *         this suite, held the copies and stated it
+ * A suite runs an operation under a monitor of its own with ProcessSeam::monitored(), which hands the seam's watch back
+ * however the operation ends (build 80: order-line-edit and order-currency set theirs by hand and put none back, and
+ * untouched() failed).
+ *   [PS11] ★ an operation that throws under a suite's monitor runs under it, throws on, and leaves the watch in place;
+ *          the same call without its finally loses the watch, and on the seam's own driver untouched() counts it
  * The product opens a connection of its own in one place, which no copy reaches (ProcessSeam::OWN_CONNECTIONS).
  *   [PS10] ★ the product's code opens a connection of its own in SchemaChange alone, which FormfieldModel alone uses,
  *          for the customers' details, the one table OWN_CONNECTIONS names; engage() refuses to hold it, naming what
  *          writes it there, and holds nothing; the code is read in the repository, the refusal anywhere
  *
- * PS3, PS4 and PS10 read the code and the map. PS1, PS2, PS5, PS6, PS7, PS8 and PS9 run only on a site (the installed
- * copy), where the seam has MySQL; SKIP in the repository.
+ * PS3, PS4 and PS10 read the code and the map; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
+ * PS1, PS2, PS5, PS6, PS7, PS8 and PS9 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
+ * repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/process-seam-suite.php
@@ -133,6 +139,7 @@ use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
+use Joomla\Database\DatabaseDriver;
 use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
@@ -451,6 +458,63 @@ $check('[PS10] ★ engage() refuses to hold the customers\' details, naming what
     $heldBefore,
 ]);
 
+// ── PS11 ────────────────────────────────────────────────────────────────────
+echo "PS11 an operation under a monitor of the suite's own hands the seam's watch back\n";
+
+/** A monitor that sees statements and does nothing with them: the seam's watch's stand-in, or a suite's own. */
+$quiet = static fn (): QueryMonitorInterface => new class () implements QueryMonitorInterface {
+    /**
+     * @param string     $sql         The statement.
+     * @param array|null $boundParams Its bound values.
+     */
+    public function startQuery(string $sql, ?array $boundParams = null): void
+    {
+    }
+
+    /**
+     * The statement ran.
+     */
+    public function stopQuery(): void
+    {
+    }
+};
+
+/** monitored() without its finally: the mutation the arm proves is caught. */
+$withoutFinally = static function (DatabaseDriver $db, QueryMonitorInterface $monitor, callable $work): mixed {
+    $found = $db->getMonitor();
+    $db->setMonitor($monitor);
+    $done = $work();
+    $db->setMonitor($found);
+
+    return $done;
+};
+$standIn = new \Joomla\Database\Sqlite\SqliteDriver(['database' => ':memory:']);
+$watch = $quiet();
+$theirs = $quiet();
+$during = null;
+$fails = static function () use ($standIn, &$during): never {
+    $during = $standIn->getMonitor();
+
+    throw new \RuntimeException('the operation failed');
+};
+$after = static function (callable $call) use ($standIn, $watch): array {
+    $standIn->setMonitor($watch);
+
+    try {
+        $call();
+        $said = 'returned';
+    } catch (\RuntimeException $e) {
+        $said = $e->getMessage();
+    }
+
+    return [$said, $standIn->getMonitor() === $watch];
+};
+$kept = $after(static fn (): mixed => ProcessSeam::monitored($standIn, $theirs, $fails));
+$ranUnder = $during === $theirs;
+$check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran under that monitor, what it threw is thrown on, and the watch is back; the same call without its finally loses the watch; no monitor runs the operation as it is', [
+    $kept, $ranUnder, $after(static fn (): mixed => $withoutFinally($standIn, $theirs, $fails)), $after(static fn (): int => ProcessSeam::monitored($standIn, null, static fn (): int => 7)),
+], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
+
 if (!$installed) {
     echo "  SKIP [PS1] a REST request's process and the suite's copies need a site: run the installed copy\n";
     echo "  SKIP [PS2] a notice a process of the suite raises needs a site: run the installed copy\n";
@@ -459,6 +523,7 @@ if (!$installed) {
     echo "  SKIP [PS7] the shop's foreign keys in the copies need a site: run the installed copy\n";
     echo "  SKIP [PS8] a change of a real row needs a site: run the installed copy\n";
     echo "  SKIP [PS9] a run's processes and the shop's tables need a site: run the installed copy\n";
+    echo "  SKIP [PS11] the seam's own watch needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -651,29 +716,7 @@ if (!$installed) {
         $again = $rules();
 
         // A monitor of the suite's own stands in the seam's place for the context's removal, then hands it back.
-        $found = $db->getMonitor();
-        $db->setMonitor(new class () implements QueryMonitorInterface {
-            /**
-             * @param string     $sql         The statement.
-             * @param array|null $boundParams Its bound values.
-             */
-            public function startQuery(string $sql, ?array $boundParams = null): void
-            {
-            }
-
-            /**
-             * The statement ran.
-             */
-            public function stopQuery(): void
-            {
-            }
-        });
-
-        try {
-            ProcessSeam::delete('alfa_price_contexts', ['id' => $context]);
-        } finally {
-            $db->setMonitor($found);
-        }
+        ProcessSeam::monitored($db, $quiet(), static fn (): int => ProcessSeam::delete('alfa_price_contexts', ['id' => $context]));
 
         $check('[PS7] ★ an index row removed takes its rule and leaves the other period\'s; written again with its rule, nothing breaks; the context removed unwatched takes its rows and their rules once the watch is back',
             [$afterRow, $again, $rows(), $rules()], [[$later], [$epoch, $later], 0, []]);
@@ -758,6 +801,17 @@ if (!$installed) {
     ], [
         '', 1, 'ProcessSeam: the plain process holds no copy and names alfa_tasks, which the run holds; what it writes there reaches the shop\'s real rows', 2, 1,
     ]);
+
+    // [PS11] on the seam's own driver: what untouched() says after each, the watch put back by hand after the mutation.
+    $seamWatch = $db->getMonitor();
+    $unwatched = static fn (): int => \count(array_filter(ProcessSeam::untouched(), static fn (string $line): bool => str_contains($line, 'no longer watched')));
+    $after(static fn (): mixed => $withoutFinally($db, $quiet(), $fails));
+    $lost = [$db->getMonitor() === $seamWatch, $unwatched()];
+    $db->setMonitor($seamWatch);
+    $after(static fn (): mixed => ProcessSeam::monitored($db, $quiet(), $fails));
+    $check('[PS11] ★ on the seam\'s own driver: the call without its finally leaves the watch lost and untouched() counts it; monitored() leaves it in place and untouched() counts nothing of it', [
+        $lost, [$db->getMonitor() === $seamWatch, $unwatched()],
+    ], [[false, 1], [true, 0]]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

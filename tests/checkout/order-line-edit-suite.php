@@ -389,8 +389,6 @@ $teardown = static function () use ($since, $db, $p, &$created, $langTables, $ta
         echo '  note an open transaction could not be rolled back: ', $e->getMessage(), "\n";
     }
 
-    $db->setMonitor(null);
-
     // 2026-10-02 (HYGIENE-2 H9): AN EMPTY LIST IS NOT A STATEMENT. A list is
     // the distinct positive ids this run recorded; one that holds nothing is
     // '' and $sweep skips the statement built on it. It never reads as 0: in
@@ -695,22 +693,16 @@ $drive = static function (string $task, int $lineId, int $orderId, array $post, 
     $thrown = '';
     $redirect = '';
 
-    if ($monitor !== null) {
-        $db->setMonitor($monitor);
-    }
-
     try {
         if (!method_exists($controller, $task)) {
             throw new \BadMethodCallException('the controller has no task ' . $task);
         }
 
-        $controller->$task();
+        ProcessSeam::monitored($db, $monitor, static fn (): mixed => $controller->$task());
         // Where the task sends the popup: the kept-post arms ([KL]) read it.
         $redirect = html_entity_decode((string) (new \ReflectionProperty($controller, 'redirect'))->getValue($controller));
     } catch (\Throwable $e) {
         $thrown = $e::class . ': ' . $e->getMessage();
-    } finally {
-        $db->setMonitor(null);
     }
 
     $queue = $app->getMessageQueue(true);
@@ -6486,7 +6478,6 @@ try {
             "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
     }
 } finally {
-    $db->setMonitor(null);
     $app->loadIdentity(new User(0));
     $teardown();
 }
