@@ -832,17 +832,18 @@ class ItemConfigurationHelper
      * @param array $request requestSelection() output (payloads get overwritten).
      * @param array $fullPayloads jform[itemfields_payload]: the full compositions.
      * @param array $files conf_file uploads, keyed field id => slot => file.
+     * @param array<string, string> $wording The refusal in its reader's words, as {@see self::refusalText()} takes it.
      *
      * @return array|string The updated request, or an error message on a hard failure.
      * @since  2.0.0
      */
-    public static function preparePayloads(object $item, array $request, array $fullPayloads, array $files): array|string
+    public static function preparePayloads(object $item, array $request, array $fullPayloads, array $files, array $wording = []): array|string
     {
         $request = self::withFixedDimensions(item: $item, request: $request);
         $refusal = self::compositionRefusal(item: $item, request: $request, fullPayloads: $fullPayloads, files: $files);
 
         if ($refusal !== null) {
-            return self::refusalText(refusal: $refusal);
+            return self::refusalText(refusal: $refusal, wording: $wording);
         }
 
         $taking = self::payloadFields(item: $item);

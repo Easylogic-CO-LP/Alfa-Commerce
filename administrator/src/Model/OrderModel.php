@@ -2970,7 +2970,7 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * The configuration refusals whose storefront sentence speaks of a cart, and the key that says the
+     * The configuration refusals whose storefront sentence speaks to a shopper, and the key that says the
      * same to staff editing an order line. Each takes the storefront key's parameters.
      *
      * @var array<string, string>
@@ -2979,6 +2979,7 @@ class OrderModel extends AlfaAdminModel
     private const OPERATOR_CONFIGURATION_WORDING = [
         'COM_ALFA_CART_FIELD_REQUIRED' => 'COM_ALFA_ORDER_ITEM_ERROR_FIELD_REQUIRED',
         'COM_ALFA_CART_CHOOSE_OPTIONS' => 'COM_ALFA_ORDER_ITEM_ERROR_CHOOSE_OPTIONS',
+        'COM_ALFA_CART_FIELD_TAKES_NO_COMPOSITION' => 'COM_ALFA_ORDER_ITEM_ERROR_FIELD_TAKES_NO_COMPOSITION',
     ];
 
     /**
@@ -4084,6 +4085,7 @@ class OrderModel extends AlfaAdminModel
                 request: $plan['snapshot']['request'],
                 fullPayloads: $plan['snapshot']['fullPayloads'],
                 files: $plan['snapshot']['files'],
+                wording: self::OPERATOR_CONFIGURATION_WORDING,
             );
 
             if (\is_string($prepared)) {
