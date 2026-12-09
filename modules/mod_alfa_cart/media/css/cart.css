@@ -212,9 +212,11 @@ html.mod-alfa-cart-no-scroll {
 }
 
 /* The counter is a pill that grows with its number: one digit is a circle, more
-   digits widen it on one line. The full number, never capped or hidden. */
+   digits widen it on one line. The full number, never capped or hidden. A part of
+   the module: its colour when one is set, else the storefront's main buttons, with
+   their text colour for the number. */
 :where(.mod-alfa-cart) .cart-toggler::after {
-  background-color: var(--mod-alfa-cart-counter-color, #FF0000);
+  background-color: var(--mod-alfa-cart-counter-color, var(--alfa-action-primary-bg, #333));
   font-size: .75rem;
   min-width: 18px;
   width: auto;
@@ -223,7 +225,7 @@ html.mod-alfa-cart-no-scroll {
   line-height: 18px;
   text-align: center;
   white-space: nowrap;
-  color: #fff;
+  color: var(--alfa-action-primary-color, #fff);
   z-index: 2;
   border-radius: 9px;
   position: absolute;
