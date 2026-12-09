@@ -27,6 +27,8 @@
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
  * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
  * it red.
+ * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
+ * (BackgroundTables::others()): nothing proves it the run's.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
@@ -233,6 +235,8 @@ echo "The administrator's small buttons and reads over REST\n", str_repeat('=', 
 /** Every table's row count, on the second connection (BackgroundTables::census()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
+// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
+$queueOpened = BackgroundTables::opens(db: $oracle);
 $before = $census();
 $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
 $logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
@@ -1168,9 +1172,12 @@ try {
 
 // [SP9]
 check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
+// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-BackgroundTables::say(judged: $counted, arm: 'SP9');
+BackgroundTables::say(judged: $counted, arm: 'SP9', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 check('[SP9] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
 check('[SP9] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
@@ -1178,7 +1185,7 @@ check('[SP9] every inventory table reads as it did before the run\'s product was
 // What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
 check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],

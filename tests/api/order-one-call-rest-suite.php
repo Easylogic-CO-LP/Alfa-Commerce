@@ -27,6 +27,8 @@
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
  * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
  * it red.
+ * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
+ * (BackgroundTables::others()): nothing proves it the run's.
  *
  *   [OC0]  the fixtures were made
  *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
@@ -191,6 +193,8 @@ function check(string $what, $got, $want): void
 
 echo "An order created in one call, changed, paid and shipped over REST\n", str_repeat('=', 70), "\n";
 
+// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
+$queueOpened = BackgroundTables::opens(db: $oracle);
 // The REST client acts as the run's own Super User (ApiCall, OwnShop), made before the first count and before this
 // process holds a copy of any table.
 $api = ApiCall::open($db, (string) $app->get('secret'));
@@ -955,8 +959,11 @@ try {
 
 // [OC20]
 check('[OC20] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
+// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'OC20');
+BackgroundTables::say(judged: $counted, arm: 'OC20', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 check('[OC20] nothing of the run is left: every table holds exactly the rows it held, and no table of this run is left (' . \count($before) . ' read on a second connection)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[OC20] the run\'s column is gone from the customers\' table', $runColumns(), []);
 check('[OC20] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
@@ -965,7 +972,7 @@ check('[OC20] no shop row was changed: the run\'s statuses, methods, tax and cur
 // What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
 check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
