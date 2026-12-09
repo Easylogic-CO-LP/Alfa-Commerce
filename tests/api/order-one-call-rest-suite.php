@@ -60,7 +60,9 @@
  *   [OC8]  ★ (changelog: an update without the delivery details) with a required delivery field of the run's own, a
  *          PATCH of customer_note alone 200; a PATCH of the delivery details without it, on an order that holds none,
  *          400 naming it; with it 200; a later PATCH of the details without it 200, the stored value kept; a create
- *          without it 400 naming it, nothing made
+ *          without it 400 naming it, nothing made. The field, published and required, would be asked of every real
+ *          checkout while the arm runs, and made by POST it adds its column to the customers' details in the request's
+ *          own process: on a site laid fresh for the run alone (harness/DisposableSite.php), SKIP elsewhere
  *   [OC9]  ★ (changelog: a guest order's e-mail stays required) a PATCH of a guest order's delivery details that
  *          empties the e-mail is refused 400, the order's e-mail kept
  *   [OC10] ★ (changelog: the delivery details alone keep the invoice details) a PATCH of the delivery details alone
@@ -134,6 +136,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatus
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnTaxes.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCurrencies.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DisposableSite.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 CliSessionRow::watch();
 
@@ -170,6 +173,8 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
+// Why this site is not one laid fresh for the run, or null when it is: [OC8] runs only on such a site.
+$notFresh = DisposableSite::refusal(root: JPATH_ROOT, database: (string) $conf->get('db'), prefix: $p);
 // The census's own connection: it reads what is committed, in the real tables, never this process's copies.
 $oracle = BackgroundTables::second();
 
@@ -733,46 +738,55 @@ try {
 
     check('[OC3] ★ (changelog: an order is created in one call) lines, shipment and payment on an update refused 422', $updates, ['lines' => 422, 'shipment' => 422, 'payment' => 422]);
 
-    // [OC8] A required delivery field of the run's own, made by POST as the list's New makes one; published and
-    // required in the delivery section, for the arms below only.
-    $madeField = $ask('POST', 'v1/alfa/formfields', [
-        'translations' => array_fill_keys($languages, ['name' => $run . ' code', 'field_label' => $run . ' code']),
-        'type' => 'text', 'field_name' => 'oc_' . $tag . '_code', 'state' => 1, 'registration' => 0, 'billing' => 0, 'shipping' => 2,
-    ]);
-    $fieldId = (int) ($madeField['json']['data']['id'] ?? 0);
+    $deliveryValue = static fn (int $orderId, string $column): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($column) . " FROM `{$p}alfa_user_info` WHERE id = (SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id = {$orderId})")->loadResult();
 
-    if ($fieldId > 0) {
-        $owned['fields'][] = $fieldId;
+    if ($notFresh !== null) {
+        // A published, required delivery field would be asked of every real checkout while the arm runs, and its
+        // column is added to the customers' details in the request's own process, which no copy reaches.
+        echo "  SKIP [OC8] a required delivery field of the run's own, made by POST, is asked of every checkout of the site and adds its column to the customers' details: {$notFresh}\n";
+        // [OC10] reads a PATCH of the delivery details alone.
+        $kept = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' second move']]);
+    } else {
+        // [OC8] A required delivery field of the run's own, made by POST as the list's New makes one; published and
+        // required in the delivery section, for the arms below only.
+        $madeField = $ask('POST', 'v1/alfa/formfields', [
+            'translations' => array_fill_keys($languages, ['name' => $run . ' code', 'field_label' => $run . ' code']),
+            'type' => 'text', 'field_name' => 'oc_' . $tag . '_code', 'state' => 1, 'registration' => 0, 'billing' => 0, 'shipping' => 2,
+        ]);
+        $fieldId = (int) ($madeField['json']['data']['id'] ?? 0);
+
+        if ($fieldId > 0) {
+            $owned['fields'][] = $fieldId;
+        }
+
+        $runColumn = (string) $db->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult();
+        $namesField = static fn (array $answer): bool => str_contains($title($answer), $run . ' code') || ($runColumn !== '' && str_contains($title($answer), $runColumn));
+        check('[OC8] the run\'s required delivery field was made, its column in the customers\' table', [$madeField['status'], $fieldId > 0, \in_array($runColumn, $userInfoColumns(), true)], [201, true, true]);
+
+        $noteOnly = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['customer_note' => $o1Note . ' changed']);
+        $without = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' first move']]);
+        $with = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$runColumn => $run . '-v']]);
+        $kept = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' second move']]);
+        check('[OC8] ★ (changelog: an update without the delivery details) a PATCH of customer_note alone 200; the details without the required field, on an order holding none, 400 naming it; with it 200; without it later 200, its value kept', [
+            $noteOnly['status'], $stored($o1, 'customer_note'), $without['status'], $namesField($without), $with['status'], $kept['status'],
+            $deliveryValue($o1, $runColumn), $deliveryValue($o1, $textColumn),
+        ], [200, $o1Note . ' changed', 400, true, 200, 200, $run . '-v', $run . ' second move']);
+
+        $noField = $ask('POST', 'v1/alfa/orders', $order($run . ' no field'));
+        check('[OC8] ★ (changelog: an update without the delivery details) a create without the required field 400 naming it; nothing made', [$noField['status'], $namesField($noField), $madeWith($run . ' no field')], [400, true, 0]);
+
+        // The run's field goes now, its column with it: the orders below are made without it.
+        $dropFields();
+        $owned['fields'] = [];
+        check('[OC8] the run\'s field and its column are gone', [$count("SELECT COUNT(*) FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}"), $runColumns()], [0, []]);
     }
 
-    $runColumn = (string) $db->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult();
-    $namesField = static fn (array $answer): bool => str_contains($title($answer), $run . ' code') || ($runColumn !== '' && str_contains($title($answer), $runColumn));
-    $deliveryValue = static fn (int $orderId, string $column): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($column) . " FROM `{$p}alfa_user_info` WHERE id = (SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id = {$orderId})")->loadResult();
-    check('[OC8] the run\'s required delivery field was made, its column in the customers\' table', [$madeField['status'], $fieldId > 0, \in_array($runColumn, $userInfoColumns(), true)], [201, true, true]);
-
-    $noteOnly = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['customer_note' => $o1Note . ' changed']);
-    $without = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' first move']]);
-    $with = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$runColumn => $run . '-v']]);
-    $kept = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' second move']]);
-    check('[OC8] ★ (changelog: an update without the delivery details) a PATCH of customer_note alone 200; the details without the required field, on an order holding none, 400 naming it; with it 200; without it later 200, its value kept', [
-        $noteOnly['status'], $stored($o1, 'customer_note'), $without['status'], $namesField($without), $with['status'], $kept['status'],
-        $deliveryValue($o1, $runColumn), $deliveryValue($o1, $textColumn),
-    ], [200, $o1Note . ' changed', 400, true, 200, 200, $run . '-v', $run . ' second move']);
-
-    $noField = $ask('POST', 'v1/alfa/orders', $order($run . ' no field'));
-    check('[OC8] ★ (changelog: an update without the delivery details) a create without the required field 400 naming it; nothing made', [$noField['status'], $namesField($noField), $madeWith($run . ' no field')], [400, true, 0]);
-
-    // [OC10] The PATCH above sent the delivery details alone: the order keeps its own invoice details.
+    // [OC10] The PATCH of the delivery details above sent them alone: the order keeps its own invoice details.
     $keptRead = $attributes($kept);
     check('[OC10] ★ (changelog: the delivery details alone keep the invoice details) a PATCH of the delivery details alone keeps the order\'s own invoice details and answers them', [
         \is_array($keptRead['invoice_address'] ?? null), (string) (($keptRead['invoice_address'] ?? [])[$nameColumn] ?? ''),
         (int) $stored($o1, 'id_address_invoice') !== (int) $stored($o1, 'id_address_delivery'),
     ], [true, (string) $billing[$nameColumn], true]);
-
-    // The run's field goes now, its column with it: the orders below are made without it.
-    $dropFields();
-    $owned['fields'] = [];
-    check('[OC8] the run\'s field and its column are gone', [$count("SELECT COUNT(*) FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}"), $runColumns()], [0, []]);
 
     // [OC9] A guest order's e-mail.
     $emptied = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$emailColumn => '']]);
