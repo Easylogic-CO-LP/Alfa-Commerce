@@ -17,12 +17,17 @@
  * it. The product's own queries read the copies; every other process reads the real tables, which are never written.
  * The copies go when the connection closes.
  *
+ * Where the code under test picks a status by itself (the first published status of a stock claim, the initial
+ * status, the status a customer's cancel moves an order to), alone() leaves the run's statuses the only ones it can
+ * find: every status of the shop unpublished and holding neither singleton role, in the same copies.
+ *
  * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction:
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
  *   $quiet = OwnStatuses::make($db, 'refund-block');
  *   $refunded = OwnStatuses::make($db, 'refund-block refunded', ['is_cancelled' => 1]);
  *   ...
+ *   OwnStatuses::alone($db);    // first, when the code under test chooses a status itself
  *   ProcessSeam::untouched();   // [] when no shop row was changed
  *
  * A process the suite starts sees the statuses only if it adopts the seam (ProcessSeam::adopt()).
@@ -87,13 +92,7 @@ final class OwnStatuses
             throw new \InvalidArgumentException('not a column of a status: ' . implode(', ', $unknown));
         }
 
-        if (self::$names === null) {
-            // The name tables are listed before any copy exists: a listing never shows a copy.
-            $names = ProcessSeam::languageTables($db, self::TABLE);
-            ProcessSeam::engage($db, self::TABLE, ...array_keys($names));
-            self::$names = $names;
-        }
-
+        self::engage($db);
         $id = ProcessSeam::insert(self::TABLE, ['modified' => gmdate('Y-m-d H:i:s')] + $set + self::QUIET);
 
         foreach (self::$names as $table => $columns) {
@@ -107,5 +106,44 @@ final class OwnStatuses
         }
 
         return $id;
+    }
+
+    /**
+     * The run's statuses alone: every status of the shop unpublished, and holding neither singleton role (the initial
+     * status, the customer cancel status), in this process's copies. The shop's rows are never written.
+     *
+     * @param DatabaseInterface $db The process's driver.
+     *
+     * @return void
+     *
+     * @throws \LogicException When a status of the run's own was made before: it would be unpublished with the shop's.
+     */
+    public static function alone(DatabaseInterface $db): void
+    {
+        if (self::$names !== null) {
+            throw new \LogicException('OwnStatuses::alone() comes before the run\'s first status');
+        }
+
+        self::engage($db);
+        ProcessSeam::update(self::TABLE, ['state' => 0, 'is_initial' => 0, 'is_customer_cancel' => 0], []);
+    }
+
+    /**
+     * Hold the status table and its name tables in this process's copies, once.
+     *
+     * @param DatabaseInterface $db The process's driver.
+     *
+     * @return void
+     */
+    private static function engage(DatabaseInterface $db): void
+    {
+        if (self::$names !== null) {
+            return;
+        }
+
+        // The name tables are listed before any copy exists: a listing never shows a copy.
+        $names = ProcessSeam::languageTables($db, self::TABLE);
+        ProcessSeam::engage($db, self::TABLE, ...array_keys($names));
+        self::$names = $names;
     }
 }
