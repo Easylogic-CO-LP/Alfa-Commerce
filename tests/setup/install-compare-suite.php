@@ -15,10 +15,14 @@
  *   [IC3] ★ on snapshots made by hand: an extension's version, row or schema version that differs fails, a switch
  *         the site set is its own; a column's type or default, a key, an engine, a table the release drops fail; the
  *         order of the columns and a comment are notes; a language table both sites have is compared as any
- *         other, a language's table on one site is a note, another extension's table the site's own, the customers' detail columns are not compared; a default setting the
- *         update lacks or one the release no longer has fails, a changed value is the site's own and never printed;
- *         a seeded row missing fails, one the shop may delete is its own; a guided tour missing fails; a suite whose
- *         result differs fails, one that fails alike is a note, one not on a site is a note of the environment.
+ *         other, a language's table on one site is a note, another extension's table the site's own, the customers'
+ *         detail columns are not compared; an Option the update lacks or one the release no longer has fails, a
+ *         changed value is the site's own and never printed, a module's or a plugin's row from its first install is a
+ *         note; a seeded row missing fails, one the shop may delete is its own; against the site before the update, a
+ *         seeded row it held then fails, one it lacked then that the release it held then seeded is its own, one this
+ *         release seeds new fails; the keys of the rows an install SQL seeds are read in each of its forms; a guided
+ *         tour missing fails; a suite whose result differs fails, one that fails alike is a note, one not on a site is
+ *         a note of the environment.
  *   [IC4] ★ a suite of the run's own that prints the database's name, user and host, the site's root and a prefixed
  *         table: the result kept carries none of them, its exit code and its count line, and the labels of its
  *         failures whole, a star and Greek letters too.
@@ -422,6 +426,62 @@ $check('[IC3] ★ the settings: an Option the update lacks and one the release n
     'fail guided tours that differ',
     '    com_alfa.products: only on the clean site',
 ]);
+// The site before the update: currency 4 and 5 were missing there too, 4 seeded by the release it held then, 5 new in
+// this one; currency 6 it held then.
+$c = $base;
+$c['seeded']['#__alfa_currencies']['5'] = ['code' => md5('AMD'), 'name' => md5('dram')];
+$c['seeded']['#__alfa_currencies']['6'] = ['code' => md5('ANG'), 'name' => md5('guilder')];
+$u = $base;
+unset($u['seeded']['#__alfa_currencies']['4']);
+$before = $base;
+unset($before['seeded']['#__alfa_currencies']['4']);
+$before['seeded']['#__alfa_currencies']['6'] = $c['seeded']['#__alfa_currencies']['6'];
+$before['installSeeds'] = ['#__alfa_currencies' => ['2', '4', '6']];
+$seededLines = static fn (array $found): array => array_values(array_filter($lines($found, 'settings', true), static fn (string $line): bool => !str_contains($line, 'settings of the package') && !str_contains($line, 'guided tours')));
+$check('[IC3] ★ against the site before the update: a seeded row it held then fails as removed, one it lacked then that the release it held then seeded is its own, one this release seeds new fails as not added; without the snapshot before, each fails as missing', [
+    $seededLines(InstallCompare::judge(clean: $c, updated: $u, before: $before)),
+    $seededLines(InstallCompare::judge(clean: $c, updated: $u)),
+], [[
+    'ok 5 seeded rows the same on both sites',
+    'fail seeded rows the site held before the update and lacks after it: the update removed them',
+    '    #__alfa_currencies 6',
+    'fail rows this release seeds new that the updated site lacks: the update did not add them',
+    '    #__alfa_currencies 5',
+    'user seeded rows the site lacked before the update too, which the release it held then already seeded: the shop deleted them or the site was made without them, and an update neither removes nor recreates them',
+    '    #__alfa_currencies 4',
+], [
+    'ok 5 seeded rows the same on both sites',
+    'fail rows the installer seeds that the updated site lacks: the update did not add them, or the shop deleted them',
+    '    #__alfa_currencies 4',
+    '    #__alfa_currencies 5',
+    '    #__alfa_currencies 6',
+]]);
+$check('[IC3] ★ the keys of the rows an install SQL seeds: a list of SELECTs under one, the outer one naming the columns or not, a SELECT FROM DUAL and VALUES; a quote, a comma, a semicolon and a comment\'s apostrophe kept apart; a composite key; a table whose INSERT gives no key, or a row whose key is no literal, left out', InstallCompare::seedKeys(sql: <<<'SQL'
+-- The shop's own: a comment's apostrophe; and another's.
+CREATE TABLE IF NOT EXISTS `#__alfa_a` (`id` int(11) NOT NULL AUTO_INCREMENT, `name` varchar(20) NOT NULL DEFAULT ';', PRIMARY KEY (`id`)) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `#__alfa_b` (`lang` char(5) NOT NULL, `name` varchar(191) NOT NULL, PRIMARY KEY (`lang`, `name`(100))) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS `#__alfa_c` (`id` int(11) NOT NULL AUTO_INCREMENT, `title` varchar(20), PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `#__alfa_d` (`name` varchar(20) NOT NULL, `value` text, PRIMARY KEY (`name`));
+INSERT INTO `#__alfa_a` (`id`, `name`)
+SELECT * FROM (
+    SELECT 2 AS `id`, 'It''s, a; name' AS `name`
+    UNION ALL SELECT 4, 'Four (4)'
+    /* a block comment's apostrophe */
+    UNION ALL SELECT 7, 'Seven'
+) AS `seed`
+WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_a`);
+INSERT INTO `#__alfa_a` (`id`, `name`)
+SELECT `seed`.`id`, `seed`.`name` FROM (SELECT 9 AS `id`, 'Nine' AS `name` UNION ALL SELECT 10, 'Ten') AS `seed`;
+INSERT INTO `#__alfa_b` (`lang`, `name`) VALUES ('en-GB', 'a, b'), ('el-GR', 'c');
+INSERT INTO `#__alfa_c` (`title`) SELECT * FROM (SELECT 'one' AS `title`) AS `seed`;
+INSERT INTO `#__alfa_d` (`name`, `value`) SELECT 'stamp', DATE_FORMAT(UTC_TIMESTAMP(), '%Y') FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `#__alfa_d` WHERE `name` = 'stamp');
+INSERT INTO `#__alfa_d` (`name`, `value`) SELECT UPPER('x'), 'y' FROM DUAL;
+SQL), [
+    '#__alfa_a' => ['2', '4', '7', '9', '10'],
+    '#__alfa_b' => ['en-GB|a, b', 'el-GR|c'],
+    '#__alfa_d' => ['stamp'],
+]);
+
 $report = InstallCompare::report(findings: $settings);
 $check('[IC3] ★ the report prints no value of a setting or a row, only their names, then what is not compared and the count line', [
     str_contains($report, md5('"My shop"')) || str_contains($report, md5('my dirham')) || str_contains($report, 'My shop'),
