@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -199,6 +200,8 @@ class WebhookModel extends AlfaAdminModel
     /**
      * Save a webhook: the address checked (https, its host public), the topics kept in the shop's order, a secret made
      * when the webhook is new or staff ask for a new one and shown once, the consumers of the shop's changes read again.
+     * An address refused is a refusal of the url field (RefusedException): the edit screen prints its sentence, and the
+     * REST API answers it with 422 at /url.
      *
      * @param array $data The form data.
      *
@@ -227,7 +230,7 @@ class WebhookModel extends AlfaAdminModel
         try {
             OutboundAddressGuard::vet(url: (string) ($data['url'] ?? ''));
         } catch (OutboundAddressRefused $e) {
-            $this->setError(Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL', Text::_($e->reason)));
+            $this->setError(RefusedException::invalid(code: 'address_refused', sentence: Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL', Text::_($e->reason)), pointer: '/url'));
 
             return false;
         }

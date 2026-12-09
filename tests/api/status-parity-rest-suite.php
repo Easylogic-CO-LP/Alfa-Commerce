@@ -31,7 +31,7 @@
  *         /featured; a list without Feature has no route (404)
  *   [SP4] ★ a webhook's Enable and Pause; Archive refused (its list sets 1 and 0); a consumer that is not a webhook (a
  *         plugin's, when the shop has one) refused at its pointer and kept as it was; one at a .invalid address is not
- *         made (400, naming the address); no delivery is owed the run's
+ *         made (422 at /url, naming the address); no delivery is owed the run's
  *   [SP5] ★ an order's state: a PATCH refused, naming the list's route; the route refuses a state the Orders list does not
  *         set (0) and an order that does not exist
  *   [SP6] ★ a checkout field's chip: a system field asked below what its role needs stored at that level (as it was),
@@ -361,10 +361,10 @@ try {
     // public addresses: one at a .invalid host is not made.
     $consumers = OutboundFeed::CONSUMERS;
     $invalid = $ask('POST', 'v1/alfa/webhooks', ['name' => $run . ' invalid', 'url' => 'https://' . strtolower($run) . '.invalid/hook', 'topics' => [OutboundTopics::STOCK], 'state' => 0]);
-    check('[SP4] ★ a webhook at a .invalid address is not made: 400, naming the address', [
-        (int) $invalid['status'], str_contains(ApiCall::errorTitle($invalid), Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL', Text::_(OutboundAddressRefused::NOT_PUBLIC))),
+    check('[SP4] ★ a webhook at a .invalid address is not made: 422 at /url, naming the address', [
+        (int) $invalid['status'], $errors($invalid), str_contains(ApiCall::errorTitle($invalid), Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL', Text::_(OutboundAddressRefused::NOT_PUBLIC))),
         (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($consumers) . ' WHERE name = ' . $db->quote($run . ' invalid'))->loadResult(),
-    ], [400, true, 0]);
+    ], [422, ['422 /url'], true, 0]);
     $made = $ask('POST', 'v1/alfa/webhooks', ['name' => $run . ' hook', 'url' => 'https://example.com/alfa-suite-' . strtolower($run), 'topics' => [OutboundTopics::ORDER_STATUS, OutboundTopics::STOCK], 'state' => 0]);
     $owned['webhooks'][] = $webhook = (int) ($made['json']['data']['id'] ?? 0);
     $enabled = $ask('POST', 'v1/alfa/webhooks/state', ['cid' => [$webhook], 'state' => 1]);
