@@ -6,9 +6,9 @@
  * tests/harness/OwnShop.php makes a Super User of the run's own, which the suites and the REST requests (ApiCall) act
  * as, in place of the shop's first Super User (on the demo the owner's account).
  *
- *   [OS1] ★ the user: in the group the site's root grants core.admin, not blocked, no system email, a password reset
- *         required, a password no word given verifies, an address of a reserved domain, its name and username the
- *         run's; recorded on the run's fixture line and known to ShopChanges as a user the run acted as
+ *   [OS1] ★ the user: in the group the site's root grants core.admin, not blocked, no system email, no activation and
+ *         no password reset asked, a password no word given verifies, an address of a reserved domain, its name and
+ *         username the run's; recorded on the run's fixture line and known to ShopChanges as a user the run acted as
  *   [OS2] ★ remove(): the user, its group links, its profile rows and its action log rows go; a person's rows stay;
  *         a user the run did not make is never touched
  *   [OS3] cleanup(): every user the run made and has not removed goes, and nothing of them is left
@@ -16,6 +16,11 @@
  *         root grants core.admin to no group; nothing is written
  *   [OS5] ★ ApiCall acts as the run's own Super User: open() makes it with an enabled token of its own, the token the
  *         one the site's secret signs; close() removes the user and its token; no other user's row is read or written
+ *   [OS7] ★ the run's user signs in with ApiCall's token as Joomla's API token sign-in decides (Token.php, its
+ *         conditions read from the docroot's own file): a token seed and the token enabled, an allowed algorithm, the
+ *         signature the site's secret makes, in the plugin's allowed group (Super Users by default), and not refused for
+ *         a block, an activation or a password reset; the same user with any of the three is refused (build 74: every
+ *         REST suite answered 401, the run's user asked for a reset)
  *   [OS6] ★ a census does not count the run's own users (BackgroundTables::rows()): one made between two counts, with
  *         its group link, a token and an action log row, leaves every count as it was, and so does its removal; a
  *         person's new row is counted; a row of a user the run removed, still there, is counted as a leak (build 74:
@@ -110,13 +115,13 @@ $db = $site();
 $owner = $theOwner($db);
 $id = OwnShop::superUser($db, 'Run 1');
 $user = $rows($db, '#__users', 'id = ' . $id)[0] ?? [];
-$check('[OS1] ★ in the group the root grants core.admin; not blocked, no system email, a reset required, an address of a reserved domain, the run\'s name', [
+$check('[OS1] ★ in the group the root grants core.admin; not blocked, no system email, no activation, no reset asked, an address of a reserved domain, the run\'s name', [
     $rows($db, '#__user_usergroup_map', 'user_id = ' . $id),
-    (int) $user['block'], (int) $user['sendEmail'], (int) $user['requireReset'],
+    (int) $user['block'], (int) $user['sendEmail'], trim((string) $user['activation']) . (int) $user['requireReset'],
     (bool) preg_match('/^alfa-run-run1-[0-9a-f]{8}@alfa-test-run\.invalid$/', (string) $user['email']),
     (bool) preg_match('/^alfa-run-run1-[0-9a-f]{8}$/', (string) $user['username']),
     str_starts_with((string) $user['name'], 'Alfa test run run1-'),
-], [[['user_id' => $id, 'group_id' => 8]], 0, 0, 1, true, true, true]);
+], [[['user_id' => $id, 'group_id' => 8]], 0, 0, '0', true, true, true]);
 $check('[OS1] ★ a password no word given verifies: a hash, not of an empty word nor of its own name', [
     password_get_info((string) $user['password'])['algo'] !== null, password_verify('', (string) $user['password']), password_verify((string) $user['username'], (string) $user['password']),
 ], [true, false, false]);
@@ -189,6 +194,51 @@ $api->close();
 $check('[OS5] ★ close() removes the user and its token, once; the owner\'s rows as they were', [
     $rows($db, '#__users', 'id = ' . $api->userId), $rows($db, '#__user_profiles', 'user_id = ' . $api->userId), $rows($db, '#__user_usergroup_map', 'user_id = ' . $api->userId), $theOwner($db), OwnShop::cleanup($db),
 ], [[], [], [], $owner, []]);
+
+// ── OS7 ─────────────────────────────────────────────────────────────────────
+echo "OS7 Joomla's API token sign-in\n";
+// The conditions are Joomla's own, read from the docroot's token plugin: the allowed groups by default and the refusal
+// of a user after the token matched. A Joomla that changes them turns this arm red, not the REST suites.
+$tokenPlugin = (string) @file_get_contents(JPATH_PLUGINS . '/api-authentication/token/src/Extension/Token.php');
+$check('[OS7] the conditions judged are Joomla\'s: Super Users the allowed group by default, a block, an activation or a reset refused', [
+    str_contains($tokenPlugin, "getPluginParameter('user', 'token', 'allowedUserGroups', [8])"),
+    str_contains($tokenPlugin, 'if ($user->block || !empty(trim($user->activation)) || $user->requireReset) {'),
+], [true, true]);
+$db = $site();
+$api = ApiCall::open($db, 'the site secret');
+$token = (string) (new ReflectionProperty(ApiCall::class, 'token'))->getValue($api);
+/** Token.php's onUserAuthenticate on these tables, condition by condition, for the token a request carries. */
+$signsIn = static function (string $token, string $secret) use ($db): array {
+    [$algo, $userId, $signature] = explode(':', (string) base64_decode($token), 3) + ['', '0', ''];
+    $profile = static fn (string $key): string => (string) $db->setQuery('SELECT `profile_value` FROM `#__user_profiles` WHERE `user_id` = ' . (int) $userId . ' AND `profile_key` = ' . $db->quote('joomlatoken.' . $key))->loadResult();
+    $seed = (string) base64_decode($profile('token'));
+    $user = $db->setQuery('SELECT `block`, `activation`, `requireReset` FROM `#__users` WHERE `id` = ' . (int) $userId)->loadAssoc() ?: [];
+    $algoAllowed = \in_array($algo, ['sha256', 'sha512'], true);
+
+    return [
+        'seed' => $seed !== '',
+        'enabled' => $profile('enabled') === '1',
+        'algorithm' => $algoAllowed,
+        'signature' => $algoAllowed && hash_equals(hash_hmac($algo, $seed, $secret), $signature),
+        'group' => \in_array(8, array_map('intval', $db->setQuery('SELECT `group_id` FROM `#__user_usergroup_map` WHERE `user_id` = ' . (int) $userId)->loadColumn() ?: []), true),
+        'not refused' => $user !== [] && !((int) $user['block'] || trim((string) $user['activation']) !== '' || (int) $user['requireReset']),
+    ];
+};
+$all = ['seed' => true, 'enabled' => true, 'algorithm' => true, 'signature' => true, 'group' => true, 'not refused' => true];
+$signedIn = $signsIn($token, 'the site secret');
+$refused = [];
+
+foreach (['block' => '1', 'activation' => "'a1b2'", 'requireReset' => '1'] as $column => $value) {
+    $db->setQuery('UPDATE `#__users` SET `' . $column . '` = ' . $value . ' WHERE `id` = ' . $api->userId)->execute();
+    $refused[$column] = $signsIn($token, 'the site secret')['not refused'];
+    $db->setQuery('UPDATE `#__users` SET `' . $column . '` = ' . ($column === 'activation' ? "''" : '0') . ' WHERE `id` = ' . $api->userId)->execute();
+}
+
+$check('[OS7] ★ the run\'s user signs in with its token on every condition; the same user blocked, awaiting activation or asked for a reset is refused; another secret signs nothing', [
+    $signedIn, $refused, $signsIn($token, 'another secret')['signature'],
+], [$all, ['block' => false, 'activation' => false, 'requireReset' => false], false]);
+$api->close();
+$check('[OS7] nothing of the run\'s user is left', OwnShop::cleanup($db), []);
 
 // ── OS6 ─────────────────────────────────────────────────────────────────────
 echo "OS6 the census\n";

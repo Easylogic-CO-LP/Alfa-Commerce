@@ -9,8 +9,11 @@
  * admin, and a site whose first Super User was blocked, or had switched his API token off, could not run the suites.
  *
  * WHAT IT DOES. superUser() makes a user of the run's own in the group the site's root grants core.admin (Joomla's
- * Super Users), and answers its id. Nobody can sign in as it: its password is the hash of random bytes that are never
- * kept, a password reset is required, it receives no system email and its address is of a reserved domain. The id is
+ * Super Users), and answers its id. Nobody can sign in as it with a password: its password is the hash of random bytes
+ * that are never kept. It receives no system email and its address is of a reserved domain. It is not blocked, needs no
+ * activation and is asked for no password reset, as Joomla's API token sign-in requires
+ * (plugins/api-authentication/token, Token.php refuses a user with any of the three): the run's REST requests sign in
+ * with its token (ApiCall). Build 74: with a reset asked, every REST suite was answered 401. The id is
  * recorded on the run's "fixture ids:" line (users=...) and given to ShopChanges as a user the run acted as and made,
  * so no change of it is ever taken for a person's. remove() takes one away again; cleanup() takes every one this run
  * made, with its group links, its profile rows (an API token) and the action log rows it wrote, and answers what is
@@ -101,7 +104,7 @@ final class OwnShop
             'registerDate' => gmdate('Y-m-d H:i:s'),
             'activation' => '',
             'params' => '{}',
-            'requireReset' => 1,
+            'requireReset' => 0,
             'otpKey' => '',
             'otep' => '',
         ];
