@@ -37,8 +37,17 @@
  *         shop's group sets and price contexts as they were (census connection), and no shop row changed; the alignment
  *         never runs over the copy unless every table it writes is held
  *
- * PS3 and PS4 read the code and the map. PS1, PS2, PS5 and PS6 run only on a site (the installed copy), where the seam has
- * MySQL; SKIP in the repository.
+ * The shop's foreign keys hold in the copies, which the server gives none: the seam carries ON DELETE CASCADE. Build 79:
+ * a rewrite of a product's index rows deleted the rows and left the rules beside them, which the shop's key takes with
+ * them; the rules written again broke on their key, and the rewrite was left to the catalogue job (tax-scope TX6).
+ *
+ *   [PS7] ★ in the run's own rows of the copies: an index row removed takes its rule and leaves the other period's,
+ *         and written again with its rule nothing breaks on the key; a context removed while a monitor of the suite's
+ *         own stood in the seam's place takes its index rows and their rules once the seam's watch is back; no shop row
+ *         changed and the watch was handed back (ProcessSeam::untouched())
+ *
+ * PS3 and PS4 read the code and the map. PS1, PS2, PS5, PS6 and PS7 run only on a site (the installed copy), where the
+ * seam has MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/process-seam-suite.php
@@ -102,6 +111,7 @@ use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
+use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
 $db = null;
@@ -334,6 +344,7 @@ if (!$installed) {
     echo "  SKIP [PS2] a notice a process of the suite raises needs a site: run the installed copy\n";
     echo "  SKIP [PS5] the alignment over a copy needs a site: run the installed copy\n";
     echo "  SKIP [PS6] a table read back needs a site: run the installed copy\n";
+    echo "  SKIP [PS7] the shop's foreign keys in the copies need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -486,6 +497,67 @@ if (!$installed) {
         }
     } catch (\Throwable $e) {
         $check('[PS5] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+    }
+
+    // [PS7] The run's own rows in the copies of the index and its rules: a context of the run's, a product's rows in two
+    // periods, each with a rule beside it.
+    echo "PS7 the shop's foreign keys hold in the copies\n";
+
+    try {
+        ProcessSeam::engage($db, 'alfa_taxes');
+        $epoch = '1000-01-01 00:00:00';
+        $later = '2000-01-01 00:00:00';
+        $item = (int) $db->setQuery("SELECT COALESCE(MIN(id), 0) FROM `{$p}alfa_items`")->loadResult();
+        $set = ProcessSeam::insert('alfa_price_group_sets', ['group_list' => $key, 'digest' => sha1($key)]);
+        $context = ProcessSeam::insert('alfa_price_contexts', [
+            'currency_id' => 0, 'rule_place_id' => 0, 'price_place_id' => 0, 'priced_at_place_id' => 0, 'group_set_id' => $set, 'user_id' => 0, 'generation' => 1, 'is_live' => null,
+        ]);
+        $row = static fn (string $from): array => ['context_id' => $context, 'item_id' => $item, 'combination_id' => 0, 'valid_from' => $from];
+        $write = static function (string $from) use ($row): void {
+            ProcessSeam::link('alfa_items_price_index', $row($from));
+            ProcessSeam::link('alfa_items_price_index_discounts', $row($from) + ['discount_id' => 1]);
+        };
+        $rules = static fn (): array => $db->setQuery("SELECT valid_from FROM `{$p}alfa_items_price_index_discounts` WHERE context_id = {$context} ORDER BY valid_from")->loadColumn() ?: [];
+        $rows = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_price_index` WHERE context_id = {$context}")->loadResult();
+        $write($epoch);
+        $write($later);
+
+        // A row removed takes its rule; written again with it, nothing breaks on the rule's key.
+        ProcessSeam::delete('alfa_items_price_index', ['context_id' => $context, 'valid_from' => $epoch]);
+        $afterRow = $rules();
+        $write($epoch);
+        $again = $rules();
+
+        // A monitor of the suite's own stands in the seam's place for the context's removal, then hands it back.
+        $found = $db->getMonitor();
+        $db->setMonitor(new class () implements QueryMonitorInterface {
+            /**
+             * @param string     $sql         The statement.
+             * @param array|null $boundParams Its bound values.
+             */
+            public function startQuery(string $sql, ?array $boundParams = null): void
+            {
+            }
+
+            /**
+             * The statement ran.
+             */
+            public function stopQuery(): void
+            {
+            }
+        });
+
+        try {
+            ProcessSeam::delete('alfa_price_contexts', ['id' => $context]);
+        } finally {
+            $db->setMonitor($found);
+        }
+
+        $check('[PS7] ★ an index row removed takes its rule and leaves the other period\'s; written again with its rule, nothing breaks; the context removed unwatched takes its rows and their rules once the watch is back',
+            [$afterRow, $again, $rows(), $rules()], [[$later], [$epoch, $later], 0, []]);
+        $check('[PS7] no shop row changed, and the seam\'s watch was handed back (ProcessSeam::untouched())', ProcessSeam::untouched(), []);
+    } catch (\Throwable $e) {
+        $check('[PS7] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     }
 }
 
