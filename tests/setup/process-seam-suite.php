@@ -75,9 +75,8 @@
  *   [PS10] ★ the product's code opens a connection of its own in SchemaChange alone, which FormfieldModel alone uses,
  *          for the customers' details, the one table OWN_CONNECTIONS names; engage() refuses to hold it, naming what
  *          writes it there, and holds nothing; the code is read in the repository, the refusal anywhere
- * An arm that changes that table runs only on a site the relay laid fresh for the run, marked by it (DisposableSite).
- *   [PS12] ★ a site without the relay's mark, or with the mark of another database or prefix, is refused with the
- *          reason; the mark of its own database and prefix is taken
+ * An arm that changes that table runs on a run of its own tables (harness IsolatedRun), where that connection takes the
+ * run's prefix (checkout-field-save, checkout-field-delete).
  *
  * A suite whose work must reach no table of the shop's seals its process around that work (ProcessSeam::seal()): a
  * statement that would write a table the process holds no copy of, or lock rows of one, is refused before it runs.
@@ -118,7 +117,7 @@
  *          receivers taken out of its copies (the seam as it was) owes it the change and posts it to the receiver (a
  *          stand-in that counts, never the network). Nothing is written in the shop's tables
  *
- * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
+ * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
  * Joomla's extensions are held with every first copy, the settings of the payment and shipping plugins blank
  * (ProcessSeam::BLANKED, which IsolatedRun's tables take blank too): an event the run's work defers never reaches a
  * gateway with the shop's keys.
@@ -196,7 +195,6 @@ require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
 require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
-require_once \dirname(__DIR__) . '/harness/DisposableSite.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
@@ -962,28 +960,6 @@ try {
 $check('[PS10] ★ engage() refuses to hold the customers\' details, naming what writes them on a connection of its own, and holds nothing', [$refusedOwn, ProcessSeam::adoption()], [
     'the seam cannot hold alfa_user_info: the product writes it on a connection of its own (' . ProcessSeam::OWN_CONNECTIONS['alfa_user_info'] . '), which no copy reaches',
     $heldBefore,
-]);
-
-// ── PS12 ────────────────────────────────────────────────────────────────────
-echo "PS12 a site laid fresh for the run, marked by the relay\n";
-
-$root = sys_get_temp_dir() . '/alfa-disposable-' . bin2hex(random_bytes(4));
-mkdir($root . '/tmp', 0700, true);
-$markFile = $root . '/' . DisposableSite::MARKER;
-$verdicts = ['none' => DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_')];
-file_put_contents($markFile, DisposableSite::mark('site_db', 'xyz_') . "\n");
-$verdicts['another prefix'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
-file_put_contents($markFile, DisposableSite::mark('other_db', 'abc_') . "\n");
-$verdicts['another database'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
-file_put_contents($markFile, DisposableSite::mark('site_db', 'abc_') . "\n");
-$verdicts['its own'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
-ProcessEnd::removeTree($root);
-$other = 'the mark in ' . DisposableSite::MARKER . ' is for another database or table prefix, not this site\'s';
-$check('[PS12] ★ no mark, or the mark of another prefix or database: refused, saying why; the mark of the site\'s own database and prefix: taken', $verdicts, [
-    'none' => 'this site was not laid fresh for the run: the relay marks such a site with ' . DisposableSite::MARKER . ', and this site has no such file',
-    'another prefix' => $other,
-    'another database' => $other,
-    'its own' => null,
 ]);
 
 // ── PS11 ────────────────────────────────────────────────────────────────────
