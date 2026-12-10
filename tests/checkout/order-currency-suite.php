@@ -37,23 +37,31 @@
  *          classification of every read of the shop's default currency in the
  *          three core trees
  *   [OC8]  the column is required: an insert that names no currency is refused
- *   [OC9]  no order on this install is without a currency (the whole table,
- *          read before the first fixture and after the last)
+ *   [OC9]  no order is without a currency but those the run made so on
+ *          purpose: the whole table as this process reads it, the shop's
+ *          orders and the run's own, read before the first fixture and after
+ *          the last, and never empty, since the run's own orders are in it
  *   [OCZ]  nothing is left behind
  *
- * Every row is the run's own and is removed by id on every exit path: one
- * disposable currency, one disposable customer with
- * wallet money, a sales and a credit document type with one numbering series
- * each, registered after every type the shop has, and orders with one line on
- * an item id no catalogue row holds. An order is made malformed by a raw
- * UPDATE of a fixture, never of a shop order, with the value the schema still
- * admits (0, or an id that names no currency row). No shop document series is
- * read or written, no email is sent, no stock moves. The orders carry the
- * fixture marker the gate's leak census reads. Their two quiet statuses are the
- * run's own, in this process's copies of the status tables
- * (harness/OwnStatuses.php), and the staff verbs act as the run's own Super
- * User (harness/OwnShop.php), made before the first count. [OCZ] counts every
- * table of the site on a connection of its own (harness/BackgroundTables.php).
+ * Every row is the run's own: one disposable currency, one disposable
+ * customer with wallet money, a sales and a credit document type with one
+ * numbering series each, registered after every type the shop has, and orders
+ * with one line on an item id no catalogue row holds. The orders, documents,
+ * wallet, catalogue and currencies are this process's copies of their tables
+ * (harness/HeldOrders.php, and the currencies beside them) and go with the
+ * connection; the customer's account is the one real row, made before the
+ * process is sealed and removed after, and from the seal on a statement that
+ * would write a table the process holds no copy of is refused and counted
+ * ([OCZ]). An order is made malformed by a raw UPDATE of a fixture, never of a
+ * shop order, with the value the schema still admits (0, or an id that names
+ * no currency row). No shop document series is read or written, no email is
+ * sent, no stock moves. The orders carry the fixture marker the gate's leak
+ * census reads. Their two quiet statuses are the run's own, in this process's
+ * copies of the status tables (harness/OwnStatuses.php), and the staff verbs
+ * act as the run's own Super User (harness/OwnShop.php), made before the first
+ * count. What an arm judges is read on this process's connection, where the
+ * copies are; [OCZ] counts every table of the site on a connection of its own
+ * (harness/BackgroundTables.php).
  *
  * Run against a real install, as the site user, while no other suite writes:
  *
@@ -86,6 +94,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
@@ -181,8 +190,7 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// A second connection: what another request can see is what is committed, and the real tables, never this process's
-// copies.
+// A second connection: the shop's real tables, never this process's copies.
 $oracle = BackgroundTables::second();
 
 // How deep in a transaction the connection is: a run that dies inside a ledger
@@ -257,6 +265,8 @@ $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 $tag = strtolower($run);
 
 // ── teardown, registered before the first fixture row ───────────────────────
+// What the run writes is this process's copies and goes with the connection. The teardown rolls back what a failure
+// left open, ends the seal, and removes the customer's account and the run's session row from the shop's tables.
 $owned = [
     'orders' => [], 'currencies' => [], 'users' => [], 'series' => [], 'types' => [],
     'items' => [], 'prices' => [], 'documents' => [],
@@ -264,19 +274,21 @@ $owned = [
 $seriesCodes = ['OCS' . $run, 'OCC' . $run];
 $torn = false;
 
-$teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transactionDepth, $seriesCodes): void {
+$teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transactionDepth): void {
     if ($torn) {
         return;
     }
 
     try {
         for ($guard = 0; $guard < 8 && $transactionDepth() > 0; $guard++) {
-            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), " — rolling it back\n";
+            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), ", rolling it back\n";
             $db->transactionRollback(true);
         }
     } catch (\Throwable $e) {
-        echo '  teardown: rollback — ', $e->getMessage(), "\n";
+        echo '  teardown: rollback: ', $e->getMessage(), "\n";
     }
+
+    ProcessSeam::unseal();
 
     $exec = static function (string $sql) use ($db): void {
         try {
@@ -286,103 +298,11 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
         }
     };
 
-    $orders = array_values(array_unique(array_filter(array_map('intval', $owned['orders']))));
-
-    // Every document of a fixture order, captured or not: an arm that failed
-    // between issue() and recording the id must not leave its document behind.
-    $documents = array_map('intval', $owned['documents']);
-
-    if ($orders !== []) {
-        try {
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order IN (" . implode(',', $orders) . ')')->loadColumn() ?: [] as $documentId) {
-                $documents[] = (int) $documentId;
-            }
-        } catch (\Throwable $e) {
-            echo '  teardown: documents — ', $e->getMessage(), "\n";
-        }
-    }
-
-    foreach (array_unique($documents) as $documentId) {
-        $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = " . (int) $documentId);
-        $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = " . (int) $documentId);
-        $exec("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . (int) $documentId);
-        $exec("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $documentId);
-        $exec("DELETE FROM `{$p}alfa_documents` WHERE id = " . (int) $documentId);
-    }
-
-    if ($orders !== []) {
-        $list = implode(',', $orders);
-
-        try {
-            $keys = [];
-
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: [] as $rowId) {
-                foreach (['payments.refund.reversed.', 'payments.chargeback.', 'payments.chargeback.reversed.', 'payments.refund.unreconciled.'] as $prefix) {
-                    $keys[] = $db->quote($prefix . (int) $rowId);
-                }
-            }
-
-            foreach ($orders as $orderId) {
-                $keys[] = $db->quote('order:' . $orderId);
-                $keys[] = $db->quote('orders.activitylog.' . $orderId);
-                $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $db->quote('documents.autoissue.' . $orderId . '.%'));
-            }
-
-            $exec("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ')');
-        } catch (\Throwable $e) {
-            echo '  teardown: notifications — ', $e->getMessage(), "\n";
-        }
-
-        $exec("DELETE si FROM `{$p}alfa_order_shipment_items` si INNER JOIN `{$p}alfa_order_shipments` s ON s.id = si.id_order_shipment WHERE s.id_order IN ({$list})");
-
-        foreach (['alfa_order_downloads', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log',
-            'alfa_order_shipments', 'alfa_order_cart_rule', 'alfa_order_contributions'] as $table) {
-            $exec("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
-        }
-
-        $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
-        $exec("DELETE FROM `{$p}alfa_inventory_movements` WHERE source_type = 'order' AND source_id IN ({$list})");
-        $exec("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$list})");
-        // The work the orders' changes owed after their commit, with the orders; the order the dashboard arm removes
-        // early is on this list too.
-        $exec("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})");
-        // What the outgoing queue holds to tell of these orders, so no receiver is told of an order that is gone.
-        $exec("DELETE FROM `{$p}alfa_outbound_deliveries` WHERE topic LIKE 'order.%' AND subject_id IN ({$list})");
-        $exec("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
-    }
-
-    // The disposable customer: its wallet rows are this run's too.
+    // The disposable customer's account; its wallet rows are the copies'.
     $users = array_values(array_unique(array_filter(array_map('intval', $owned['users']))));
 
     if ($users !== []) {
-        $list = implode(',', $users);
-        $exec("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user IN ({$list})");
-        $exec("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user IN ({$list})");
-        $exec("DELETE FROM `{$p}users` WHERE id IN ({$list})");
-    }
-
-    foreach ($owned['prices'] as $priceId) {
-        $exec("DELETE FROM `{$p}alfa_items_prices` WHERE id = " . (int) $priceId);
-    }
-
-    foreach ($owned['items'] as $itemId) {
-        $exec("DELETE FROM `{$p}alfa_items_prices` WHERE item_id = " . (int) $itemId);
-        $exec("DELETE FROM `{$p}alfa_items` WHERE id = " . (int) $itemId);
-    }
-
-    foreach ($owned['series'] as $seriesId) {
-        $exec("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId);
-    }
-
-    // The codes carry this run's random suffix: this reaches a series whose id was never captured.
-    $exec("DELETE FROM `{$p}alfa_document_series` WHERE code IN (" . implode(',', array_map(static fn (string $code): string => $db->quote($code), $seriesCodes)) . ')');
-
-    foreach ($owned['types'] as $alias) {
-        $exec("DELETE FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias));
-    }
-
-    foreach ($owned['currencies'] as $currencyId) {
-        $exec("DELETE FROM `{$p}alfa_currencies` WHERE id = " . (int) $currencyId);
+        $exec("DELETE FROM `{$p}users` WHERE id IN (" . implode(',', $users) . ')');
     }
 
     // The run's own session row: a refused write queues its message, which
@@ -394,10 +314,11 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
             $exec("DELETE FROM `{$p}session` WHERE session_id = " . $db->quote((string) $session->getId()));
         }
     } catch (\Throwable $e) {
-        echo '  teardown: session — ', $e->getMessage(), "\n";
+        echo '  teardown: session: ', $e->getMessage(), "\n";
     }
 
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
+    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started, in the
+    // copy of the queue.
     DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 
     $torn = true;
@@ -405,16 +326,53 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
 
 register_shutdown_function($teardown);
 
+// The orders, their documents, the wallet and the catalogue they reach, in this process's copies, and the currencies
+// beside them: the run makes a currency of its own and switches it off and on again.
+HeldOrders::engage($db);
+ProcessSeam::engage($db, 'alfa_currencies');
+
+// A disposable customer with wallet money: its account is a real row, made before the seal; the money is put in once
+// the fixtures are made (below), in the copies.
+$member = 0;
+
+try {
+    $account = (object) [
+        'name'         => 'Order Currency ' . $run,
+        'username'     => 'alfa.ordercurrency.' . $tag,
+        'email'        => 'invfx-oc' . $tag . '-member@invalid',
+        'password'     => '',
+        'block'        => 0,
+        'sendEmail'    => 0,
+        'registerDate' => gmdate('Y-m-d H:i:s'),
+        'activation'   => '',
+        'params'       => '{}',
+        'authProvider' => '',
+    ];
+    $db->insertObject('#__users', $account, 'id');
+    $member = (int) $account->id;
+    $owned['users'][] = FixtureIds::id('users', $member);
+} catch (\Throwable $e) {
+    echo '  fixture: the customer was not made: ', $e->getMessage(), "\n";
+}
+
+// Every real row of the run's is made: from here the process writes only its copies.
+ProcessSeam::seal();
+
 // ═══ [OC9] before the first fixture: the whole table ════════════════════════
-// Read through the second connection, so only committed rows count, and before
-// this run has made an order of its own malformed.
-$missingCurrency = static fn (): int => (int) $oracle->setQuery(
+// As this process reads it, before this run has made an order of its own; after the last fixture it holds the run's
+// orders too, and the ones the run made malformed on purpose ($malform) are left out by their ids.
+$malformedIds = [];
+$missingCurrency = static fn (array $except): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_orders` o
-      WHERE o.id_currency IS NULL OR o.id_currency <= 0
-         OR NOT EXISTS (SELECT 1 FROM `{$p}alfa_currencies` c WHERE c.id = o.id_currency)",
+      WHERE (o.id_currency IS NULL OR o.id_currency <= 0
+             OR NOT EXISTS (SELECT 1 FROM `{$p}alfa_currencies` c WHERE c.id = o.id_currency))"
+    . ($except === [] ? '' : ' AND o.id NOT IN (' . implode(',', array_map('intval', $except)) . ')'),
 )->loadResult();
-$missingAtStart = $missingCurrency();
-$ordersAtStart  = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders`")->loadResult();
+$judgedOrders = static fn (array $except): int => (int) $db->setQuery(
+    "SELECT COUNT(*) FROM `{$p}alfa_orders` o"
+    . ($except === [] ? '' : ' WHERE o.id NOT IN (' . implode(',', array_map('intval', $except)) . ')'),
+)->loadResult();
+$missingAtStart = $missingCurrency([]);
 
 // ── the log, read where the reader and the ledgers write it ─────────────────
 $orderLog = [];
@@ -490,7 +448,7 @@ foreach ([$fxSales => $seriesCodes[0], $fxCredit => $seriesCodes[1]] as $typeFx 
     }
 }
 
-$nextNumberOf = static fn (int $seriesId): int => (int) $oracle->setQuery("SELECT next_number FROM `{$p}alfa_document_series` WHERE id = " . $seriesId)->loadResult();
+$nextNumberOf = static fn (int $seriesId): int => (int) $db->setQuery("SELECT next_number FROM `{$p}alfa_document_series` WHERE id = " . $seriesId)->loadResult();
 
 // The shop's default currency, read as a new order takes it, and one currency
 // of the run's own at another scale, so an amount in it cannot be mistaken for
@@ -537,28 +495,13 @@ $danglingId = 1000000 + (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{
 // An item id no catalogue row holds: a fixture line never names a real product.
 $ghostItem = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 100000 FROM `{$p}alfa_items`")->loadResult() + random_int(1, 9999);
 
-// A disposable customer with wallet money.
-$member = 0;
-
+// The disposable customer's wallet money, in the copies.
 try {
-    $account = (object) [
-        'name'         => 'Order Currency ' . $run,
-        'username'     => 'alfa.ordercurrency.' . $tag,
-        'email'        => 'invfx-oc' . $tag . '-member@invalid',
-        'password'     => '',
-        'block'        => 0,
-        'sendEmail'    => 0,
-        'registerDate' => $now,
-        'activation'   => '',
-        'params'       => '{}',
-        'authProvider' => '',
-    ];
-    $db->insertObject('#__users', $account, 'id');
-    $member = (int) $account->id;
-    $owned['users'][] = FixtureIds::id('users', $member);
-    CustomerCreditLedger::credit($member, 50.0, note: 'order-currency-suite ' . $run);
+    if ($member > 0) {
+        CustomerCreditLedger::credit($member, 50.0, note: 'order-currency-suite ' . $run);
+    }
 } catch (\Throwable $e) {
-    echo '  fixture: the customer was not made — ', $e->getMessage(), "\n";
+    echo '  fixture: the customer\'s wallet money was not put in: ', $e->getMessage(), "\n";
 }
 
 $super = $container->get(UserFactoryInterface::class)->loadUserById($superId);
@@ -633,8 +576,9 @@ $forgetLedger = static function (): void {
  * Make a fixture order name no currency, by a raw UPDATE: the value the
  * schema still admits. 'zero' stores 0, 'dangling' an id with no currency row.
  */
-$malform = static function (int $orderId, string $kind = 'zero') use ($db, $p, $danglingId, $forgetLedger): void {
+$malform = static function (int $orderId, string $kind = 'zero') use ($db, $p, $danglingId, $forgetLedger, &$malformedIds): void {
     $db->setQuery("UPDATE `{$p}alfa_orders` SET id_currency = " . ($kind === 'dangling' ? $danglingId : 0) . ' WHERE id = ' . $orderId)->execute();
+    $malformedIds[] = $orderId;
     $forgetLedger();
 };
 
@@ -674,24 +618,24 @@ $ship = static function (int $orderId, float $cost): int {
 };
 
 /**
- * Everything of an order another request can see, as one comparable value: a
- * refused command leaves it exactly as it was.
+ * Everything of an order, as one comparable value, read where its rows are
+ * (this process's copies): a refused command leaves it exactly as it was.
  */
-$footprint = static function (int $orderId, array $skipEvents = []) use ($oracle, $p): array {
-    $rows = static fn (string $sql): string => md5((string) json_encode($oracle->setQuery($sql)->loadAssocList() ?: []));
-    $skip = $skipEvents === [] ? '' : ' AND event NOT IN (' . implode(',', array_map(static fn (string $e): string => $oracle->quote($e), $skipEvents)) . ')';
+$footprint = static function (int $orderId, array $skipEvents = []) use ($db, $p): array {
+    $rows = static fn (string $sql): string => md5((string) json_encode($db->setQuery($sql)->loadAssocList() ?: []));
+    $skip = $skipEvents === [] ? '' : ' AND event NOT IN (' . implode(',', array_map(static fn (string $e): string => $db->quote($e), $skipEvents)) . ')';
 
     return [
         'order'     => $rows("SELECT * FROM `{$p}alfa_orders` WHERE id = {$orderId}"),
         'lines'     => $rows("SELECT * FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id"),
         'payments'  => $rows("SELECT * FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} ORDER BY id"),
         'shipments' => $rows("SELECT * FROM `{$p}alfa_order_shipments` WHERE id_order = {$orderId} ORDER BY id"),
-        'documents' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = {$orderId}")->loadResult(),
-        'activity'  => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}{$skip}")->loadResult(),
+        'documents' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = {$orderId}")->loadResult(),
+        'activity'  => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}{$skip}")->loadResult(),
     ];
 };
 
-$statusOf = static fn (int $orderId): int => (int) $oracle->setQuery("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = " . $orderId)->loadResult();
+$statusOf = static fn (int $orderId): int => (int) $db->setQuery("SELECT id_order_status FROM `{$p}alfa_orders` WHERE id = " . $orderId)->loadResult();
 
 // The two texts. The sentence a refused command shows and the words a screen
 // or a list shows in place of money, in the reader's language; and their
@@ -914,8 +858,8 @@ try {
 echo "\nA new order always takes an explicit currency\n";
 
 /** The three currency columns of an order, as stored. */
-$storedCurrency = static function (int $orderId) use ($oracle, $p): ?array {
-    $row = $oracle->setQuery("SELECT id_currency, currency_scale, id_payment_currency FROM `{$p}alfa_orders` WHERE id = " . $orderId)->loadAssoc();
+$storedCurrency = static function (int $orderId) use ($db, $p): ?array {
+    $row = $db->setQuery("SELECT id_currency, currency_scale, id_payment_currency FROM `{$p}alfa_orders` WHERE id = " . $orderId)->loadAssoc();
 
     return $row === null ? null : [
         $row['id_currency'] === null ? null : (int) $row['id_currency'],
@@ -1169,8 +1113,8 @@ try {
 
     $check('[OC4] ★ its payment and its shipment are stamped with its currency, its facts are measured at its scale, the order screen\'s amounts are Money in it, and the ledger hands its rows back in it',
         [
-            'payment'  => (int) $oracle->setQuery("SELECT id_currency FROM `{$p}alfa_order_payments` WHERE id = " . $fPay)->loadResult(),
-            'shipment' => (int) $oracle->setQuery("SELECT id_currency FROM `{$p}alfa_order_shipments` WHERE id = " . $fShip)->loadResult(),
+            'payment'  => (int) $db->setQuery("SELECT id_currency FROM `{$p}alfa_order_payments` WHERE id = " . $fPay)->loadResult(),
+            'shipment' => (int) $db->setQuery("SELECT id_currency FROM `{$p}alfa_order_shipments` WHERE id = " . $fShip)->loadResult(),
             'facts'    => [$fFacts->currency_scale ?? null, $fFacts->paid_real ?? null, $fFacts->balance ?? null],
             'screen'   => [
                 $named($fItem->currency ?? null),
@@ -1206,7 +1150,7 @@ try {
     $fDocument = DocumentIssuer::issue($fDraft, true, false);
     $app->loadIdentity(new User(0));
     $owned['documents'][] = FixtureIds::id('alfa_documents', (int) $fDocument->id);
-    $fHeader = $oracle->setQuery("SELECT id_currency, currency_code, currency_scale, total_tax_incl FROM `{$p}alfa_documents` WHERE id = " . (int) $fDocument->id)->loadAssoc();
+    $fHeader = $db->setQuery("SELECT id_currency, currency_code, currency_scale, total_tax_incl FROM `{$p}alfa_documents` WHERE id = " . (int) $fDocument->id)->loadAssoc();
 
     $check('[OC4] ★ a document of that order names the order\'s own currency in its header, by id, by code and by scale, and is read back in it',
         [
@@ -1346,7 +1290,7 @@ try {
     $zTask    = $malformed('wallett', 'zero', $ofMember);
     $spendOrders = [$zWallet, $zWalletB, $dWallet, $fWallet];
     $was      = array_map($footprint, $spendOrders);
-    $entries  = static fn (): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . $member)->loadResult();
+    $entries  = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . $member)->loadResult();
     $rowsWas  = $entries();
 
     /** What a spend did: that it was made, or the class it threw, its message for the log and its plain reason for a screen. */
@@ -1529,7 +1473,7 @@ try {
         'lines' => OrderItemLines::buildSalesLines(orderId: $zCredit, docType: $fxSales, picks: [$cLine => ['selected' => 1, 'quantity' => 1]], language: $language),
     ], true, false);
     $owned['documents'][] = FixtureIds::id('alfa_documents', (int) $cInvoice->id);
-    $cLines = $oracle->setQuery("SELECT * FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $cInvoice->id)->loadAssocList() ?: [];
+    $cLines = $db->setQuery("SELECT * FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $cInvoice->id)->loadAssocList() ?: [];
     $malform($zCredit);
     $was     = $footprint($zCredit);
     $numbers = [$nextNumberOf($salesSeries), $nextNumberOf($creditSeries)];
@@ -1576,7 +1520,7 @@ try {
     $zStatus = $malformed('status');
     $was     = $footprint($zStatus, ['order.transition_refused']);
     $moved   = $outcome(static fn () => Transition::for($zStatus)->to($statusB)->byUser(0)->save());
-    $refused = $oracle->setQuery(
+    $refused = $db->setQuery(
         "SELECT summary FROM `{$p}alfa_order_activity_log` WHERE id_order = {$zStatus} AND event = 'order.transition_refused' ORDER BY id",
     )->loadColumn() ?: [];
 
@@ -1820,7 +1764,7 @@ try {
     [$zNoteA, $nNoteA] = $walletNote('notea');
     [$zNoteB, $nNoteB] = $walletNote('noteb');
 
-    $walletEntries = static fn (): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . $member)->loadResult();
+    $walletEntries = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . $member)->loadResult();
     $walletWas     = [round(CustomerCreditLedger::balance($member), 2), $walletEntries()];
 
     foreach ([$zVoidA, $zVoidB, $zNoteA, $zNoteB] as $orderId) {
@@ -1828,10 +1772,10 @@ try {
     }
 
     /** A document as another request reads it: its status, and whether it carries a void stamp. */
-    $documentState = static fn (int $documentId): array => array_map('intval', (array) $oracle->setQuery(
+    $documentState = static fn (int $documentId): array => array_map('intval', (array) $db->setQuery(
         "SELECT status, voided_at IS NOT NULL FROM `{$p}alfa_documents` WHERE id = " . $documentId,
     )->loadRow());
-    $voidLines = static fn (int $orderId): int => (int) $oracle->setQuery(
+    $voidLines = static fn (int $orderId): int => (int) $db->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'document.voided'",
     )->loadResult();
 
@@ -2002,8 +1946,8 @@ try {
     $foreignWords = 'the credit note is in a non-default currency (' . $foreignCode . '); customer credit in a foreign currency is not supported yet.';
 
     /** What a note's header holds of its currency, as another request reads it: the id and the code. */
-    $froze = static function (int $noteId) use ($oracle, $p): array {
-        $row = (array) $oracle->setQuery("SELECT id_currency, currency_code FROM `{$p}alfa_documents` WHERE id = " . $noteId)->loadRow();
+    $froze = static function (int $noteId) use ($db, $p): array {
+        $row = (array) $db->setQuery("SELECT id_currency, currency_code FROM `{$p}alfa_documents` WHERE id = " . $noteId)->loadRow();
 
         return [(int) ($row[0] ?? -1), (string) ($row[1] ?? '?')];
     };
@@ -2512,7 +2456,7 @@ try {
     // document of the run's own order is changed: without the credit arm's
     // order, or without its invoice, the arm stops and writes nothing.
     $creditOrder = (int) ($zCredit ?? 0);
-    $cDocument = $creditOrder > 0 ? (int) $oracle->setQuery("SELECT MIN(id) FROM `{$p}alfa_documents` WHERE id_order = " . $creditOrder)->loadResult() : 0;
+    $cDocument = $creditOrder > 0 ? (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_documents` WHERE id_order = " . $creditOrder)->loadResult() : 0;
 
     if ($cDocument <= 0) {
         throw new \RuntimeException('the credit arm left no order of the run\'s with an invoice to read');
@@ -2659,10 +2603,10 @@ try {
     };
 
     /** The other currencies that traded in the window, counted here by the currency each paid order names. */
-    $othersTraded = static function () use ($oracle, $p, $default): int {
+    $othersTraded = static function () use ($db, $p, $default): int {
         $window = (new DashboardStatsService(30))->windowExpr('COALESCE(p.processed_at, p.added)');
 
-        return (int) $oracle->setQuery(
+        return (int) $db->setQuery(
             "SELECT COUNT(DISTINCT o.id_currency) FROM `{$p}alfa_order_payments` p
                JOIN `{$p}alfa_orders` o ON o.id = p.id_order
                JOIN `{$p}alfa_currencies` c ON c.id = o.id_currency
@@ -3024,7 +2968,7 @@ try {
             'null'   => $attemptWrite(sprintf($insert, 'id_currency,', 'NULL,')),
             'clear'  => $attemptWrite("UPDATE `{$p}alfa_orders` SET id_currency = NULL WHERE id = " . $oControl),
             'zero'   => $attemptWrite("UPDATE `{$p}alfa_orders` SET id_currency = 0 WHERE id = " . $oControl),
-            'left'   => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE customer_email = 'invfx-oc{$tag}-schema@invalid'")->loadResult(),
+            'left'   => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE customer_email = 'invfx-oc{$tag}-schema@invalid'")->loadResult(),
             'kept'   => $storedCurrency($oControl)[0] ?? null,
         ],
         [
@@ -3051,7 +2995,7 @@ $teardown();
 $left = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
 $in   = implode(',', $orders !== [] ? $orders : [0]);
 
-$check('[OCZ] the run\'s orders and everything under them, its documents, its customer and wallet rows, its product and prices, its currency, its document types and series and its session row are gone',
+$check('[OCZ] no row of the run is in the shop\'s tables, read on the second connection after the teardown: its orders and everything under them, its documents, wallet rows, product and prices, currency, document types and series were this process\'s copies, and its customer\'s account and session row are removed',
     [
         'orders'    => $left("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id IN ({$in})"),
         'children'  => $left("SELECT (SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order IN ({$in}))
@@ -3076,11 +3020,11 @@ $check('[OCZ] every table holds exactly the rows it held, and no table of this r
 BackgroundTables::say(judged: $counted, arm: 'OCZ');
 $check('[OCZ] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[OCZ] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[OCZ] no shop row was changed: the run\'s two statuses lived in this process only', ProcessSeam::untouched(), []);
+$check('[OCZ] no shop row was changed, and nothing written outside this process\'s copies: the run\'s orders, documents, wallet, currency and its two statuses lived in this process only', ProcessSeam::untouched(), []);
 
-$check('[OC9] ★ no order on this install is without a currency: the whole table, read before the run\'s first fixture and again after its last, holds no order whose currency is empty or names no currency row',
-    ['before' => $missingAtStart, 'after' => $missingCurrency(), 'orders' => $ordersAtStart > 0],
-    ['before' => 0, 'after' => 0, 'orders' => true]);
+$check('[OC9] ★ no order is without a currency: the whole table as this process reads it, the shop\'s orders and the run\'s own, read before the run\'s first fixture and again after its last, holds no order whose currency is empty or names no currency row but those the run made so on purpose, and the second read judges orders',
+    ['before' => $missingAtStart, 'after' => $missingCurrency($malformedIds), 'judged' => $judgedOrders($malformedIds) > 0],
+    ['before' => 0, 'after' => 0, 'judged' => true]);
 
 echo "\norder-currency: {$pass} passed, {$fail} failed\n";
 
