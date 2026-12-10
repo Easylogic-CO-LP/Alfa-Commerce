@@ -13,7 +13,7 @@
  *
  * WHAT IT DOES. onRun() says whether this process is on a run of its own tables. hold() makes this process's copies of
  * the tables off a run (ProcessSeam::engage()) and nothing on a run. A write goes where the table is: to the seam when
- * it holds a copy of the table (ProcessSeam::insert(), link(), update(), group(), which number a row from the run's
+ * it holds a copy of the table (ProcessSeam::insert(), link(), update(), delete(), group(), which number a row from the run's
  * range and hand it down to the processes that adopt the seam), else, on a run, to the run's own table, as it is. Off a
  * run, a table the seam does not hold is never written: that would be the shop's own table, and the write is refused
  * before any statement.
@@ -156,22 +156,39 @@ final class OwnRows
             array_keys($set),
             $set,
         ));
-        $matched = implode(' AND ', array_map(
-            static function (string $column, int|string|array $value) use ($db): string {
-                if (!\is_array($value)) {
-                    return $db->quoteName($column) . ' = ' . self::value($db, $value);
-                }
+        $db->setQuery('UPDATE ' . $db->quoteName('#__' . $table) . ' SET ' . $assigned . self::matching($db, $where))->execute();
 
-                if ($value === []) {
-                    throw new \InvalidArgumentException('an empty list addresses no row: ' . $column);
-                }
+        return $db->getAffectedRows();
+    }
 
-                return $db->quoteName($column) . ' IN (' . implode(', ', array_map(static fn (int|string $one): string => self::value($db, $one), $value)) . ')';
-            },
-            array_keys($where),
-            $where,
-        ));
-        $db->setQuery('UPDATE ' . $db->quoteName('#__' . $table) . ' SET ' . $assigned . ($matched === '' ? '' : ' WHERE ' . $matched))->execute();
+    /**
+     * The rows that match removed: in the seam's copy when it holds one, else in the run's own table. A removal names
+     * the rows it removes.
+     *
+     * @param DatabaseInterface                          $db    The process's driver.
+     * @param string                                     $table The table, without the prefix.
+     * @param array<string, int|string|list<int|string>> $where Column => value, or column => list of values, all of
+     *                                                          them to match; never empty.
+     *
+     * @return int The rows removed.
+     *
+     * @throws \InvalidArgumentException When the removal names no row.
+     * @throws \LogicException           When the process is on no run and the seam holds no copy of the table.
+     *
+     * @since  2.3.0
+     */
+    public static function delete(DatabaseInterface $db, string $table, array $where): int
+    {
+        if ($where === []) {
+            throw new \InvalidArgumentException('a removal names the rows it removes');
+        }
+
+        if (ProcessSeam::holds($table)) {
+            return ProcessSeam::delete($table, $where);
+        }
+
+        self::onRunOnly($table);
+        $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . $table) . self::matching($db, $where))->execute();
 
         return $db->getAffectedRows();
     }
@@ -216,6 +233,37 @@ final class OwnRows
         if (!self::onRun()) {
             throw new \LogicException('OwnRows: ' . $table . ' is held in no copy of this process\'s and the process is on no run: hold() it first, the shop\'s own table is never written');
         }
+    }
+
+    /**
+     * The WHERE of the rows that match: every column equal to its value, or in its list; '' for every row.
+     *
+     * @param DatabaseInterface                          $db    The process's driver.
+     * @param array<string, int|string|list<int|string>> $where Column => value, or column => list of values.
+     *
+     * @throws \InvalidArgumentException When a list is empty: it addresses no row.
+     */
+    private static function matching(DatabaseInterface $db, array $where): string
+    {
+        if ($where === []) {
+            return '';
+        }
+
+        return ' WHERE ' . implode(' AND ', array_map(
+            static function (string $column, int|string|array $value) use ($db): string {
+                if (!\is_array($value)) {
+                    return $db->quoteName($column) . ' = ' . self::value($db, $value);
+                }
+
+                if ($value === []) {
+                    throw new \InvalidArgumentException('an empty list addresses no row: ' . $column);
+                }
+
+                return $db->quoteName($column) . ' IN (' . implode(', ', array_map(static fn (int|string $one): string => self::value($db, $one), $value)) . ')';
+            },
+            array_keys($where),
+            $where,
+        ));
     }
 
     /**

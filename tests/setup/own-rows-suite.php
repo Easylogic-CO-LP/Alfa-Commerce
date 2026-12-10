@@ -18,8 +18,8 @@
  *   [OR2] ★ OwnMethods on a run: engage() unpublishes the methods the run laid and writes one payment and one shipping
  *         method of the run's own in the run's tables, each with its name and the 0 row of every scope, the shipping
  *         method's tax Fixed; shipment() adds one more; no table is held in a copy
- *   [OR3] ★ off a run, a table the seam does not hold is never written: insert(), link() and update() refuse before
- *         any statement, the table as it was
+ *   [OR3] ★ off a run, a table the seam does not hold is never written: insert(), link(), update() and delete()
+ *         refuse before any statement, the table as it was
  *   [OR4] ★ HeldRules on a run: engage() holds no copy, quiet() switches the run's published rules off in its table
  *   [OR5] ★ HeldPlaces on a run: engage() names the run's tables of the places and holds none of them
  *   [OR6] ★ OwnCatalogue on a run: a category of the run's own in the run's table, its name and alias in every language
@@ -29,6 +29,8 @@
  *   [OR8] ★ OwnTaxes on a run: a tax of the run's own in the run's tables, its name, its categories and the 0 row of
  *         every other scope, no copy held
  *   [OR9] ★ one rule: no kit calls the seam's writers itself, and OwnShop has no run test of its own (OwnRows::onRun())
+ *   [OR10] ★ delete() on a run removes the rows named in the run's table, a list matching any of its values; a removal
+ *          that names no row is refused
  *
  *   php tests/setup/own-rows-suite.php joomla=<docroot>     (from the repository)
  *
@@ -332,6 +334,22 @@ $check('[OR9] ★ one rule: no kit calls the seam\'s writers itself, and OwnShop
     $writers, str_contains($ownShop, 'function onRun('), str_contains($ownShop, 'if (OwnRows::onRun()) {'),
 ], [[], false, true]);
 
+// ── OR10 ────────────────────────────────────────────────────────────────────
+echo "OR10 a removal on a run\n";
+$check('[OR10] ★ delete() on a run removes the rows named in the run\'s table, a list matching any of its values; a removal naming no row refused', $attempt(static function () use ($db, $rows): array {
+    $db->setQuery('INSERT INTO `#__alfa_payment_places` (`payment_id`, `place_id`) VALUES (91, 1), (91, 2), (91, 3), (92, 1)')->execute();
+    $removed = OwnRows::delete($db, 'alfa_payment_places', ['payment_id' => 91, 'place_id' => [1, 3]]);
+
+    try {
+        OwnRows::delete($db, 'alfa_payment_places', []);
+        $refused = 'removed';
+    } catch (InvalidArgumentException $e) {
+        $refused = $e->getMessage();
+    }
+
+    return [$removed, $rows('SELECT `payment_id`, `place_id` FROM `#__alfa_payment_places` WHERE `payment_id` IN (91, 92) ORDER BY `payment_id`, `place_id`'), $refused];
+}), [2, [[91, 2], [92, 1]], 'a removal names the rows it removes']);
+
 // ── OR3 ─────────────────────────────────────────────────────────────────────
 echo "OR3 off a run\n";
 $onRun(null);
@@ -346,14 +364,15 @@ $refused = static function (callable $write): string {
     }
 };
 $refusal = 'OwnRows: alfa_payments is held in no copy of this process\'s and the process is on no run: hold() it first, the shop\'s own table is never written';
-$check('[OR3] ★ off a run, a table the seam does not hold is never written: insert(), link() and update() refuse, the table as it was', [
+$check('[OR3] ★ off a run, a table the seam does not hold is never written: insert(), link(), update() and delete() refuse, the table as it was', [
     $refused(static fn (): int => OwnRows::insert($db, 'alfa_payments', ['type' => 'standard', 'state' => 1])),
     $refused(static function () use ($db): void {
         OwnRows::link($db, 'alfa_payments', ['type' => 'standard', 'state' => 1]);
     }),
     $refused(static fn (): int => OwnRows::update($db, 'alfa_payments', ['state' => 1], [])),
+    $refused(static fn (): int => OwnRows::delete($db, 'alfa_payments', ['id' => 1])),
     $rows('SELECT * FROM `#__alfa_payments` ORDER BY `id`') === $before,
-], [$refusal, $refusal, $refusal, true]);
+], [$refusal, $refusal, $refusal, $refusal, true]);
 
 echo "\nown rows: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
