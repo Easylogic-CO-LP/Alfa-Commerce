@@ -166,6 +166,23 @@ use Joomla\Database\Mysqli\MysqliDriver;
 
 $installed = !is_dir($repository . '/administrator/src');
 
+/**
+ * Joomla's application of a process of the run, as a suite makes its own before the product reads its settings: Joomla
+ * reads a component's settings through its cache, which asks for the application (build 87: [IR4]'s and [IR5]'s runs
+ * stopped at the first setting the media code read, "Failed to start application").
+ *
+ * @param class-string<\Joomla\CMS\Application\CMSApplication> $class The application, the administrator's or the site's.
+ */
+function ir_application(string $class): void
+{
+    $container = Factory::getContainer();
+    $container->alias('session', 'session.cli')
+        ->alias('JSession', 'session.cli')
+        ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
+        ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
+    Factory::$application = $container->get($class);
+}
+
 // [IR4]'s run, in a process of its own: the cart and its coupons, a row in each, every other table of Joomla's, then
 // its end, as asked. What it holds is printed for the suite, which judges it.
 if (isset($options['child'])) {
@@ -178,6 +195,11 @@ if (isset($options['child'])) {
     $prefix = $cdb->getPrefix();
     $tables = $cdb->getTableList();
     $component = "type = 'component' AND element = 'com_alfa'";
+
+    if ($installed) {
+        ir_application(\Joomla\CMS\Application\AdministratorApplication::class);
+    }
+
     $uploadRoot = $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() : '';
     echo json_encode([
         'prefix' => $prefix,
@@ -369,6 +391,7 @@ if ($lock) {
     $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
     // The run's upload folder and download store: its own, under the site's tmp, where a clean of the untracked files
     // finds none and the store's guard files land, though the run's runner rows recorded the shop's store.
+    ir_application(\Joomla\CMS\Application\SiteApplication::class);
     $uploadRoot = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot();
     $said['media'] = [
         $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::folderOf($ldb->getPrefix()), is_dir($uploadRoot),
