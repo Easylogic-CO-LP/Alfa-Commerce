@@ -54,14 +54,15 @@
  *         value with seconds, T and Z is stored unchanged, an offset is that moment, text without an offset is read
  *         in the API user's zone, as before; the item screen's own form keeps the operator's language order.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed
- *         (ProcessSeam::untouched()).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
+ *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
- * Fixtures: one unpublished product of this run's own per language, written inside a transaction that is rolled
- * back. It reads one category of the shop and writes nothing that survives the run. The PF arms price by a tax of the
- * run's own alone: the tax tables are this process's copies from there (harness HeldRules, ProcessSeam), with the price
- * contexts and the index the shop derives from them, and the shop's own taxes are switched off in the copy; no tax of
- * the shop's is written. The Greek arms need the el-GR administrator language installed; without it they fail and say
+ * Fixtures: one unpublished product of this run's own per language, in this process's own copies of every table its
+ * save writes (harness ProcessSeam). It reads one category of the shop. The PF arms price by a tax of the run's own
+ * alone: the tax tables are copies too (harness HeldRules), with the price contexts and the index the shop derives from
+ * them, and the shop's own taxes are switched off in the copy; no tax of the shop's is written. The work is sealed: a
+ * statement that would write or lock a table of the shop's is refused before it runs, so no shop table is written, not
+ * even for a moment. The Greek arms need the el-GR administrator language installed; without it they fail and say
  * so.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-row-dates-suite.php
@@ -103,6 +104,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -234,6 +236,12 @@ $languages = [
     'el-GR' => ['filter' => 'd-m-Y H:i:s', 'up' => '01-12-2026 10:00:00', 'down' => '31-12-2026 18:00:00'],
 ];
 
+// Every table the products' saves write, this process's copies from here (HeldCatalogue), and the tax tables the PF
+// arms write the run's tax in (HeldRules), all before the first save; the work is sealed until its end.
+HeldCatalogue::engage($db);
+HeldRules::engage($db, 'tax');
+ProcessSeam::seal();
+
 foreach ($languages as $tag => $typed) {
     $language = Language::getInstance($tag);
     Factory::$language = $language;
@@ -256,8 +264,6 @@ foreach ($languages as $tag => $typed) {
     $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
     $result = ['error' => 'not run'];
 
-    $db->transactionStart();
-
     try {
         $row = $rowOf($typedUp, $typedDown);
         $data = $postOf($run, $row);
@@ -267,7 +273,7 @@ foreach ($languages as $tag => $typed) {
             throw new \RuntimeException('the new product has no id');
         }
 
-        echo 'fixture ids: alfa_items=' . $itemId . " (inside the rolled-back transaction)\n";
+        echo 'fixture ids: alfa_items=' . $itemId . " (in this process's copies)\n";
 
         $storedRows = $db->setQuery("SELECT * FROM `{$p}alfa_items_prices` WHERE item_id = {$itemId} AND combination_id IS NULL ORDER BY id")->loadAssocList();
         $first = [$storedRows[0]['publish_up'] ?? null, $storedRows[0]['publish_down'] ?? null];
@@ -289,8 +295,6 @@ foreach ($languages as $tag => $typed) {
         $result = ['first' => $first, 'shown' => $shown, 'second' => [$second['publish_up'] ?? null, $second['publish_down'] ?? null]];
     } catch (\Throwable $e) {
         $result = ['error' => \get_class($e) . ': ' . $e->getMessage()];
-    } finally {
-        $db->transactionRollback();
     }
 
     check("[PD2 {$tag}] ★ a NEW product saved as the item screen saves it stores the UTC values of the typed period", $result['first'] ?? $result, [$utcUp, $utcDown]);
@@ -335,7 +339,6 @@ check('[PR3] a tax with no end passes its table', $taxOpen->check(), true);
 
 // [PR4] the item screen's save of a row whose period is reversed: refused before anything is written.
 $outcome = ['error' => 'not run'];
-$db->transactionStart();
 
 try {
     $itemsBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items`")->loadResult();
@@ -350,8 +353,6 @@ try {
     $outcome = ['message' => $message, 'items_added' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items`")->loadResult() - $itemsBefore];
 } catch (\Throwable $e) {
     $outcome = ['error' => \get_class($e) . ': ' . $e->getMessage()];
-} finally {
-    $db->transactionRollback();
 }
 
 check('[PR4] ★ the item screen\'s save of a reversed period is refused with the sentence and writes no product',
@@ -460,11 +461,9 @@ check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowes
 check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
 
 $floor = ['error' => 'not run'];
-// The product's tax, known: the tax tables this process's copies, the shop's own taxes switched off there, and the
-// run's 24% naming the product saved in them.
-HeldRules::engage($db, 'tax');
+// The product's tax, known: the shop's own taxes switched off in this process's copies, and the run's 24% naming the
+// product saved in them.
 HeldRules::quiet('tax');
-$db->transactionStart();
 
 try {
     $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
@@ -476,8 +475,7 @@ try {
         throw new \RuntimeException('the new product has no id');
     }
 
-    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$itemId}, " . $db->quote('pf-' . $run) . ', ' . $db->quote('PF-' . $run) . ', 1)')->execute();
-    $combinationId = (int) $db->insertid();
+    $combinationId = ProcessSeam::insert('alfa_item_combinations', ['item_id' => $itemId, 'signature' => 'pf-' . $run, 'sku' => 'PF-' . $run, 'state' => 1]);
 
     $names = [];
 
@@ -494,7 +492,7 @@ try {
     }
 
     PriceDataLoader::forgetLoaded();
-    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . ' alfa_taxes=' . (int) $taxModel->getState('tax.id') . " (inside the rolled-back transaction; the tax in this process's copy)\n";
+    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . ' alfa_taxes=' . (int) $taxModel->getState('tax.id') . " (in this process's copies)\n";
 
     $label = (string) ((new \ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $itemId)[$combinationId] ?? ('#' . $combinationId));
     $cell = static fn (string $mode, string $operation, string $value, string $target = 'start', ?array $productRows = null): array => ItemFieldsAdminHelper::combinationSaveRefusals(
@@ -529,7 +527,6 @@ try {
 } catch (\Throwable $e) {
     $floor = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->transactionRollback();
     PriceDataLoader::forgetLoaded();
 }
 
@@ -635,6 +632,9 @@ check('[API] ★ the item form loaded for the REST API reads an ISO UTC value wi
 check('[API] the item screen\'s own form keeps the operator\'s language order on its publish dates',
     [$model->getForm([], false)->getFieldAttribute('publish_up', 'translateformat'), $model->getForm([], false)->getFieldAttribute('publish_down', 'translateformat')],
     ['true', 'true']);
+
+// The work is done: the seal ends before the teardown and the removal of the run's own Super User.
+ProcessSeam::unseal();
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
