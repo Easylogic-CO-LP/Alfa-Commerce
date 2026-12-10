@@ -23,13 +23,10 @@
  *         seeded row it held then fails, one it lacked then that the release it held then seeded is its own, one this
  *         release seeds new fails; the keys of the rows an install SQL seeds are read in each of its forms; a guided
  *         tour missing fails; a suite whose result differs fails, one that fails alike is a note, one not on a site is
- *         a note of the environment; one that refused on a site for that site's own reason of DisposableSite is not
- *         compared, by design, named under that heading with what it said, and one that ended skipped on other
- *         grounds is a different result, a failure.
+ *         a note of the environment, and one that ended skipped on one site is a different result, a failure.
  *   [IC4] ★ a suite of the run's own that prints the database's name, user and host, the site's root and a prefixed
  *         table: the result kept carries none of them, its exit code and its count line, and the labels of its
- *         failures whole, a star and Greek letters too. A suite that ends skipped naming the site's own reason of
- *         DisposableSite refused for it, kept with its line; skipped on a site laid fresh, or with other words, it ran.
+ *         failures whole, a star and Greek letters too. A suite that ends skipped ran, its line kept.
  *   [IC5] ★ the command, end to end, on two laid sites whose database cannot be reached: it reads the files, names
  *         the database's error by its class and code only, prints none of the configuration's words and fails.
  * Needs Joomla's classes (the installer's parent class, the database factory): no database. The laid sites are in
@@ -498,36 +495,20 @@ $check('[IC3] ★ the behaviour: a result that differs fails with both results, 
     'note setup/c-suite.php: not compared (environment): run on the clean site, absent on the updated site',
 ]);
 
-$notFresh = 'this site was not laid fresh for the run: the relay marks such a site with ' . DisposableSite::MARKER . ', and this site has no such file';
 $u = $base;
 $c = $base;
-$c['suites']['setup/d-suite.php'] = ['state' => 'run', 'code' => 0, 'last' => 'd: 4 passed, 0 failed', 'fails' => []];
-$u['suites']['setup/d-suite.php'] = ['state' => 'not laid fresh', 'said' => 'skipped: the run\'s rows would show to every visitor; ' . $notFresh];
-$c['suites']['setup/e-suite.php'] = ['state' => 'not laid fresh', 'said' => 'skipped: e; ' . $notFresh];
-$u['suites']['setup/e-suite.php'] = $c['suites']['setup/e-suite.php'];
 $c['suites']['setup/f-suite.php'] = ['state' => 'run', 'code' => 0, 'last' => 'f: 2 passed, 0 failed', 'fails' => []];
 $u['suites']['setup/f-suite.php'] = ['state' => 'run', 'code' => 2, 'last' => 'skipped: no network', 'fails' => []];
 $judged = InstallCompare::judge(clean: $c, updated: $u);
-$report = InstallCompare::report(findings: $judged);
-$check('[IC3] ★ a suite that refused on one site, or on both, for that site\'s own reason of DisposableSite is not compared, by design, named under that heading with what it said; one skipped on other grounds is a different result, a failure', [
+$check('[IC3] ★ a suite that ended skipped on one site is a different result, a failure', [
     $lines($judged, 'behaviour', true),
-    (string) preg_replace('~^.*\nNOT COMPARED, BY DESIGN\n(?:  - (?!setup/)[^\n]*\n)*(.*)\n\nclean against update: \d+ passed, (\d+) failed;.*$~s', "\$1\nfailed: \$2", $report),
+    preg_match('~clean against update: \d+ passed, (\d+) failed;~', InstallCompare::report(findings: $judged), $failed) === 1 ? (int) $failed[1] : null,
 ], [[
     'ok setup/a-suite.php: the same result, a: 3 passed, 0 failed',
-    'design setup/d-suite.php: it runs only on a site the relay laid fresh for the run, and the updated site is not',
-    '    updated: skipped: the run\'s rows would show to every visitor; ' . $notFresh,
-    'design setup/e-suite.php: it runs only on a site the relay laid fresh for the run, and the clean and the updated site are not',
-    '    clean: skipped: e; ' . $notFresh,
-    '    updated: skipped: e; ' . $notFresh,
     'fail setup/f-suite.php: a different result',
     '    clean:   exit 0, f: 2 passed, 0 failed',
     '    updated: exit 2, skipped: no network',
-], "  - setup/d-suite.php: it runs only on a site the relay laid fresh for the run, and the updated site is not\n"
-    . "          updated: skipped: the run's rows would show to every visitor; {$notFresh}\n"
-    . "  - setup/e-suite.php: it runs only on a site the relay laid fresh for the run, and the clean and the updated site are not\n"
-    . "          clean: skipped: e; {$notFresh}\n"
-    . "          updated: skipped: e; {$notFresh}\n"
-    . 'failed: 1']);
+], 1]);
 
 // IC4
 echo "IC4 a suite's lines leave the site cleaned of its secrets\n";
@@ -548,20 +529,9 @@ $check('[IC4] ★ the run keeps the exit code, the count line and the failures\'
     ['state' => 'absent'],
 ]);
 
-// The site's own reason, as DisposableSite gives it for the laid site, which the relay never marked.
-$siteReason = (string) DisposableSite::refusal(root: (string) realpath($suiteRoot), database: $secrets['db'], prefix: 'icx_');
-$write($suiteRoot, 'administrator/components/com_alfa/tests/ic/fresh-suite.php', "<?php\n"
-    . "echo \"fixture ids: 3\\n\";\necho \"skipped: the run's rows under \" . getcwd() . \" would show; \" . " . var_export($siteReason, true) . " . \"\\n\";\nexit(2);\n");
 $write($suiteRoot, 'administrator/components/com_alfa/tests/ic/other-skip-suite.php', "<?php\necho \"skipped: no network\\n\";\nexit(2);\n");
-$check('[IC4] ★ a suite that ends skipped naming the site\'s own reason refused for it, kept with its line cleaned; on a site laid fresh it ran, skipped; skipped with other words it ran', [
-    InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/fresh-suite.php', php: PHP_BINARY, scrub: $scrub, notFresh: $siteReason),
-    InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/fresh-suite.php', php: PHP_BINARY, scrub: $scrub, notFresh: null)['state'] ?? null,
-    InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/other-skip-suite.php', php: PHP_BINARY, scrub: $scrub, notFresh: $siteReason),
-], [
-    ['state' => 'not laid fresh', 'said' => 'skipped: the run\'s rows under <site> would show; this site was not laid fresh for the run: the relay marks such a site with tmp/alfa-disposable-site, and this site has no such file'],
-    'run',
-    ['state' => 'run', 'code' => 2, 'last' => 'skipped: no network', 'fails' => [], 'why' => []],
-]);
+$check('[IC4] ★ a suite that ends skipped ran, its line kept', InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/other-skip-suite.php', php: PHP_BINARY, scrub: $scrub),
+    ['state' => 'run', 'code' => 2, 'last' => 'skipped: no network', 'fails' => [], 'why' => []]);
 
 // IC5
 echo "IC5 the command on two laid sites whose database cannot be reached\n";
