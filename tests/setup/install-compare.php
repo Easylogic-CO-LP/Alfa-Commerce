@@ -6,9 +6,8 @@
  * read in a process of its own through its own configuration.php, and the two are judged side by side
  * (tests/harness/InstallCompare.php): the app's files by content, the package's extension rows and versions and
  * com_alfa's schema version, the structure of every table the package installs, the default settings and the seeded
- * rows, and the results of a named set of suites that make their own data (InstallCompare::SUITES), run on both; a
- * suite that runs only on a site the relay laid fresh for the run and refuses on the other is not compared, named with
- * the reason. A difference that is the site's own (a setting it changed, a file it put in an app folder) is named and kept, never
+ * rows, and the results of a named set of suites that make their own data (InstallCompare::SUITES), run on both. A
+ * difference that is the site's own (a setting it changed, a file it put in an app folder) is named and kept, never
  * counted as a failure; what is not compared by design is listed with every run.
  *   php install-compare.php clean=<site root> updated=<site root> [before=<file>] [suites=default|none|<list file>] [php=<binary>]
  *   php install-compare.php save=<site root> to=<file>      (the updated site before its update, for before=)

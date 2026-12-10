@@ -58,6 +58,7 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/RowSums.php';
@@ -94,9 +95,6 @@ final class ShopChanges
     /** @var array<string, RowSums|null> Per table: its rows before the run, kept in the database; null when the table was not there. */
     private array $before = [];
 
-    /** @var array<string, list<string>|null> Per table: the columns compared, null for all. */
-    private array $columns = [];
-
     /** @var array{failures: list<string>, environment: list<string>}|null The verdict, read once. */
     private ?array $verdict = null;
 
@@ -124,7 +122,6 @@ final class ShopChanges
 
             foreach ($tables as $key => $value) {
                 [$table, $columns] = \is_string($key) ? [$key, array_values((array) $value)] : [(string) $value, null];
-                $changes->columns[$table] = $columns;
                 $name = $db->replacePrefix('#__' . $table);
                 $changes->before[$table] = $db->setQuery('SHOW TABLES LIKE ' . $db->quote($name))->loadResult() === null ? null : RowSums::take(
                     db: $db,
@@ -462,12 +459,13 @@ final class ShopChanges
     {
         $config = Factory::getContainer()->get('config');
 
-        return (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+        // Watched as every connection of the process's own (DefaultSeal::watched()).
+        return DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
             'host'     => (string) $config->get('host'),
             'user'     => (string) $config->get('user'),
             'password' => (string) $config->get('password'),
             'database' => (string) $config->get('db'),
             'prefix'   => (string) $config->get('dbprefix'),
-        ]);
+        ]));
     }
 }

@@ -49,6 +49,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
@@ -86,11 +87,13 @@ $scratch = 'zzparity' . substr(bin2hex(random_bytes(3)), 0, 5) . '_';
 $schema = (string) $db->setQuery('SELECT DATABASE()')->loadResult();
 // The install SQL's statements run through a connection of their own whose prefix is the scratch one: the shop's
 // connection would put the shop's prefix in place of every #__ when the statement runs, whatever was done to it before.
-$config = new JConfig();
-$scratchDb = (new DatabaseFactory())->getDriver((string) $config->dbtype, [
-    'host' => $config->host, 'user' => $config->user, 'password' => $config->password,
-    'database' => $config->db, 'prefix' => $scratch,
-]);
+$config = Factory::getContainer()->get('config');
+// Watched by the default seal as every connection of the process's own (DefaultSeal::watched()): the scratch tables
+// are its own, under a prefix of their own, never the shop's.
+$scratchDb = DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $config->get('dbtype'), [
+    'host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'),
+    'database' => (string) $config->get('db'), 'prefix' => $scratch,
+]));
 // A language's own copy of a table (#__alfa_items_en_gb) is made when the language is added, not by the install SQL:
 // known by the codes of the shop's languages, content and installed (a name such as alfa_api_keys is not one).
 $languageCodes = array_merge(
