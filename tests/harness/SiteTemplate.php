@@ -12,8 +12,9 @@
  * WHAT IT PINS. The site's default style (client 0, home 1), read from the database the suite runs on: the run's own
  * copy on a run (IsolatedRun copies the template styles with their rows), the shop's otherwise. Its folder is checked
  * as Joomla checks it: its own index.php under JPATH_THEMES, else its parent's. A site with no default style, or whose
- * style's folder is not there, cannot draw: the suite ends with 2 (skipped, its environment) and says why, never with a
- * guess of another folder.
+ * style's folder is not there, means the harness broke (every site the suites run on has a default site template; a
+ * run's copy of the styles that came up empty is such a break): the suite ends red, with a FAIL line naming why, never
+ * skipped and never with a guess of another folder.
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
  *   SiteTemplate::pin($app);    // once the application is made; on a run, after IsolatedRun::start()
@@ -37,7 +38,8 @@ final class SiteTemplate
 {
     /**
      * Pin the site's default style on the application, as Joomla keeps a template (getTemplate()), with its parent as
-     * the template it inherits from. A site that has none to draw with ends the suite with 2 and says why.
+     * the template it inherits from. A site that has none to draw with ends the suite red: a FAIL line naming why, and
+     * exit 1.
      *
      * @param CMSApplication $app The suite's application.
      * @param DatabaseInterface|null $db The database to read the style from; Joomla's (the run's on a run) when not
@@ -50,8 +52,8 @@ final class SiteTemplate
         try {
             $style = self::defaultStyle(db: $db ?? Factory::getContainer()->get(DatabaseInterface::class), themes: JPATH_THEMES);
         } catch (\RuntimeException $e) {
-            fwrite(STDERR, $e->getMessage() . "\n");
-            exit(2);
+            echo '  FAIL the site\'s template to draw with: ', $e->getMessage(), "\n";
+            exit(1);
         }
 
         (new \ReflectionProperty(CMSApplication::class, 'template'))->setValue($app, $style);

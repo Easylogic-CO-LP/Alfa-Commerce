@@ -12,7 +12,8 @@
  *   [ST2] ★ a child style whose folder holds no index.php is found by its parent's, as Joomla finds it, and the
  *         application inherits from that parent
  *   [ST3] ★ a default style whose folder holds no index.php, and a site with no default style, are refused naming
- *         why; pin() then ends the suite with 2 (skipped, its environment) and says it, in a process of its own
+ *         why; pin() then ends the suite red, never skipped: a FAIL line naming why and exit 1, in a process of its
+ *         own
  *
  * A database of its own: SQLite in memory, with Joomla's template styles table, and a templates folder of its own in
  * the system's temporary folder, removed at the end.
@@ -174,7 +175,7 @@ $refused = static function (SqliteDriver $db) use ($themes): string {
     return 'found';
 };
 exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' ' . escapeshellarg('themes=' . $themes) . ' child=1 2>&1', $said, $code);
-$check('[ST3] ★ a default style whose folder holds no index.php, and a site with no default style, are refused naming why; pin() then ends the suite with 2 and says it', [
+$check('[ST3] ★ a default style whose folder holds no index.php, and a site with no default style, are refused naming why; pin() then ends the suite red, a FAIL line naming why and exit 1, never skipped', [
     $refused($site([['aaa', 0, '0', '{}', ''], ['missing', 0, '1', '{}', '']])),
     $refused($site([['child', 0, '1', '{}', '']])),
     $refused($site([['cassiopeia', 0, '0', '{}', '']])),
@@ -183,7 +184,7 @@ $check('[ST3] ★ a default style whose folder holds no index.php, and a site wi
     "SiteTemplate: the site's default template style names missing, whose folder holds no index.php under {$themes}",
     "SiteTemplate: the site's default template style names child, whose folder holds no index.php under {$themes}",
     'SiteTemplate: the site has no default template style (site, home) to draw with',
-    [2, 'SiteTemplate: the site has no default template style (site, home) to draw with'],
+    [1, 'FAIL the site\'s template to draw with: SiteTemplate: the site has no default template style (site, home) to draw with'],
 ]);
 
 echo "\nsite template: {$pass} passed, {$fail} failed\n";
