@@ -35,6 +35,18 @@
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
  *
+ * THE MEDIA FILES. The census also lists the files of the site's media folders, the ones the shop's media code works
+ * in (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), as the
+ * site's settings name them, read on the census's connection: every file with its size and time, every folder by its
+ * path. It is one entry of the census (FILES), whose value stands for the listing it took. The listing is never held
+ * in memory: it is written as it is walked to a file of the census's own, sorted outside PHP (sort, in the C locale,
+ * which merges on the disk), and judge() reads two of them line by line, so the census's memory does not grow with the
+ * shop's files. A file or folder only the second listing has is left, a file of the shop's that is gone or whose size
+ * or time changed is moved, each named in the arm's label. The files of every process are
+ * on the disk, so a request's or a worker's files are counted as the suite's own. The run's own files, made and
+ * removed between the two counts, leave it as it was: a folder's own time is not read. A site whose database has no
+ * extensions table (no Joomla) has no such entry.
+ *
  * The shop's queue keeps the singles and jobs of everyone. A run's own there are those its ids name, and those about a
  * record the run made, whoever queued them: a task names the record it is about by its subject_type and subject_id,
  * read as ShopChanges::namesRun() reads them (ShopChanges::SUBJECTS, the records FixtureIds holds; aboutRun()). A
@@ -125,6 +137,23 @@ final class BackgroundTables
 
     /** The shop's queue, without the site's prefix: its rows made while a run ran are each the run's or printed (others()). */
     private const QUEUE = 'alfa_tasks';
+
+    /**
+     * The census's entry for the files of the media folders: no table's name has a space. Its value stands for their
+     * listing, which a file of this process's census folder keeps (judge() reads it).
+     */
+    public const FILES = 'media files';
+
+    /**
+     * @var array<int, string> The listings of the media folders the censuses of this process took, by the value their
+     *      census entry holds: a file of the census folder, one line a file or folder in the byte order of its path,
+     *      the path from the site's root (a backslash, a tab and a new line written \\, \t and \n), a tab, its size, a
+     *      tab, its time; a folder's path ends in / with 0 and 0.
+     */
+    private static array $listings = [];
+
+    /** The census folder of this process: the listings' files, removed at its end (folder()). */
+    private static ?string $folder = null;
 
     /**
      * @var array<string, list<array{0: array<string, int|string|null>, 1: int}>> Per table, without a prefix: each row
@@ -383,24 +412,262 @@ final class BackgroundTables
     }
 
     /**
-     * Every table of the site but its sessions, with its rows (rows()): the census a suite takes before and after its run.
+     * Every table of the site but its sessions, with its rows (rows()), and the files of its media folders (FILES): the
+     * census a suite takes before and after its run.
      *
      * @param DatabaseInterface $db The connection to read on: a second one, which reads what is committed.
      * @param string $prefix The site's table prefix.
+     * @param string|null $site The site's root folder; JPATH_ROOT when not given.
      *
-     * @return array<string, int> By table name, with the prefix.
+     * @return array<string, int> By table name, with the prefix; the media files under FILES.
      */
-    public static function census(DatabaseInterface $db, string $prefix): array
+    public static function census(DatabaseInterface $db, string $prefix, ?string $site = null): array
     {
         $out = [];
+        $tables = array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: []);
 
-        foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: [] as $table) {
-            if (!str_contains((string) $table, 'session')) {
-                $out[(string) $table] = self::rows(db: $db, table: (string) $table, prefix: $prefix);
+        foreach ($tables as $table) {
+            if (!str_contains($table, 'session')) {
+                $out[$table] = self::rows(db: $db, table: $table, prefix: $prefix);
             }
         }
 
+        if (\in_array($prefix . 'extensions', $tables, true)) {
+            $site = (string) realpath($site ?? JPATH_ROOT);
+            $out[self::FILES] = self::listing(roots: self::mediaRoots(db: $db, prefix: $prefix, site: $site), site: $site);
+        }
+
         return $out;
+    }
+
+    /**
+     * The site's media folders as the shop's media code takes them (MediaHelper::mediaRoots()), from the settings in
+     * the site's extensions table: the Media component's file and image folders and Alfa Commerce's upload folder,
+     * each that is there and is neither the site's root nor holds it; one inside another is walked with it.
+     *
+     * @param DatabaseInterface $db The census's connection.
+     * @param string $prefix The site's table prefix.
+     * @param string $site The site's root folder, resolved.
+     *
+     * @return list<string> Their real paths.
+     */
+    private static function mediaRoots(DatabaseInterface $db, string $prefix, string $site): array
+    {
+        $params = [];
+
+        foreach ($db->setQuery('SELECT ' . $db->quoteName('element') . ', ' . $db->quoteName('params') . ' FROM ' . $db->quoteName($prefix . 'extensions')
+            . ' WHERE ' . $db->quoteName('type') . " = 'component' AND " . $db->quoteName('element') . " IN ('com_media', 'com_alfa')")->loadAssocList() ?: [] as $row) {
+            $params[(string) $row['element']] = (array) (json_decode((string) $row['params'], true) ?: []);
+        }
+
+        $setting = static fn (string $component, string $name, string $default): string => trim((string) (($params[$component][$name] ?? '') ?: $default), '/');
+        $roots = [];
+
+        foreach ([$setting('com_media', 'file_path', 'images'), $setting('com_media', 'image_path', 'images'), $setting('com_alfa', 'media_save_location', 'images/commerce')] as $folder) {
+            $real = $folder === '' || $site === '' ? false : realpath($site . '/' . $folder);
+
+            if ($real !== false && is_dir($real) && $real !== $site && !str_starts_with($site, rtrim($real, \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR)) {
+                $roots[$real] = $real;
+            }
+        }
+
+        $inside = static fn (string $root): bool => array_filter($roots, static fn (string $other): bool => $other !== $root && str_starts_with($root, $other . \DIRECTORY_SEPARATOR)) !== [];
+        $roots = array_values(array_filter($roots, static fn (string $root): bool => !$inside($root)));
+        sort($roots);
+
+        return $roots;
+    }
+
+    /**
+     * Every file under the folders given, with its size and time, and every folder by its path (ending in /, with 0
+     * and 0: a folder's time moves with what is made and removed in it), by its path from the site's root, written
+     * to a file of the census folder as the walk finds them and sorted there by path in byte order: never held in
+     * memory. A link to a folder is listed and not followed, a folder that cannot be read is left out, a file gone
+     * between the listing and its reading is not there.
+     *
+     * @param list<string> $roots The folders, resolved.
+     * @param string $site The site's root folder, resolved.
+     *
+     * @return int The census entry: a number its sorted listing's sha1 gives, by which this process keeps the file.
+     *
+     * @throws \RuntimeException When the listing cannot be written or sorted.
+     */
+    private static function listing(array $roots, string $site): int
+    {
+        $folder = self::folder();
+        $raw = $folder . '/' . bin2hex(random_bytes(6));
+        $sorted = $raw . '.sorted';
+        $out = fopen($raw, 'wb');
+
+        if ($out === false) {
+            throw new \RuntimeException('BackgroundTables: the media files\' listing cannot be written to ' . $raw);
+        }
+
+        $from = static fn (string $path): string => str_starts_with($path, $site . \DIRECTORY_SEPARATOR) ? substr($path, \strlen($site) + 1) : $path;
+
+        foreach ($roots as $root) {
+            $walk = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::SELF_FIRST,
+                \RecursiveIteratorIterator::CATCH_GET_CHILD,
+            );
+
+            /** @var \SplFileInfo $file */
+            foreach ($walk as $file) {
+                try {
+                    $line = self::encoded(path: $from($file->getPathname()) . ($file->isDir() ? '/' : ''))
+                        . ($file->isDir() ? "\t0\t0\n" : "\t" . $file->getSize() . "\t" . $file->getMTime() . "\n");
+                } catch (\RuntimeException) {
+                    // Gone between the listing and its reading: not there.
+                    continue;
+                }
+
+                fwrite($out, $line);
+            }
+        }
+
+        fclose($out);
+        exec('LC_ALL=C sort -t ' . escapeshellarg("\t") . ' -k1,1 -o ' . escapeshellarg($sorted) . ' ' . escapeshellarg($raw) . ' 2>&1', $said, $code);
+        unlink($raw);
+
+        if ($code !== 0 || !is_file($sorted)) {
+            throw new \RuntimeException('BackgroundTables: the media files\' listing cannot be sorted: ' . implode(' ', $said));
+        }
+
+        $entry = (int) hexdec(substr((string) hash_file('sha1', $sorted), 0, 15));
+
+        if (isset(self::$listings[$entry])) {
+            unlink($sorted);
+        } else {
+            self::$listings[$entry] = $sorted;
+        }
+
+        return $entry;
+    }
+
+    /**
+     * The census folder of this process, made on its first listing in the system's temporary folder and removed with
+     * its files when the process that made it ends (a process forked from it leaves it). A census folder older than
+     * a day is one a killed process left (no suite runs a day): it is removed first.
+     */
+    private static function folder(): string
+    {
+        if (self::$folder !== null) {
+            return self::$folder;
+        }
+
+        $removeFolder = static function (string $folder): void {
+            foreach (glob($folder . '/*') ?: [] as $file) {
+                @unlink($file);
+            }
+
+            @rmdir($folder);
+        };
+
+        foreach (glob(sys_get_temp_dir() . '/alfa-census-*', \GLOB_ONLYDIR) ?: [] as $left) {
+            if ((int) @filemtime($left) < time() - 86400) {
+                $removeFolder($left);
+            }
+        }
+
+        $folder = sys_get_temp_dir() . '/alfa-census-' . getmypid() . '-' . bin2hex(random_bytes(3));
+
+        if (!mkdir($folder, 0700)) {
+            throw new \RuntimeException('BackgroundTables: the census folder ' . $folder . ' cannot be made');
+        }
+
+        $pid = getmypid();
+        register_shutdown_function(static function () use ($folder, $pid, $removeFolder): void {
+            if (getmypid() === $pid) {
+                $removeFolder($folder);
+            }
+        });
+
+        return self::$folder = $folder;
+    }
+
+    /**
+     * A path as a listing's line holds it: a backslash, a tab and a new line written \\, \t and \n, so a line is one
+     * file and its first field the whole path (decoded()).
+     */
+    private static function encoded(string $path): string
+    {
+        return strtr($path, ['\\' => '\\\\', "\t" => '\\t', "\n" => '\\n']);
+    }
+
+    /** A listing's path as the disk holds it (encoded()). */
+    private static function decoded(string $path): string
+    {
+        return strtr($path, ['\\\\' => '\\', '\\t' => "\t", '\\n' => "\n"]);
+    }
+
+    /**
+     * Two listings of the media folders compared (census(), FILES), read line by line in the byte order of their paths:
+     * the files and folders only the second has, and the shop's that are gone or whose file changed in size or time,
+     * each with the words of the arm's label. What it holds grows with what changed, never with the listings. A
+     * listing this process did not take is named as changed, whole.
+     *
+     * @param int $before The census entry before the run.
+     * @param int $after The census entry after it.
+     *
+     * @return array{0: array<string, array{0: int, 1: int|null}>, 1: list<string>, 2: list<string>} The moved (path =>
+     *         [size before, size after or null when gone]), the left, and their words.
+     */
+    private static function files(int $before, int $after): array
+    {
+        $was = isset(self::$listings[$before]) ? fopen(self::$listings[$before], 'rb') : false;
+        $is = isset(self::$listings[$after]) ? fopen(self::$listings[$after], 'rb') : false;
+
+        if ($was === false || $is === false) {
+            return [[self::FILES => [$before, $after]], [], [self::FILES . ' changed: a listing this process did not take']];
+        }
+
+        /** The next line of a listing: [path as written, size, time], or null at its end. */
+        $next = static function ($handle): ?array {
+            $line = fgets($handle);
+
+            if ($line === false) {
+                return null;
+            }
+
+            $fields = explode("\t", rtrim($line, "\n"));
+
+            return [$fields[0], (int) ($fields[1] ?? 0), (int) ($fields[2] ?? 0)];
+        };
+        $at = static fn (array $file): string => $file[1] . ' bytes at ' . gmdate('Y-m-d H:i:s', $file[2]);
+        $moved = [];
+        $left = [];
+        $movedSaid = [];
+        $old = $next($was);
+        $new = $next($is);
+
+        while ($old !== null || $new !== null) {
+            $order = $old === null ? 1 : ($new === null ? -1 : strcmp($old[0], $new[0]));
+
+            if ($order < 0) {
+                $path = self::decoded(path: $old[0]);
+                $moved[$path] = [$old[1], null];
+                $movedSaid[] = $path . ' gone';
+                $old = $next($was);
+            } elseif ($order > 0) {
+                $left[] = self::decoded(path: $new[0]);
+                $new = $next($is);
+            } else {
+                if ($old[1] !== $new[1] || $old[2] !== $new[2]) {
+                    $path = self::decoded(path: $old[0]);
+                    $moved[$path] = [$old[1], $new[1]];
+                    $movedSaid[] = $path . ' changed from ' . $at($old) . ' to ' . $at($new);
+                }
+
+                $old = $next($was);
+                $new = $next($is);
+            }
+        }
+
+        fclose($was);
+        fclose($is);
+
+        return [$moved, $left, [...$movedSaid, ...array_map(static fn (string $path): string => $path . ' left', $left)]];
     }
 
     /**
@@ -425,12 +692,18 @@ final class BackgroundTables
      * and after with the same rows: its line names both, by #__ and their counts, never a row. Any other move of it is
      * in 'moved'.
      *
+     * The media files (FILES) are judged by their listings (files()): a file of the shop's gone or changed is in
+     * 'moved' by its path from the site's root, with its size before and after (null when gone); a file or folder
+     * only the second listing has is in 'left' by its path, a folder's ending in /; each is named in 'which'.
+     *
      * @param array<string, int> $before The census before the run, by table.
      * @param array<string, int> $after The census after it.
      * @param string $prefix The site's table prefix.
      *
      * @return array{moved: array<string, array{0: int, 1: int|null}>, left: list<string>, firstUse: list<string>, busy: string, which: string}
-     *         moved: table => [rows before, rows after or null when gone]; left: the tables only the second census has;
+     *         moved: table => [rows before, rows after or null when gone], and the media files' path => [size before,
+     *         size after or null when gone]; left: the tables only the second census has, and the files' and folders'
+     *         paths only the second listing has;
      *         which: the moved and left tables named by #__ with their counts, never a row, after ': ', for the end of
      *         the arm's label, so a run that keeps only the labels of its failures still says which ('' when none).
      */
@@ -439,6 +712,10 @@ final class BackgroundTables
         $moved = [];
         $firstUse = [];
         $named = static fn (string $table): string => '#__' . self::bare(table: $table, prefix: $prefix);
+        [$filesMoved, $filesLeft, $filesSaid] = isset($before[self::FILES], $after[self::FILES]) && $before[self::FILES] !== $after[self::FILES]
+            ? self::files(before: $before[self::FILES], after: $after[self::FILES])
+            : [[], [], []];
+        unset($before[self::FILES], $after[self::FILES]);
 
         foreach ($before as $table => $count) {
             $table = (string) $table;
@@ -465,11 +742,12 @@ final class BackgroundTables
         $which = implode('; ', [
             ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($moved), $moved),
             ...array_map(static fn (string $table): string => $named($table) . ' left', $left),
+            ...$filesSaid,
         ]);
 
         return [
-            'moved' => $moved,
-            'left' => $left,
+            'moved' => $moved + $filesMoved,
+            'left' => [...$left, ...$filesLeft],
             'firstUse' => $firstUse,
             'busy' => self::movedLine(before: $before, after: $after, prefix: $prefix),
             'which' => $which === '' ? '' : ': ' . $which,

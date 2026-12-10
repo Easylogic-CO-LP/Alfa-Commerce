@@ -84,11 +84,12 @@
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
  *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and no table of the run is left; nor is a line of the run's user in
- *          the action log, which the count leaves out; a line of the run's user left behind for a moment turns it red;
- *          no shop row changed and none of the run's reached the shop (ProcessSeam::untouched()): its tasks, its
- *          consumer and its changes, its document types, the one-time keys its tools claimed and the rows the runner
- *          keeps lived in the run's copies
+ *          held, counted on a second connection, and no table of the run is left; the media folders hold the files
+ *          they held, [TP7]'s folder gone (the census's media files, BackgroundTables::FILES); nor is a line of the
+ *          run's user in the action log, which the count leaves out; a line of the run's user left behind for a
+ *          moment turns it red; no shop row changed and none of the run's reached the shop
+ *          (ProcessSeam::untouched()): its tasks, its consumer and its changes, its document types, the one-time
+ *          keys its tools claimed and the rows the runner keeps lived in the run's copies
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/tools-parity-rest-suite.php
  *
@@ -1022,7 +1023,7 @@ check('[TP12] ★ every tools and Dashboard route answered without a server erro
 check('[TP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'TP9');
-check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action log.
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
 check('[TP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);

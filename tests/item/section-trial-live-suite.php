@@ -40,12 +40,13 @@
  *         (InventoryFixtures::end())
  *
  * Fixtures: three published categories, three published products that do not track stock, three shipping methods of
- * this run (one open to everyone, one for the Users options' new user group, one unpublished) and the sections this run
- * saves, all written with the notices it raised in this process's copies, the work sealed (InventoryFixtures,
- * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named; [TL5] runs inside a
- * transaction of its own over the copies, rolled back, since the follow it proves waits for a commit. The site template
- * the checks read is a folder of this run under templates/, holding one product page override, removed at the end; the
- * shop's template is never read or written. Nothing survives the run, no stock is read or moved, no mail is sent.
+ * this run (one open to everyone, one for the Users options' new user group, one unpublished; OwnMethods, whose own
+ * two methods no arm reads, the shop's unpublished in the copies) and the sections this run saves, all written with
+ * the notices it raised in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a
+ * statement that would reach a table no copy holds is refused and named; [TL5] runs inside a transaction of its own
+ * over the copies, rolled back, since the follow it proves waits for a commit. The site template the checks read is
+ * a folder of this run under templates/, holding one product page override, removed at the end; the shop's template
+ * is never read or written. Nothing survives the run, no stock is read or moved, no mail is sent.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-live-suite.php
  *
@@ -95,6 +96,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -169,6 +171,12 @@ $pageFolder = 'templates/' . $template . '/html/com_alfa/item';
 $pageFile = $pageFolder . '/default.php';
 $pin = new \ReflectionProperty(PluginLayoutHelper::class, 'siteTemplates');
 
+// The methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a shipping
+// method of the kit's own, named without the run's word so no arm reads them (OwnMethods): the run's carriers are
+// written there. Then the fixtures' copies and the seal.
+OwnMethods::engage($db,
+    payment: ['type' => 'standard', 'name' => 'TL kit payment', 'params' => []],
+    shipment: ['type' => 'standard', 'name' => 'TL kit shipment', 'params' => []]);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
@@ -208,28 +216,14 @@ try {
     $alsoInE = (object) ['item_id' => $inAE, 'category_id' => $catE];
     $db->insertObject('#__alfa_items_categories', $alsoInE);
 
-    // Three shipping methods of the run, named in every language; each scope admits everyone (row 0) but the group's.
+    // Three shipping methods of the run (OwnMethods), named in every language and on the product page; each scope
+    // admits everyone (row 0) but the group's.
     $group = OwnShop::registeredGroup();
     $groupTitle = (string) $db->setQuery('SELECT title FROM ' . $db->quoteName('#__usergroups') . ' WHERE id = ' . $group)->loadResult();
-    $carrier = static function (string $label, int $state, int $usergroup) use ($db, $p, $run): array {
-        $row = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => $state];
-        $db->insertObject('#__alfa_shipments', $row, 'id');
-        $id = (int) $row->id;
+    $carrier = static function (string $label, int $state, int $usergroup) use ($run): array {
         $name = 'ALFA TL carrier ' . $label . ' ' . $run;
-
-        foreach (['alfa_shipment_categories' => 'category_id', 'alfa_shipment_manufacturers' => 'manufacturer_id', 'alfa_shipment_users' => 'user_id',
-            'alfa_shipment_places' => 'place_id', 'alfa_shipment_usergroups' => 'usergroup_id'] as $table => $column) {
-            $db->setQuery("INSERT INTO `{$p}{$table}` (shipment_id, {$column}) VALUES ({$id}, " . ($column === 'usergroup_id' ? $usergroup : 0) . ')')->execute();
-        }
-
-        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa_shipments\\_%'")->loadColumn() as $table) {
-            $columns = preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table) ? $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn() : [];
-
-            if (\in_array('id_shipment', $columns, true) && \in_array('name', $columns, true)) {
-                $named = (object) ['id_shipment' => $id, 'name' => $name];
-                $db->insertObject($table, $named);
-            }
-        }
+        $id = OwnMethods::shipment(['type' => 'standard', 'name' => $name, 'params' => [], 'state' => $state, 'show_on_product' => 1]
+            + ($usergroup > 0 ? ['usergroups' => [$usergroup]] : []));
 
         return ['id' => $id, 'name' => $name];
     };

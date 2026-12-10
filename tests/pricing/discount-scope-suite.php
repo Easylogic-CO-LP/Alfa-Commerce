@@ -869,14 +869,19 @@ try {
     $stackedOn = static fn (int $ruleId, int $otherId): int => (int) (array_column($reachCheck->stacksWith(discountId: $ruleId, others: [(object) ['id' => $otherId, 'name' => '']]), 'count')[0] ?? 0);
     $variantRules['stacks'] = [$stackedOn($d7, $d11), $stackedOn($d8, $d11), $stackedOn($d7, $d8)];
 
-    // [SC15] the removal of a variant, as the variants grid's save asks it inside its transaction.
+    // [SC15] the removal of a variant, as the variants grid's save asks it inside its transaction: one of the arm's own
+    // over this process's copies, committed (a refused removal writes nothing).
     $removalOf = static function (array $combinationIds) use ($db): string {
+        $db->transactionStart();
+
         try {
             DiscountUnits::forgetCombinations(db: $db, combinationIds: $combinationIds);
 
             return 'removed';
         } catch (\RuntimeException $e) {
             return $e->getMessage();
+        } finally {
+            $db->transactionCommit();
         }
     };
     $variantRules['removal'] = [
