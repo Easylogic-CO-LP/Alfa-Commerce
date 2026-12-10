@@ -12,19 +12,19 @@
  * waits for its confirmation, force=1, as the list's button sends it again.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
- * reads only what is committed, so the fixtures are committed: two published shipping methods of the run's own, offered
- * to no customer (their customers scope names an account that does not exist), and an unpublished product of the run's
- * own limited to one of them. Everything is removed by id on every exit path, with what the shop derives from it: the
- * product's search words, written once the shop's runner ran the work its changes owed (WordIndex::remove()), and its
- * price index rows, which go with it (the index's foreign key); the lines the API's writes left in Joomla's action log
- * go with the run's user (ApiCall::close()).
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another
+ * process reads only what is committed, so the fixtures are committed: two published shipping methods of the run's
+ * own, offered to no customer (their customers scope names an account that does not exist), and an unpublished
+ * product of the run's own limited to one of them.
  *
- * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
- * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
- * that none is left, and a job of the run's user left behind for a moment turns it red.
- * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
- * (BackgroundTables::others()): nothing proves it the run's.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the catalogue, the languages, the permissions), the accounts, the shipping
+ * methods and the queue empty; Joomla's other tables empty. Every request's process adopts the run (ApiCallWorker), so
+ * what one request writes is there for the next; the run's runner gates are shut, so no request runs the work its
+ * writes owe. The run's drop takes every row the suite and its requests wrote (the methods, their scopes and names,
+ * the product and its list, the run's user and its token, the action log's lines, the queue's tasks), the one end
+ * there is.
  *
  *   [UR1] ★ a PATCH unpublishing the only method of a product: 200 at once, no confirmation asked; its answer's
  *         meta.warnings says one product cannot be shipped now; the product's list is unchanged
@@ -33,9 +33,9 @@
  *   [UR5] ★ the Shipping methods list's Unpublish over REST (POST v1/alfa/shipmentmethods/state) asks the confirmation
  *         the list asks: unpublishing the only method of a product answers 409 with the list's sentence and the way to
  *         confirm, nothing changed; sent again with force=1 it is made; Publish of both needs none
- *   [UR4] nothing of the run is left: every table holds exactly the rows it held, read on a second connection, and no
- *         table of the run is left; nor is a line of the run's user in the action log, which the count leaves out; a
- *         search word of the run's product and a line of the run's user, each left behind for a moment, turn it red
+ *   [UR4] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
+ *         the shop's prefix, no table was made there, and the media folders hold the files they held; no statement of
+ *         the run, in any of its processes, named a table outside its prefix (IsolatedRun::refused())
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/shipment-unpublish-rest-suite.php
  *
@@ -60,13 +60,11 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
-use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
@@ -77,6 +75,14 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty. The session's row, if any,
+// is the run's own, dropped with its tables.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zshipunpub', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -90,7 +96,7 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-// The census's own connection: the real tables, what is committed, never a copy this process holds.
+// The census's own connection; the shop's tables are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -113,16 +119,12 @@ function check(string $what, $got, $want): void
 
 echo "Over REST, unpublishing a product's only shipping method is made and said\n", str_repeat('=', 70), "\n";
 
-/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
-$queueOpened = BackgroundTables::opens(db: $oracle);
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 $run = 'UR' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-$api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
+// The run's Super User and its token, rows of the run's: every request signs in on the run.
+$api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 
 // The API answers in the site's configured language, as its application loads it: the expected sentence is read there.
 $apiLanguage = $container->get(LanguageFactoryInterface::class)->createLanguage((string) $app->get('language'), false);
@@ -140,61 +142,18 @@ $nameTables = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
     return \in_array('id_shipment', $columns, true) && \in_array('name', $columns, true);
 }));
 
-// The run's rows, removed by id on every exit path.
-$owned = ['methods' => [], 'item' => 0, 'user' => $api->userId];
-// The run's product, kept after the teardown for [UR4].
-$runItem = 0;
-$teardown = static function () use (&$owned, $db, $p, $nameTables, $since): void {
-    $methods = array_values(array_filter(array_map('intval', $owned['methods'])));
-
-    if ((int) $owned['item'] > 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = " . (int) $owned['item'])->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id = " . (int) $owned['item'])->execute();
-        // Its search words, written from its changes once the shop's runner ran their work (build 78: two left behind):
-        // the product is gone, and nothing owes them again.
-        WordIndex::remove(itemIds: [(int) $owned['item']]);
-        $owned['item'] = 0;
-    }
-
-    if ($methods === []) {
-        return;
-    }
-
-    $list = implode(',', $methods);
-
-    foreach (['alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places',
-        'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes'] as $table) {
-        $db->setQuery("DELETE FROM `{$p}{$table}` WHERE shipment_id IN ({$list})")->execute();
-    }
-
-    foreach ($nameTables as $table) {
-        $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_shipment IN ({$list})")->execute();
-    }
-
-    $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE origin = 'shipment' AND item_id IN ({$list})")->execute();
-    $db->setQuery("DELETE FROM `{$p}alfa_shipments` WHERE id IN ({$list})")->execute();
-    // What the API's saves of these methods wrote to Joomla's action log as the run's user.
-    $db->setQuery(
-        "DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND user_id = " . (int) $owned['user']
-        . ' AND log_date >= ' . $db->quote($since),
-    )->execute();
-    $owned['methods'] = [];
-};
-register_shutdown_function($teardown);
-
 /**
  * A published shipping method of the run's own, offered to no customer: every scope admits all but its customers
  * scope, which names an account that does not exist. Its name in every language table.
  */
 $nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}users`")->loadResult();
-$carrier = static function (string $label) use ($db, $p, $run, $nameTables, $nobody, &$owned): int {
+$carrier = static function (string $label) use ($db, $p, $run, $nameTables, $nobody): int {
     $row = (object) [
         'type' => 'standard', 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)', 'params' => '{}', 'price_entry_mode' => 'tax_included',
         'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1,
     ];
     $db->insertObject('#__alfa_shipments', $row, 'id');
     $id = (int) $row->id;
-    $owned['methods'][] = $id;
 
     foreach (['alfa_shipment_categories' => ['category_id', 0], 'alfa_shipment_manufacturers' => ['manufacturer_id', 0],
         'alfa_shipment_places' => ['place_id', 0], 'alfa_shipment_usergroups' => ['usergroup_id', 0], 'alfa_shipment_users' => ['user_id', $nobody]] as $table => [$column, $value]) {
@@ -230,7 +189,6 @@ try {
         'low_stock_notify' => 0, 'weight' => 0, 'is_virtual' => 0, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    $owned['item'] = $runItem = (int) $item->id;
     ItemShipments::replace(db: $db, itemId: (int) $item->id, combinationId: 0, shipmentIds: [$only]);
     $listOf = static fn (): array => ItemShipments::allowed(ItemShipments::forItems($db, [(int) $item->id])[(int) $item->id] ?? null, null);
 
@@ -270,33 +228,13 @@ try {
     check('[UR5] the list\'s Publish of both asks no confirmation: 200, both published', [$both['status'], $both['error'], $both['changed'], $stateOf($only), $stateOf($free), $both['log']], [200, '', [$only, $free], 1, 1, []]);
 } catch (\Throwable $e) {
     check('[UR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
 }
 
 // [UR4]
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
-// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
-// environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'UR4', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
-check('[UR4] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
-// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
-// which none of its writes makes.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[UR4] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
-check('[UR4] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued', [
-    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
-        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], [], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'UR4');
+check('[UR4] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[UR4] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\nshipment unpublish rest: {$pass} passed, {$fail} failed\n";
 

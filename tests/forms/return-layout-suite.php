@@ -53,6 +53,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -76,10 +77,8 @@ $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
 $app->createExtensionNamespaceMap();
 
-// The admin template pinned by hand, as a page render would set it: the layout renders without a database.
-(new ReflectionProperty(CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $component = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $pass = 0;

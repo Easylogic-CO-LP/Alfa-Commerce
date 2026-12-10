@@ -39,13 +39,14 @@
  *   V3   the installation's sealing seals a secret kept as made, once, and a second run seals nothing;
  *   V4   a secret sealed under another site secret does not open: nothing is posted, the reason says why.
  *
- * The webhooks are this process's copy of the shop's (harness/ProcessSeam.php), with the tables the seam always holds:
- * the deliveries, the task queue and the bells empty. The suite's consumer (a reserved address never posted to), its
- * delivery rows, the delivery jobs its changes owe and the notices its changes given up raise live in this process
- * only: the shop's runner never sees them, the shop's own changes meanwhile are never written for the suite's
- * consumer, and the retention pass and the sealing of secrets act on the copies. ProcessSeam::untouched() fails the
- * run on any shop row changed or any row of the run's range in the shop. No order or product of the shop is touched:
- * the subjects are ids past the highest.
+ * The suite runs whole on tables of its own (harness IsolatedRun, word zdlv): the shop's configuration with its rows,
+ * the receivers, the deliveries, the task queue and the bells empty, under the run's prefix, its runner's gates shut.
+ * The suite's consumer (a reserved address never posted to), its delivery rows, the delivery jobs its changes owe and
+ * the notices its changes given up raise are the run's: the shop's runner never sees them, the shop's own changes
+ * meanwhile are never written for the suite's consumer, and the retention pass and the sealing of secrets act on the
+ * run's tables. At the end every table of the shop holds the rows it held, read on a connection of its own under the
+ * site's prefix, and no statement of the run named one (IsolatedRun::refused()). The subjects are ids past the highest
+ * product's.
  *
  * Run from the docroot:
  *
@@ -95,6 +96,17 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database: the shop's configuration under a prefix of its own with its rows, the
+// runner's queue, its deliveries, its receivers and its bells empty, people's and orders' data empty, Joomla's other
+// tables empty (harness IsolatedRun). The shop's tables are read once more, on a connection of their own under the
+// site's prefix, at the end.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zdlv', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -102,8 +114,9 @@ $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-ProcessSeam::engage($db, 'alfa_outbound_consumers');
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
+$before = $census();
 $pass = 0;
 $fail = 0;
 
@@ -125,11 +138,13 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 // The suite's consumer: a webhook of every topic at an address that is never posted to (the stand in answers).
-$consumer = ProcessSeam::insert('alfa_outbound_consumers', [
+$made = (object) [
     'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => 'Delivery suite ' . bin2hex(random_bytes(3)), 'url' => 'https://suite.invalid/hook',
     'secret' => WebhookSecretVault::seal(secret: 'suite'), 'topics' => implode(',', OutboundTopics::ALL), 'state' => 1,
     'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
-]);
+];
+$db->insertObject(OutboundFeed::CONSUMERS, $made, 'id');
+$consumer = (int) $made->id;
 OutboundFeed::forget();
 
 $top = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_items'))->loadResult();
@@ -532,7 +547,10 @@ try {
 }
 
 echo "the shop\n";
-$check('no shop row changed and none of the run\'s reached the shop: its consumer, its changes, their jobs and its notices lived in this process only', ProcessSeam::untouched(), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'the shop');
+$check('every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('no statement of the run named a table outside its prefix: its consumer, its changes, their jobs and its notices were the run\'s', IsolatedRun::refused(), []);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

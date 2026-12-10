@@ -20,9 +20,13 @@
  *
  * The request arrives in the environment: ALFA_API_CALL_METHOD, ALFA_API_CALL_PATH, ALFA_API_CALL_BODY and
  * ALFA_API_CALL_TOKEN (never printed). The copies of shop tables the suite holds (ProcessSeam) arrive there too, and
- * the request holds them as well, and states it in its answer (ProcessSeam::adoption()), which ApiCall checks. No
- * request reaches the mailer: MailOff is engaged in its process, whatever the suite did about mail, and keeps what it
- * refuses where the suite's MailOff keeps it when the suite named a file (MailOff::RECORD).
+ * the request holds them as well, and states it in its answer (ProcessSeam::adoption()), which ApiCall checks. A suite
+ * on a run of its own tables (tests/harness/IsolatedRun.php) hands its run down the same way: the request works on the
+ * run's tables, under the run's guard, before anything reads the database, and states the run's prefix in its answer
+ * (IsolatedRun::adoption()), which ApiCall checks, so the records one request makes are there for the next and never
+ * in the shop's tables. No request reaches the mailer: MailOff is engaged in its process, whatever the suite did about
+ * mail, and keeps what it refuses where the suite's MailOff keeps it when the suite named a file (MailOff::RECORD). No
+ * webhook's request leaves it either (OutboundOff, loaded before any class of the product).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -99,6 +103,7 @@ register_shutdown_function(static function (): void {
         'headers' => $headers,
         'runner' => $runner,
         'seam' => class_exists('ProcessSeam', false) ? ProcessSeam::adoption() : null,
+        'isolated' => class_exists('IsolatedRun', false) ? IsolatedRun::adoption() : null,
         'ran' => $app instanceof \Joomla\CMS\Application\ApiApplication,
         'thrown' => $GLOBALS['alfaApiCall']['thrown'],
         'fatal' => $fatal,
@@ -116,6 +121,15 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 // The site's address, before anything reads the base address: the API's base is then /api, as on a web server.
 \Joomla\CMS\Factory::getContainer()->get('config')->set('live_site', 'http://' . $_SERVER['HTTP_HOST']);
+
+// No webhook's request leaves this process (OutboundOff): loaded before any class of the product, as SuiteStart loads it
+// in every process of a suite SuiteRun runs; a request of a suite run by hand is covered too.
+require_once __DIR__ . '/OutboundOff.php';
+
+// The suite's run of its own tables, when it is on one (IsolatedRun): the request is on the run's tables from here,
+// before anything reads the database, its mail kept with the run's. Nothing when no run started the suite.
+require_once __DIR__ . '/IsolatedRun.php';
+IsolatedRun::adopt();
 
 // No request reaches the mailer (MailOff), before the application is built on the configuration: the product does
 // everything up to the hand-off, and the stand-in refuses it and records it.

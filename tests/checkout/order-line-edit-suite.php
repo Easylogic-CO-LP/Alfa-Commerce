@@ -82,19 +82,20 @@
  *     posted again; a baseline rides the redisplay only for a composition
  *     the operator changed.
  *
- * NOTHING HERE TOUCHES A MERCHANT ROW. Every product, field, combination,
- * price, discount, series, order and line is this run's own, created below
- * and removed by id in the teardown; so is the blocked, passwordless account
- * each cold-pricing drive is run under, removed as that drive ends. The status
- * is the run's own too, in this process's copies of the status tables
- * (harness/OwnStatuses.php), and the staff verbs act as the run's own Super
- * User (harness/OwnShop.php), made before the first count. The status notifies
- * nobody and the series is this run's, so no mail is sent and no real document
- * number is used. The census at the end reads through a SECOND connection: the
- * run's rows by id, and every table of the site counted before the first
- * fixture and after the teardown (harness/BackgroundTables.php). The runner's
- * tables are this process's copies, so the run's rows there are read on this
- * connection, and a bell left in the copy on purpose is found ([T1]).
+ * NOTHING HERE TOUCHES A MERCHANT ROW. The suite runs whole on tables of its
+ * own (harness IsolatedRun, word zole): the shop's configuration and catalogue
+ * under the run's prefix with their rows, people's and orders' data empty. Every
+ * product, field, combination, price, discount, series, order and line is the
+ * run's, created below, and so is the blocked, passwordless account each
+ * cold-pricing drive is run under; the run's tables are dropped at its end. The
+ * status is the run's own too (harness/OwnStatuses.php), and the staff verbs act
+ * as the run's own Super User (harness/OwnShop.php). The status notifies nobody
+ * and the series is this run's, so no mail is sent and no real document number
+ * is used. A SECOND connection, on the run's prefix, reads what is committed; at
+ * the end every table of the shop is counted on a connection of its own under
+ * the site's prefix, as it was before the first fixture
+ * (harness/BackgroundTables.php), and no statement of the run may name one
+ * (IsolatedRun::refused(), [T1]).
  *
  * Run from the docroot:
  *
@@ -125,7 +126,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Controller\OrderController;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -159,16 +160,20 @@ use Joomla\Database\QueryMonitorInterface;
 use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data empty, Joomla's other tables empty (harness IsolatedRun). The shop's tables are
+// read once more, on a connection of their own under the site's prefix, for [T1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zole', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -189,8 +194,8 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // THE ORACLE HAS ITS OWN CONNECTION. "Committed" is only provable by a reader
-// that shares no transaction with the writer, and it reads the real tables,
-// never this process's copies.
+// that shares no transaction with the writer; it reads the run's tables (the
+// configuration names the run's prefix).
 $other = BackgroundTables::second();
 
 $pass = 0;
@@ -324,9 +329,18 @@ final class LineEditProbeOrderopsController extends OrderopsController
      * The API application's own model. A CLI harness boots the SITE
      * application, whose MVC prefix would name a model the API never uses.
      */
+    /**
+     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel
+     */
     public function getModel($name = '', $prefix = '', $config = [])
     {
-        return $this->factory->createModel(ucfirst($name ?: 'order'), 'Api', $config + ['ignore_request' => true]);
+        $model = $this->factory->createModel(ucfirst($name ?: 'order'), 'Api', $config + ['ignore_request' => true]);
+
+        if (!$model instanceof \Joomla\CMS\MVC\Model\BaseDatabaseModel) {
+            throw new \RuntimeException('the API application has no ' . ($name ?: 'order') . ' model');
+        }
+
+        return $model;
     }
 }
 
@@ -335,8 +349,8 @@ echo "Editing an order line keeps its terms; a reprice is asked for by name\n", 
 $run = bin2hex(random_bytes(4));
 $tag = 'ALFA-LE-' . strtoupper($run);
 
+// The run's rows by kind, as the arms that name them read them.
 $created = [
-    'torn' => false,
     'users' => [],
     'orders' => [], 'series' => [], 'userinfo' => [], 'documents' => [],
     'items' => [], 'fields' => [], 'values' => [], 'combos' => [], 'categories' => [],
@@ -367,167 +381,6 @@ foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item%'")->loadColumn() ?: [
         $langTables['fields'][] = (string) $table;
     }
 }
-
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-
-// ── teardown, registered BEFORE the first fixture row ───────────────────────
-// Id-scoped and idempotent: it deletes exactly what this run recorded, and a
-// shutdown re-entry after a fatal retries the whole sweep.
-$teardown = static function () use ($since, $db, $p, &$created, $langTables, $tag): void {
-    if ($created['torn']) {
-        return;
-    }
-
-    try {
-        // A fault arm that died mid-save must not leave the sweep inside its transaction.
-        if ((int) (new \ReflectionProperty($db, 'transactionDepth'))->getValue($db) > 0) {
-            $db->transactionRollback();
-        }
-    } catch (\Throwable $e) {
-        echo '  note an open transaction could not be rolled back: ', $e->getMessage(), "\n";
-    }
-
-    // 2026-10-02 (HYGIENE-2 H9): AN EMPTY LIST IS NOT A STATEMENT. A list is
-    // the distinct positive ids this run recorded; one that holds nothing is
-    // '' and $sweep skips the statement built on it. It never reads as 0: in
-    // the shop's tables 0 is a real key (a guest's rows, the "all" row of a
-    // scope), and a statement keyed by it removes rows this run never made.
-    $ids = static fn (array $list): string => implode(',', array_filter(
-        array_map('intval', array_unique($list)),
-        static fn (int $id): bool => $id > 0,
-    ));
-    $sweep = static function (string $sql) use ($db): void {
-        if (str_contains($sql, 'IN ()') || str_contains($sql, "IN ('')")) {
-            return;
-        }
-
-        try {
-            $db->setQuery($sql)->execute();
-        } catch (\Throwable $e) {
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    // Holds and deductions go back before the rows that name them do.
-    foreach ($created['orders'] as $orderId) {
-        try {
-            InventoryBridge::restoreOrder((int) $orderId);
-        } catch (\Throwable $e) {
-            echo '  note restoreOrder failed for a fixture order: ', $e->getMessage(), "\n";
-        }
-    }
-
-    $orders = $ids($created['orders']);
-    $items = $ids($created['items']);
-
-    foreach ($orders === '' ? [] : ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order IN ({$orders})")->loadColumn() ?: []) as $docId) {
-        $created['documents'][] = FixtureIds::id('alfa_documents', (int) $docId);
-    }
-
-    $docs = $ids($created['documents']);
-    $sweep("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document IN ({$docs})");
-    $sweep("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$docs})");
-    $sweep("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id IN ({$docs})");
-    $sweep("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$docs})");
-    $sweep("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$docs})");
-
-    // The operations behind this run's own stock rows, its receipt included, go with them.
-    $sweep(
-        "DELETE FROM `{$p}alfa_inventory_operations` WHERE operation_id IN (SELECT operation_id FROM ("
-        . "SELECT operation_id FROM `{$p}alfa_inventory_movements` WHERE item_id IN ({$items}) AND operation_id <> ''"
-        . " UNION SELECT operation_id FROM `{$p}alfa_inventory_reservations` WHERE item_id IN ({$items}) AND operation_id <> '') x)",
-    );
-
-    foreach (['alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_stock'] as $table) {
-        $sweep("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$items})");
-    }
-
-    $locations = $ids($created['locations']);
-    $sweep("DELETE FROM `{$p}alfa_inventory_stock` WHERE location_id IN ({$locations})");
-    $sweep("DELETE FROM `{$p}alfa_inventory_locations` WHERE id IN ({$locations}) AND title LIKE " . $db->quote($tag . '%'));
-
-    $sweep("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$orders})");
-    $sweep("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN ({$orders})");
-    $sweep("DELETE FROM `{$p}alfa_order_downloads` WHERE id_order IN ({$orders})");
-    $sweep("DELETE FROM `{$p}alfa_order_item_fields` WHERE id_order IN ({$orders})");
-    $sweep("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order IN ({$orders})");
-    $sweep("DELETE FROM `{$p}alfa_order_items` WHERE id_order IN ({$orders})");
-
-    foreach ($created['orders'] as $orderId) {
-        $orderId = (int) $orderId;
-        $sweep(
-            "DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
-            . $db->quote('order:' . $orderId) . ', ' . $db->quote('orders.activitylog.' . $orderId) . ')'
-            . ' OR dedup_key LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%'),
-        );
-    }
-
-    // The work the order's changes owed after their commit goes with the order.
-    $sweep("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orders})");
-    $sweep("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$orders})");
-
-    // The cold-pricing accounts. Each drive removes its own, so this finds one
-    // only after a drive died; the name marker keeps it off any other account.
-    $users = $ids($created['users']);
-    $sweep("DELETE FROM `{$p}user_usergroup_map` WHERE user_id IN ({$users})");
-    $sweep("DELETE FROM `{$p}users` WHERE id IN ({$users}) AND username LIKE " . $db->quote(strtolower($tag) . '.cold.%'));
-
-    $sweep("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . $ids($created['userinfo']) . ')');
-    $sweep("DELETE FROM `{$p}alfa_document_series` WHERE id IN (" . $ids($created['series']) . ')');
-
-    $discounts = $ids($created['discounts']);
-    $sweep("DELETE FROM `{$p}alfa_discount_categories` WHERE discount_id IN ({$discounts})");
-    $sweep("DELETE FROM `{$p}alfa_discounts` WHERE id IN ({$discounts})");
-
-    $combos = $ids($created['combos']);
-
-    foreach ($langTables['combos'] as $table) {
-        $sweep('DELETE FROM ' . $db->quoteName($table) . " WHERE id_item_combination IN ({$combos})");
-    }
-
-    $sweep("DELETE FROM `{$p}alfa_item_combination_values` WHERE combination_id IN ({$combos})");
-    $sweep("DELETE FROM `{$p}alfa_item_combinations` WHERE id IN ({$combos})");
-
-    foreach ($langTables['items'] as $table) {
-        $sweep('DELETE FROM ' . $db->quoteName($table) . " WHERE id_item IN ({$items})");
-    }
-
-    $sweep("DELETE FROM `{$p}alfa_item_option_values` WHERE item_id IN ({$items})");
-    $sweep("DELETE FROM `{$p}alfa_items_price_index` WHERE item_id IN ({$items})");
-    $sweep("DELETE FROM `{$p}alfa_items_prices` WHERE item_id IN ({$items})");
-    $sweep("DELETE FROM `{$p}alfa_items_categories` WHERE item_id IN ({$items})");
-    $sweep("DELETE FROM `{$p}alfa_items` WHERE id IN ({$items}) AND sku LIKE " . $db->quote($tag . '%'));
-
-    $values = $ids($created['values']);
-
-    foreach ($langTables['values'] as $table) {
-        $sweep('DELETE FROM ' . $db->quoteName($table) . " WHERE id_item_field_value IN ({$values})");
-    }
-
-    $sweep("DELETE FROM `{$p}alfa_item_field_values` WHERE id IN ({$values})");
-
-    $fields = $ids($created['fields']);
-
-    foreach ($langTables['fields'] as $table) {
-        $sweep('DELETE FROM ' . $db->quoteName($table) . " WHERE id_item_field IN ({$fields})");
-    }
-
-    $sweep("DELETE FROM `{$p}alfa_item_fields` WHERE id IN ({$fields})");
-    $sweep("DELETE FROM `{$p}alfa_categories` WHERE id IN (" . $ids($created['categories']) . ')');
-
-    ItemFieldsHelper::clearCache();
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
-
-    // Raised only after the whole sweep ran: a sweep that died half-way is
-    // retried in full by the shutdown re-entry.
-    $created['torn'] = true;
-};
-
-register_shutdown_function($teardown);
 
 // ── what every arm reads ─────────────────────────────────────────────────────
 /** The money, identity and pricing-intent columns a line edit decides. */
@@ -619,9 +472,10 @@ $splitAt = static function (int $grossMinor, int $rateThousandths): int {
 
 $superId = OwnShop::superUser($db, 'order-line-edit');
 
-// Every table of the site, counted on the second connection before the first fixture and before this process holds a
-// copy of any table; counted again after the teardown ([T1]).
-$census = static fn (): array => BackgroundTables::census(db: $other, prefix: $p);
+// Every table of the shop, counted on a connection of its own under the site's prefix before the first fixture and
+// again at the end ([T1]).
+$shopReader = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $shopReader, prefix: $sitePrefix);
 $censusBefore = $census();
 
 $servedCategory = (int) $db->setQuery(
@@ -953,9 +807,8 @@ try {
     $created['locations'][] = FixtureIds::id('alfa_inventory_locations', (int) $location->id);
     $db->setQuery("UPDATE `{$p}alfa_items` SET stock = 0, available_quantity = 0 WHERE id = {$managedId}")->execute();
 
-    if ((new InventoryService())->adjust(itemId: $managedId, combinationId: null, quantityDelta: 100.0, locationId: (int) $location->id, sourceType: 'test_fixture', sourceId: $managedId) === null) {
-        throw new \RuntimeException('the stock of the run\'s own product was not received');
-    }
+    // Received through the inventory kernel's own adjust(), which throws when it cannot receive it.
+    (new InventoryService())->adjust(itemId: $managedId, combinationId: null, quantityDelta: 100.0, locationId: (int) $location->id, sourceType: 'test_fixture', sourceId: $managedId);
 
     // A VARIANT product: one choice dimension with two values, a combination
     // on each, the second with a price and a name of its own, and a live
@@ -2166,6 +2019,10 @@ try {
         $pairs = [];
 
         foreach ($xpath->query('.//input|.//select|.//textarea', $form) as $control) {
+            if (!$control instanceof \DOMElement) {
+                continue;
+            }
+
             $name = $control->getAttribute('name');
             $tag = strtolower($control->nodeName);
             $type = strtolower($control->getAttribute('type'));
@@ -2182,6 +2039,10 @@ try {
                 $picked = null;
 
                 foreach ($xpath->query('.//option', $control) as $option) {
+                    if (!$option instanceof \DOMElement) {
+                        continue;
+                    }
+
                     $picked ??= $option;
 
                     if ($option->hasAttribute('selected')) {
@@ -3592,12 +3453,14 @@ try {
         ],
         ['added' => [$noThrow, 1, true, false], 'deleted' => [true, 0]]);
 
+    // [FR8]'s documents, which a later arm reads too: none when [FR8] is skipped.
+    $frDocuments = [];
+
     if (!DocumentHelper::isIssuerEnabled() || !isset($series)) {
         $skipped('[FR8]', 'documents_issuer is not com_alfa on this site');
     } else {
         $app->loadIdentity(new User($superId));
         $frLanguage = DocumentHelper::defaultLanguageTag();
-        $frDocuments = [];
         $frIssued = '';
 
         try {
@@ -4808,6 +4671,10 @@ try {
         $choices = [];
 
         foreach ((new \DOMXPath($page))->query("//input[@name='custom_price_action'][@checked]") as $choice) {
+            if (!$choice instanceof \DOMElement) {
+                continue;
+            }
+
             $choices[] = $choice->getAttribute('value');
         }
 
@@ -5023,6 +4890,10 @@ try {
         $hooks = [];
 
         foreach ((new \DOMXPath($page))->query("//form[@id='order-item-form']//input[@data-order-item-payload-baseline]") as $input) {
+            if (!$input instanceof \DOMElement) {
+                continue;
+            }
+
             $hooks[$input->getAttribute('data-order-item-payload-baseline')] = $input->getAttribute('name');
         }
 
@@ -5034,6 +4905,12 @@ try {
     $seedProbe = new class (['ignore_request' => true], $factory) extends \Alfa\Component\Alfa\Administrator\Model\OrderModel {
         /** @var array[] Every seed handed to the field plugins. */
         public array $seeds = [];
+
+        /** The seeds kept so far forgotten, before the next reading. */
+        public function forget(): void
+        {
+            $this->seeds = [];
+        }
 
         protected function dispatchItemConfigSurfaces(object $item, array $seed): void
         {
@@ -5134,7 +5011,7 @@ try {
     $keptKL10 = (array) $app->getUserState($keptKey($k['KU']));
     $kl10Html = $viewPopup($k['KU'], true);
     $kl10Post = $formPostOf($kl10Html);
-    $seedProbe->seeds = [];
+    $seedProbe->forget();
 
     try {
         $seedProbe->getOrderItemConfig(orderItemId: $k['KU'], keptConfiguration: (array) ($keptKL10['configuration'] ?? []));
@@ -6002,6 +5879,31 @@ try {
         ],
         ['0.12500000', null]);
 
+    /** The two pickers' unit cells: [the group's corrected document id, 0 for the sales group][line id] => text. */
+    $pickerCells = static function (int $orderId): array {
+        $form = new Form('unit-display-' . $orderId);
+        $form->load('<form><field name="id_order" type="hidden"/><field name="doc_type" type="hidden"/><field name="id_corrects" type="hidden"/></form>');
+        $form->bind(['id_order' => $orderId, 'doc_type' => DocumentHelper::TYPE_INVOICE]);
+        $field = new \Alfa\Component\Alfa\Administrator\Field\DocumentLinesField($form);
+        $field->setup(new \SimpleXMLElement('<field name="lines" type="documentlines"/>'), null);
+        $cells = [];
+        // The HTML is read as any caller of a form field reads it: FormField gives its
+        // protected input through __get(), which draws it on the first read.
+        $inputOf = static fn (\Joomla\CMS\Form\FormField $formField): string => (string) $formField->input;
+
+        preg_match_all('/<table[^>]*data-corrects="(\d+)"[^>]*>(.*?)<\/table>/s', $inputOf($field), $groups, PREG_SET_ORDER);
+
+        foreach ($groups as [, $corrects, $body]) {
+            preg_match_all('/<tr data-line-id="(\d+)"[^>]*>.*?<td class="text-end">([^<]*)<\/td>/s', $body, $rows, PREG_SET_ORDER);
+
+            foreach ($rows as [, $lineId, $text]) {
+                $cells[(int) $corrects][(int) $lineId] = html_entity_decode($text, ENT_QUOTES, 'UTF-8');
+            }
+        }
+
+        return $cells;
+    };
+
     // [LD3a] REST document lines and the two pickers, on a document issued into the run's own series.
     if (!DocumentHelper::isIssuerEnabled() || !isset($series)) {
         $skipped('[LD3a]', 'documents_issuer is not com_alfa on this site');
@@ -6050,30 +5952,6 @@ try {
             }
         }
 
-        /** The two pickers' unit cells: [the group's corrected document id, 0 for the sales group][line id] => text. */
-        $pickerCells = static function (int $orderId): array {
-            $form = new Form('unit-display-' . $orderId);
-            $form->load('<form><field name="id_order" type="hidden"/><field name="doc_type" type="hidden"/><field name="id_corrects" type="hidden"/></form>');
-            $form->bind(['id_order' => $orderId, 'doc_type' => DocumentHelper::TYPE_INVOICE]);
-            $field = new \Alfa\Component\Alfa\Administrator\Field\DocumentLinesField($form);
-            $field->setup(new \SimpleXMLElement('<field name="lines" type="documentlines"/>'), null);
-            $cells = [];
-            // The HTML is read as any caller of a form field reads it: FormField gives its
-            // protected input through __get(), which draws it on the first read.
-            $inputOf = static fn (\Joomla\CMS\Form\FormField $formField): string => (string) $formField->input;
-
-            preg_match_all('/<table[^>]*data-corrects="(\d+)"[^>]*>(.*?)<\/table>/s', $inputOf($field), $groups, PREG_SET_ORDER);
-
-            foreach ($groups as [, $corrects, $body]) {
-                preg_match_all('/<tr data-line-id="(\d+)"[^>]*>.*?<td class="text-end">([^<]*)<\/td>/s', $body, $rows, PREG_SET_ORDER);
-
-                foreach ($rows as [, $lineId, $text]) {
-                    $cells[(int) $corrects][(int) $lineId] = html_entity_decode($text, ENT_QUOTES, 'UTF-8');
-                }
-            }
-
-            return $cells;
-        };
         $plainFigure = static fn (string $figure): string => str_replace('.', $currency->getDecimalSeparator(), $figure);
         // A part document: [FR8]'s first invoice states 50.40 for 500 of the 0.125 line, its stored net unit 0.10081.
         $partNet = '(no part document)';
@@ -6479,154 +6357,13 @@ try {
     }
 } finally {
     $app->loadIdentity(new User(0));
-    $teardown();
 }
 
-// ══ census, through the second connection ══════════════════════════════════
-$ids = static fn (array $list): string => implode(',', array_filter(array_map('intval', array_unique($list)))) ?: '0';
-$left = [];
-
-foreach ([
-    'alfa_orders' => 'id IN (' . $ids($created['orders']) . ')',
-    'alfa_order_items' => 'id_order IN (' . $ids($created['orders']) . ')',
-    'alfa_order_item_fields' => 'id_order IN (' . $ids($created['orders']) . ')',
-    'alfa_order_activity_log' => 'id_order IN (' . $ids($created['orders']) . ')',
-    'alfa_documents' => 'id_order IN (' . $ids($created['orders']) . ')',
-    'alfa_document_items' => 'id_document IN (' . $ids($created['documents']) . ')',
-    'alfa_document_series' => 'id IN (' . $ids($created['series']) . ')',
-    'alfa_user_info' => 'id IN (' . $ids($created['userinfo']) . ')',
-    'users' => 'id IN (' . $ids($created['users']) . ') OR username LIKE ' . $other->quote(strtolower($tag) . '.cold.%'),
-    'user_usergroup_map' => 'user_id IN (' . $ids($created['users']) . ')',
-    'alfa_items' => 'id IN (' . $ids($created['items']) . ') OR sku LIKE ' . $other->quote($tag . '%'),
-    'alfa_items_prices' => 'item_id IN (' . $ids($created['items']) . ')',
-    'alfa_items_categories' => 'item_id IN (' . $ids($created['items']) . ')',
-    'alfa_item_option_values' => 'item_id IN (' . $ids($created['items']) . ')',
-    'alfa_item_fields' => 'id IN (' . $ids($created['fields']) . ')',
-    'alfa_item_field_values' => 'id IN (' . $ids($created['values']) . ')',
-    'alfa_item_combinations' => 'id IN (' . $ids($created['combos']) . ')',
-    'alfa_item_combination_values' => 'combination_id IN (' . $ids($created['combos']) . ')',
-    'alfa_categories' => 'id IN (' . $ids($created['categories']) . ')',
-    'alfa_discounts' => 'id IN (' . $ids($created['discounts']) . ')',
-    'alfa_discount_categories' => 'discount_id IN (' . $ids($created['discounts']) . ')',
-    'alfa_inventory_reservations' => 'item_id IN (' . $ids($created['items']) . ')',
-    'alfa_inventory_movements' => 'item_id IN (' . $ids($created['items']) . ')',
-    'alfa_inventory_stock' => 'item_id IN (' . $ids($created['items']) . ')',
-    // Placement records go with their order lines: the database removes them.
-    'alfa_inventory_line_provenance' => 'order_id IN (' . $ids(list: $created['orders']) . ')',
-    'alfa_inventory_operations' => "source_type = 'order' AND source_id IN (" . $ids($created['orders']) . ')',
-    'alfa_inventory_locations' => 'id IN (' . $ids($created['locations']) . ')',
-] as $table => $where) {
-    $count = (int) $other->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
-
-    if ($count !== 0) {
-        $left[$table] = $count;
-    }
-}
-
-// 2026-10-02 (HYGIENE-2 H9): the tables the teardown names that the list above
-// does not, keyed as the teardown keys them, so every table it names is read.
-$alerts = [];
-
-foreach (array_filter(array_map('intval', $created['orders'])) as $orderId) {
-    $alerts[] = 'dedup_key IN (' . $other->quote('order:' . $orderId) . ', ' . $other->quote('orders.activitylog.' . $orderId) . ')'
-        . ' OR dedup_key LIKE ' . $other->quote('documents.autoissue.' . $orderId . '.%');
-}
-
-$named = [
-    ['alfa_document_taxes', 'id_document IN (' . $ids($created['documents']) . ')'],
-    ['alfa_inventory_effect_outbox', 'order_id IN (' . $ids($created['orders']) . ") OR (source_type = 'document' AND source_id IN (" . $ids($created['documents']) . '))'],
-    ['alfa_inventory_operations', "source_type = 'document' AND source_id IN (" . $ids($created['documents']) . ')'],
-    ['alfa_inventory_stock', 'item_id IN (' . $ids($created['items']) . ')'],
-    ['alfa_inventory_stock', 'location_id IN (' . $ids($created['locations']) . ')'],
-    ['alfa_inventory_operations', "source_type = 'test_fixture' AND source_id IN (" . $ids($created['items']) . ')'],
-    ['alfa_order_downloads', 'id_order IN (' . $ids($created['orders']) . ')'],
-    // The tasks of the run's orders, in any state.
-    ['alfa_tasks', "subject_type = 'order' AND subject_id IN (" . $ids($created['orders']) . ')'],
-    ['alfa_items_price_index', 'item_id IN (' . $ids($created['items']) . ')'],
-    ['alfa_notifications', $alerts === [] ? '0 = 1' : '(' . implode(') OR (', $alerts) . ')'],
-];
-
-foreach (['combos' => 'id_item_combination', 'items' => 'id_item', 'values' => 'id_item_field_value', 'fields' => 'id_item_field'] as $kind => $key) {
-    foreach ($langTables[$kind] as $table) {
-        $named[] = [substr($table, \strlen($p)), $key . ' IN (' . $ids($created[$kind]) . ')'];
-    }
-}
-
-// The runner's tables (its queue, the work it owes, its bells) are this process's
-// copies once the status is held (harness/ProcessSeam.php): the run's rows there
-// live in the copies, where the teardown removes them, so they are read on this
-// connection; the shop's own table is read on the second, for none of the run's.
-$residue = static function (array $named) use ($db, $other, $p): array {
-    $found = [];
-
-    foreach ($named as [$table, $where]) {
-        $readers = ProcessSeam::holds($table) ? ['copy of ' . $table => $db, $table => $other] : [$table => $other];
-
-        foreach ($readers as $key => $reader) {
-            $count = (int) $reader->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
-
-            if ($count !== 0) {
-                $found[$key] = ($found[$key] ?? 0) + $count;
-            }
-        }
-    }
-
-    return $found;
-};
-
-foreach ($residue($named) as $table => $count) {
-    $left[$table] = ($left[$table] ?? 0) + $count;
-}
-
-$check('[T1] census through a second connection, and of this process\'s copies: no row of this run survives', $left, []);
-$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
-$check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// ══ [T1] the shop is as it was ═════════════════════════════════════════════
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
+$check('[T1] every table of the shop holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-$check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[T1] no shop row was changed: the run\'s status lived in this process only', ProcessSeam::untouched(), []);
-
-// The read of the copies finds what the teardown would leave there: one bell of
-// the run's first order, written to the copy of the bells, is counted, then removed.
-$firstOrder = (int) (array_values(array_filter(array_map('intval', $created['orders'])))[0] ?? 0);
-
-if (ProcessSeam::holds('alfa_notifications') && $firstOrder > 0) {
-    $leftBefore = $residue($named);
-    $probe = ProcessSeam::insert('alfa_notifications', ['dedup_key' => 'order:' . $firstOrder, 'created' => gmdate('Y-m-d H:i:s')]);
-    $leftWith = $residue($named);
-    ProcessSeam::delete('alfa_notifications', ['id' => $probe]);
-    $check(
-        '[T1] a bell of the run\'s order left in this process\'s copy turns the census red',
-        [$leftWith['copy of alfa_notifications'] ?? 0, $leftWith['alfa_notifications'] ?? 0, $residue($named)],
-        [($leftBefore['copy of alfa_notifications'] ?? 0) + 1, $leftBefore['alfa_notifications'] ?? 0, $leftBefore],
-    );
-} else {
-    $skipped('[T1] the read of the copies', 'the run made no order, or holds no copy of the bells');
-}
-
-// ══ [T2] a teardown that has nothing to remove writes nothing ════════════════
-// 2026-10-02 (HYGIENE-2 H9). The teardown is entered once more with every list
-// empty, as it is after a run that stopped before its first fixture row. The
-// connection's own statement counters say what it executed: no DELETE and no
-// UPDATE. Until today an empty list read as 0, and forty DELETEs keyed IN (0)
-// ran on tables in which 0 is a real key (a guest's rows, the "all" row of a
-// scope).
-$writes = static fn (): int => array_sum(array_map(
-    static fn (array $row): int => (int) $row['Value'],
-    $db->setQuery(
-        "SHOW SESSION STATUS WHERE Variable_name IN ('Com_delete', 'Com_delete_multi', 'Com_update', 'Com_update_multi')",
-    )->loadAssocList() ?: [],
-));
-
-foreach ($created as $kind => $list) {
-    if (\is_array($list)) {
-        $created[$kind] = [];
-    }
-}
-
-$created['torn'] = false;
-$writesBefore = $writes();
-$teardown();
-$check('[T2] a teardown entered with every list empty executes no DELETE and no UPDATE', [$created['torn'], $writes() - $writesBefore], [true, 0]);
+$check('[T1] no statement of the run named a table outside its prefix: its products, orders, lines, series, status and accounts were the run\'s', IsolatedRun::refused(), []);
 
 echo "\norder line edit: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 

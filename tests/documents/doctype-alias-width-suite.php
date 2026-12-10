@@ -32,15 +32,19 @@
  * alone stays green through a coordinated mistake in either direction, and an
  * absolute width alone cannot see the tree and the database drifting apart.
  *
- * NOTHING HERE TOUCHES THE SHOP. The document type, the series, the order,
- * the product the order names and the document are all this suite's own, the
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows, the accounts, the addresses and the
+ * orders empty; Joomla's other tables empty. A statement that names a table
+ * outside the run's prefix is refused and counted. The document types, the
+ * series, the order, its address, the product (OwnProduct, managing no stock)
+ * and the document are all the run's own, written to the run's tables; the
  * order lands in a status of the run's own that notifies nobody and issues
- * nothing by itself (OwnStatuses, in this process's copies), and every row is
- * removed on every exit path, including a fatal, through
- * register_shutdown_function. The product is the run's own, made by the
- * harness (OwnProduct) from nothing the shop holds, managing no stock. The
- * census counts every table of the site on a connection of its own
- * (BackgroundTables).
+ * nothing by itself (OwnStatuses, in this process's copies of the run's status
+ * tables). The run's drop takes every row, the one end there is. Oracle B
+ * reads the shop's own live schema, by the shop's prefix; every table of the
+ * shop's is counted on a connection of the census's own (BackgroundTables).
  *
  * [V4-issue] drives DocumentIssuer::issue() directly, the one service the
  * order screen and auto-issue both call. issue() asks the one who issues for
@@ -80,24 +84,28 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zaliaswidth', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -120,18 +128,12 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // ORACLE B RUNS ON ITS OWN CONNECTION. What the schema is, and what a row
-// holds, are read independently of the connection the writes went through.
-$observer = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+// holds, are read independently of the connection the writes went through
+// (BackgroundTables::second(): by the configuration's prefix, the run's).
+$observer = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
 /**
  * @param string $what What is being asserted.
@@ -171,7 +173,7 @@ $alias30 = 'alfawidth30.' . str_repeat('a', 18);
 $alias60 = 'alfawidth.' . str_repeat('a', 50);
 $alias61 = 'alfawidth61.' . str_repeat('b', 49);
 
-// A provider element nothing else can own, so every provider-scoped sweep below
+// A provider element nothing else can own, so every provider-scoped count below
 // is this suite's rows and only this suite's rows.
 $provider = 'alfa-tests.aliaswidth';
 
@@ -179,137 +181,14 @@ $check('fixture: the alias literals are the lengths the contract names',
     [\strlen($alias20), \strlen($alias30), \strlen($alias60), \strlen($alias61)], [20, 30, 60, 61]);
 
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table of the site, on the other connection, which never counts this
-// process's copies, so "cleanup proven" is proven here rather than assumed.
-$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $p);
+// Every table of the shop's and its files, on the other connection, by the
+// shop's own prefix: the run writes none of them.
+$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $sitePrefix);
 
 $before = $census();
 
-// ── teardown, registered BEFORE the first fixture row ───────────────────────
-// Registration, the admin series save and issuance all COMMIT, so there is no
-// transaction to roll back: the rows have to be removed by id. Registered as a
-// shutdown function so a fatal anywhere below still cleans up, and called
-// explicitly at the end so the closing census sees a clean table.
-$created = ['types' => [], 'series' => [], 'documents' => [], 'orders' => [], 'userinfo' => []];
+// The series codes carry this run's random suffix.
 $seriesCodes = ['AW' . strtoupper($run), 'AC' . strtoupper($run)];
-$torn = false;
-
-$teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCodes, &$torn): void {
-    if ($torn) {
-        return;
-    }
-
-    // $torn is raised at the very END of this closure, never at the top. Every
-    // statement below is id-scoped and idempotent, so a sweep that dies half-way
-    // — a lock timeout on a database other builders are writing to, a dropped
-    // connection — has to be RETRIED in full by the shutdown re-entry, not
-    // skipped by a flag that was set before the first DELETE ran. That is the one
-    // exit path a residue census cannot cover, because the census never prints.
-    $failed = false;
-
-    /**
-     * One id-scoped, idempotent group. A group that dies is reported and the rest
-     * still run, so an unreachable table cannot strand every other fixture row.
-     *
-     * @param callable $group The DELETEs to attempt.
-     */
-    $sweep = static function (callable $group) use (&$failed): void {
-        try {
-            $group();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note [T-sweep] a teardown group did not complete: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $sweep(static function () use ($db, $p, &$created): void {
-        foreach ($created['orders'] as $orderId) {
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order = " . (int) $orderId)->loadColumn() ?: [] as $docId) {
-                $created['documents'][] = (int) $docId;
-            }
-        }
-    });
-
-    foreach (array_unique(array_map('intval', $created['documents'])) as $docId) {
-        if ($docId <= 0) {
-            continue;
-        }
-
-        $sweep(static function () use ($db, $p, $docId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . $docId)->execute();
-        });
-    }
-
-    foreach ($created['orders'] as $orderId) {
-        $sweep(static function () use ($db, $p, $orderId): void {
-            $orderId = (int) $orderId;
-            $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
-            // Belt and braces: the draft asks for no stock claim and the fixture type
-            // owes no stock effect, so the order should never journal a stock
-            // command; a leak fails the whole gate run.
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
-        });
-    }
-
-    // The run's product, once the order that named it is gone.
-    $sweep(static function () use ($db): void {
-        $left = OwnProduct::cleanup(db: $db);
-
-        if ($left !== []) {
-            throw new RuntimeException('the run\'s product left rows behind: ' . json_encode($left));
-        }
-    });
-
-    foreach ($created['userinfo'] as $addressId) {
-        $sweep(static function () use ($db, $p, $addressId): void {
-            $addressId = (int) $addressId;
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_user_info` WHERE id = " . $addressId
-                . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o
-                     WHERE o.id_address_delivery = " . $addressId . ' OR o.id_address_invoice = ' . $addressId . ')',
-            )->execute();
-        });
-    }
-
-    foreach ($created['series'] as $seriesId) {
-        $sweep(static function () use ($db, $p, $seriesId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId)->execute();
-        });
-    }
-
-    // The codes carry this run's random suffix, so they cannot name a merchant's
-    // series — this covers a crash between the save and the id being captured.
-    $sweep(static function () use ($db, $p, $seriesCodes): void {
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_document_series` WHERE code IN ("
-            . implode(',', array_map(static fn (string $code): string => $db->quote($code), $seriesCodes)) . ')',
-        )->execute();
-    });
-
-    foreach ($created['types'] as $typeId) {
-        $sweep(static function () use ($db, $p, $typeId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id = " . (int) $typeId)->execute();
-        });
-    }
-
-    // Provider-scoped, not id-scoped, and deliberately so: a registry that
-    // CLAMPED an over-long alias instead of refusing it inserts a row this suite
-    // never saw the id of. Sweeping by the provider element this suite invented
-    // removes it without ever being able to reach a row anybody else owns.
-    $sweep(static function () use ($db, $p, $provider): void {
-        $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE provider = " . $db->quote($provider))->execute();
-    });
-
-    // Only a sweep that ran to the end may stop the shutdown re-entry from
-    // trying again; every DELETE above is idempotent, so a repeat costs nothing.
-    $torn = !$failed;
-};
-
-register_shutdown_function($teardown);
 
 try {
     // ══ 1. REGISTRATION — FIRST, BEFORE ANY DocumentHelper CALL ════════════
@@ -337,12 +216,11 @@ try {
 
     foreach ([$alias20, $alias30, $alias60] as $alias) {
         try {
-            $row = $registry->register(
+            $registry->register(
                 definition:      $definition($alias),
                 provider:        $provider,
                 providerVersion: '1.0.0',
             );
-            $created['types'][] = (int) $row->id;
         } catch (\Throwable $e) {
             $registerError[$alias] = $e->getMessage();
         }
@@ -419,13 +297,13 @@ try {
     // ── 3. ORACLE B — the live schema, from information_schema, on the other
     //      connection. Never the component's own constant.
     $wanted = [
-        [$p . 'alfa_document_types', 'alias'],
-        [$p . 'alfa_document_types', 'default_layout'],
-        [$p . 'alfa_document_series', 'doc_type'],
-        [$p . 'alfa_documents', 'doc_type'],
-        [$p . 'alfa_inventory_effect_outbox', 'payload'],
-        [$p . 'alfa_notifications', 'dedup_key'],
-        [$p . 'alfa_orders_statuses', 'issues_doc_rules'],
+        [$sitePrefix . 'alfa_document_types', 'alias'],
+        [$sitePrefix . 'alfa_document_types', 'default_layout'],
+        [$sitePrefix . 'alfa_document_series', 'doc_type'],
+        [$sitePrefix . 'alfa_documents', 'doc_type'],
+        [$sitePrefix . 'alfa_inventory_effect_outbox', 'payload'],
+        [$sitePrefix . 'alfa_notifications', 'dedup_key'],
+        [$sitePrefix . 'alfa_orders_statuses', 'issues_doc_rules'],
     ];
 
     $pairs = implode(' OR ', array_map(
@@ -455,26 +333,26 @@ try {
     // THE CANONICAL WIDTH IS WHAT THE DATABASE SAYS THE ALIAS COLUMN IS, and it
     // is used for exactly three things: the two downstream equalities and the
     // owner's literal below. It is never used to build a fixture alias.
-    $canonical   = (int) $live($p . 'alfa_document_types', 'alias')->CHARACTER_MAXIMUM_LENGTH;
-    $liveSeries  = (int) $live($p . 'alfa_document_series', 'doc_type')->CHARACTER_MAXIMUM_LENGTH;
-    $liveDocs    = (int) $live($p . 'alfa_documents', 'doc_type')->CHARACTER_MAXIMUM_LENGTH;
+    $canonical   = (int) $live($sitePrefix . 'alfa_document_types', 'alias')->CHARACTER_MAXIMUM_LENGTH;
+    $liveSeries  = (int) $live($sitePrefix . 'alfa_document_series', 'doc_type')->CHARACTER_MAXIMUM_LENGTH;
+    $liveDocs    = (int) $live($sitePrefix . 'alfa_documents', 'doc_type')->CHARACTER_MAXIMUM_LENGTH;
 
     $check('[V-SCHEMA-3] the registry alias column is the owner\'s 60', $canonical, 60);
     $check('[V-SCHEMA-1] series.doc_type is as wide as the registry alias', $liveSeries, $canonical);
     $check('[V-SCHEMA-2] documents.doc_type is as wide as the registry alias', $liveDocs, $canonical);
 
     $check('[V-SCHEMA-COMMENT] the demo\'s series doc_type comment is not the stale slug list', [
-        str_contains((string) $live($p . 'alfa_document_series', 'doc_type')->COLUMN_COMMENT, 'invoice | retail_receipt'),
-        str_contains((string) $live($p . 'alfa_document_series', 'doc_type')->COLUMN_COMMENT, '#__alfa_document_types.alias'),
+        str_contains((string) $live($sitePrefix . 'alfa_document_series', 'doc_type')->COLUMN_COMMENT, 'invoice | retail_receipt'),
+        str_contains((string) $live($sitePrefix . 'alfa_document_series', 'doc_type')->COLUMN_COMMENT, '#__alfa_document_types.alias'),
     ], [false, true]);
 
     // doc_type is a member of uq_series, so its collation is what "unique" means.
     // A MODIFY COLUMN that restates a collation the table does not use changes
     // that silently, which is why this is asserted and not assumed.
     $check('[V-SCHEMA-COLLATION] all three alias columns collate utf8mb4_unicode_ci', [
-        (string) $live($p . 'alfa_document_types', 'alias')->COLLATION_NAME,
-        (string) $live($p . 'alfa_document_series', 'doc_type')->COLLATION_NAME,
-        (string) $live($p . 'alfa_documents', 'doc_type')->COLLATION_NAME,
+        (string) $live($sitePrefix . 'alfa_document_types', 'alias')->COLLATION_NAME,
+        (string) $live($sitePrefix . 'alfa_document_series', 'doc_type')->COLLATION_NAME,
+        (string) $live($sitePrefix . 'alfa_documents', 'doc_type')->COLLATION_NAME,
     ], ['utf8mb4_unicode_ci', 'utf8mb4_unicode_ci', 'utf8mb4_unicode_ci']);
 
     // PARITY IS ITS OWN CHECK. The absolute widths above cannot see the tree and
@@ -495,7 +373,7 @@ try {
     $fileComment = preg_match("/COMMENT '((?:[^']|'')*)'/", $seriesLine, $m)
         ? str_replace("''", "'", $m[1])
         : null;
-    $liveComment = (string) $live($p . 'alfa_document_series', 'doc_type')->COLUMN_COMMENT;
+    $liveComment = (string) $live($sitePrefix . 'alfa_document_series', 'doc_type')->COLUMN_COMMENT;
 
     // The first element is why an installer line with no COMMENT clause at all
     // cannot read as a match against an empty COLUMN_COMMENT.
@@ -504,17 +382,17 @@ try {
 
     // ── 4. R8 — every other column that carries an alias, none narrower ──────
     $check('[R8-outbox] the stock-effect outbox payload holds a whole alias',
-        (int) $live($p . 'alfa_inventory_effect_outbox', 'payload')->CHARACTER_MAXIMUM_LENGTH >= $canonical, true);
+        (int) $live($sitePrefix . 'alfa_inventory_effect_outbox', 'payload')->CHARACTER_MAXIMUM_LENGTH >= $canonical, true);
 
     // documents.autoissue.<orderId up to 11 digits>.noseries.<alias> — the longest
     // of the three auto-issue key grammars.
     $longestKey = \strlen('documents.autoissue.') + 11 + \strlen('.noseries.') + $canonical;
 
     $check('[R8-dedupkey] the notification dedup key holds the longest auto-issue key',
-        (int) $live($p . 'alfa_notifications', 'dedup_key')->CHARACTER_MAXIMUM_LENGTH >= $longestKey, true);
+        (int) $live($sitePrefix . 'alfa_notifications', 'dedup_key')->CHARACTER_MAXIMUM_LENGTH >= $longestKey, true);
 
     $check('[R8-rules] the auto-issue rule column, which may name a sales-type alias, is a text type',
-        \in_array(strtolower((string) $live($p . 'alfa_orders_statuses', 'issues_doc_rules')->DATA_TYPE),
+        \in_array(strtolower((string) $live($sitePrefix . 'alfa_orders_statuses', 'issues_doc_rules')->DATA_TYPE),
             ['tinytext', 'text', 'mediumtext', 'longtext'], true), true);
 
     // ── 5. THE REGISTRY ACCEPTS WHAT THE CONTRACT ALLOWS ────────────────────
@@ -664,7 +542,6 @@ try {
             'email'   => 'aliaswidth.' . $run . '@example.test',
         ];
         $db->insertObject('#__alfa_user_info', $address, 'id');
-        $created['userinfo'][] = (int) $address->id;
 
         $order = OrderCreator::create(draft: [
             'id_user'              => 0,
@@ -690,7 +567,6 @@ try {
         ]);
 
         $orderId = (int) $order->orderId;
-        $created['orders'][] = $orderId;
         $orderItemId = (int) $db->setQuery(
             "SELECT id FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId . ' ORDER BY id ASC',
             0,
@@ -715,7 +591,7 @@ try {
      *               documentId: int, number: string, docType: ?string, status: int, issueError: string}
      */
     $chain = static function (string $alias, string $code) use (
-        $db, $p, $observer, $mvc, $app, $run, $orderId, $orderItemId, &$created
+        $db, $p, $observer, $mvc, $app, $run, $orderId, $orderItemId
     ): array {
         $data = [
             'id'          => 0,
@@ -742,10 +618,6 @@ try {
         $seriesId = (int) $db->setQuery(
             "SELECT id FROM `{$p}alfa_document_series` WHERE code = " . $db->quote($code),
         )->loadResult();
-
-        if ($seriesId > 0) {
-            $created['series'][] = $seriesId;
-        }
 
         $result = [
             'saved'      => $saved,
@@ -790,7 +662,6 @@ try {
             ]);
 
             $result['documentId'] = (int) $issued->id;
-            $created['documents'][] = (int) $issued->id;
             $result['number'] = (string) $issued->number_formatted;
             // From the row, never from the object the issuer handed back.
             $row = $observer->setQuery(
@@ -866,28 +737,26 @@ try {
     // The layout id is DERIVED from the alias, not an alias field — but it lands
     // in a varchar column of its own, so the headroom a 60-character alias leaves
     // is pinned against the real column rather than assumed.
-    $layoutColumn = (int) $live($p . 'alfa_document_types', 'default_layout')->CHARACTER_MAXIMUM_LENGTH;
+    $layoutColumn = (int) $live($sitePrefix . 'alfa_document_types', 'default_layout')->CHARACTER_MAXIMUM_LENGTH;
 
     $check('[V6-layout] a 60-character alias still renders, and its default layout id fits the column',
         [DocumentRenderer::defaultLayoutId($alias60), \strlen('documents.' . $alias60 . '.default') <= $layoutColumn],
         ['documents.generic.default', true]);
 } catch (\Throwable $e) {
     // A throw that reaches here is a red result, not a crash: the tally still
-    // prints, the teardown below still runs, and the exit code is still 1.
+    // prints, the census below still runs, and the exit code is still 1.
     $fail++;
     echo "  FAIL the suite threw before it finished\n";
     echo '    got  ', $e::class, ': ', $e->getMessage(), "\n";
     echo "    want no exception\n";
-} finally {
-    $teardown();
-
-    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-    $check('[T-clean] the suite destroyed nothing that was there before it and left nothing of its own behind: every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    BackgroundTables::say(judged: $counted, arm: 'T-clean');
-    $check('[T-clean] no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
-    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $created['orders']), []);
 }
 
-echo "\ndoc type alias width: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[T-clean] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'T-clean');
+$check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
+
+echo "\ndoc type alias width: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

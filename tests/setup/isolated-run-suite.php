@@ -20,15 +20,20 @@
  *   [IR3] ★ the drop order: every table of the install SQL before each table it references, a made chain child first,
  *         a table that references itself no reason to wait, a ring last
  *   [IR4] ★ on a site's MySQL (the installed copy): a run of the cart and its coupons, a row in each, ended and one
- *         stopped by an error, leaves no table of its own; the run holds Joomla's tables, empty, and none of the
- *         component's it did not make
+ *         stopped by an error, leaves no table and no folder of its own; the run holds Joomla's tables, empty but the
+ *         component's own row, whose settings name the run's upload folder and download store alone (the media code and
+ *         the store take them, the store's guard files land there, and no file there is one no row names, never the
+ *         shop's folders), and none of the component's tables it did not make
  *
  * A run whose processes work together holds the shop's tables it needs under its prefix, as the shop has them, and its
  * workers boot on that prefix; in each of its processes a statement naming a table outside the prefix is refused.
  *
  *   [IR5] ★ on a site's MySQL: no table of the run that holds people's or orders' data holds a row the run did not
  *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
- *         the shop, the rest of its configuration comes with the shop's rows; a worker of the run holds a lock on the run's own order
+ *         the shop, the rest of its configuration comes with the shop's rows, the template styles among them (a run
+ *         renders with the site's default template), the shop's own as they were, the runner's slots with the
+ *         gates shut, the shop's open, and an upload folder and a download store of the run's own (under the site's tmp),
+ *         where no file of the shop's is taken for one no row names and the store's guard files land, gone with the run; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -50,7 +55,22 @@
  *         the run's tables go by the same end)
  *
  * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
- * memory, and its worker on a site; IR11 runs a run in memory; IR4, IR5 and IR8 run only on a site (SKIP elsewhere).
+ *   [IR14] ★ the run's files: a run in memory (as on a site, ITS FILES) has its own upload folder and download store
+ *         under the root it runs from, which the media code and the download store take (the store's guard files
+ *         there), before and after the suite sets Joomla's components (IsolatedRun::components()); components set
+ *         past it fall back to the root's images/commerce (why the rule is one place); the folders are gone once the run
+ *         ended; and no suite that starts a run sets Joomla's components but through IsolatedRun::components()
+ *   [IR15] ★ what a run in memory lacks of an SQLite is read by its version alone, each feature by the version that
+ *         brought it: below 3.24.0 UPSERT, below 3.16.0 pragma_table_info() too, nothing from 3.24.0 on; an arm in
+ *         memory is skipped only then, naming the version found and what it lacks
+ *   [IR13] ★ a process of a run keeps its cache as the seam keeps a process's (ProcessSeam::ownCache()): caching off,
+ *         the cache in a folder of its own in the system's temporary folder, gone when the process ends; its log lines
+ *         go to the run's log folder, never the site's
+ *   [IR12] ★ on a site's MySQL, in [IR5]'s run: a REST request of the run (ApiCall, whose worker adopts the run) makes
+ *         a currency, and the next request reads it; each answer states the run's prefix; the currency is in the run's
+ *         table and not in the shop's, and the requests named no table outside the run
+ *
+ * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -113,16 +133,25 @@ $installed = !is_dir($repository . '/administrator/src');
 // its end, as asked. What it holds is printed for the suite, which judges it.
 if (isset($options['child'])) {
     $child = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zir' . $options['child'], settings: []);
-    $child->componentTables(installSql: $installSql, tables: ['alfa_cart', 'alfa_cart_coupons']);
+    $child->componentTables(installSql: $installSql, tables: ['alfa_cart', 'alfa_cart_coupons', 'alfa_meta']);
     $child->siteTables();
     $cdb = $child->db;
     $cdb->setQuery("INSERT INTO `#__alfa_cart` (`id`, `id_user_info_delivery`, `id_user_info_invoice`, `id_currency`, `id_customer`, `added`, `updated`, `recognize_key`) VALUES (1, 0, 0, 0, 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00', '" . str_repeat('a', 64) . "')")->execute();
     $cdb->setQuery("INSERT INTO `#__alfa_cart_coupons` (`id_cart`, `code`) VALUES (1, 'RUN')")->execute();
     $prefix = $cdb->getPrefix();
     $tables = $cdb->getTableList();
+    $component = "type = 'component' AND element = 'com_alfa'";
+    $uploadRoot = $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() : '';
     echo json_encode([
         'prefix' => $prefix,
-        'extensions' => \in_array($prefix . 'extensions', $tables, true) ? (int) $cdb->setQuery('SELECT COUNT(*) FROM `#__extensions`')->loadResult() : null,
+        'extensions' => \in_array($prefix . 'extensions', $tables, true) ? (int) $cdb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE NOT ({$component})")->loadResult() : null,
+        'component' => \in_array($prefix . 'extensions', $tables, true)
+            ? json_decode((string) $cdb->setQuery("SELECT params FROM `#__extensions` WHERE {$component}")->loadResult(), true) : null,
+        'upload' => [$uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::folderOf($prefix), $uploadRoot !== '' && is_dir($uploadRoot),
+            $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles() : null],
+        'store' => (string) IsolatedRun::downloadStore(),
+        'stored' => $installed ? [\Alfa\Component\Alfa\Administrator\Service\Download\Storage::root() === IsolatedRun::downloadStore(),
+            is_file(IsolatedRun::downloadStore() . '/.htaccess')] : null,
         'items' => \in_array($prefix . 'alfa_items', $tables, true),
         'coupons' => (int) $cdb->setQuery('SELECT COUNT(*) FROM `#__alfa_cart_coupons`')->loadResult(),
     ]) . "\n";
@@ -175,6 +204,41 @@ if (isset($options['end'])) {
     exit(0);
 }
 
+// [IR14]'s run in memory, in a process of its own: where its media code and its download store work, before and after
+// the suite sets Joomla's components through the run, and once they are set past it.
+if (isset($options['files'])) {
+    $files = IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirfiles', settings: []);
+    $files->componentTables(installSql: $installSql, tables: ['alfa_meta']);
+    $root = rtrim(JPATH_ROOT, '/') . '/';
+    $read = static fn (): array => [
+        \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() === $root . IsolatedRun::uploadFolder(),
+        \Alfa\Component\Alfa\Administrator\Service\Download\Storage::root() === IsolatedRun::downloadStore(),
+    ];
+    $said = ['at start' => $read()];
+    IsolatedRun::components(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{"new_days":30}'])]);
+    $said['set'] = [...$read(), \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa')->get('new_days')];
+    $said['guarded'] = array_map(static fn (string $guard): bool => is_file(IsolatedRun::downloadStore() . '/' . $guard), \Alfa\Component\Alfa\Administrator\Service\Download\Storage::GUARD_FILES);
+    $said['folders'] = [$root . IsolatedRun::uploadFolder(), (string) IsolatedRun::downloadStore()];
+    // Set past it, as a suite without the rule would: the component's settings name no folder of the run's.
+    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+        'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
+    ]);
+    $said['past it'] = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() === $root . 'images/commerce';
+    echo json_encode($said, JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
+}
+
+// [IR13]'s run in memory, in a process of its own: where its cache and its log lines are kept.
+if (isset($options['own'])) {
+    IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirown', settings: []);
+    $config = Factory::getContainer()->get('config');
+    echo json_encode([
+        'caching' => (int) $config->get('caching'), 'handler' => (string) $config->get('cache_handler'), 'cache' => (string) $config->get('cache_path'),
+        'folder' => ProcessSeam::cacheFolder(), 'log' => (string) $config->get('log_path'),
+    ], JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
+}
+
 // [IR8]'s runs, in processes of their own: one that is killed while its tables stand, and the next run of its word.
 if (isset($options['plant'])) {
     $planted = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zirsweep', settings: []);
@@ -213,6 +277,34 @@ if ($lock) {
         'plugin settings' => [$plugins('') > 0, $plugins(" AND `params` <> '{}'")],
         'configuration' => [$rowsOf('extensions') > 0, $rowsOf('languages') > 0, $rowsOf('usergroups') > 0, $rowsOf('alfa_currencies') > 0,
             (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE `params` NOT IN ('', '{}')")->loadResult() > 0],
+    ];
+    // The template styles a page is rendered with: the run's as the shop's, read in SQL, the shop's on a connection of
+    // the census's own, past the run's guard; read again at the end of the run's work.
+    $styles = static fn (\Joomla\Database\DatabaseInterface $on, string $prefix): string => (string) json_encode($on->setQuery(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', id, template, client_id, home, params))), 0) FROM `{$prefix}template_styles`",
+    )->loadRow());
+    $shopStyles = BackgroundTables::second();
+    $stylesBefore = $styles($shopStyles, $site);
+    $said['template'] = [
+        (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__template_styles` WHERE client_id = 0 AND home = '1'")->loadResult() > 0,
+        $styles($ldb, $ldb->getPrefix()) === $stylesBefore,
+    ];
+    // The runner's gates: shut in the run's slots, as the seam shuts them, and not in the shop's.
+    $gates = 'name IN (' . implode(', ', array_map([$ldb, 'quote'], [\Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_PAGE,
+        \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_ENDPOINT, \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_API])) . ')';
+    $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
+    // The run's upload folder and download store: its own, under the site's tmp, where a clean of the untracked files
+    // finds none and the store's guard files land, though the run's runner rows recorded the shop's store.
+    $uploadRoot = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot();
+    $said['media'] = [
+        $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::folderOf($ldb->getPrefix()), is_dir($uploadRoot),
+        \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles(),
+        \Alfa\Component\Alfa\Administrator\Service\Download\Storage::root() === IsolatedRun::downloadStore(), is_file(IsolatedRun::downloadStore() . '/.htaccess'),
+    ];
+    $said['gates'] = [
+        (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() > 0,
+        (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() === (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}{$shut}")->loadResult(),
+        (int) $shopStyles->setQuery("SELECT COUNT(*) FROM `{$site}alfa_task_slots` WHERE {$gates}{$shut}")->loadResult(),
     ];
     $ldb->setQuery('INSERT INTO `#__alfa_orders` (`id_currency`, `modified`, `created`) VALUES (0, UTC_TIMESTAMP(), UTC_TIMESTAMP())')->execute();
     $order = (int) $ldb->insertid();
@@ -285,6 +377,44 @@ if ($lock) {
     $said['mail kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), MailOff::refused());
     // The run's orders after the arm: its own one alone.
     $said['orders'] = $rowsOf('alfa_orders');
+    $said['template'][] = $styles($shopStyles, $site) === $stylesBefore;
+
+    // [IR12]: REST requests of the run (ApiCallWorker adopts it): a currency one request makes, read back by the next,
+    // in the run's table and never in the shop's (read on a connection of the census's own, past the run's guard).
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+    $refusedBefore = \count(IsolatedRun::refused());
+
+    try {
+        $api = ApiCall::open($ldb, (string) Factory::getContainer()->get('config')->get('secret'));
+
+        try {
+            $taken = array_map('strval', $ldb->setQuery('SELECT `code` FROM `#__alfa_currencies`')->loadColumn() ?: []);
+            $numbers = array_map('intval', $ldb->setQuery('SELECT `number` FROM `#__alfa_currencies` WHERE `number` IS NOT NULL')->loadColumn() ?: []);
+
+            do {
+                $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
+            } while (\in_array($code, $taken, true));
+
+            for ($number = 990; \in_array($number, $numbers, true) && $number > 900; $number--) {
+            }
+
+            $made = $api->request('POST', 'v1/alfa/currencies', ['name' => 'IR12 currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0]);
+            $read = $api->request('GET', 'v1/alfa/currencies/' . (int) ($made['json']['data']['id'] ?? 0));
+            $shop = BackgroundTables::second();
+            $said['rest'] = [
+                'made' => [$made['status'], $made['isolated'] === $ldb->getPrefix()],
+                'read' => [$read['status'], ($read['json']['data']['attributes']['code'] ?? null) === $code, $read['isolated'] === $ldb->getPrefix()],
+                'in the run' => (int) $ldb->setQuery('SELECT COUNT(*) FROM `#__alfa_currencies` WHERE `code` = ' . $ldb->quote($code))->loadResult(),
+                'in the shop' => (int) $shop->setQuery('SELECT COUNT(*) FROM ' . $shop->quoteName($site . 'alfa_currencies') . ' WHERE `code` = ' . $shop->quote($code))->loadResult(),
+                'named outside' => \count(IsolatedRun::refused()) - $refusedBefore,
+            ];
+            $shop->disconnect();
+        } finally {
+            $api->close();
+        }
+    } catch (RuntimeException $e) {
+        $said['rest'] = 'the requests did not complete: ' . $e->getMessage();
+    }
     echo json_encode($said, JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }
@@ -401,16 +531,22 @@ if ($site === null || !$site->onSite) {
         $code = proc_close($process);
         $held = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
         $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($held['prefix'] ?? '') !== '' && str_starts_with($table, $held['prefix'])));
-        $ends[$how] = [$code === 0, $held['coupons'] ?? null, $held['extensions'] ?? 'absent', $held['items'] ?? null, $left];
+        $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::folderOf((string) ($held['prefix'] ?? 'none_')), (string) ($held['store'] ?? '')], 'is_dir')];
+        $ends[$how] = [$code === 0, $held['coupons'] ?? null, $held['extensions'] ?? 'absent', $held['items'] ?? null, $left,
+            $held['component'] ?? 'absent', $held['upload'] ?? 'absent', IsolatedRun::folderOf((string) ($held['prefix'] ?? 'none_')), (string) ($held['store'] ?? ''),
+            $held['stored'] ?? 'absent'];
 
         if (($held['prefix'] ?? '') === '') {
             echo '    the run of ' . $how . ' said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
         }
     }
 
-    $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty, no product table of the component it did not make, no table of the run left', $ends, [
-        'ends' => [true, 1, 0, false, []],
-        'dies' => [false, 1, 0, false, []],
+    $want = static fn (bool $ended): array => [$ended, 1, 0, false, [],
+        ['media_save_location' => $ends[$ended ? 'ends' : 'dies'][7], 'downloads_storage_path' => $ends[$ended ? 'ends' : 'dies'][8]], [true, true, []],
+        $ends[$ended ? 'ends' : 'dies'][7], $ends[$ended ? 'ends' : 'dies'][8], [true, true]];
+    $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty but the component\'s own row, its settings the run\'s upload folder and download store alone, which the media code and the store take (its guard files there), where no file is one no row names (never the shop\'s folders); no product table of the component it did not make, no table and no folder of the run left', $ends, [
+        'ends' => $want(true),
+        'dies' => $want(false),
     ]);
 }
 
@@ -418,6 +554,8 @@ if ($site === null || !$site->onSite) {
 echo "IR5 two processes of a run on one order's lock, and the guard\n";
 // What [IR5]'s run saw of its mail, judged by [IR10].
 $mailSaw = [];
+// What [IR5]'s run saw of its REST requests, judged by [IR12].
+$restSaw = null;
 
 if ($site === null || !$site->onSite) {
     echo "  SKIP [IR5] the run's processes on MySQL need a site: run the installed copy\n";
@@ -430,6 +568,8 @@ if ($site === null || !$site->onSite) {
     $code = proc_close($process);
     $saw = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
     $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($saw['prefix'] ?? '') !== '' && str_starts_with($table, $saw['prefix'])));
+    // The run's upload folder is gone with it.
+    $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::folderOf((string) ($saw['prefix'] ?? 'none_')), $docroot . '/' . IsolatedRun::folderOf((string) ($saw['prefix'] ?? 'none_'), 'downloads')], 'is_dir')];
 
     if (($saw['prefix'] ?? '') === '') {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
@@ -437,13 +577,17 @@ if ($site === null || !$site->onSite) {
 
     unset($saw['prefix']);
     $mailSaw = ['worker' => $saw['worker mail'] ?? null, 'process' => $saw['process mail'] ?? null, 'kept' => $saw['mail kept'] ?? null];
-    unset($saw['worker mail'], $saw['process mail'], $saw['mail kept']);
+    $restSaw = $saw['rest'] ?? null;
+    unset($saw['worker mail'], $saw['process mail'], $saw['mail kept'], $saw['rest']);
     $check('[IR5] ★ no table of people\'s or orders\' data held a row the run did not make, no row of the run\'s payment and shipping methods and no setting of a payment or shipping plugin came from the shop, the rest of the configuration came with the shop\'s rows; the second worker queued behind the first one\'s lock on the run\'s order; the shop\'s orders named in the run\'s process and in a worker refused, both counted; a worker on the shop\'s tables refused; no table of the run left',
         [$code, $saw, $left],
         [0, [
             'people' => [[], []],
             'plugin settings' => [true, 0],
             'configuration' => [true, true, true, true, true],
+            'template' => [true, true, true],
+            'media' => [true, true, [], true, true],
+            'gates' => [true, true, 0],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
             'worker statement' => 'refused',
@@ -452,6 +596,17 @@ if ($site === null || !$site->onSite) {
             'refused' => 2,
             'orders' => 1,
         ], []]);
+}
+
+// ── IR12 ────────────────────────────────────────────────────────────────────
+echo "IR12 a REST request of the run is on the run's tables\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR12] a REST request of a run on MySQL needs a site: run the installed copy\n";
+} else {
+    $check('[IR12] ★ a currency one request of the run made is read by the next, each answer on the run\'s prefix; it is in the run\'s table, not in the shop\'s, and no request named a table outside the run', $restSaw, [
+        'made' => [201, true], 'read' => [200, true, true], 'in the run' => 1, 'in the shop' => 0, 'named outside' => 0,
+    ]);
 }
 
 // ── IR6 ─────────────────────────────────────────────────────────────────────
@@ -513,19 +668,38 @@ $people = ['users', 'user_usergroup_map', 'action_logs', 'alfa_user_info', 'alfa
     'alfa_inventory_line_provenance', 'alfa_payments', 'alfa_payments_en_gb', 'alfa_payment_places', 'alfa_payment_usergroups', 'alfa_payment_fee_taxes',
     'alfa_payment_shipments', 'alfa_shipments', 'alfa_shipments_el_gr', 'alfa_shipment_places', 'alfa_shipment_taxes', 'alfa_shipment_excluded_categories',
     'alfa_items_shipments'];
-$configuration = ['languages', 'extensions', 'assets', 'usergroups', 'viewlevels', 'alfa_currencies', 'alfa_form_fields', 'alfa_form_fields_en_gb',
+$configuration = ['languages', 'extensions', 'assets', 'usergroups', 'viewlevels', 'template_styles', 'alfa_currencies', 'alfa_form_fields', 'alfa_form_fields_en_gb',
     'alfa_form_field_groups', 'alfa_orders_statuses', 'alfa_orders_statuses_en_gb', 'alfa_orderstatus_recipients', 'alfa_document_types', 'alfa_document_series', 'alfa_places', 'alfa_places_tree',
     'alfa_items', 'alfa_items_prices', 'alfa_item_fields', 'alfa_categories', 'alfa_inventory_stock', 'alfa_cart_rules', 'alfa_cart_rule_conditions',
     'alfa_taxes', 'alfa_tax_places', 'alfa_discounts', 'alfa_discount_usergroups', 'alfa_work_declarations'];
-$check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of their scopes comes with the shop\'s rows, every table of the configuration does; a table neither names (the API keys, the outbound feed\'s listeners, the runner\'s queue and its outbox) is laid empty; the payment and shipping plugins\' settings are taken blank, every other column and extension as it is', [
+$check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of their scopes comes with the shop\'s rows, every table of the configuration does; a table neither names (the API keys, the outbound feed\'s listeners, the runner\'s queue and its outbox, the products\' pictures) is laid empty; the payment and shipping plugins\' settings are taken blank, every other column and extension as it is', [
     array_values(array_filter($people, static fn (string $table): bool => IsolatedRun::copied($table) || !IsolatedRun::withheld($table))),
     array_values(array_filter($configuration, static fn (string $table): bool => !IsolatedRun::copied($table))),
-    [IsolatedRun::copied('alfa_api_keys'), IsolatedRun::copied('alfa_outbound_consumers'), IsolatedRun::copied('alfa_tasks'), IsolatedRun::copied('alfa_inventory_effect_outbox')],
-    IsolatedRun::selected(table: 'extensions', columns: ['extension_id', 'folder', 'params']),
-    IsolatedRun::selected(table: 'alfa_currencies', columns: ['id', 'params']),
-], [[], [], [false, false, false, false],
+    [IsolatedRun::copied('alfa_api_keys'), IsolatedRun::copied('alfa_outbound_consumers'), IsolatedRun::copied('alfa_tasks'), IsolatedRun::copied('alfa_inventory_effect_outbox'), IsolatedRun::copied('alfa_media')],
+    ProcessSeam::selected(table: 'extensions', columns: ['extension_id', 'folder', 'params']),
+    ProcessSeam::selected(table: 'alfa_currencies', columns: ['id', 'params']),
+], [[], [], [false, false, false, false, false],
     "`extension_id`, `folder`, CASE WHEN `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments') THEN '{}' ELSE `params` END",
     '`id`, `params`']);
+
+/**
+ * Whether this PHP's SQLite lacks what a run in memory needs (IsolatedRun::sqliteLacks(), by its version): the arm is not
+ * measured here, and says the version found and what it lacks (a site's PHP may carry an older SQLite). Read by the
+ * version alone, never from what a process said.
+ */
+$sqlite = class_exists(\PDO::class) && \in_array('sqlite', \PDO::getAvailableDrivers(), true)
+    ? (string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn() : '';
+$noMemory = static function (string $arm) use ($sqlite): bool {
+    $lacks = $sqlite === '' ? ["PHP's pdo_sqlite"] : IsolatedRun::sqliteLacks(version: $sqlite);
+
+    if ($lacks === []) {
+        return false;
+    }
+
+    echo "  SKIP {$arm} a run in memory: this PHP's SQLite " . ($sqlite !== '' ? $sqlite : 'none') . ' lacks ' . implode(' and ', $lacks) . ": not measured here\n";
+
+    return true;
+};
 
 // ── IR10 ────────────────────────────────────────────────────────────────────
 echo "IR10 no process of a run reaches the mailer\n";
@@ -537,9 +711,11 @@ fclose($pipes[2]);
 $code = proc_close($process);
 $inMemory = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 $inMemory['kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), (array) ($inMemory['kept'] ?? []));
-$check('[IR10] ★ in a run in memory, a message sent through the container\'s mailer is refused by MailOff\'s stand-in as Joomla refuses with mail off, and MailOff names it',
-    [$code, $inMemory],
-    [0, ['mailer' => 'MailOffMail', 'outcome' => 'refused', 'kept' => ['a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients']]]);
+if (!$noMemory('[IR10] in memory')) {
+    $check('[IR10] ★ in a run in memory, a message sent through the container\'s mailer is refused by MailOff\'s stand-in as Joomla refuses with mail off, and MailOff names it',
+        [$code, $inMemory],
+        [0, ['mailer' => 'MailOffMail', 'outcome' => 'refused', 'kept' => ['a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients']]]);
+}
 
 if ($site === null || !$site->onSite) {
     echo "  SKIP [IR10] a worker's message needs a site: run the installed copy\n";
@@ -563,9 +739,66 @@ $code = proc_close($process);
 $ended = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 $helper = json_decode((string) @file_get_contents($probe), true);
 @unlink($probe);
-$check('[IR11] ★ a helper\'s own end, queued one level deep, still found the run\'s log folder; a process forked from the run\'s ended with its shutdown functions and left it; the run\'s process ended and it is gone',
-    [$code, $helper, $ended['forked'] ?? $ended, $ended['after fork'] ?? null, isset($ended['log']) && is_dir((string) $ended['log'])],
-    [0, ['helper' => true], true, true, false]);
+if (!$noMemory('[IR11]')) {
+    $check('[IR11] ★ a helper\'s own end, queued one level deep, still found the run\'s log folder; a process forked from the run\'s ended with its shutdown functions and left it; the run\'s process ended and it is gone',
+        [$code, $helper, $ended['forked'] ?? $ended, $ended['after fork'] ?? null, isset($ended['log']) && is_dir((string) $ended['log'])],
+        [0, ['helper' => true], true, true, false]);
+}
+
+// ── IR13 ────────────────────────────────────────────────────────────────────
+echo "IR13 a process of a run keeps its cache and its log lines to itself\n";
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'own=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+$errors = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$code = proc_close($process);
+$own = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+if (!$noMemory('[IR13]')) {
+    $check('[IR13] ★ caching off, the cache in a folder of the process\'s own in the system\'s temporary folder, the seam\'s, gone once the process ended; the log lines in the run\'s folder, not the site\'s', [
+        $code, $own['caching'] ?? $own, $own['handler'] ?? null, ($own['cache'] ?? '') !== '' && ($own['cache'] ?? '') === ($own['folder'] ?? null),
+        str_starts_with((string) ($own['cache'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/alfa-process-seam-cache-'), isset($own['cache']) && !file_exists((string) $own['cache']),
+        str_contains(basename((string) ($own['log'] ?? '')), 'zirown'), str_starts_with((string) ($own['log'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/'),
+    ], [0, 0, 'file', true, true, true, true, true]);
+}
+
+// ── IR14 ────────────────────────────────────────────────────────────────────
+echo "IR14 a run's files are under folders of its own\n";
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'files=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+$errors = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$code = proc_close($process);
+$files = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+if (!$noMemory('[IR14] in memory')) {
+    $check('[IR14] ★ a run in memory: its upload folder and download store its own, taken by the media code and the store, before and after the suite sets Joomla\'s components through the run (its own settings kept), the store\'s guard files there; set past it, the root\'s images/commerce; both gone once the run ended', [
+        $code, $files['at start'] ?? $files, $files['set'] ?? null, \count(array_filter((array) ($files['guarded'] ?? []))) === \count((array) ($files['guarded'] ?? [1])) && ($files['guarded'] ?? []) !== [],
+        $files['past it'] ?? null, array_values(array_filter((array) ($files['folders'] ?? ['?']), 'file_exists')),
+    ], [0, [true, true], [true, true, 30], true, true, []]);
+}
+// The suites that start a run, read in the repository or the installed copy: none sets Joomla's components but through
+// IsolatedRun::components().
+$past = [];
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(__DIR__), FilesystemIterator::SKIP_DOTS)) as $file) {
+    $text = str_ends_with($file->getFilename(), '-suite.php') ? (string) file_get_contents($file->getPathname()) : '';
+
+    if ($file->getPathname() !== __FILE__ && str_contains($text, 'IsolatedRun::start(') && preg_match("/ComponentHelper::class,\\s*'components'/", $text) === 1) {
+        $past[] = substr($file->getPathname(), \strlen(\dirname(__DIR__)) + 1);
+    }
+}
+
+sort($past);
+$check('[IR14] ★ no suite that starts a run sets Joomla\'s components but through IsolatedRun::components()', $past, []);
+
+// ── IR15 ────────────────────────────────────────────────────────────────────
+echo "IR15 what a run in memory needs of SQLite\n";
+$check('[IR15] ★ read by the version alone: 3.23.1 lacks UPSERT, 3.7.17 lacks pragma_table_info() and UPSERT, 3.24.0 and later lack nothing', [
+    array_map(static fn (string $line): string => (string) strtok($line, ' '), IsolatedRun::sqliteLacks(version: '3.23.1')),
+    array_map(static fn (string $line): string => (string) strtok($line, ' '), IsolatedRun::sqliteLacks(version: '3.7.17')),
+    IsolatedRun::sqliteLacks(version: '3.24.0'), IsolatedRun::sqliteLacks(version: '3.46.1'),
+], [['UPSERT'], ['pragma_table_info(),', 'UPSERT'], [], []]);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -21,17 +21,24 @@
  *   [LC7] ★ a line invoiced in part before the coupon: the share of the quantity invoiced (the share times the
  *         quantity over the line's, rounded once) is named; the next invoice claims the rest of the line's share and the
  *         other line's share, and the part named stays named.
- *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue,
- *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
- *        own rows is left in the shop's (its jobs are this process's copy of the queue, harness ProcessSeam).
+ *   [T1] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
+ *        the shop's prefix, no table was made there, and the media folders and the download store hold the files they
+ *        held; no statement of the run named a table outside its prefix (IsolatedRun::refused()); the run's status,
+ *        this process's copy of the status tables, changed no row outside it (ProcessSeam::untouched()).
  *
  * SEEDED, and why. Two products of the run's own (unpublished, no stock), orders placed by OrderCreator with their
  * prices given (a book 10.00 at 6%, a lamp 50.00 at 24%), invoice series of the run's own, and a coupon of the run's
  * own: 10% off the order, no conditions, open to everyone, taking lines whose price was given by hand. The coupon is
  * added through OrderCoupons::add(), as the order screen adds it; the expected figures are the frozen shares as read
  * from the order, and the suite's own arithmetic in minor units on them, never a figure the code under test hands
- * back. Everything is removed by id on every exit path. The orders stand in a quiet status of the run's own, in this
- * process's copies of the status tables (harness OwnStatuses), and the run acts as a Super User of its own (OwnShop).
+ * back. The orders stand in a quiet status of the run's own, in this process's copies of the status tables (harness
+ * OwnStatuses), and the run acts as a Super User of its own (OwnShop).
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows, the accounts, the addresses and the orders empty; Joomla's other tables empty.
+ * A statement that names a table outside the run's prefix is refused and counted. Every row the suite seeds is the
+ * run's own, written to the run's tables; the run's drop takes them, the one end there is.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/documents/late-coupon-claims-suite.php
  *
@@ -55,8 +62,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -73,16 +80,21 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
-
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zlatecoupon', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -103,17 +115,8 @@ $p = $db->getPrefix();
 $pass = 0;
 $fail = 0;
 
-/**
- * One assertion, compared strictly.
- *
- * @param string $label The check label.
- * @param mixed  $got   What happened.
- * @param mixed  $want  What had to happen.
- */
-function lcc_check(string $label, $got, $want): bool
-{
-    global $pass, $fail;
-
+/** One assertion, compared strictly; true when it held. */
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): bool {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$label}\n";
@@ -125,7 +128,7 @@ function lcc_check(string $label, $got, $want): bool
     echo "  FAIL {$label}\n       got:  " . var_export($got, true) . "\n       want: " . var_export($want, true) . "\n";
 
     return false;
-}
+};
 
 /** @param string $title The section about to run. */
 function lcc_section(string $title): void
@@ -135,13 +138,8 @@ function lcc_section(string $title): void
 
 echo "A coupon added after a partial invoice: what the invoices still claim of it, and what none can\n", str_repeat('=', 78), "\n";
 
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+// A connection of its own, by the configuration's prefix, the run's: what another request can see is what is committed.
+$oracle = BackgroundTables::second();
 $op = $oracle->getPrefix();
 $run = bin2hex(random_bytes(4));
 $tag = 'LCC' . strtoupper($run);
@@ -163,213 +161,12 @@ $nameTables = static function (string $base, string $key) use ($existing, $oracl
 $itemNameTables = $nameTables('alfa_items', 'id_item');
 $ruleNameTables = $nameTables('alfa_cart_rules', 'id_cart_rule');
 
-// The census: every table of the site, on the oracle's connection, which never counts this process's copies
+// The census: every table of the shop's and its files, on the oracle's connection, by the shop's own prefix
 // (harness BackgroundTables).
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $openingCensus = $census();
-$userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 $seriesCode = 'LCCI' . strtoupper($run);
 $code = 'LATE' . strtoupper($run);
-
-// Teardown, registered before the first fixture.
-$state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => [], 'series' => [], 'documents' => [], 'rules' => []];
-
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $ruleNameTables, $userInfoMark, $seriesCode, $code): void {
-    try {
-        while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
-            $db->transactionRollback();
-        }
-    } catch (\Throwable) {
-    }
-
-    if ($state['torn']) {
-        return;
-    }
-
-    $failed = false;
-    $group = static function (callable $work) use (&$failed): void {
-        try {
-            $work();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note [T-sweep] a teardown group did not complete: ', $e->getMessage(), "\n";
-        }
-    };
-    $ids = static fn (string $key): array => array_values(array_filter(array_unique(array_map('intval', $state[$key])), static fn (int $id): bool => $id > 0));
-    $orders = $ids('orders');
-
-    if ($orders !== []) {
-        $group(static function () use (&$state, $db, $p, $orders, $userInfoMark): void {
-            $list = implode(',', $orders);
-
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->loadColumn() ?: [] as $documentId) {
-                $state['documents'][] = FixtureIds::id('alfa_documents', (int) $documentId);
-            }
-
-            foreach ($db->setQuery(
-                "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-                 UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-            )->loadColumn() ?: [] as $addressId) {
-                if ((int) $addressId > $userInfoMark) {
-                    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $addressId);
-                }
-            }
-        });
-    }
-
-    $documents = $ids('documents');
-
-    if ($documents !== []) {
-        $group(static function () use ($db, $p, $documents): void {
-            $list = implode(',', $documents);
-            $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE source_type = 'credit_note' AND source_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$list})")->execute();
-        });
-    }
-
-    foreach ($orders as $orderId) {
-        $group(static function () use ($db, $p, $orderId): void {
-            foreach (['alfa_order_item_cart_rule', 'alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_cart_rule', 'alfa_order_activity_log',
-                'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_contributions', 'alfa_order_item_fields'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = {$orderId}")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
-        });
-    }
-
-    foreach ($ids('userinfo') as $addressId) {
-        $group(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_user_info` WHERE id = {$addressId}
-               AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o WHERE o.id_address_delivery = {$addressId} OR o.id_address_invoice = {$addressId})",
-        )->execute());
-    }
-
-    $items = $ids('items');
-
-    if ($items !== []) {
-        $group(static function () use ($db, $p, $items, $itemNameTables): void {
-            $list = implode(',', $items);
-
-            // The stock ledger of the run's products, with the stock records it moved: by product, never by order or
-            // document, so a movement of the run's on a product that is not the run's is left for the census to name.
-            foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_stock'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})")->execute();
-            }
-
-            foreach ($itemNameTables as $table) {
-                $db->setQuery('DELETE FROM `' . $table . '` WHERE id_item IN (' . $list . ')')->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id IN ({$list})")->execute();
-        });
-    }
-
-    $group(static function () use ($db, $p, $ids, $ruleNameTables, $code): void {
-        // The coupon carries this run's random code, so it names no rule of the shop's.
-        $rules = array_values(array_unique(array_merge($ids('rules'), array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_cart_rules` WHERE code = " . $db->quote($code),
-        )->loadColumn() ?: []))));
-
-        if ($rules !== []) {
-            $list = implode(',', $rules);
-
-            foreach ($ruleNameTables as $table) {
-                $db->setQuery('DELETE FROM `' . $table . '` WHERE id_cart_rule IN (' . $list . ')')->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_cart_rules_users` WHERE id_cart_rule IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_cart_rules_usergroups` WHERE id_cart_rule IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_cart_rules` WHERE id IN ({$list})")->execute();
-        }
-    });
-
-    $group(static function () use ($db, $p, $ids, $seriesCode): void {
-        $series = $ids('series');
-
-        if ($series !== []) {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id IN (" . implode(',', $series) . ')')->execute();
-        }
-
-        // The code carries this run's random suffix, so it names no series of the shop's.
-        $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE code = " . $db->quote($seriesCode))->execute();
-    });
-
-    $state['torn'] = !$failed;
-};
-
-$verified = false;
-
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
-    if ($verified) {
-        return;
-    }
-
-    $verified = true;
-    $ids = static fn (string $key): array => array_values(array_filter(array_unique(array_map('intval', $state[$key])), static fn (int $id): bool => $id > 0));
-    $countIn = static fn (string $table, string $column, array $rows): int => $rows === [] ? 0
-        : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}{$table}` WHERE `{$column}` IN (" . implode(',', $rows) . ')')->loadResult();
-
-    lcc_section('[T] teardown');
-    lcc_check('[T1] no document, document line or VAT summary row of the run is left, nor a series of its own',
-        $countIn('alfa_documents', 'id', $ids('documents')) + $countIn('alfa_documents', 'id_order', $ids('orders'))
-        + $countIn('alfa_document_items', 'id_document', $ids('documents')) + $countIn('alfa_document_taxes', 'id_document', $ids('documents'))
-        + $countIn('alfa_document_series', 'id', $ids('series')), 0);
-    lcc_check('[T2] no order, line, rule, share, history row, address, coupon or product of the run is left',
-        $countIn('alfa_orders', 'id', $ids('orders')) + $countIn('alfa_order_items', 'id_order', $ids('orders'))
-        + $countIn('alfa_order_cart_rule', 'id_order', $ids('orders')) + $countIn('alfa_order_item_cart_rule', 'id_order', $ids('orders'))
-        + $countIn('alfa_order_activity_log', 'id_order', $ids('orders')) + $countIn('alfa_user_info', 'id', $ids('userinfo'))
-        + $countIn('alfa_cart_rules', 'id', $ids('rules')) + $countIn('alfa_items', 'id', $ids('items')), 0);
-
-    $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $op);
-    $moved = $counted['moved'] + array_fill_keys($counted['left'], 'left');
-
-    // The task queue and the bells are written by the shop meanwhile: the run's own rows in them are counted instead.
-    $orders = $ids('orders');
-    $orderList = implode(',', $orders ?: [0]);
-    $notices = array_merge(
-        array_map(static fn (int $id): string => $oracle->quote('order:' . $id), $orders),
-        array_map(static fn (int $id): string => $oracle->quote('orders.activitylog.' . $id), $orders),
-    );
-    $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
-    $ownRows = [
-        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
-        'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
-            "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
-        )->loadResult(),
-    ];
-
-    foreach (array_filter($ownRows) as $table => $rows) {
-        $moved[$op . $table] = ['rows of the run' => $rows];
-    }
-
-    // The tables the census leaves out that name a product by its id, the price index among them (BackgroundTables
-    // rowsOf()): a row of the run's products is counted. A price index row cannot outlive its product (its key to the
-    // product removes it with the product), so an empty read after [T2] is its own proof.
-    foreach (BackgroundTables::rowsOf(db: $oracle, prefix: $op, ids: ['item_id' => $ids('items')]) as $table => $rows) {
-        $moved[$table] = ['rows of the run' => $rows];
-    }
-
-    BackgroundTables::say(judged: $counted, arm: 'T3');
-    lcc_check('[T3] every table of the site holds exactly the rows it held, and no shop row of the status tables changed (' . \count($openingCensus) . ' tables)' . $counted['which'], [$moved, ProcessSeam::untouched()], [[], []]);
-    echo "\nlate coupon claims: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
-};
-
-register_shutdown_function(static function () use ($sweep, $verify): void {
-    $sweep();
-    $verify();
-
-    if ($GLOBALS['fail'] > 0) {
-        exit(1);
-    }
-});
 
 // The oracle's arithmetic: whole minor units, rounded half away from zero.
 $half = static fn (int $numerator, int $denominator): int => intdiv(2 * $numerator + $denominator, 2 * $denominator);
@@ -383,7 +180,7 @@ $superUserId = OwnShop::superUser($db, 'late-coupon-claims');
 $quietStatus = OwnStatuses::make($db, 'late-coupon-claims quiet');
 $currency = Currency::getDefault();
 
-$ready = lcc_check('[0a] the run can judge: com_alfa issues, a Super User, a quiet status, a two-place currency, the rule shares table',
+$ready = $check('[0a] the run can judge: com_alfa issues, a Super User, a quiet status, a two-place currency, the rule shares table',
     [
         DocumentHelper::isIssuerEnabled(),
         $superUserId > 0,
@@ -400,13 +197,12 @@ if (!$ready) {
 $app->loadIdentity(new User($superUserId));
 $minor = static fn (mixed $amount): int => Money::of((string) $amount, $currency)->getMinorUnits();
 
-$makeItem = static function (string $sku) use ($db, $itemNameTables, &$state): int {
+$makeItem = static function (string $sku) use ($db, $itemNameTables): int {
     $item = (object) [
         'id_category_default' => 0, 'sku' => $sku, 'quantity_min' => 1, 'quantity_step' => 1, 'manage_stock' => 0,
         'low_stock_notify' => 0, 'weight' => 0.5, 'is_virtual' => 0, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    $state['items'][] = FixtureIds::id('alfa_items', (int) $item->id);
 
     foreach ($itemNameTables as $table) {
         $row = (object) ['id_item' => (int) $item->id, 'name' => 'Late coupon claims ' . $sku, 'alias' => 'late-coupon-claims-' . (int) $item->id];
@@ -425,7 +221,6 @@ $series = (object) [
     'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0,
 ];
 $db->insertObject('#__alfa_document_series', $series, 'id');
-$state['series'][] = FixtureIds::id('alfa_document_series', (int) $series->id);
 $salesSeries = (int) $series->id;
 
 // The run's coupon: 10% off the order, open to everyone, combining with every class, taking lines whose price was given.
@@ -435,7 +230,6 @@ $rule = (object) [
     'combines_product' => 1, 'combines_order' => 1, 'combines_shipping' => 1, 'state' => 1, 'created' => $now, 'modified' => $now,
 ];
 $db->insertObject('#__alfa_cart_rules', $rule, 'id');
-$state['rules'][] = FixtureIds::id('alfa_cart_rules', (int) $rule->id);
 
 foreach ($ruleNameTables as $table) {
     $named = (object) ['id_cart_rule' => (int) $rule->id, 'name' => 'Late coupon claims ' . $tag];
@@ -452,17 +246,15 @@ $bookLine = $line($bookItem, 1, '10.00', '10.60', 6.0);
 $lampLine = $line($lampItem, 1, '50.00', '62.00', 24.0);
 $twoBooks = $line($bookItem, 2, '20.00', '21.20', 6.0);
 
-$makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag, &$state): int {
+$makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag): int {
     $address = (object) ['id_user' => 0, 'name' => 'Late Coupon Claims ' . $who . ' ' . $tag, 'email' => 'late.coupon.claims.' . strtolower($who) . '@example.test'];
     $db->insertObject('#__alfa_user_info', $address, 'id');
-    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $address->id);
 
     $created = OrderCreator::create(draft: [
         'id_user' => 0, 'customer_name' => (string) $address->name, 'customer_email' => (string) $address->email, 'customer_is_guest' => 1,
         'id_order_status' => $quietStatus, 'id_address_delivery' => (int) $address->id, 'id_address_invoice' => (int) $address->id,
         'source' => 'admin', 'created_by' => 0, 'actor_name' => 'Late coupon claims suite', 'id_currency' => 0, 'lines' => $lines,
     ]);
-    $state['orders'][] = FixtureIds::id('alfa_orders', (int) $created->orderId);
 
     return (int) $created->orderId;
 };
@@ -479,14 +271,13 @@ $itemLinesOf = static fn (int $orderId, array $quantities): array => OrderItemLi
 );
 
 /** A sales invoice of the given item lines with the charges the sales builder adds; its id, or why it was refused. */
-$invoice = static function (int $orderId, array $items, bool $final) use (&$state, $salesSeries, $tag): array {
+$invoice = static function (int $orderId, array $items, bool $final) use ($salesSeries, $tag): array {
     try {
         $lines = array_merge($items, OrderChargeLines::buildLines(orderId: $orderId, docType: DocumentHelper::TYPE_INVOICE, itemLines: $items, picks: null, finalForItems: $final));
         $document = DocumentIssuer::issue(['doc_type' => DocumentHelper::TYPE_INVOICE, 'id_order' => $orderId, 'id_series' => $salesSeries, 'buyer_name' => 'Late Coupon ' . $tag, 'lines' => $lines]);
         $id = (int) ($document->id ?? 0);
 
         if ($id > 0) {
-            $state['documents'][] = FixtureIds::id('alfa_documents', $id);
         }
 
         return ['doc' => $id, 'error' => ''];
@@ -539,7 +330,7 @@ $orderL = $makeOrder('L', [$bookLine, $lampLine]);
 [$bookL, $lampL] = $lineIds($orderL);
 $invL1 = $invoice($orderL, $itemLinesOf($orderL, [$bookL => 1]), false);
 
-lcc_check('[LC1] the partial invoice of the book is issued and states no discount', [$invL1['error'], $invL1['doc'] > 0 ? (int) $oracle->setQuery(
+$check('[LC1] the partial invoice of the book is issued and states no discount', [$invL1['error'], $invL1['doc'] > 0 ? (int) $oracle->setQuery(
     "SELECT COUNT(*) FROM `{$op}alfa_document_items` WHERE id_document = " . (int) $invL1['doc'] . ' AND line_type = ' . $oracle->quote(DocumentHelper::LINE_ADJUSTMENT),
 )->loadResult() : null], ['', 0]);
 
@@ -548,20 +339,20 @@ $couponL = $frozen($orderL);
 $bookShare = $couponL['shares'][$bookL] ?? 0;
 $lampShare = $couponL['shares'][$lampL] ?? 0;
 
-lcc_check('[LC2] the coupon is added after it: applied, held as its two shares of the lines, which add up to the rule', [
+$check('[LC2] the coupon is added after it: applied, held as its two shares of the lines, which add up to the rule', [
     $addedL->outcome, $couponL['held'], array_keys($couponL['shares']), $bookShare > 0 && $lampShare > 0, $bookShare + $lampShare === $couponL['total'],
 ], [CouponOutcome::APPLIED, 1, [$bookL, $lampL], true, true]);
 
-lcc_check('[LC3] ★ the book\'s share (invoiced before the coupon) is named unclaimable at once, and nothing else of the rule',
+$check('[LC3] ★ the book\'s share (invoiced before the coupon) is named unclaimable at once, and nothing else of the rule',
     $unclaimable($orderL), [$couponL['id'] => $bookShare]);
 
 $invL2 = $invoice($orderL, $itemLinesOf($orderL, [$lampL => 1]), true);
 
-lcc_check('[LC4] ★ the lamp\'s invoice (the last goods) claims the lamp\'s share alone, at the lamp\'s rate', [
+$check('[LC4] ★ the lamp\'s invoice (the last goods) claims the lamp\'s share alone, at the lamp\'s rate', [
     $invL2['error'], $invL2['doc'] > 0 ? $discountLinesOf($invL2['doc'], $couponL['id']) : null,
 ], ['', [['24.000', -$lampShare]]]);
 
-lcc_check('[LC5] ★ after it the book\'s share is still named, and it is all the rule has left', [
+$check('[LC5] ★ after it the book\'s share is still named, and it is all the rule has left', [
     $unclaimable($orderL), $leftOf($orderL, $couponL['id']),
 ], [[$couponL['id'] => $bookShare], $bookShare]);
 
@@ -577,7 +368,7 @@ $invC1 = $invoice($orderC, $itemLinesOf($orderC, [$bookC => 1]), false);
 $unclaimedBetween = $unclaimable($orderC);
 $invC2 = $invoice($orderC, $itemLinesOf($orderC, [$lampC => 1]), true);
 
-lcc_check('[LC6] ★ nothing unclaimable at any point; the book\'s invoice claims the book\'s share, the lamp\'s the lamp\'s, and the rule is claimed whole', [
+$check('[LC6] ★ nothing unclaimable at any point; the book\'s invoice claims the book\'s share, the lamp\'s the lamp\'s, and the rule is claimed whole', [
     $addedC->outcome, $unclaimedAtFirst, $invC1['error'], $unclaimedBetween, $invC2['error'],
     $invC1['doc'] > 0 ? $discountLinesOf($invC1['doc'], $couponC['id']) : null,
     $invC2['doc'] > 0 ? $discountLinesOf($invC2['doc'], $couponC['id']) : null,
@@ -603,7 +394,7 @@ $invoicedPart = $half($booksShare * 1, 2);
 $namedBefore = $unclaimable($orderQ);
 $invQ2 = $invoice($orderQ, $itemLinesOf($orderQ, [$booksQ => 1, $lampQ => 1]), true);
 
-lcc_check('[LC7] ★ the share of the book invoiced before is named; the next invoice claims the rest of the books\' share and the lamp\'s; the part named stays named', [
+$check('[LC7] ★ the share of the book invoiced before is named; the next invoice claims the rest of the books\' share and the lamp\'s; the part named stays named', [
     $invQ1['error'], $addedQ->outcome, $namedBefore, $invQ2['error'],
     $invQ2['doc'] > 0 ? $discountLinesOf($invQ2['doc'], $couponQ['id']) : null,
     $unclaimable($orderQ),
@@ -612,3 +403,15 @@ lcc_check('[LC7] ★ the share of the book invoiced before is named; the next in
     [['6.000', -($booksShare - $invoicedPart)], ['24.000', -($couponQ['shares'][$lampQ] ?? 0)]],
     [$couponQ['id'] => $invoicedPart],
 ]);
+
+// [T]
+lcc_section('[T] the shop');
+$counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($openingCensus) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T1] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
+
+echo "\nlate coupon claims: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);

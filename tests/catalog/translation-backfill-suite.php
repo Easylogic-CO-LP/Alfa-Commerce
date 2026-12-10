@@ -21,16 +21,18 @@
  *         with a name and no address get one made from the name; a category's stored address is unchanged; a
  *         category whose name gives the stored one's address gets it with -2; a category without a name stays
  *         without; a second run gives none and changes nothing.
- *   [T1]  ★ no row of the shop's changed and nothing was written outside this process's copies
- *         (ProcessSeam::untouched()); every table holds exactly the rows it held, read on a second connection, but
- *         those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
+ *   [T1]  ★ every table of the shop holds exactly the rows it held, read on a second connection under the site's
+ *         prefix, but those the shop writes on its own meanwhile (harness BackgroundTables), and none was made; no
+ *         statement of the run named a table outside its prefix (IsolatedRun::refused()).
  *
- * Fixtures: a product (OwnProduct::make()) and an item field of this run's own, the product's two sections, two
- * variants and a field value of the field, with their language rows, and four categories and a manufacturer of the
- * run's own in the default language, all in this process's copies of the catalogue (tests/harness/HeldCatalogue.php),
- * the process sealed around the work; the backfill is run over exactly those rows (its offset and limit over each
- * table, as the Tools runner chunks it), the update's addresses over the whole catalogue, in the same copies. The run
- * needs a second published content language with the three tables' language tables; it says so and stops otherwise.
+ * The suite runs whole on tables of its own (harness IsolatedRun): the catalogue and the configuration under the run's
+ * prefix with the shop's rows, people's and orders' data empty. Its second content language is its own, whatever the
+ * shop has: a published language of the run's #__languages that the shop does not have, whose tables the component's
+ * own Resync languages makes (SyncHelper::syncLanguageSchema()) under the run's prefix. Fixtures: a product
+ * (OwnProduct::make()) and an item field of this run's own, the product's two sections, two variants and a field value
+ * of the field, with their language rows, and four categories and a manufacturer of the run's own in the default
+ * language; the backfill is run over exactly those rows (its offset and limit over each table, as the Tools runner
+ * chunks it), the update's addresses over the whole catalogue, in the run's tables. The run's drop is its one end.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/translation-backfill-suite.php
  *
@@ -62,17 +64,37 @@ use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the catalogue and the configuration under a prefix of its own with the
+// shop's rows, people's and orders' data empty, Joomla's other tables empty (harness IsolatedRun). The shop's tables are
+// read once more, on a connection of their own under the site's prefix, for [T1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'ztbf', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
+// The run's own second content language, published, before anything reads the languages: one the shop does not have,
+// so the run's language tables of it are the run's alone, whatever languages the shop keeps.
+$runDb = $container->get('DatabaseDriver');
+$languages = array_map('strval', $runDb->setQuery('SELECT lang_code FROM #__languages')->loadColumn() ?: []);
+$other = (string) (array_values(array_diff(['cy-GB', 'eu-ES', 'zu-ZA', 'ga-IE'], $languages))[0] ?? '');
+
+if ($other !== '') {
+    $runDb->setQuery(
+        'INSERT INTO #__languages (asset_id, lang_code, title, title_native, sef, image, description, metakey, metadesc, sitename, published, access, ordering)'
+        . ' SELECT 0, ' . $runDb->quote($other) . ', ' . $runDb->quote('Backfill ' . $other) . ', ' . $runDb->quote('Backfill ' . $other) . ', '
+        . $runDb->quote('tb' . bin2hex(random_bytes(3))) . ", '', '', '', '', '', 1, 1, COALESCE(MAX(ordering), 0) + 1 FROM #__languages",
+    )->execute();
+}
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -85,16 +107,12 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
 $oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -104,12 +122,12 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "Backfill empty translations fills sections, variants and field values from the default language\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's, counted on the second connection under the site's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 
@@ -117,39 +135,25 @@ $before = $census();
 echo "\nthe tables the backfill fills\n";
 $schema = SyncHelper::backfillSchema();
 $outside = [ItemSections::TABLE, '#__alfa_item_combinations', '#__alfa_item_field_values'];
-check('[TB1] ★ the three tables translated outside any form are filled, from the default language alone',
+$check('[TB1] ★ the three tables translated outside any form are filled, from the default language alone',
     array_map(static fn (string $table): ?bool => $schema[$table]['defaultOnly'] ?? null, $outside), [true, true, true]);
-check('[TB1] ★ the forms\' tables are filled from the first language with a text, the default first',
+$check('[TB1] ★ the forms\' tables are filled from the first language with a text, the default first',
     [$schema['#__alfa_items']['defaultOnly'] ?? null, $schema['#__alfa_categories']['defaultOnly'] ?? null], [false, false]);
-check('[TB1] a field value\'s alias is copied as an alias, unique within its field', [$schema['#__alfa_item_field_values']['aliasFields'] ?? null, $schema['#__alfa_item_field_values']['aliasScope'] ?? null], [['alias'], ['item_field_id']]);
+$check('[TB1] a field value\'s alias is copied as an alias, unique within its field', [$schema['#__alfa_item_field_values']['aliasFields'] ?? null, $schema['#__alfa_item_field_values']['aliasScope'] ?? null], [['alias'], ['item_field_id']]);
 
-// The two languages: the default and another published one with the three tables' language tables.
+// The two languages: the default and the run's own, whose tables the component's Resync languages makes in the run.
 $default = MultilingualHelper::normaliseTag(tag: MultilingualHelper::getDefaultLanguageTag());
-$other = '';
+$synced = $other !== '' ? SyncHelper::syncLanguageSchema() : ['errors' => ['languages' => 'the run found no language of its own to add: the shop has every one it tries']];
+$other = MultilingualHelper::normaliseTag(tag: $other);
+$tables = array_map(
+    static fn (string $table): array => [MultilingualHelper::hasLanguageTable(tableName: $table, langTag: $default), MultilingualHelper::hasLanguageTable(tableName: $table, langTag: $other)],
+    $outside,
+);
+$check('fixture: the run\'s own second content language, published, its tables made by Resync languages beside the default language\'s',
+    [$synced['errors'], $tables], [[], [[true, true], [true, true], [true, true]]]);
 
-foreach (MultilingualHelper::getLanguageTags() as $tag) {
-    $tag = MultilingualHelper::normaliseTag(tag: (string) $tag);
-
-    if ($tag === $default) {
-        continue;
-    }
-
-    $hasTables = true;
-
-    foreach ($outside as $table) {
-        $hasTables = $hasTables && MultilingualHelper::hasLanguageTable(tableName: $table, langTag: $tag) && MultilingualHelper::hasLanguageTable(tableName: $table, langTag: $default);
-    }
-
-    if ($hasTables) {
-        $other = $tag;
-
-        break;
-    }
-}
-
-if ($other === '') {
-    echo "\nThe shop needs a second published content language with the language tables of the product sections, the variants and the field values; it has none.\n";
-    echo "\ntranslation backfill: {$pass} passed, " . ($fail + 1) . " failed\n";
+if ($synced['errors'] !== [] || $tables !== [[true, true], [true, true], [true, true]]) {
+    echo "\ntranslation backfill: {$pass} passed, {$fail} failed\n";
     exit(1);
 }
 
@@ -184,11 +188,8 @@ $row = static function (string $table, string $pk, string $tag, int $id) use ($d
 echo "fixture languages: default {$default}, other {$other}; run {$run}\n";
 
 $result = ['error' => 'not run'];
-// The catalogue in this process's copies (HeldCatalogue), sealed: the run's rows are written there alone, the update's
-// addresses too, and a statement that would write a table not held is refused and named.
-HeldCatalogue::engage($db);
-ProcessSeam::seal();
 
+// The run's rows, written in the run's tables alone, the update's addresses too.
 try {
     // The product and the item field the sections, the variants and the value belong to, of the run's own.
     $itemId = OwnProduct::make($db, 'tb' . $run);
@@ -267,44 +268,42 @@ try {
     $result['addresses'] = ['first' => $firstFill, 'afterFirst' => $afterFirst, 'second' => $secondFill, 'afterSecond' => $addresses()];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
-} finally {
-    ProcessSeam::unseal();
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the backfill', $result, 'a backfill');
+    $check('the fixtures and the backfill', $result, 'a backfill');
 } else {
     echo "\nwhat the backfill filled\n";
-    check('[TB2] the backfill ran over the run\'s rows of each table', [$result['ran']['sections'] >= 2, $result['ran']['variants'] >= 2, $result['ran']['values'] >= 1], [true, true, true]);
-    check('[TB2] ★ a section written in the default language only gets its title and body in the other language',
+    $check('[TB2] the backfill ran over the run\'s rows of each table', [$result['ran']['sections'] >= 2, $result['ran']['variants'] >= 2, $result['ran']['values'] >= 1], [true, true, true]);
+    $check('[TB2] ★ a section written in the default language only gets its title and body in the other language',
         [$result['sectionOnly']['title'] ?? null, $result['sectionOnly']['body'] ?? null], ['TB title ' . $run, '<p>TB body ' . $run . '</p>']);
-    check('[TB2] ★ a section written in both languages keeps both as they were',
+    $check('[TB2] ★ a section written in both languages keeps both as they were',
         [$result['sectionBoth'][0]['title'] ?? null, $result['sectionBoth'][1]['title'] ?? null, $result['sectionBoth'][1]['body'] ?? null],
         ['TB default title ' . $run, 'TB other title ' . $run, '<p>TB other body</p>']);
-    check('[TB3] ★ a variant named in the default language only gets the name in the other language', $result['variantDefault']['name'] ?? null, 'TB variant ' . $run);
-    check('[TB3] ★ a variant named in the other language only keeps it there and stays without a name in the default language',
+    $check('[TB3] ★ a variant named in the default language only gets the name in the other language', $result['variantDefault']['name'] ?? null, 'TB variant ' . $run);
+    $check('[TB3] ★ a variant named in the other language only keeps it there and stays without a name in the default language',
         [(string) ($result['variantOther'][0]['name'] ?? ''), $result['variantOther'][1]['name'] ?? null], ['', 'TB other variant ' . $run]);
-    check('[TB4] ★ a field value named in the default language only gets the name and the alias in the other language',
+    $check('[TB4] ★ a field value named in the default language only gets the name and the alias in the other language',
         [$result['value']['name'] ?? null, $result['value']['alias'] ?? null], ['TB value ' . $run, 'tb-value-' . $run]);
 
     echo "\nthe update's missing web addresses\n";
     $addressed = $result['addresses'];
-    check('[TB5] ★ a category and a manufacturer with a name and no address get one made from the name, counted', [
+    $check('[TB5] ★ a category and a manufacturer with a name and no address get one made from the name, counted', [
         $addressed['afterFirst']['plain'], $addressed['afterFirst']['maker'],
         ($addressed['first']['#__alfa_categories'] ?? 0) >= 2, ($addressed['first']['#__alfa_manufacturers'] ?? 0) >= 1,
     ], ['tb-plain-' . $run, 'tb-maker-' . $run, true, true]);
-    check('[TB5] ★ a stored address is unchanged; a name that gives it gets it with -2; a category without a name stays without', [
+    $check('[TB5] ★ a stored address is unchanged; a name that gives it gets it with -2; a category without a name stays without', [
         $addressed['afterFirst']['kept'], $addressed['afterFirst']['clash'], $addressed['afterFirst']['nameless'],
     ], ['tb-offers-' . $run, 'tb-offers-' . $run . '-2', '']);
-    check('[TB5] ★ a second run gives no address and changes nothing', [$addressed['second'], $addressed['afterSecond']], [
+    $check('[TB5] ★ a second run gives no address and changes nothing', [$addressed['second'], $addressed['afterSecond']], [
         array_fill_keys(array_keys(MissingAddressesUpdate::TABLES), 0), $addressed['afterFirst'],
     ]);
 }
 
-check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] ★ every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] ★ no statement of the run named a table outside its prefix', IsolatedRun::refused(), []);
 
 echo "\ntranslation backfill: {$pass} passed, {$fail} failed\n";
 

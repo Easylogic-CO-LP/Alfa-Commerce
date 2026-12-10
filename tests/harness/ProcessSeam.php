@@ -42,7 +42,15 @@
  *     whatever the site's setting) is kept in a folder of this process's own,
  *     in files, never in the site's cache folder or cache store: no answer read
  *     from a copy is stored where another process, a visitor's included, would
- *     read it. The folder goes when the process ends (cacheFolder()).
+ *     read it. The folder goes when the process ends (cacheFolder()). A run of
+ *     its own tables (IsolatedRun) keeps its cache the same way (ownCache()).
+ *   - Its log lines are written in a folder of the seam's own (logFolder()),
+ *     never in the site's log folder: a line the run's work writes, deferred
+ *     ones among them, names rows of the copies, which are no record of the
+ *     shop's. Every process that adopts the copies writes there too, so a suite
+ *     reads its requests' lines beside its own; the folder goes when the
+ *     process that made it ends. On a run of its own tables the run's log
+ *     folder is that folder.
  *   - A method made in a copy after this process first read the published
  *     methods is never offered in it: AlfaHelper::loadedMethods() reads them
  *     once per request (payment and shipping alike), and a command-line run is
@@ -92,8 +100,12 @@
  * The runner's tables are always held with the first copy, whatever the
  * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
  * stock obligations, alfa_inventory_effect_outbox, and the deliveries to the
- * shop's receivers, alfa_outbound_deliveries) and the bells its jobs and
- * checks raise (alfa_notifications) start empty. A job, an obligation or a
+ * shop's receivers, alfa_outbound_deliveries), the receivers themselves with
+ * their secrets (alfa_outbound_consumers) and the bells its jobs and checks
+ * raise (alfa_notifications) start empty. A change the run's work records
+ * finds no receiver of the shop's, so the delivery job, run in a process of
+ * the run, never reaches one, nor signs with its secret; a suite that needs a
+ * receiver makes one of its own in its copy. A job, an obligation or a
  * delivery the run writes (an order's e-mail or stock single, the stock an
  * order's change owes, the word a receiver is owed of it, a delayed run of the
  * shop's checks) names rows that exist only in this process's copies, and the
@@ -120,6 +132,19 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * Joomla's extensions are held with the first copy too, whole but for the
+ * settings of the payment and shipping plugins, which the copy takes blank
+ * (BLANKED, the one list of it, which IsolatedRun's tables take blank too):
+ * they may hold the keys of the shop's gateways, and an event the run's work
+ * defers (a payment's, a shipment's) then never reaches a gateway with live
+ * settings. The real rows keep their settings.
+ * Joomla's registries filled on the first use of a feature
+ * (BackgroundTables::FIRST_USE, the one list of them: Smart Search's content
+ * types) are held with the first copy too, whole: a sealed save fires the
+ * content event, Smart Search loads its finder plugins and each registers its
+ * content type where none is; on a site where nothing did before, that
+ * registration is written in the copy, never refused by the seal and never in
+ * the shop's table.
  * The runner's tables are the tables read back by default: a suite names any
  * other table it holds whose rows its processes write and it reads
  * (readBack(): the webhooks a REST request makes, changes or deletes), and
@@ -202,9 +227,13 @@
  * the process holds no copy of, or lock rows of one, is refused before it
  * reaches the server, so the shop's table is neither written nor locked, not
  * even inside a transaction that is rolled back. What it reaches is read off
- * the statement (reaches()): the table an INSERT writes, every table an UPDATE
- * or a DELETE names before its conditions, every table a statement that changes
- * or locks one names; a temporary table the process makes is its own, and so
+ * the statement (reaches()), a name inside a string aside: every table a
+ * statement that writes names, the one it writes and every one it reads, which
+ * it reads under locks (an INSERT ... SELECT, a subquery of an UPDATE or a
+ * DELETE: shared next-key locks to the end of the transaction at REPEATABLE
+ * READ), every table a statement that changes or locks one names, and a
+ * locking read's; the seam's own read of a table it is copying goes through
+ * (copy()); a temporary table the process makes is its own, and so
  * is a real table the suite makes through made(), one that another
  * connection must see (a column the product changes on a connection of its
  * own, a lock another connection holds): made() creates it, so a table that
@@ -268,11 +297,23 @@ final class ProcessSeam
     /** The environment variable a child reads the seam from. */
     public const ENV = 'ALFA_TEST_SEAM';
 
-    /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, its bells (see the header). */
-    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_notifications'];
+    /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, the receivers that work goes to, its bells (see the header). */
+    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_outbound_consumers', 'alfa_notifications'];
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /**
+     * What a copy of a table takes blank, by table and column, held with the first copy (the header): the rows it applies
+     * to (a condition on the shop's row) and the value they take. The settings of the payment and shipping plugins may
+     * hold the keys of the shop's gateways, and a run needs those plugins enabled only; every other extension, the
+     * component among them, keeps its settings, which the product reads. IsolatedRun's tables take them blank too.
+     *
+     * @var array<string, array<string, array{0: string, 1: string}>>
+     */
+    public const BLANKED = [
+        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
+    ];
 
     /**
      * What the product derives from tables a process may hold (the header): per derivation, the tables it reads and
@@ -322,8 +363,8 @@ final class ProcessSeam
     /** @var DatabaseDriver|null The driver whose connection holds the copies. */
     private static ?DatabaseDriver $db = null;
 
-    /** @var object|null The connection that holds them. */
-    private static ?object $connection = null;
+    /** @var mixed The connection that holds them, as the driver's getConnection() gives it. */
+    private static mixed $connection = null;
 
     /** @var DatabaseDriver|null A connection of the seam's own, on the real tables. */
     private static ?DatabaseDriver $real = null;
@@ -367,6 +408,9 @@ final class ProcessSeam
     /** @var string The folder this process's cache is kept in, made when the seam is engaged: '' until then. */
     private static string $cacheFolder = '';
 
+    /** @var string The folder the log lines of the run's processes are written in, the seam's own: '' until it is engaged. */
+    private static string $logFolder = '';
+
     /**
      * @var array<string, list<array{0: string, 1: list<string>, 2: list<string>}>> Per copy (without the prefix) whose
      *      table refers to another: the shop's foreign keys, each as the table referred to (with the prefix), the
@@ -388,6 +432,9 @@ final class ProcessSeam
 
     /** @var bool Whether this process writes only what it holds (seal()), until unseal(). */
     private static bool $sealed = false;
+
+    /** True while copy() reads a shop table into the stage of its copy: the one statement the seal lets through (copy()). */
+    private static bool $copying = false;
 
     /** @var array<string, true> The temporary tables this process made, by name with the prefix, as the watch saw them. */
     private static array $temporary = [];
@@ -443,6 +490,7 @@ final class ProcessSeam
             self::watch($db);
 
             self::ownCache();
+            self::ownLog();
 
             // A connection the driver opens anew holds no copy: it is given them again before any
             // statement runs on it. Without the driver's announcement it cannot connect anew at all.
@@ -481,8 +529,30 @@ final class ProcessSeam
     }
 
     /**
-     * The tables engage() holds for the tables a suite names: the runner's, the ones named, and every table a
-     * derivation writes from one of them (DERIVATIONS), until nothing more is added.
+     * What a copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED names its
+     * blank value in the rows it applies to.
+     *
+     * @param string       $table   The table, without the prefix.
+     * @param list<string> $columns Its columns, without quotes.
+     *
+     * @return string The list a SELECT of the shop's table says.
+     *
+     * @since  2.3.0
+     */
+    public static function selected(string $table, array $columns): string
+    {
+        return implode(', ', array_map(
+            static fn (string $column): string => isset(self::BLANKED[$table][$column])
+                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
+                : '`' . $column . '`',
+            $columns,
+        ));
+    }
+
+    /**
+     * The tables engage() holds for the tables a suite names: the runner's, Joomla's extensions (their payment and
+     * shipping plugins' settings blank: BLANKED), Joomla's first-use registries (BackgroundTables::FIRST_USE), the ones
+     * named, and every table a derivation writes from one of them (DERIVATIONS), until nothing more is added.
      *
      * @param list<string> $tables Table names without the prefix, or with #__.
      *
@@ -492,7 +562,9 @@ final class ProcessSeam
      */
     public static function copies(array $tables): array
     {
-        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables])));
+        $all = array_values(array_unique(array_map(self::name(...), [
+            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
+        ])));
 
         do {
             $held = \count($all);
@@ -520,20 +592,54 @@ final class ProcessSeam
     }
 
     /**
+     * Shut the runner's gates in a table of its slots of the run's own (a copy, or a run's table): no request of the run
+     * opens one, so none ticks the runner after its answer, which would run the run's work, deliveries to receivers
+     * among them, beside the suite's arms. The one statement of it, for the seam's copies and for IsolatedRun's tables.
+     *
+     * @param DatabaseInterface $db    The connection the table is written on.
+     * @param string            $table The table, '#__' first or its full name.
+     *
+     * @since  2.3.0
+     */
+    public static function shutGates(DatabaseInterface $db, string $table): void
+    {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName($table) . " SET lease_until = '9999-12-31 23:59:59.999' WHERE name IN ("
+            . implode(', ', array_map([$db, 'quote'], [Runner::GATE_PAGE, Runner::GATE_ENDPOINT, Runner::GATE_API])) . ')',
+        )->execute();
+    }
+
+    /**
+     * The folder the log lines of the run's processes are written in (the header): '' before the seam is engaged.
+     *
+     * @return string The folder's path.
+     *
+     * @since  2.3.0
+     */
+    public static function logFolder(): string
+    {
+        return self::$logFolder;
+    }
+
+    /**
      * Caching off for this process, and the cache its code keeps on its own in a folder of this process's own, in
      * files: Joomla's cache takes its folder and its store from the application's configuration (cache_path,
      * cache_handler) each time a cache is made, so every cache made after this is kept there, a store the site names
      * (a server's memory store) included; the one the product keeps for the process (CategoryHelper's) is made again.
      * The folder is removed when the process ends, after every other shutdown function, and only by the process that
-     * made it.
+     * made it. Once a process: the seam's first copy calls it, and so does a run of its own tables (IsolatedRun).
      *
      * @throws \RuntimeException When the folder cannot be made.
      *
      * @since  2.3.0
      */
-    private static function ownCache(): void
+    public static function ownCache(): void
     {
-        $folder = sys_get_temp_dir() . '/alfa-process-seam-cache-' . getmypid() . '-' . self::$base;
+        if (self::$cacheFolder !== '') {
+            return;
+        }
+
+        $folder = sys_get_temp_dir() . '/alfa-process-seam-cache-' . getmypid() . '-' . bin2hex(random_bytes(4));
 
         if (!is_dir($folder) && !mkdir($folder, 0700, true) && !is_dir($folder)) {
             throw new \RuntimeException('the seam cannot make this process\'s cache folder ' . $folder);
@@ -578,6 +684,67 @@ final class ProcessSeam
     }
 
     /**
+     * The log lines of this process in the seam's own folder (the header): log_path set in the configuration and the
+     * application, and every logger Joomla made before this made again there. The folder the process that adopts the
+     * copies is handed (adopt()), or the run's own folder on a run of its own tables (IsolatedRun), or one made here,
+     * removed when this process ends, after every other shutdown function, and only by it.
+     *
+     * @param string|null $folder The folder to write in, made by another process; null for this process's own.
+     *
+     * @throws \RuntimeException When the folder cannot be made.
+     *
+     * @since  2.3.0
+     */
+    private static function ownLog(?string $folder = null): void
+    {
+        // Once a process: a process that adopted its parent's folder keeps it when its first copy is made.
+        if ($folder === null && self::$logFolder !== '') {
+            return;
+        }
+
+        $config = Factory::getContainer()->get('config');
+
+        if ($folder === null && class_exists('IsolatedRun', false) && IsolatedRun::site() !== null) {
+            $folder = (string) $config->get('log_path');
+        }
+
+        if ($folder === null) {
+            $folder = sys_get_temp_dir() . '/alfa-process-seam-log-' . getmypid() . '-' . bin2hex(random_bytes(4));
+
+            if (!mkdir($folder, 0700, true) && !is_dir($folder)) {
+                throw new \RuntimeException('the seam cannot make the run\'s log folder ' . $folder);
+            }
+
+            $pid = getmypid();
+            $made = $folder;
+            register_shutdown_function(static function () use ($made, $pid): void {
+                register_shutdown_function(static function () use ($made, $pid): void {
+                    if (getmypid() !== $pid || !is_dir($made)) {
+                        return;
+                    }
+
+                    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($made, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+                        $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+                    }
+
+                    rmdir($made);
+                });
+            });
+        }
+
+        self::$logFolder = $folder;
+        $config->set('log_path', $folder);
+        Factory::$application?->set('log_path', $folder);
+
+        // A logger Joomla made before this keeps the folder it was made with: each is made again, in this folder.
+        $log = (new \ReflectionProperty(\Joomla\CMS\Log\Log::class, 'instance'))->getValue();
+
+        if ($log !== null) {
+            (new \ReflectionProperty(\Joomla\CMS\Log\Log::class, 'loggers'))->setValue($log, []);
+        }
+    }
+
+    /**
      * In a process a suite started: hold the copies its parent holds, with the same writes.
      *
      * Does nothing when the parent engaged no seam. A process may adopt before its application runs (a REST
@@ -613,6 +780,14 @@ final class ProcessSeam
 
         self::$base = (int) $spec['base'];
         self::$adopted = true;
+
+        // The cache of its own, and the log lines in its parent's folder, before the copies are made: the first copy
+        // finds them set and makes neither again.
+        self::ownCache();
+
+        if ((string) ($spec['log'] ?? '') !== '') {
+            self::ownLog(folder: (string) $spec['log']);
+        }
         $rebuild = false;
 
         foreach ($spec['writes'] as $write) {
@@ -1265,7 +1440,7 @@ final class ProcessSeam
      * suite reads (the header): each such process answers what it wrote there (runnerWrites()), and the suite holds it
      * with carry(). Handed down like the suite's writes, so a process the suite starts answers them too.
      *
-     * @param string ...$tables Tables engaged before, without the prefix ('alfa_outbound_consumers') or with #__.
+     * @param string ...$tables Tables engaged before, without the prefix ('alfa_currencies') or with #__.
      *
      * @return void
      *
@@ -1347,6 +1522,18 @@ final class ProcessSeam
     }
 
     /**
+     * Whether this process is sealed (seal(), until unseal()): it writes only the tables it holds a copy of.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function sealed(): bool
+    {
+        return self::$sealed;
+    }
+
+    /**
      * The seal ends: from here this process writes the shop's tables again (its teardown, the run's own Super User).
      *
      * @since  2.3.0
@@ -1357,11 +1544,15 @@ final class ProcessSeam
     }
 
     /**
-     * The tables a statement writes or locks rows of, by name with the prefix: the one an INSERT or a REPLACE writes;
-     * every one an UPDATE names before its SET, and a DELETE before its WHERE (a table it only joins too, so none is
-     * missed); every one a statement that changes or locks a table names (ALTER, TRUNCATE, DROP, CREATE, RENAME, LOAD,
-     * LOCK), and a SELECT that locks the rows it reads (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE). A temporary table
-     * made or dropped is none. Every other statement reaches none.
+     * The tables a statement writes or locks rows of, by name with the prefix, a name inside a string aside.
+     *
+     * A statement that writes (INSERT, REPLACE, UPDATE, DELETE) reaches every table it names: the one it writes, and
+     * every one it reads, which it reads under locks (InnoDB at REPEATABLE READ, MySQL's and MariaDB's default, sets
+     * shared next-key locks on the rows an INSERT ... SELECT, a REPLACE ... SELECT or an UPDATE or a DELETE with a
+     * subquery reads, held to the end of the transaction). A statement that changes or locks a table reaches every one
+     * it names (ALTER, TRUNCATE, DROP, CREATE, RENAME, LOAD, LOCK), and so does a SELECT that locks the rows it reads
+     * (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE). A temporary table made LIKE another or dropped is none; one made
+     * from a SELECT reaches what that SELECT reads. Every other statement reaches none.
      *
      * @param string $sql    The statement, its prefix replaced.
      * @param string $prefix The site's table prefix.
@@ -1372,24 +1563,18 @@ final class ProcessSeam
      */
     public static function reaches(string $sql, string $prefix): array
     {
-        $sql = ltrim($sql);
+        // The strings out first: a name inside one is a value, not a table. Should the pattern give up on a statement,
+        // the statement is read whole: a name in a string may then be refused, a table is never missed.
+        $sql = ltrim(preg_replace('/\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"/s', "''", $sql) ?? $sql);
         $named = static fn (string $part): array => preg_match_all('/(?<![\w$])' . preg_quote($prefix, '/') . '[A-Za-z0-9_$]+/', $part, $found) > 0
             ? array_values(array_unique($found[0]))
             : [];
 
-        if (preg_match('/^(?:INSERT|REPLACE)\b/i', $sql) === 1) {
-            return \array_slice($named($sql), 0, 1);
-        }
-
-        if (preg_match('/^UPDATE\b(.*?)\bSET\b/is', $sql, $part) === 1 || preg_match('/^DELETE\b(.*?)(?:\bWHERE\b|\bORDER\s+BY\b|\bLIMIT\b|$)/is', $sql, $part) === 1) {
-            return $named($part[1]);
-        }
-
         if (preg_match('/^(?:CREATE|DROP)\s+TEMPORARY\b/i', $sql) === 1) {
-            return [];
+            return preg_match('/\bSELECT\b(.*)$/is', $sql, $read) === 1 ? $named($read[1]) : [];
         }
 
-        if (preg_match('/^(?:UPDATE|ALTER|TRUNCATE|DROP|CREATE|RENAME|LOAD|LOCK)\b/i', $sql) === 1
+        if (preg_match('/^(?:INSERT|REPLACE|UPDATE|DELETE|ALTER|TRUNCATE|DROP|CREATE|RENAME|LOAD|LOCK)\b/i', $sql) === 1
             || preg_match('/\b(?:FOR\s+UPDATE|FOR\s+SHARE|LOCK\s+IN\s+SHARE\s+MODE)\b/i', $sql) === 1) {
             return $named($sql);
         }
@@ -1608,6 +1793,7 @@ final class ProcessSeam
             'insert' => self::insertRow((string) $write[1], (array) $write[2]),
             'delete' => self::removeRows((string) $write[1], (array) $write[2]),
             'column' => self::addColumn((string) $write[1], (string) $write[2], (string) $write[3]),
+            default => throw new \LogicException('the seam records no write of the kind ' . var_export($write[0], true)),
         };
     }
 
@@ -1652,9 +1838,7 @@ final class ProcessSeam
                 break;
             case 'usergroups':
                 Access::clearStatics();
-                \Closure::bind(static function (): void {
-                    self::$instance = null;
-                }, null, UserGroupsHelper::class)();
+                (new \ReflectionProperty(UserGroupsHelper::class, 'instance'))->setValue(null, null);
                 break;
             case 'extensions':
                 $plugins = new \ReflectionProperty(PluginHelper::class, 'plugins');
@@ -1675,8 +1859,9 @@ final class ProcessSeam
     }
 
     /**
-     * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes and its
-     * bells holds none of the shop's rows, and the runner's gates are shut in the copy of its slots (the header).
+     * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes, the
+     * receivers it goes to and its bells holds none of the shop's rows, the runner's gates are shut in the copy of its
+     * slots, and the columns BLANKED names are blank in the rows it says (the header).
      *
      * @since  1.14.0
      */
@@ -1687,6 +1872,7 @@ final class ProcessSeam
         $base = $db->quoteName('#__' . $table);
         $stage = $db->quoteName('#__alfa_process_seam_stage');
         $columns = [];
+        $fields = [];
         $serial = '';
 
         self::$generated[$table] = [];
@@ -1694,6 +1880,7 @@ final class ProcessSeam
         foreach ($db->setQuery('SHOW COLUMNS FROM ' . $base)->loadAssocList() as $column) {
             if (stripos((string) $column['Extra'], 'GENERATED') === false) {
                 $columns[] = $db->quoteName($column['Field']);
+                $fields[] = (string) $column['Field'];
             } else {
                 self::$generated[$table][] = (string) $column['Field'];
             }
@@ -1706,8 +1893,17 @@ final class ProcessSeam
         $list = implode(', ', $columns);
         $db->setQuery('CREATE TEMPORARY TABLE ' . $stage . ' LIKE ' . $base)->execute();
 
+        // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header). The one statement
+        // of the seam's that reads a table it does not hold yet, outside any transaction (engage() and a reconnection),
+        // so its shared locks last the statement: the seal lets it through.
         if (!\in_array($table, self::RUNNER_EMPTY, true)) {
-            $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $base)->execute();
+            self::$copying = true;
+
+            try {
+                $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $fields) . ' FROM ' . $base)->execute();
+            } finally {
+                self::$copying = false;
+            }
         }
 
         $copied = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $stage)->loadResult();
@@ -1738,10 +1934,7 @@ final class ProcessSeam
         // The runner's gates, shut in the copy: no request of the run opens one, so none ticks the runner after its
         // answer (the header).
         if ($table === self::SLOTS) {
-            $db->setQuery(
-                'UPDATE ' . $base . " SET lease_until = '9999-12-31 23:59:59.999' WHERE name IN ("
-                . implode(', ', array_map([$db, 'quote'], [Runner::GATE_PAGE, Runner::GATE_ENDPOINT, Runner::GATE_API])) . ')',
-            )->execute();
+            self::shutGates(db: $db, table: '#__' . $table);
         }
 
         if ($snapshot && !self::$adopted) {
@@ -1974,13 +2167,19 @@ final class ProcessSeam
     {
         if (self::$real === null) {
             $config = Factory::getContainer()->get('config');
-            self::$real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+            $real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
                 'host'     => (string) $config->get('host'),
                 'user'     => (string) $config->get('user'),
                 'password' => (string) $config->get('password'),
                 'database' => (string) $config->get('db'),
                 'prefix'   => (string) $config->get('dbprefix'),
             ]);
+
+            if (!$real instanceof DatabaseDriver) {
+                throw new \RuntimeException('the seam\'s own connection is no driver of Joomla\'s: ' . $real::class);
+            }
+
+            self::$real = $real;
         }
 
         return self::$real;
@@ -2084,7 +2283,7 @@ final class ProcessSeam
             self::$temporary[$made[1]] = true;
         }
 
-        if (!self::$sealed) {
+        if (!self::$sealed || self::$copying) {
             return;
         }
 
@@ -2291,7 +2490,7 @@ final class ProcessSeam
      */
     private static function export(): void
     {
-        putenv(self::ENV . '=' . json_encode(['base' => self::$base, 'writes' => self::$writes]));
+        putenv(self::ENV . '=' . json_encode(['base' => self::$base, 'writes' => self::$writes, 'log' => self::$logFolder]));
 
         // A stop probe watching this process from outside learns when a change is in force.
         if (getenv('ALFA_SEAM_TRACE') === '1') {

@@ -27,10 +27,11 @@
  *         states no total, money that is not an OrderLineMoney
  *   [LA8] the order read over REST (GET v1/alfa/orders/:id): every field of its line is a column of the line's row, so
  *         none is always empty
- *   [census] nothing of the run is left, the line tables the order screen writes included
+ *   [census] every table of the shop holds the rows it held, and no statement of the run named one
  *
  * Fixtures: the disputes kit's (DisputeKit.php): a product of the run's own that tracks no stock, a quiet status, the
- * shop's default currency; every order is the run's own, placed without touching stock, and removed by id. No mail is
+ * shop's default currency; every order is the run's own, placed without touching stock. All of it is rows of a run of the suite's own tables (harness IsolatedRun, word zola), as every request's writes are, dropped
+ * with it; the census reads the shop's tables on their own prefix, and no statement of the run may name one. No mail is
  * sent (MailOff).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-line-authority-suite.php
@@ -54,46 +55,13 @@ use Joomla\CMS\Factory;
 
 MailOff::engage();
 
-$k = new DisputeKit('order-line-authority');
+$k = new DisputeKit('order-line-authority', run: 'zola');
 $db = $k->db;
 $p = $k->p;
 $run = 'LA' . $k->run;
 $currency = $k->currency;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
 register_shutdown_function(static fn () => $api->close());
-
-// The line tables the order screen's writer reaches beyond the kit's, counted before and after, emptied of the run's
-// orders before the kit removes them.
-$lineTables = array_values(array_filter(
-    ['alfa_order_item_fields', 'alfa_order_contributions', 'alfa_order_shipment_items', 'alfa_order_downloads', 'alfa_order_item_cart_rule'],
-    static fn (string $table): bool => (string) $db->setQuery("SHOW TABLES LIKE '{$p}{$table}'")->loadResult() !== '',
-));
-$count = static function () use ($db, $p, $lineTables): array {
-    $counts = [];
-
-    foreach ($lineTables as $table) {
-        $counts[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}{$table}`")->loadResult();
-    }
-
-    return $counts;
-};
-$linesBefore = $count();
-$clearLines = static function () use ($k, $db, $p, $lineTables): void {
-    $orders = array_values(array_unique(array_filter(array_map('intval', $k->owned['orders']))));
-
-    if ($orders === []) {
-        return;
-    }
-
-    foreach ($lineTables as $table) {
-        try {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN (" . implode(',', $orders) . ')')->execute();
-        } catch (\Throwable $e) {
-            echo '  teardown: ', $e->getMessage(), "\n";
-        }
-    }
-};
-register_shutdown_function($clearLines);
 
 /** @var OrderModel $model The order screen's model, as the order screen and the REST API run it. */
 $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
@@ -287,7 +255,11 @@ try {
     $k->check('the suite ran to its end', \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine(), null);
 }
 
-Factory::getApplication()->getMessageQueue(true);
-$clearLines();
-$k->check('[census] the line tables the order screen writes hold the rows they held', $count(), $linesBefore);
+// The messages the arms queued, cleared before the end, as the administrator application clears them once shown.
+$queued = Factory::getApplication();
+
+if ($queued instanceof \Joomla\CMS\Application\CMSApplication) {
+    $queued->getMessageQueue(true);
+}
+
 $k->finish();

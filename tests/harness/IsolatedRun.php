@@ -17,7 +17,7 @@
  * definition and keys (heldOrders()). Only the configuration the product reads comes with the shop's rows
  * (CONFIGURATION: the currencies, the form's fields, the languages, the plugins, the statuses, the taxes, the
  * discounts, the groups and their permissions, the document types, the places, the catalogue), the settings of the
- * payment and shipping plugins blank (BLANKED). Every table that holds people's or orders' data is laid empty (PEOPLE:
+ * payment and shipping plugins blank (ProcessSeam::BLANKED, the one list of it, which the seam's copies take blank too). Every table that holds people's or orders' data is laid empty (PEOPLE:
  * the accounts, the addresses, the orders, the carts, the documents, the credit, the payment references, the methods'
  * logs, the stock's ledgers of orders' lines, the action log), and so are the shop's payment and shipping methods with
  * their scopes, whose settings hold its gateways' keys (a run's arms use methods of their own), and every other table
@@ -31,6 +31,30 @@
  * ITS PROCESSES. Every process the run starts inherits it (ENV). A worker adopts it after Joomla's framework.php, before
  * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
  * refuses a worker that booted on the shop's tables (adopted()), so nothing it would run reaches them.
+ *
+ * ITS RUNNER. The runner's slots come with the shop's rows and the gates shut (ProcessSeam::shutGates()): no request of
+ * the run ticks the runner after its answer, which would run the run's work, a delivery to a receiver of the run's
+ * among it, beside the suite's arms. A suite runs its work itself, by its batch or by its job.
+ *
+ * ITS FILES. The files a run's media code and its downloads write, list and delete are under folders of its own, never
+ * the shop's: the run's settings of the component name its upload folder (media_save_location: uploadFolder()) and its
+ * download store (downloads_storage_path: downloadStore()), tmp/<the run's prefix>media and tmp/<the run's
+ * prefix>downloads under the site's root on a site, the run's word and six hex digits for the prefix in memory; made
+ * when the run starts and removed with their files at its end, an earlier run's of the word swept as its tables are.
+ * The store's deny-all guard files land in the run's store. It is one rule, kept wherever the run's settings of the
+ * component are made: on a site wherever the run's extensions are laid (ownFolders()), laid with the shop's rows the
+ * component's row taking the folders in its settings, laid empty the component's own row laid alone, its settings the
+ * folders and nothing else; and wherever a suite of the run sets Joomla's components in memory (components(), the only
+ * way a suite of a run does it), whose component's settings take the folders beside the suite's own. A suite that runs
+ * from a shop's root, as the runner runs every suite, has that shop's images and download store under its root, so
+ * neither is ever one a run works in. The run's pictures (alfa_media) are laid empty, so a clean of
+ * the files no row names, which walks the upload folder alone, walks the run's, and never takes a file of the shop's
+ * for one no row names.
+ *
+ * ITS CACHE AND ITS LOG. Every process of a run keeps its cache in a folder of its own and caching off
+ * (ProcessSeam::ownCache(), the seam's one way of it), so nothing the run reads from its tables is stored where the shop
+ * reads, and writes its log lines in the run's log folder (log_path), never in the site's: a line, deferred ones among
+ * them, names the run's rows.
  *
  * ITS MAIL. No process of a run reaches the mailer, whatever its fixtures look like: start() and adopt() engage MailOff
  * (harness/MailOff.php), whose stand-in refuses every message as Joomla does with mail off, and every refusal of every
@@ -77,8 +101,11 @@ PHP_SAPI === 'cli' or exit;
 \defined('JDEBUG') || \define('JDEBUG', false);
 
 require_once __DIR__ . '/MailOff.php';
+require_once __DIR__ . '/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseFactory;
@@ -107,12 +134,13 @@ final class IsolatedRun
         'alfa_form_fields' => 'the checkout form\'s fields, their names per language and who sees them',
         'alfa_form_field_groups' => 'the groups the form\'s fields are shown in',
         'languages' => 'the content languages, which name the tables kept per language',
-        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: BLANKED)',
+        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: ProcessSeam::BLANKED)',
         'alfa_orders_statuses' => 'the order statuses, their names per language and what each one does',
         'alfa_orderstatus_recipients' => 'the administrators a status e-mails, by their user ids',
         'assets' => 'what each group may do, which every permission check reads',
         'usergroups' => 'the users\' groups, which every permission check reads',
         'viewlevels' => 'the access levels, the groups each one admits',
+        'template_styles' => 'the site\'s and the administrator\'s template styles, the default ones a page is rendered with',
         'alfa_usergroups' => 'the component\'s settings of each group: how its prices are shown',
         'alfa_document_types' => 'the document types an order\'s documents are issued as',
         'alfa_document_series' => 'the numbering series of the document types',
@@ -122,7 +150,9 @@ final class IsolatedRun
         'alfa_categories' => 'the categories, their names and who sees them',
         'alfa_manufacturers' => 'the manufacturers',
         'alfa_labels' => 'the products\' labels',
-        'alfa_media' => 'the products\' pictures',
+        // Not alfa_media, the products' pictures: the run lays it empty. No arm of a run reads the shop's, and a delete
+        // in the run of a product whose pictures were the shop's would remove the shop's files with their rows
+        // (media_full_deletion).
         'alfa_page_sections' => 'the sections a product\'s page shows',
         'alfa_page_section_' => 'the categories a page section is shown or not shown in',
         'alfa_search_' => 'the product search\'s words and rebuilds',
@@ -181,18 +211,6 @@ final class IsolatedRun
         'action_logs' => 'what people did on the site, by name and address',
     ];
 
-    /**
-     * What a table copied with the shop's rows takes blank, by table and column: the rows it applies to (a condition on
-     * the shop's row) and the value they take. The settings of the payment and shipping plugins may hold the keys of
-     * the shop's gateways, and a run needs those plugins enabled only; every other extension, the component among them,
-     * keeps its settings, which the product reads.
-     *
-     * @var array<string, array<string, array{0: string, 1: string}>>
-     */
-    public const BLANKED = [
-        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
-    ];
-
     /** The file in the run's log folder that keeps every message refused in any process of the run (MailOff). */
     public const MAIL = 'mail';
 
@@ -202,6 +220,9 @@ final class IsolatedRun
     /** @var array{prefix: string, site: string, log: string}|null The run this process is on, null when none. */
     private static ?array $run = null;
 
+    /** @var string|null The prefix the run's folders are named by (folderOf()); null when no run is on. */
+    private static ?string $folders = null;
+
     /** @var array<string, true> Every table outside the run's prefix, by its name in lowercase: a statement naming one is refused. */
     private static array $outside = [];
 
@@ -209,10 +230,37 @@ final class IsolatedRun
     private static bool $own = false;
 
     /**
-     * The SQLite the words of IsolatedSqlite need: SHOW COLUMNS is said by pragma_table_info(), from 3.16 on, and
-     * ON DUPLICATE KEY UPDATE by ON CONFLICT ... DO UPDATE, from 3.24 on.
+     * What a run in memory needs of SQLite, by the version that brought it: the words IsolatedSqlite says MySQL's own
+     * by. SHOW COLUMNS is said by pragma_table_info(), from 3.16.0 on, and the product's ON DUPLICATE KEY UPDATE by
+     * ON CONFLICT ... DO UPDATE (UPSERT), from 3.24.0 on.
+     *
+     * @var array<string, string>
      */
-    private const SQLITE = '3.24.0';
+    public const SQLITE_NEEDS = [
+        '3.16.0' => "pragma_table_info(), which the run says MySQL's SHOW COLUMNS by",
+        '3.24.0' => "UPSERT (ON CONFLICT ... DO UPDATE), which the run says the product's ON DUPLICATE KEY UPDATE by",
+    ];
+
+    /**
+     * What a run in memory needs that an SQLite of the version given lacks (SQLITE_NEEDS), one line each: none when it
+     * lacks nothing.
+     *
+     * @param  string  $version  The SQLite's version (sqlite_version()).
+     *
+     * @return list<string>
+     */
+    public static function sqliteLacks(string $version): array
+    {
+        $lacks = [];
+
+        foreach (self::SQLITE_NEEDS as $since => $feature) {
+            if (version_compare($version, $since, '<')) {
+                $lacks[] = $feature . ' (SQLite ' . $since . ')';
+            }
+        }
+
+        return $lacks;
+    }
 
     /**
      * @param  bool               $onSite      Whether the run is on the site's own database server.
@@ -258,8 +306,11 @@ final class IsolatedRun
                 self::stop("PHP's pdo_sqlite is needed: the run's tables are made on SQLite in memory.");
             }
 
-            if (version_compare((string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), self::SQLITE, '<')) {
-                self::stop('SQLite ' . self::SQLITE . " or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info() and ON DUPLICATE KEY UPDATE by its ON CONFLICT.");
+            $version = (string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn();
+            $lacks = self::sqliteLacks(version: $version);
+
+            if ($lacks !== []) {
+                self::stop('This PHP\'s SQLite ' . $version . ' lacks ' . implode(' and ', $lacks) . '.');
             }
 
             // No site's database is reached: the configuration names SQLite in memory, and the run's database is made below.
@@ -281,10 +332,13 @@ final class IsolatedRun
             $config->set($name, $value);
         }
 
+        // Caching off and the run's cache in a folder of its own, as the seam keeps a process's.
+        ProcessSeam::ownCache();
+
         // No process of the run reaches the mailer: every message is refused and kept in the run's log folder.
         MailOff::engage(record: $log . '/' . self::MAIL);
 
-        return $onSite ? self::onSite($container, $word) : self::inMemory($container);
+        return $onSite ? self::onSite($container, $word) : self::inMemory($container, $word);
     }
 
     /**
@@ -408,6 +462,52 @@ final class IsolatedRun
                 $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
             }
         });
+
+        $this->ownFolders();
+    }
+
+    /**
+     * The run's settings of the component name the run's own upload folder and download store (ITS FILES), once the
+     * run's extensions are laid: the component's row there takes them in its settings; with no such row (the extensions
+     * laid empty), the component's own row is laid from the shop's, alone, its settings the two folders and nothing else.
+     * Nothing before the run's extensions are laid, and nothing in memory, where components() keeps the rule.
+     */
+    private function ownFolders(): void
+    {
+        if (!$this->onSite) {
+            return;
+        }
+
+        $db = $this->db;
+        $run = $db->getPrefix();
+        $tables = array_flip(array_map('strval', $db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: []));
+
+        if (!isset($tables[$run . 'extensions'], $tables[$this->sitePrefix . 'extensions'])) {
+            return;
+        }
+
+        $component = "type = 'component' AND element = 'com_alfa'";
+        $media = $db->quote((string) self::uploadFolder());
+        $store = $db->quote((string) self::downloadStore());
+        $site = $this->sitePrefix;
+
+        self::own(static function () use ($db, $run, $site, $component, $media, $store): void {
+            if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($run . 'extensions') . ' WHERE ' . $component)->loadResult() === 0) {
+                $columns = implode(', ', array_map(
+                    static fn (array $column): string => '`' . $column['Field'] . '`',
+                    array_filter($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($site . 'extensions'))->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
+                ));
+                $db->setQuery('INSERT INTO ' . $db->quoteName($run . 'extensions') . ' (' . $columns . ') SELECT ' . $columns . ' FROM ' . $db->quoteName($site . 'extensions') . ' WHERE ' . $component)->execute();
+                $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_OBJECT('media_save_location', {$media}, 'downloads_storage_path', {$store}) WHERE {$component}")->execute();
+
+                return;
+            }
+
+            $db->setQuery(
+                'UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_save_location', {$media}, '$.downloads_storage_path', {$store})"
+                . " WHERE {$component}",
+            )->execute();
+        });
     }
 
     /**
@@ -454,25 +554,6 @@ final class IsolatedRun
     }
 
     /**
-     * What the run's copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED
-     * names its blank value in the rows it applies to.
-     *
-     * @param  string        $table    The table, without the prefix.
-     * @param  list<string>  $columns  Its columns, without quotes.
-     *
-     * @return string The list a SELECT of the shop's table says.
-     */
-    public static function selected(string $table, array $columns): string
-    {
-        return implode(', ', array_map(
-            static fn (string $column): string => isset(self::BLANKED[$table][$column])
-                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
-                : '`' . $column . '`',
-            $columns,
-        ));
-    }
-
-    /**
      * The entry of a list that names a table: a name ending in _ every table it begins, one in slashes a pattern, any
      * other name the table itself, and with $family every table named after it too.
      *
@@ -501,7 +582,7 @@ final class IsolatedRun
      * Tables of the shop under the run's prefix, as the shop has them: each with the shop's definition (SHOW CREATE
      * TABLE), its foreign keys named with the run's prefix (ownConstraints()) and pointing at the run's tables, which
      * come too (with the shop's rows only when they are configuration: copied()); and with the shop's rows, but a table
-     * named among the empty ones, the columns BLANKED names blank in the rows it says. A table the site does not have,
+     * named among the empty ones, the columns ProcessSeam::BLANKED names blank in the rows it says. A table the site does not have,
      * or the run has already, is passed over.
      *
      * @param  list<string>  $tables  The tables laid with their rows, without the prefix.
@@ -566,14 +647,22 @@ final class IsolatedRun
                             array_filter($db->setQuery('SHOW COLUMNS FROM ' . $shop)->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
                         ));
                         $list = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $columns));
-                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
+                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . ProcessSeam::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
                     }
+
+                    // The runner's gates shut in the run's slots, as the seam shuts them in its copies: no request of
+                    // the run ticks the runner after its answer.
+                    if ($table === 'alfa_task_slots') {
+                        ProcessSeam::shutGates(db: $db, table: $run . $table);
+                    }
+
                 }
             } finally {
                 $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_checks')->execute();
             }
         });
 
+        $this->ownFolders();
         $laid = array_map('strval', array_keys($rows));
         sort($laid);
 
@@ -620,6 +709,7 @@ final class IsolatedRun
         }
 
         $config->set('log_path', (string) $stated['log']);
+        ProcessSeam::ownCache();
         MailOff::engage(record: (string) $stated['log'] . '/' . self::MAIL);
         $db = self::driver($container, (string) $stated['prefix']);
         self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log']];
@@ -903,6 +993,8 @@ final class IsolatedRun
 
         self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
+        self::makeFolders(word: $word, prefix: $prefix);
+
         // From here on every statement of the run is guarded, in this process and in every process it starts.
         self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
         putenv(self::ENV . '=' . json_encode(self::$run));
@@ -911,9 +1003,118 @@ final class IsolatedRun
         return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix, $swept);
     }
 
-    /** SQLite in memory, in Joomla's container in place of the site's database. */
-    private static function inMemory(Container $container): self
+    /**
+     * One of a run's folders, relative to the site's root (ITS FILES): its upload folder (media) or its download store
+     * (downloads).
+     *
+     * @param  string  $prefix  The run's prefix: its table prefix on a site, its word and six hex digits in memory.
+     * @param  string  $kind    media or downloads.
+     */
+    public static function folderOf(string $prefix, string $kind = 'media'): string
     {
+        return 'tmp/' . $prefix . $kind;
+    }
+
+    /**
+     * A folder removed with everything in it; nothing when it is not there.
+     *
+     * @param  string  $folder  The folder's path.
+     */
+    private static function removeTree(string $folder): void
+    {
+        if (!is_dir($folder)) {
+            return;
+        }
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+
+        rmdir($folder);
+    }
+
+    /**
+     * The run's upload folder and download store made under the site's tmp, an earlier run's of the word removed first,
+     * and removed with their files at the run's end; the folders the run's settings of the component name from now on
+     * (uploadFolder(), downloadStore(); ownFolders() and components() keep the rule).
+     *
+     * @param  string  $word    The run's word.
+     * @param  string  $prefix  The run's prefix: its table prefix on a site, its word and six hex digits in memory.
+     */
+    private static function makeFolders(string $word, string $prefix): void
+    {
+        foreach (['media', 'downloads'] as $kind) {
+            foreach (glob(JPATH_ROOT . '/tmp/' . $word . '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]_' . $kind, GLOB_ONLYDIR) ?: [] as $left) {
+                self::removeTree($left);
+            }
+        }
+
+        self::$folders = $prefix;
+
+        foreach ([JPATH_ROOT . '/' . self::uploadFolder(), (string) self::downloadStore()] as $folder) {
+            if (!is_dir($folder) && !mkdir($folder, 0755, true) && !is_dir($folder)) {
+                self::stop('The run cannot make its folder ' . $folder . '.');
+            }
+
+            self::atEnd(static fn () => self::removeTree($folder));
+        }
+    }
+
+    /**
+     * The run's upload folder, relative to the site's root, which the run's settings of the component name
+     * (media_save_location, ITS FILES); null when no run is on.
+     */
+    public static function uploadFolder(): ?string
+    {
+        return self::$folders === null ? null : self::folderOf(prefix: self::$folders);
+    }
+
+    /**
+     * The run's download store, its whole path, which the run's settings of the component name (downloads_storage_path,
+     * ITS FILES); null when no run is on.
+     */
+    public static function downloadStore(): ?string
+    {
+        return self::$folders === null ? null : rtrim(JPATH_ROOT, '/') . '/' . self::folderOf(prefix: self::$folders, kind: 'downloads');
+    }
+
+    /**
+     * Joomla's components as a suite of the run sets them in memory, the one way it does: the records given, keyed by
+     * their option, whose component's settings take the run's upload folder and download store beside the suite's own
+     * (the component's record made, its settings the two folders alone, when the suite gives none).
+     *
+     * @param  array<string, ComponentRecord>  $records  The records, keyed by option ('com_alfa', 'com_media').
+     *
+     * @throws \LogicException When no run is on: a suite of a run calls it after start().
+     */
+    public static function components(array $records): void
+    {
+        if (self::$folders === null) {
+            throw new \LogicException('IsolatedRun::components(): no run is on; start() first');
+        }
+
+        $alfa = $records['com_alfa'] ?? new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']);
+        $settings = $alfa->getParams()->toArray();
+        $settings['media_save_location'] = self::uploadFolder();
+        $settings['downloads_storage_path'] = self::downloadStore();
+        $alfa->setParams(json_encode($settings));
+        $records['com_alfa'] = $alfa;
+        (new \ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, $records);
+    }
+
+    /**
+     * SQLite in memory, in Joomla's container in place of the site's database; the run's folders under the root given
+     * (ITS FILES), as on a site: a root the runner runs from is a shop's.
+     *
+     * @param  Container  $container  Joomla's container.
+     * @param  string     $word       The run's word.
+     */
+    private static function inMemory(Container $container, string $word): self
+    {
+        self::makeFolders(word: $word, prefix: $word . bin2hex(random_bytes(3)) . '_');
+        // Joomla's components until the suite sets its own (components()): the component's settings the run's folders.
+        self::components([]);
+
         $db = new IsolatedSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'x_']);
         $resources = new \ReflectionProperty(Container::class, 'resources');
         $resources->setValue($container, [DatabaseInterface::class => new ContainerResource(

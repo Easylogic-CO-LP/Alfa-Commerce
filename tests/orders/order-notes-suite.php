@@ -32,18 +32,23 @@
  *        validation hands save() an explicit no, the order moves, its record says the customer is not e-mailed, and
  *        no e-mail single of the change is for the customer. Ticked, the same posting hands save() a yes.
  *   [S5] the API's order model validates a posting without the key and leaves it out: the status decides.
- *   [T1] every table of the site holds exactly the rows it held, counted on a connection of its own; of the queue,
- *        the bells and the action log, which the shop writes meanwhile (harness BackgroundTables), none of the run's
- *        own rows is left; no shop row changed.
+ *   [T1] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
+ *        the shop's prefix, no table was made there, and the media folders and the download store hold the files they
+ *        held; no statement of the run named a table outside its prefix (IsolatedRun::refused()); the run's statuses
+ *        changed no row outside this process's copies (ProcessSeam::untouched()).
  *
  * Fixtures: two order statuses of the run's own, the initial one and the one the order is moved to, with the shipped
- * customer e-mail texts, the shop's statuses unpublished beside them (harness OwnStatuses, in this process's copies;
- * the e-mail singles are run in this process); one disposable guest order of this run's own, with no lines, whose
- * customer address is test@easylogic.gr; it and every row written about it are removed before the census: its history.
- * Its singles and the notices they raise (the staff notice a failed single raises among them) are this process's copies
- * of the queue and the bells (harness ProcessSeam): the shop's runner, a cron or a visitor never takes them, the shop's
- * notices are never touched, and they go with the connection. No
- * shop stock is touched.
+ * customer e-mail texts, the statuses the run took from the shop unpublished beside them (harness OwnStatuses, in
+ * this process's copies; the e-mail singles are run in this process); one disposable guest order of this run's own,
+ * with no lines, whose customer address is test@easylogic.gr. Its singles and the notices they raise (the staff notice
+ * a failed single raises among them) are this process's copies of the queue and the bells (harness ProcessSeam): no
+ * runner, cron or visitor takes them. No stock is touched.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows, the accounts, the addresses, the orders and the queue empty; Joomla's other
+ * tables empty. A statement that names a table outside the run's prefix is refused and counted. The order, its
+ * history and the run's Super User are written to the run's tables; the run's drop takes them, the one end there is.
  * Mail is off for the run, and nothing reaches the mailer (harness MailOff): the e-mail the run would send is proved by
  * its attempt, recorded with the reason.
  *
@@ -82,19 +87,26 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zordernotes', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
@@ -106,17 +118,8 @@ $app->createExtensionNamespaceMap();
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
-// The e-mail's field tokens render through the field plugins' layouts, which ask an administrator application for
-// its template; a suite runs from the site docroot, where the admin's template is out of reach, so an installed
-// template is pinned, as the other suites that compose e-mails do. The e-mail wrapper itself reads the administrator
-// template from the database (EmailLayouts) and needs nothing here.
-$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installedTemplates !== []) {
-    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
@@ -148,13 +151,12 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 echo "Order notes: three notes, one history\n", str_repeat('=', 70), "\n\n";
 echo "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
-// The census, for the no-side-effect proof: every table of the site, on a connection of its own, which never counts
-// this process's copies.
+// The census, for the no-side-effect proof: every table of the shop's and its files, on a connection of its own, by
+// the shop's own prefix.
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $opening = $census();
-$began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 
 // The operator: a Super User of the run's own, who may edit and move orders.
 $operatorId = OwnShop::superUser($db, 'order-notes');
@@ -401,9 +403,11 @@ try {
     $check('[I1] the internal note is in no e-mail', str_contains($mail, $internal), false);
     $check('[I1] while the note to the customer is', str_contains($mail, $againNote), true);
 
-    $view = new \ReflectionProperty(\Alfa\Component\Alfa\Api\View\Orders\JsonapiView::class, 'fieldsToRenderItem');
+    // The view by the name its file has, which the autoloader finds it by (the class is declared JsonApiView).
+    $orderView = 'Alfa\\Component\\Alfa\\Api\\View\\Orders\\JsonapiView';
+    $view = new \ReflectionProperty($orderView, 'fieldsToRenderItem');
     $check('[I1] the API renders the note for one order, as the order screen shows it', \in_array('note', $view->getDefaultValue(), true), true);
-    $list = new \ReflectionProperty(\Alfa\Component\Alfa\Api\View\Orders\JsonapiView::class, 'fieldsToRenderList');
+    $list = new \ReflectionProperty($orderView, 'fieldsToRenderList');
     $check('[I1] not in the list', \in_array('note', $list->getDefaultValue(), true), false);
     $apiOrders = new \ReflectionClass(\Alfa\Component\Alfa\Api\Controller\OrdersController::class);
     $check('[I1] the API writes the key on a create and an update', \in_array('note', (array) $apiOrders->getMethod('unwrittenKeys')->invoke($apiOrders->newInstanceWithoutConstructor()), true), false);
@@ -495,40 +499,14 @@ try {
     $check('[S5] the API\'s posting without the key is valid', \is_array($apiValid), true);
     $check('[S5] and the key stays out: the status decides', \is_array($apiValid) && \array_key_exists('status_notify', $apiValid), false);
 } finally {
-    // Teardown: only this run's own rows.
-    if ($orderId > 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
-    }
-
     $app->loadIdentity(new User(0));
 }
 
-$counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
-$residue = [];
-
-// The queue, the bells and the action log are written by the shop meanwhile: the run's own rows in them are counted. The
-// run's tasks and notices (the staff notice its failed singles raise among them) are this process's copies of the queue
-// and the bells (ProcessSeam), so none may be in the shop's.
-if ((int) $orderId > 0) {
-    $left = [
-        'tasks about the run\'s order in the shop\'s queue' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . (int) $orderId)->loadResult(),
-        'notifications about the run\'s order in the shop\'s bells' => OrderNotifications::left($oracle, [(int) $orderId]),
-        'action log rows of the run\'s order' => (int) $db->setQuery(
-            "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = " . (int) $orderId . ' AND log_date >= ' . $db->quote($began),
-        )->loadResult(),
-    ];
-
-    foreach (array_filter($left) as $what => $rows) {
-        $residue[] = $what . ': ' . $rows;
-    }
-}
-
+$counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-$check('[T1] every table holds exactly the rows it held, no table of this run is left, and none of the run\'s own rows is left in the tables the shop writes meanwhile' . $counted['which'],
-    [$counted['moved'], $counted['left'], $residue], [[], [], []]);
-$check('[T1] no shop row changed: the run\'s statuses, and the shop\'s unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($opening) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T1] the run\'s statuses, and those it took from the shop unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);

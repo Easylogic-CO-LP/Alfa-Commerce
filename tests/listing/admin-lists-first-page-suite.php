@@ -56,6 +56,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Field\CategoriesField;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginSettings;
@@ -92,16 +93,8 @@ $app->loadIdentity(new User(0));
 // The document an administrator page has, as the application's dispatch gives every page.
 $app->loadDocument();
 
-// The layout of FP5 renders as a page draws it, asking the application for its template; a suite runs from the site
-// docroot, where the administrator's template is not among the installed templates, so an installed one is pinned, as
-// the suites that already draw the administrator's layouts do.
-$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installedTemplates !== []) {
-    (new ReflectionProperty(CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $db = $container->get('DatabaseDriver');
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();

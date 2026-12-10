@@ -34,16 +34,22 @@
  *        naming a cancellation status, no holder: that status takes the role, the value goes and every other Option
  *        stays; a second run finds nothing; a value naming a status outside the cancelled family sets no role and goes;
  *        a status that holds the role already keeps it and the value goes.
- *   [T1] no shop row was changed: the shop's statuses, their count and the Options read as before on a connection of
- *        their own, and ProcessSeam::untouched() counts no change of the run's.
+ *   [T1] every write was in this process's copies: the run's statuses, their count and the Options read as before
+ *        on a connection of their own, and ProcessSeam::untouched() counts no change; every table of the shop's holds
+ *        exactly the rows it held, read by the shop's prefix, and no statement of the run named a table outside its
+ *        prefix (IsolatedRun::refused()).
  *
- * No shop row is written, not even for a moment: the order statuses, their names, their recipients (harness
- * OwnStatuses.php) and the extensions table (the Options) are this process's copies (harness/ProcessSeam.php), made
- * before the first write, and every write of the run lands there, the role taken from the shop's own holder included;
- * the copies go with the connection. The statuses of the run are made through the order status model, as the edit
- * screen and the REST API make them, named in the default content language; the language table and its column are made
- * sure of before the copies are made. The operator is a Super User of the run's own (harness/OwnShop.php). No order is
- * written: the verdict is asked of an order read into memory. No mail, no stock.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: the configuration with the shop's rows (the order statuses, their names and the extensions among them),
+ * the accounts and the orders empty; Joomla's other tables empty. No shop row is written, not even for a moment, and
+ * no column is added to a table of the shop's. Within the run, the order statuses, their names, their recipients
+ * (harness OwnStatuses.php) and the extensions table (the Options) are this process's copies
+ * (harness/ProcessSeam.php), made before the first write, and every write of the run lands there, the role taken
+ * from the shop's holder (as the run's configuration holds it) included. The statuses of the run are made through
+ * the order status model, as the edit screen and the REST API make them, named in the default content language; the
+ * language table and its column are made sure of before the copies are made. The operator is a Super User of the
+ * run's own (harness/OwnShop.php). No order is written: the verdict is asked of an order read into memory. No mail,
+ * no stock.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/customer-cancel-role-suite.php
  *
@@ -81,19 +87,26 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zcancelrole', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
@@ -107,8 +120,11 @@ $app->createExtensionNamespaceMap();
 
 $db = TransactionState::driver($container->get('DatabaseDriver'));
 $p = $db->getPrefix();
-// The shop's tables as committed, never a copy this process holds.
+// The run's tables as committed, never a copy this process holds (by the configuration's prefix, the run's); the
+// shop's are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
+$before = $census();
 
 $pass = 0;
 $fail = 0;
@@ -155,12 +171,12 @@ if ($operatorId <= 0) {
 
 $app->loadIdentity(new User($operatorId));
 
-/** The shop's statuses as the run compares them before and after, read on the census's connection. */
+/** The run's statuses as committed, compared before and after, read on the census's connection. */
 $statuses = static fn (): array => $oracle->setQuery(
     "SELECT id, state, is_initial, is_cancelled, is_completed, is_customer_cancel, customer_can_cancel FROM `{$p}alfa_orders_statuses` ORDER BY id",
 )->loadAssocList() ?: [];
 
-/** The shop's Options exactly as stored, read on the census's connection. */
+/** The run's Options exactly as committed, read on the census's connection. */
 $optionsRaw = static fn (): string => (string) $oracle->setQuery(
     "SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'",
 )->loadResult();
@@ -183,7 +199,7 @@ $optionsBefore = $optionsRaw();
 $countBefore = $shopCount();
 $holdersBefore = $holders();
 
-echo '  the shop\'s holder of the role: ', $holdersBefore === [] ? 'none' : '#' . implode(', #', $holdersBefore), "\n\n";
+echo '  the holder of the role the run took from the shop: ', $holdersBefore === [] ? 'none' : '#' . implode(', #', $holdersBefore), "\n\n";
 
 // S1: the schema
 $check('[S1] the column on this site is tinyint(1) NOT NULL DEFAULT 0',
@@ -445,10 +461,14 @@ try {
     $app->loadIdentity(new User(0));
 }
 
-$check('[T1] the shop\'s statuses are as they were, its holder of the role included', $statuses(), $statusesBefore);
-$check('[T1] as many statuses in the shop as before', $shopCount(), $countBefore);
-$check('[T1] the shop\'s Options are as they were, byte for byte', $optionsRaw(), $optionsBefore);
-$check('[T1] no shop row was changed: every write of the run was in this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] the run\'s statuses as committed are as they were, its holder of the role included', $statuses(), $statusesBefore);
+$check('[T1] as many statuses as before, as committed', $shopCount(), $countBefore);
+$check('[T1] the run\'s Options as committed are as they were, byte for byte', $optionsRaw(), $optionsBefore);
+$check('[T1] every write of the run was in this process\'s copies', ProcessSeam::untouched(), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);

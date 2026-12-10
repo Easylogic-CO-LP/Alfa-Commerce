@@ -55,6 +55,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
@@ -92,15 +93,8 @@ $english->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
 
-// Rendering a view needs a template, and a suite runs from the site docroot, where the administrator's template is out
-// of reach: an installed one is pinned, which overrides none of the modal layouts.
-$installed = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installed !== []) {
-    (new ReflectionProperty(CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installed[0]), 'params' => new Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
 

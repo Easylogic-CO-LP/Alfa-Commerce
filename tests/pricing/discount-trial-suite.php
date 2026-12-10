@@ -119,6 +119,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SectionTrialVisitor;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountTrial;
@@ -187,10 +188,10 @@ $english = array_map(static fn (string $text): string => str_replace('\\"', '"',
 $strings = new ReflectionProperty(\Joomla\CMS\Language\Language::class, 'strings');
 $strings->setValue($language, $english + $strings->getValue($language));
 $app->loadDocument();
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
-(new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
+// Joomla's components, as a suite of a run sets them: the component's settings take the run's folders too.
+IsolatedRun::components([
     'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => json_encode(['default_currency' => 978, 'new_days' => 30])]),
     'com_users' => new \Joomla\CMS\Component\ComponentRecord(['id' => 2, 'option' => 'com_users', 'enabled' => 1, 'params' => json_encode(['guest_usergroup' => 9, 'new_usertype' => 2])]),
     'com_languages' => new \Joomla\CMS\Component\ComponentRecord(['id' => 3, 'option' => 'com_languages', 'enabled' => 1, 'params' => json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]),

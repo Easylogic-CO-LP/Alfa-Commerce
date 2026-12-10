@@ -110,6 +110,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -132,13 +133,8 @@ MailOff::engage();
 // The editor is rendered the way the item screen renders it; a suite runs from the site docroot, so an installed
 // template is pinned.
 $app->loadDocument();
-$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installedTemplates !== []) {
-    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
 

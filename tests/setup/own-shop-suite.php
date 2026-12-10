@@ -56,6 +56,8 @@
  *          fixtures (InventoryFixtures) queue an end of their own: the run's drop takes their rows with its tables, the
  *          one end there is, and the run's user is left to it; on no run both queue their end as before, and the run's
  *          user is gone when the process ends. Each in a process of its own, read after every end it has.
+ *   [OS15] ★ on a run, ApiCall::close() issues no statement: the run's drop takes the run's Super User and its token;
+ *          on no run it removes them as before. Each in a process of its own.
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -169,9 +171,42 @@ if (isset($options['child'])) {
     $resources->setValue($container, [DatabaseInterface::class => new ContainerResource($container, $db, ContainerResource::SHARE | ContainerResource::PROTECT)]
         + $resources->getValue($container));
 
-    if ($options['child'] === 'run') {
+    if (\in_array($options['child'], ['run', 'apirun'], true)) {
         require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
         (new ReflectionProperty(IsolatedRun::class, 'run'))->setValue(null, ['prefix' => 'zownshop000000_', 'site' => 'os_', 'log' => sys_get_temp_dir()]);
+    }
+
+    // [OS15]: ApiCall's close, its statements counted, and the run's user and token after it.
+    if (str_starts_with($options['child'], 'api')) {
+        $api = ApiCall::open($db, 'os15-secret');
+        $counted = new class () implements \Joomla\Database\QueryMonitorInterface {
+            public int $statements = 0;
+
+            /**
+             * @param string     $sql         The statement.
+             * @param array|null $boundParams Its bound values.
+             */
+            public function startQuery(string $sql, ?array $boundParams = null): void
+            {
+                $this->statements++;
+            }
+
+            /**
+             * The statement ran.
+             */
+            public function stopQuery(): void
+            {
+            }
+        };
+        $db->setMonitor($counted);
+        $api->close();
+        $db->setMonitor(null);
+        echo 'OS15 ', json_encode([
+            'statements' => $counted->statements,
+            'user' => (int) $db->setQuery('SELECT COUNT(*) FROM `#__users` WHERE `id` = ' . $api->userId)->loadResult(),
+            'token' => (int) $db->setQuery('SELECT COUNT(*) FROM `#__user_profiles` WHERE `user_id` = ' . $api->userId)->loadResult(),
+        ]), "\n";
+        exit(0);
     }
 
     $id = OwnShop::superUser($db, 'end');
@@ -595,6 +630,25 @@ $check('[OS14] ★ on a run neither OwnShop nor the fixtures queue an end of the
     $child('run'), [0, ['run' => true, 'shop' => false, 'fixtures' => false, 'left' => 1]]);
 $check('[OS14] on no run both queue their end as before, and the run\'s user is gone when the process ends',
     $child('alone'), [0, ['run' => false, 'shop' => true, 'fixtures' => true, 'left' => 0]]);
+
+// ── OS15 ────────────────────────────────────────────────────────────────────
+echo "OS15 ApiCall's close on a run\n";
+$closed = static function (string $mode) use ($docroot): array {
+    $out = [];
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' child=' . $mode . ' 2>&1', $out, $code);
+
+    foreach ($out as $line) {
+        if (str_starts_with($line, 'OS15 ')) {
+            return [$code, (array) json_decode(substr($line, 5), true)];
+        }
+    }
+
+    return [$code, $out];
+};
+$onRun = $closed('apirun');
+$alone = $closed('apialone');
+$check('[OS15] ★ on a run close() issues no statement, and the run\'s user and its token are left to the run\'s drop', $onRun, [0, ['statements' => 0, 'user' => 1, 'token' => 2]]);
+$check('[OS15] on no run close() removes them as before', [$alone[0], ($alone[1]['statements'] ?? 0) > 0, $alone[1]['user'] ?? null, $alone[1]['token'] ?? null], [0, true, 0, 0]);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

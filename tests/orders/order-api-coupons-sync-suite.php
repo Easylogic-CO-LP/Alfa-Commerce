@@ -11,8 +11,10 @@
  * [S1] filter[changed_since] lists an order with a history entry at or after the bound and leaves out one whose
  *      history is older; a bound inside the second of the entry still lists it; a bound that is not a date answers 400
  *
- * Fixtures: the disputes suites' kit (DisputeKit.php) for its disposable paid orders and their teardown, and a
- * disposable coupon of this run's own (5.00 off the order, no conditions, no targeting), removed before the census.
+ * Fixtures: the disputes suites' kit (DisputeKit.php) for its disposable paid orders, and a coupon of this run's own
+ * (5.00 off the order, no conditions, no targeting). All of it is rows of a run of the suite's own tables (harness
+ * IsolatedRun, word zocs), as every request's writes are, dropped with it; the census reads the shop's tables on their
+ * own prefix, and no statement of the run may name one.
  *
  * Run where the disputes suites run (tests/disputes holds DisputeKit.php, the harness ApiCall.php), as the site user,
  * from the site's root:
@@ -30,7 +32,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 
 use Joomla\CMS\Factory;
 
-$k = new DisputeKit('order-api-coupons-sync');
+$k = new DisputeKit('order-api-coupons-sync', run: 'zocs');
 $db = $k->db;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
 register_shutdown_function(static fn () => $api->close());
@@ -53,10 +55,6 @@ $rule = (object) [
 ];
 $db->insertObject('#__alfa_cart_rules', $rule, 'id');
 $ruleId = (int) $rule->id;
-$dropRule = static function () use ($db, $ruleId): void {
-    $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_cart_rules') . ' WHERE ' . $db->quoteName('id') . ' = ' . $ruleId)->execute();
-};
-register_shutdown_function($dropRule);
 
 // [C1]
 [$o1] = $k->paidOrder();
@@ -109,7 +107,5 @@ $k->check('[S1] changed_since lists the order changed at or after the bound, lea
     $error($call('GET', 'v1/alfa/orders?filter[changed_since]=yesterday'))[0],
 ], [true, false, true, 400]);
 
-$dropRule();
-$k->check('[census] the run\'s coupon is gone', (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_cart_rules') . ' WHERE ' . $db->quoteName('id') . ' = ' . $ruleId)->loadResult(), 0);
 
 $k->finish();

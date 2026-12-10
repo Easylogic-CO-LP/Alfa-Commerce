@@ -7,25 +7,22 @@
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. The orders are the disputes
- * suites' disposable ones (DisputeKit.php: placed without touching stock, removed by id), each placed for the run's own
- * customer with the kit's product of the run's own, which tracks no stock and has no variants, so a line added or a
- * document issued takes no shop stock; the rest is the run's own and removed by id on every exit path: a customer (a
+ * suites' disposable ones (DisputeKit.php: placed without touching stock), each placed for the run's own customer with
+ * the kit's product of the run's own, which tracks no stock and has no variants, so a line added or a document issued
+ * takes no shop stock; the rest is the run's own: a customer (a
  * Joomla account and its profile, and a profile without an account), an unpublished category and an unpublished
  * product that tracks no stock made over REST, a variant field (two sizes) and a required option field (two colours,
  * both made options of the product over REST) of the run's category, two document series of the run's (a retail
  * receipt's and a credit receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt
- * series is the type's default for the run alone (the correction draws from the default): the document series are this
- * process's copy and every request's (harness ProcessSeam), where the run's two series are made and the shop's default
- * receipt series step down; what a request writes there, the next number it drew, is held for the next request
- * (ProcessSeam::carry()). No series of the shop's is written.
+ * series is the type's default for the run alone (the correction draws from the default): the run's two series are made
+ * in the run's series, where the shop's default receipt series step down. No series of the shop's is written.
  *
- * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
- * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
- * run's user, nor one about the run's orders whoever queued it (a task names its record by subject_type and
- * subject_id, BackgroundTables::aboutRun()), in any state; a job of the run's user and a single of no user about the
- * run's order, each written there for a moment on the census's connection, turn it red.
- * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
- * (BackgroundTables::others()): nothing proves it the run's.
+ * THE RUN. All of it is rows of a run of the suite's own tables (harness IsolatedRun, word zopr, through DisputeKit):
+ * the run lays the shop's configuration with its rows and every table of people's or orders' data empty, every request
+ * works on the run's tables (ApiCallWorker adopts the run), so the next number one request draws from a series is the
+ * next request's, and the run's tables are dropped at its end. What the run's work owed the background is the run's
+ * queue, never the shop's. The census reads every table of the shop on the shop's prefix, and no statement of any
+ * process of the run may name a table of the shop's (IsolatedRun::refused()).
  *
  *   [OP1]  ★ the routes: each new route is routed to its task and asks what its button asks (Orders edit; Issue
  *          Document, the correction: Orders edit and Sales Documents create; Void & Replace: Replace; the customer's
@@ -68,15 +65,9 @@
  *          screen's save writes (order.edited, the field from its stored text to the new); GET answers what the PATCH
  *          answered, and every other attribute as before the change but the address rows the details are kept in (a
  *          row an order's history names is never written over: the change lands on a new one)
- *   [OP11] no PHP warning or error in any request; nothing of the run is left: every table of the site holds the rows
- *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop
- *          still keeps gone), and the shop's default series are as they were (second connection). The jobs its
- *          writes owed, a delayed run of the shop's checks among them, were in the queue its processes held of their
- *          own (harness ProcessSeam). No line of the run's user is left in the action log, no price index row of the
- *          run's product, which the count leaves out, no single or job it queued or about the run's orders whoever
- *          queued it in the shop's queue, and no search word of the run's product; a search word of the run's
- *          product, a line of the run's user, a job it queued and a single of no user about the run's order, each
- *          left behind for a moment, turn it red
+ *   [OP11] no PHP warning or error in any request; nothing of the run reached the shop: every table of the shop holds
+ *          the rows it held (the kit's [census], on the shop's prefix), no statement of the run named a table of the
+ *          shop's, no shop row changed, and the shop's default series are as they were (second connection)
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -89,7 +80,6 @@
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
@@ -101,16 +91,12 @@ use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 
-// The queue's highest id before the run's first write, the kit's included: every row after it was made while the run
-// ran (BackgroundTables::others()).
-$queueOpened = BackgroundTables::opens(db: Factory::getContainer()->get('DatabaseDriver'));
-$k = new DisputeKit('order-parity-rest');
+$k = new DisputeKit('order-parity-rest', run: 'zopr');
 $db = $k->db;
 $p = $k->p;
 $run = 'OP' . $k->run;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
 register_shutdown_function(static fn () => $api->close());
-$logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 $logs = [];
@@ -119,8 +105,6 @@ $logs = [];
 $ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
-    // What the request wrote to its copy of the document series (the next number it drew), held for the next one.
-    ProcessSeam::carry((array) ($answer['runner'] ?? []), 'alfa_document_series');
 
     return $answer;
 };
@@ -135,178 +119,15 @@ $amount = static fn (mixed $money): ?string => \is_string($money) ? $money : nul
 $count = static fn (string $sql): int => (int) $db->setQuery($sql)->loadResult();
 $named = static fn (string $text): array => ['translations' => array_fill_keys($languages, ['name' => $text])];
 
-// Every table of the site is counted by the kit, before its first fixture and at finish() (DisputeKit, its [census]).
-/**
- * The one-time keys claimed, each user's key with when it was claimed (UTC). Claiming a key also removes claims older
- * than the shop keeps them (ActionRegistry::ONCE_KEEP_DAYS), so the run's own keys may take others' expired claims with
- * them: the table is judged by its rows, not by its count.
- */
-$claims = static fn (): array => array_column($db->setQuery(
-    'SELECT CONCAT(id_user, ' . $db->quote(':') . ', key_hash) AS claim, claimed FROM ' . $db->quoteName('#__alfa_action_once'),
-)->loadAssocList() ?: [], 'claimed', 'claim');
-$claimsBefore = $claims();
+// Every table of the shop is counted by the kit, before its first fixture and at finish() (DisputeKit, its [census]).
 $receiptType = DocumentHelper::TYPE_RETAIL_RECEIPT;
 $creditType = DocumentHelper::TYPE_CREDIT_RECEIPT;
 $defaults = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []);
-// The document series, this process's copy and every request's from here: the run's series are made there and the
-// shop's default receipt series step down there alone. Each request answers what it wrote there (readBack()).
-ProcessSeam::engage($db, 'alfa_document_series');
-ProcessSeam::readBack('alfa_document_series');
 $fieldNames = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item\\_fields\\_%'")->loadColumn() ?: [], static function (string $table) use ($db): bool {
     $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn() ?: [];
 
     return preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table) === 1 && \in_array('id_item_field', $columns, true) && \in_array('name', $columns, true);
 }));
-
-// The run's rows, removed by id on every exit path; the orders and their rows go with the kit's teardown.
-$owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fields' => [], 'values' => [], 'addresses' => []];
-// The run's products, kept after the teardown for [OP11].
-$runItems = [];
-$torn = false;
-$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $logSince, $api): void {
-    if ($torn) {
-        return;
-    }
-
-    $torn = true;
-    $exec = static function (string $sql) use ($db): void {
-        try {
-            $db->setQuery($sql)->execute();
-        } catch (Throwable $e) {
-            echo '  teardown: ', $e->getMessage(), "\n";
-        }
-    };
-    $orders = array_values(array_unique(array_filter(array_map('intval', $k->owned['orders']))));
-
-    if ($orders !== []) {
-        $list = implode(',', $orders);
-        $documents = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->loadColumn() ?: []);
-
-        if ($documents !== []) {
-            $ids = implode(',', $documents);
-
-            foreach (['alfa_document_taxes', 'alfa_document_items'] as $table) {
-                $exec("DELETE FROM `{$p}{$table}` WHERE id_document IN ({$ids})");
-            }
-
-            $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$ids})");
-            $exec("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$ids})");
-        }
-
-        $exec("DELETE FROM `{$p}alfa_order_item_fields` WHERE id_order IN ({$list})");
-        $exec("DELETE FROM `{$p}alfa_order_shipments` WHERE id_order IN ({$list})");
-
-        $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
-    }
-
-    // The kit's orders and their lines next: a product sold on an order line is never deleted, so the run's product goes
-    // after them.
-    $k->teardown();
-
-    // The customer: its ledger, its account, its addresses, its profiles, its Joomla account.
-    $user = (int) $owned['user'];
-
-    if ($user > 0) {
-        $exec("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$user}");
-        $exec("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$user}");
-        $exec("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$user}");
-        $exec("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$user}");
-        $exec("DELETE FROM `{$p}users` WHERE id = {$user}");
-        $owned['user'] = 0;
-    }
-
-    foreach ($owned['profiles'] as $profile) {
-        $exec("DELETE FROM `{$p}alfa_users` WHERE id = " . (int) $profile);
-    }
-
-    $owned['profiles'] = [];
-
-    // The series lived in the copies, which go with the connection.
-
-    // The catalogue: the product and its variants, the fields and their values, the category.
-    $items = array_values(array_filter(array_map('intval', $owned['items'])));
-
-    if ($items !== []) {
-        $list = implode(',', $items);
-        $combinations = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_item_combinations` WHERE item_id IN ({$list})")->loadColumn() ?: []);
-
-        // The stock ledger of the run's products, with the stock records it moved: by product, never by order or
-        // document, so a movement of the run's on a product that is not the run's is left for the census to name. It
-        // goes first: a product's delete retires its stock units, which a record holding stock or a reservation blocks.
-        foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_stock'] as $table) {
-            $exec("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})");
-        }
-
-        foreach ($items as $item) {
-            $ask('PATCH', 'v1/alfa/items/' . $item, ['state' => -2]);
-            $ask('DELETE', 'v1/alfa/items/' . $item);
-        }
-
-        foreach (['alfa_items_shipments', 'alfa_skus', 'alfa_item_field_overrides', 'alfa_item_combination_field_params', 'alfa_items_price_index', 'alfa_item_option_values'] as $table) {
-            $exec("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})");
-        }
-
-        // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
-        // audit keeps it after the product): the run's product's are the run's.
-        $exec("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id IN ({$list})");
-
-        if ($combinations !== []) {
-            $ids = implode(',', $combinations);
-            $exec("DELETE FROM `{$p}alfa_items_prices` WHERE combination_id IN ({$ids})");
-            $exec("DELETE FROM `{$p}alfa_item_combination_values` WHERE combination_id IN ({$ids})");
-
-            foreach ($languages as $language) {
-                foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item\\_combinations\\_{$language}'")->loadColumn() ?: [] as $table) {
-                    $exec('DELETE FROM ' . $db->quoteName((string) $table) . " WHERE id_item_combination IN ({$ids})");
-                }
-            }
-
-            $exec("DELETE FROM `{$p}alfa_item_combinations` WHERE id IN ({$ids})");
-        }
-
-        $owned['items'] = [];
-    }
-
-    $values = array_values(array_filter(array_map('intval', $owned['values'])));
-
-    if ($values !== []) {
-        $list = implode(',', $values);
-
-        foreach ($languages as $language) {
-            $exec('DELETE FROM ' . $db->quoteName('#__alfa_item_field_values_' . $language) . " WHERE id_item_field_value IN ({$list})");
-        }
-
-        $exec("DELETE FROM `{$p}alfa_item_field_values` WHERE id IN ({$list})");
-        $owned['values'] = [];
-    }
-
-    foreach (array_map('intval', $owned['fields']) as $field) {
-        foreach ($fieldNames as $table) {
-            $exec('DELETE FROM ' . $db->quoteName($table) . " WHERE id_item_field = {$field}");
-        }
-
-        $exec("DELETE FROM `{$p}alfa_item_field_categories` WHERE item_field_id = {$field}");
-        $exec("DELETE FROM `{$p}alfa_item_fields` WHERE id = {$field}");
-    }
-
-    $owned['fields'] = [];
-    $logged = $items;
-
-    foreach (array_map('intval', $owned['categories']) as $category) {
-        $ask('PATCH', 'v1/alfa/categories/' . $category, ['state' => -2]);
-        $ask('DELETE', 'v1/alfa/categories/' . $category);
-        $logged[] = $category;
-    }
-
-    $owned['categories'] = [];
-
-    // What the API's writes of the run's product and category wrote to Joomla's action log as the run's user.
-    if ($logged !== []) {
-        $exec("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
-            . ' AND log_date >= ' . $db->quote($logSince));
-    }
-};
-register_shutdown_function($teardown);
 
 try {
     // The customer: a Joomla account (in Registered, never signed in, no password) and its profile; a profile without an
@@ -315,35 +136,35 @@ try {
     $account = (object) ['name' => 'Order parity ' . $run, 'username' => strtolower($run) . '.suite', 'email' => strtolower($run) . '.suite@example.test',
         'password' => '', 'block' => 0, 'sendEmail' => 0, 'registerDate' => $now, 'params' => '{}'];
     $db->insertObject('#__users', $account, 'id');
-    $owned['user'] = $customer = (int) $account->id;
+    $customer = (int) $account->id;
     $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$customer}, " . OwnShop::registeredGroup() . ")")->execute();
     $profile = (object) ['id_user' => $customer, 'note' => $run];
     $db->insertObject('#__alfa_users', $profile, 'id');
-    $owned['profiles'][] = $profileId = (int) $profile->id;
+    $profileId = (int) $profile->id;
     $orphan = (object) ['id_user' => 0, 'note' => $run . ' no account'];
     $db->insertObject('#__alfa_users', $orphan, 'id');
-    $owned['profiles'][] = $orphanId = (int) $orphan->id;
+    $orphanId = (int) $orphan->id;
     $missingProfile = $count("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_users`");
 
     // The catalogue: a category and a product of the run's over REST, a size field (the variants) and a required colour
     // field (an option) of the category, the variants of both sizes made by the grid's Generate.
     $made = $ask('POST', 'v1/alfa/categories', $named($run . ' category') + ['parent_id' => 0, 'state' => 0]);
-    $owned['categories'][] = $category = (int) ($made['json']['data']['id'] ?? 0);
+    $category = (int) ($made['json']['data']['id'] ?? 0);
     $currency = $count("SELECT id FROM `{$p}alfa_currencies` WHERE number = " . (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 0));
     $made = $ask('POST', 'v1/alfa/items', $named($run . ' product') + [
         'sku' => $run, 'state' => 0, 'manage_stock' => 0, 'id_category_default' => $category, 'categories' => [$category],
         'prices' => [['id' => 0, 'value' => '10.00', 'currency_id' => $currency, 'quantity_start' => 1]],
     ]);
-    $owned['items'][] = $runItems[] = $product = (int) ($made['json']['data']['id'] ?? 0);
+    $product = (int) ($made['json']['data']['id'] ?? 0);
 
     if ($category <= 0 || $product <= 0) {
         throw new RuntimeException('The category or the product was not made: ' . ApiCall::errorTitle($made));
     }
 
-    $field = static function (string $name, int $required, array $labels) use ($db, $p, $fieldNames, $languages, $category, &$owned): array {
+    $field = static function (string $name, int $required, array $labels) use ($db, $p, $fieldNames, $languages, $category): array {
         $row = (object) ['type' => 'choice', 'informational' => 0, 'required' => $required, 'show_on_listing' => 0, 'params' => '{}', 'state' => 1, 'ordering' => 0];
         $db->insertObject('#__alfa_item_fields', $row, 'id');
-        $owned['fields'][] = $id = (int) $row->id;
+        $id = (int) $row->id;
 
         foreach ($fieldNames as $table) {
             $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_item_field, name) VALUES (' . $id . ', ' . $db->quote($name) . ')')->execute();
@@ -355,7 +176,7 @@ try {
         foreach ($labels as $n => $label) {
             $value = (object) ['item_field_id' => $id, 'params' => '{}', 'state' => 1, 'ordering' => $n];
             $db->insertObject('#__alfa_item_field_values', $value, 'id');
-            $owned['values'][] = $values[] = (int) $value->id;
+            $values[] = (int) $value->id;
 
             foreach ($languages as $language) {
                 $db->setQuery('INSERT INTO ' . $db->quoteName('#__alfa_item_field_values_' . $language) . ' (id_item_field_value, name, alias) VALUES ('
@@ -393,14 +214,19 @@ try {
     $comboS = $comboOf($small);
     $comboM = $comboOf($medium);
 
-    // The series of the run's, in the copies: a retail receipt's, the type's default for the run alone, and a credit
-    // receipt's.
-    $series = static fn (string $docType, string $code, int $default): int => ProcessSeam::insert('alfa_document_series', [
-        'doc_type' => $docType, 'code' => $code, 'title' => 'order parity suite ' . $run, 'prefix' => $code . '-', 'padding' => 4,
-        'next_number' => 1, 'year_scoped' => 0, 'current_year' => null, 'is_default' => $default, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'),
-        'created_by' => 0, 'modified_by' => 0, 'seller_address' => $run . ' seller street 1',
-    ]);
-    ProcessSeam::update('alfa_document_series', ['is_default' => 0], ['doc_type' => $receiptType]);
+    // The series of the run's, in the run's series: a retail receipt's, the type's default for the run alone, and a
+    // credit receipt's.
+    $series = static function (string $docType, string $code, int $default) use ($db, $run): int {
+        $row = (object) [
+            'doc_type' => $docType, 'code' => $code, 'title' => 'order parity suite ' . $run, 'prefix' => $code . '-', 'padding' => 4,
+            'next_number' => 1, 'year_scoped' => 0, 'current_year' => null, 'is_default' => $default, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'),
+            'created_by' => 0, 'modified_by' => 0, 'seller_address' => $run . ' seller street 1',
+        ];
+        $db->insertObject('#__alfa_document_series', $row, 'id');
+
+        return (int) $row->id;
+    };
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_document_series') . ' SET ' . $db->quoteName('is_default') . ' = 0 WHERE ' . $db->quoteName('doc_type') . ' = ' . $db->quote($receiptType))->execute();
     $receipts = $series($receiptType, 'R' . $k->run, 1);
     $credits = $series($creditType, 'C' . $k->run, 0);
 
@@ -611,7 +437,7 @@ try {
     $listed = $ask('GET', $addressesRoute);
     $refused = [$errors($ask('POST', $addressesRoute, ['fields' => ['a', 'b']])), $errors($ask('POST', $addressesRoute, []))];
     $saved = $ask('POST', $addressesRoute, ['fields' => $fields]);
-    $owned['addresses'][] = $address = (int) ($saved['json']['data']['id'] ?? 0);
+    $address = (int) ($saved['json']['data']['id'] ?? 0);
     // A text as the tab's form keeps it: a field stores what its own filter makes of what is sent (a shop's postcode
     // field with Letters and numbers only keeps no space).
     $asStored = static fn (string $text): string => (string) ($form->filter([FieldsHelper::FIELDS_KEY => [$textField => $text]])[FieldsHelper::FIELDS_KEY][$textField] ?? '');
@@ -628,7 +454,7 @@ try {
     $deliveryBefore = $count("SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id = {$o2}");
     $db->setQuery("UPDATE `{$p}alfa_orders` SET id_address_delivery = {$address} WHERE id = {$o2}")->execute();
     $asNew = $ask('PATCH', $addressesRoute . '/' . $address, ['fields' => [$textField => $run . ' moved']]);
-    $owned['addresses'][] = $newAddress = (int) ($asNew['json']['data']['id'] ?? 0);
+    $newAddress = (int) ($asNew['json']['data']['id'] ?? 0);
     $kept = $ask('DELETE', $addressesRoute . '/' . $address);
     $k->check('[OP6] ★ one an order names: the change saved as a new address (201, saved_as_new), the address not deleted (409)', [
         (int) $asNew['status'], $newAddress > 0 && $newAddress !== $address, array_column((array) ($asNew['json']['meta']['warnings'] ?? []), 'code'), (int) $kept['status'],
@@ -812,41 +638,9 @@ try {
 
 // [OP11]
 $k->check('[OP11] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_map(static fn ($log): array => (array) $log, $logs ?: [[]])))), []);
-$teardown();
-// The one-time keys: a claim the run left, or one gone that the shop still keeps, is the run's; a claim older than the
-// shop keeps them went with the clean-up the run's own claims ran.
-$claimsAfter = $claims();
-$expiredBefore = gmdate('Y-m-d H:i:s', time() - (int) (new ReflectionClassConstant(ActionRegistry::class, 'ONCE_KEEP_DAYS'))->getValue() * 86400);
-$claimsGone = array_diff_key($claimsBefore, $claimsAfter);
-$k->check('[OP11] the one-time keys: none the run claimed is left, and none the shop still keeps is gone', [
-    array_keys(array_diff_key($claimsAfter, $claimsBefore)), array_keys(array_filter($claimsGone, static fn (string $claimed): bool => $claimed >= $expiredBefore)),
-], [[], []]);
-// The run's Super User and its token go now, with every line its requests left in Joomla's action log, which the
-// count leaves out (ApiCall::close()). What is left of the run there, and in the search words its product's saves
-// wrote, is read on a connection of the census's own.
+// The run's Super User and its token go now (ApiCall::close()); the shop's default series are read on a connection of the
+// census's own, on the shop's prefix.
 $api->close();
 $oracle = BackgroundTables::second();
-$k->check('[OP11] the shop\'s default receipt series are as they were (second connection)', array_map('intval', $oracle->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $oracle->quote($receiptType))->loadColumn() ?: []), $defaults);
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
-// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
-// environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId], 'item_id' => $runItems];
-BackgroundTables::say(judged: [], arm: 'OP11', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-$wordsLeft = static fn (): array => array_filter([$p . 'alfa_search_words' => (int) $oracle->setQuery(
-    'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', array_map('intval', $runItems ?: [0])) . ')',
-)->loadResult()]);
-// The price index rows of the run's product are read by its id with the rest: a row of a product that is gone cannot be
-// planted, as the shop's foreign key removes it with its product, so the read after the teardown is its own proof.
-$k->check('[OP11] no line of the run\'s user is left in Joomla\'s action log, no single or job it queued or about the run\'s orders in the shop\'s queue, in any state, no price index row of the run\'s product, and no search word of it', [$runLeft(), $wordsLeft()], [[], []]);
-$k->check('[OP11] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue, a single of no user about the run\'s order', [
-    BackgroundTables::planted(db: $db, left: $wordsLeft,
-        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $oracle, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order'),
-], [[], [], [], []]);
+$k->check('[OP11] the shop\'s default receipt series are as they were (second connection)', array_map('intval', $oracle->setQuery('SELECT id FROM ' . $oracle->quoteName(IsolatedRun::site() . 'alfa_document_series') . ' WHERE is_default = 1 AND doc_type = ' . $oracle->quote($receiptType))->loadColumn() ?: []), $defaults);
 $k->finish();

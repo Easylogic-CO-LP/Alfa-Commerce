@@ -13,10 +13,12 @@
  *      its history that the order no longer exists, and nothing done: the order's timeline, payments, downloads, stock
  *      obligations, notices and other tasks read as before, and no status or dispute listener is called
  *
- * The suite runs in this process alone, so its orders, their disputes, tasks and history are this process's copies
- * (DisputeKit held), sealed while the arms run: a statement that would write a table it holds no copy of is refused and
- * counted. The listeners are closures of the run's own on the shared dispatcher, there only for this process. Run where
- * the disputes suites run (tests/disputes, with DisputeKit.php), as the site user, from the site's root:
+ * The suite runs whole on tables of its own (DisputeKit on a run, word zdev, harness IsolatedRun): its orders, their
+ * disputes, tasks and history, and the two transactions of its own that write a task and delete its order, are on the
+ * run's tables, dropped at its end; the census reads every table of the shop on the shop's prefix, and no statement of
+ * the run may name one. The listeners are closures of the run's own on the shared dispatcher, there only for this
+ * process. Run where the disputes suites run (tests/disputes, with DisputeKit.php), as the site user, from the site's
+ * root:
  *
  *   php administrator/components/com_alfa/tests/disputes/dispute-event-suite.php
  *
@@ -27,8 +29,6 @@
  */
 
 require_once __DIR__ . '/DisputeKit.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-MailOff::engage();
 
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Event\Payments\DisputeChangedEvent;
@@ -52,7 +52,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 
-$k = new DisputeKit('dispute-event', held: true);
+$k = new DisputeKit('dispute-event', run: 'zdev');
 $db = $k->db;
 $p = $k->p;
 

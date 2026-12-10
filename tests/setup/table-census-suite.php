@@ -52,8 +52,12 @@
  *   [TC14] the folders are the ones the site's settings name, as the shop's media code takes them: a setting that
  *          names the site's root, or a folder that holds it, is not walked, and a change outside the media folders is
  *          not read
- *   [TC15] ★ the census holds no listing whole: a census of media folders of 20,000 files, and a judge that names
- *          one of them, raise the process's peak memory by less than 1 MB, as they do for 20 files
+ *   [TC16] ★ the census lists the shop's download store too: the Options' path when it names one, else the root the
+ *          install recorded (alfa_meta), an absolute path outside the site's root; a file left there is left, named by
+ *          its path; a suite reads the store the same way (downloadStore())
+ *   [TC15] ★ the census holds one folder's names at a time, never the listing: a census of 20,000 files in 100
+ *          folders, and a judge that names one of them, raise the process's peak memory by less than 1 MB; of 20,000
+ *          files in one folder, by less than 6 MB, what that folder's names take sorted
  *
  * A database of its own in memory: nothing connects, nothing is written. The media folders are a site of the suite's
  * own in the system's temporary folder, removed at its end.
@@ -87,6 +91,10 @@ if (!is_file($docroot . '/administrator/includes/defines.php')) {
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
+// The component's classes, from the repository or from an installed component: the census reads the download store's
+// recorded root by the name the store keeps it under.
+$component = \dirname(__DIR__, 2);
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($component . '/administrator/src') ? $component . '/administrator/src' : $component . '/src');
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 
 use Joomla\Database\Mysqli\MysqliDriver;
@@ -173,8 +181,9 @@ final class CensusTables extends MysqliDriver
     /**
      * @param array<string, int|list<int>> $tables Table => rows, or the user id of each row.
      * @param array<string, string> $components Component => its settings, as the extensions table holds them.
+     * @param string|null $downloadsRoot The download store's root alfa_meta records, when it holds one.
      */
-    public function __construct(private array $tables, private array $components = [])
+    public function __construct(private array $tables, private array $components = [], private ?string $downloadsRoot = null)
     {
         parent::__construct(['prefix' => 'ab1_']);
     }
@@ -227,6 +236,10 @@ final class CensusTables extends MysqliDriver
 
     public function loadResult()
     {
+        if (preg_match("/^SELECT `value` FROM `ab1_alfa_meta` WHERE `name` = 'downloads_root'$/", (string) $this->sql) === 1) {
+            return $this->downloadsRoot;
+        }
+
         if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`(?: WHERE `\w+` NOT IN \(([0-9,]+)\))?$/', (string) $this->sql, $m) !== 1 || !isset($this->tables[$m[1]])) {
             return 'not a count of a table';
         }
@@ -582,7 +595,9 @@ $remove = static function (string $path) use (&$remove): void {
     }
 };
 register_shutdown_function(static fn () => $remove($siteRoot));
-$shopFiles = ['images/a.jpg' => 'a', 'images/B.jpg' => 'B', 'images/commerce/b.jpg' => 'bbb', 'images/commerce/sub/c.jpg' => 'ccccc', 'templates/t.php' => 'ttt'];
+// images/commerce.jpg beside the folder images/commerce: a folder's paths come before the file, though a whole path's
+// bytes would put the file first ('.' before '/').
+$shopFiles = ['images/a.jpg' => 'a', 'images/B.jpg' => 'B', 'images/commerce.jpg' => 'cj', 'images/commerce/b.jpg' => 'bbb', 'images/commerce/sub/c.jpg' => 'ccccc', 'templates/t.php' => 'ttt'];
 $layShop = static function () use ($siteRoot, $shopFiles): void {
     foreach ($shopFiles as $path => $content) {
         is_dir(\dirname($siteRoot . '/' . $path)) || mkdir(\dirname($siteRoot . '/' . $path), 0700, true);
@@ -663,33 +678,71 @@ $inside = BackgroundTables::judge(before: $before, after: $rootless(), prefix: '
 $check('[TC14] the site\'s root and a folder holding it are not walked, nor a folder outside the media folders; the upload folder is', [$outside['moved'], $outside['left'], array_keys($inside['moved'])], [[], [], ['images/commerce/b.jpg']]);
 $layShop();
 
+// ── TC16 ────────────────────────────────────────────────────────────────────
+echo "TC16 the download store\n";
+// A store of the suite's own outside its site, as the Options name one: its guard file and an object of the shop's.
+$store = sys_get_temp_dir() . '/table-census-store-' . bin2hex(random_bytes(3));
+mkdir($store . '/aa/bb', 0700, true);
+file_put_contents($store . '/.htaccess', 'Require all denied');
+file_put_contents($store . '/aa/bb/kept', 'k');
+register_shutdown_function(static fn () => $remove($store));
+$realStore = (string) realpath($store);
+/** What a file left in the store makes of a census whose store is named by the Options' path or by the recorded root. */
+$leftInStore = static function (string $options, ?string $recorded) use ($settings, $siteRoot, $store, $remove): array {
+    $alfa = (string) json_encode(['media_save_location' => '/images/commerce'] + ($options === '' ? [] : ['downloads_storage_path' => $options]));
+    $census = static fn (): array => BackgroundTables::census(db: new CensusTables(['ab1_alfa_items' => 4, 'ab1_extensions' => 2, 'ab1_alfa_meta' => 1],
+        ['com_media' => $settings['com_media'], 'com_alfa' => $alfa], $recorded), prefix: 'ab1_', site: $siteRoot);
+    $first = $census();
+    file_put_contents($store . '/aa/bb/run-left.bin', 'run');
+    $judged = BackgroundTables::judge(before: $first, after: $census(), prefix: 'ab1_');
+    $remove($store . '/aa/bb/run-left.bin');
+
+    return [$judged['moved'], $judged['left']];
+};
+$check('[TC16] ★ the download store is listed, named by the Options\' path or, with none there, by the root the install recorded: a file left in it is left, named by its path', [
+    $leftInStore($store, null), $leftInStore('', $store),
+], [
+    [[], [$realStore . '/aa/bb/run-left.bin']], [[], [$realStore . '/aa/bb/run-left.bin']],
+]);
+/** The store as a suite reads it, by the Options' path, the recorded root, or neither. */
+$storeOf = static fn (string $options, ?string $recorded): string => BackgroundTables::downloadStore(db: new CensusTables(['ab1_extensions' => 2, 'ab1_alfa_meta' => 1], [
+    'com_media' => $settings['com_media'], 'com_alfa' => (string) json_encode($options === '' ? [] : ['downloads_storage_path' => $options]),
+], $recorded), prefix: 'ab1_');
+$check('[TC16] ★ a suite reads the shop\'s download store the same way: the Options\' path, else the recorded root, else none', [
+    $storeOf($store . '/', '/elsewhere'), $storeOf('', $store), $storeOf('', null),
+], [$store, $store, '']);
+
 // ── TC15 ────────────────────────────────────────────────────────────────────
 echo "TC15 the census's memory\n";
-/** What a census and a judge of one change raise the peak memory by, with as many files of the shop's as given. */
-$peakOf = static function (int $files) use ($siteRoot, $fileCensus, $remove): int {
+/** What a census and a judge of one change raise the peak memory by, with the shop's files given, per folder. */
+$peakOf = static function (int $folders, int $each) use ($siteRoot, $fileCensus, $remove): int {
     mkdir($siteRoot . '/images/commerce/many');
 
-    for ($i = 0; $i < $files; $i++) {
-        file_put_contents(sprintf('%s/images/commerce/many/picture-%05d.jpg', $siteRoot, $i), 'p');
+    for ($f = 0; $f < $folders; $f++) {
+        mkdir(sprintf('%s/images/commerce/many/%03d', $siteRoot, $f));
+
+        for ($i = 0; $i < $each; $i++) {
+            file_put_contents(sprintf('%s/images/commerce/many/%03d/picture-%05d.jpg', $siteRoot, $f, $i), 'p');
+        }
     }
 
     gc_collect_cycles();
     memory_reset_peak_usage();
     $start = memory_get_usage();
     $before = $fileCensus();
-    unlink($siteRoot . '/images/commerce/many/picture-00000.jpg');
-    $named = BackgroundTables::judge(before: $before, after: $fileCensus(), prefix: 'ab1_')['moved'] === ['images/commerce/many/picture-00000.jpg' => [1, null]];
+    unlink($siteRoot . '/images/commerce/many/000/picture-00000.jpg');
+    $named = BackgroundTables::judge(before: $before, after: $fileCensus(), prefix: 'ab1_')['moved'] === ['images/commerce/many/000/picture-00000.jpg' => [1, null]];
     $raised = memory_get_peak_usage() - $start;
     $remove($siteRoot . '/images/commerce/many');
 
     return $named ? $raised : -1;
 };
-$few = $peakOf(20);
-$many = $peakOf(20000);
-$check('[TC15] ★ a census of 20,000 files and a judge naming one raise the peak memory by less than 1 MB, as for 20 files', [$few >= 0 && $few < 1048576, $many >= 0 && $many < 1048576], [true, true]);
-if ($many >= 1048576 || $few >= 1048576 || $few < 0 || $many < 0) {
-    echo "    peak raised by {$few} bytes for 20 files, {$many} bytes for 20,000\n";
-}
+$spread = $peakOf(100, 200);
+$one = $peakOf(1, 20000);
+$check('[TC15] ★ a census of 20,000 files in 100 folders and a judge naming one raise the peak memory by less than 1 MB; of 20,000 files in one folder, by less than 6 MB (that folder\'s names, sorted)', [
+    $spread >= 0 && $spread < 1048576, $one >= 0 && $one < 6291456,
+], [true, true]);
+echo "    peak raised by {$spread} bytes for 20,000 files in 100 folders, {$one} bytes for 20,000 in one folder\n";
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

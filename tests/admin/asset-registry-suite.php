@@ -85,6 +85,7 @@ define('JDEBUG', false);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
@@ -282,9 +283,8 @@ $app->loadDocument();
 
 // The administrator's layouts ask the application for its template, which Joomla reads from the database: an installed
 // one is pinned, as the suites that draw the administrator's layouts do.
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 // The copy's registry file, as a path from the site's root (Joomla reads registry files below it).
 $relative = str_repeat('../', substr_count(rtrim(JPATH_ROOT, '/'), '/')) . ltrim((string) realpath($registryFile), '/');

@@ -13,20 +13,20 @@
  * variant at a time, as its window writes it, and a product's write that carries one in its combinations is refused.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
- * reads only what is committed, so the fixtures are committed: four shipping methods of the run's own offered to no
- * customer (A and B published, C archived, D not published), an unpublished category and an unpublished product of the run's own
- * made over REST (not tracking stock, so no stock or price is told to anyone), and a variant field of the run's with two
- * values and the product's two combinations of them. Everything is removed by id on every exit path, the product and the
- * category through the API's own delete, with what the shop derives from them: the product's search words and price
- * index rows go with its delete, the delayed run of the shop's checks its saves owed is withdrawn (DelayedRuns), and the
- * lines the API's writes left in Joomla's action log go with the run's user (ApiCall::close()).
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another
+ * process reads only what is committed, so the fixtures are committed: four shipping methods of the run's own offered
+ * to no customer (A and B published, C archived, D not published), an unpublished category and an unpublished product
+ * of the run's own made over REST (not tracking stock, so no stock or price is told to anyone), and a variant field of
+ * the run's with two values and the product's two combinations of them.
  *
- * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
- * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
- * that none is left, and a job of the run's user left behind for a moment turns it red.
- * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
- * (BackgroundTables::others()): nothing proves it the run's.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the catalogue, the languages, the permissions), the accounts, the shipping
+ * methods and the queue empty; Joomla's other tables empty. Every request's process adopts the run (ApiCallWorker), so
+ * what one request writes is there for the next; the run's runner gates are shut, so no request runs the work its
+ * writes owe. The run's drop takes every row the suite and its requests wrote (the methods, the category, the product
+ * and its variants, the field and its values, the run's user and its token, the action log's lines, the queue's
+ * tasks), the one end there is.
  *
  *   [IR1] ★ the reads: the product's shipments_scope all and shipments []; each combination's inherit and null, in the
  *         product's read and on the combinations' route
@@ -38,10 +38,10 @@
  *   [IR5] ★ a variant's PATCH on its route: only with B, all (the wildcard row), shipments alone, null as the product;
  *         read back on the route and in the product's read; refused as the product's are
  *   [IR6] ★ a product's write that carries a variant's list in its combinations is refused at its pointer, nothing saved
- *   [IR7] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it held,
- *         read on a second connection, and no table of the run is left; nor is a line of the run's user in the action
- *         log or a delayed run its writes owed, which the count leaves out; a search word of the run's product and a line
- *         of the run's user, each left behind for a moment, turn it red
+ *   [IR7] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
+ *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
+ *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
+ *         (IsolatedRun::refused())
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/item-shipments-rest-suite.php
  *
@@ -66,11 +66,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
@@ -85,6 +83,14 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty. The session's row, if any,
+// is the run's own, dropped with its tables.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zitemships', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -97,7 +103,7 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-// The census's own connection: the real tables, what is committed, never a copy this process holds.
+// The census's own connection; the shop's tables are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -120,20 +126,12 @@ function check(string $what, $got, $want): void
 
 echo "A product's and a variant's shipping list over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
-$queueOpened = BackgroundTables::opens(db: $oracle);
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
-// When the run began: a committed save or delete of a product owes the shop's setup checklist a delayed run that no id
-// of the run names, and the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $run = 'IR' . strtoupper(bin2hex(random_bytes(3)));
-// When the run began to the second, as the action log stamps its rows: the teardown removes the run's own rows there.
-$began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-$api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
+// The run's Super User and its token, rows of the run's: every request signs in on the run.
+$api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 /** The shipping methods' language tables that hold their names. */
@@ -157,102 +155,12 @@ $ask = static function (string $method, string $route, ?array $body = null, bool
     return $answer;
 };
 
-// The run's rows, removed by id on every exit path: the product and the category through the API's own delete, the
-// rest by the ids recorded here. An empty list skips its statement.
-$owned = ['methods' => [], 'item' => 0, 'category' => 0, 'field' => 0, 'values' => [], 'combinations' => [], 'user' => $api->userId];
-// The run's product, kept after the teardown for [IR7].
-$runItem = 0;
-$teardown = static function () use (&$owned, $db, $p, $nameTables, $languages, $since, $began, $ask): void {
-    try {
-        $item = (int) $owned['item'];
-        $logged = array_values(array_filter([$item, (int) $owned['category']], static fn (int $id): bool => $id > 0));
-        $combinations = array_values(array_filter(array_map('intval', $owned['combinations']), static fn (int $id): bool => $id > 0));
-
-        if ($item > 0) {
-            $ask('PATCH', 'v1/alfa/items/' . $item, ['state' => -2]);
-            $ask('DELETE', 'v1/alfa/items/' . $item);
-            $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE item_id = {$item}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_skus` WHERE item_id = {$item}")->execute();
-            // A product's delete records the retirement of its stock units as an operation of its own (the inventory's
-            // audit keeps it after the product): the run's product's are the run's.
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'catalog_edit' AND source_id = {$item}")->execute();
-            $owned['item'] = 0;
-        }
-
-        if ($combinations !== []) {
-            $list = implode(',', $combinations);
-            $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE combination_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_item_combination_values` WHERE combination_id IN ({$list})")->execute();
-
-            foreach ($languages as $language) {
-                foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item\\_combinations\\_{$language}'")->loadColumn() ?: [] as $table) {
-                    $db->setQuery('DELETE FROM ' . $db->quoteName((string) $table) . " WHERE id_item_combination IN ({$list})")->execute();
-                }
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_item_combinations` WHERE id IN ({$list})")->execute();
-            $owned['combinations'] = [];
-        }
-
-        $values = array_values(array_filter(array_map('intval', $owned['values']), static fn (int $id): bool => $id > 0));
-
-        if ($values !== []) {
-            $list = implode(',', $values);
-
-            foreach ($languages as $language) {
-                $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_item_field_values_' . $language) . " WHERE id_item_field_value IN ({$list})")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_item_field_values` WHERE id IN ({$list})")->execute();
-            $owned['values'] = [];
-        }
-
-        if ((int) $owned['field'] > 0) {
-            $db->setQuery("DELETE FROM `{$p}alfa_item_fields` WHERE id = " . (int) $owned['field'])->execute();
-            $owned['field'] = 0;
-        }
-
-        if ((int) $owned['category'] > 0) {
-            $ask('PATCH', 'v1/alfa/categories/' . (int) $owned['category'], ['state' => -2]);
-            $ask('DELETE', 'v1/alfa/categories/' . (int) $owned['category']);
-            $owned['category'] = 0;
-        }
-
-        $methods = array_values(array_filter(array_map('intval', $owned['methods']), static fn (int $id): bool => $id > 0));
-
-        if ($methods !== []) {
-            $list = implode(',', $methods);
-            $db->setQuery("DELETE FROM `{$p}alfa_items_shipments` WHERE shipment_id IN ({$list})")->execute();
-
-            foreach (['alfa_shipment_categories', 'alfa_shipment_excluded_categories', 'alfa_shipment_manufacturers', 'alfa_shipment_places',
-                'alfa_shipment_usergroups', 'alfa_shipment_users', 'alfa_shipment_taxes'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE shipment_id IN ({$list})")->execute();
-            }
-
-            foreach ($nameTables as $table) {
-                $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_shipment IN ({$list})")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_shipments` WHERE id IN ({$list})")->execute();
-            $owned['methods'] = [];
-        }
-
-        // What the API's writes of the run's product and category wrote to Joomla's action log as the run's user.
-        if ($logged !== []) {
-            $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $owned['user']
-                . ' AND log_date >= ' . $db->quote($began))->execute();
-        }
-    } finally {
-        // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last,
-        // after the API's own deletes of the run's product and category, and even when one of them failed.
-        DelayedRuns::withdraw(db: $db, since: $since);
-    }
-};
-register_shutdown_function($teardown);
+// The run's fixtures, as the arms name them.
+$owned = ['category' => 0, 'field' => 0, 'values' => []];
 
 /** A shipping method of the run's own, offered to no customer: its customers scope names an account that does not exist. */
 $nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000000 FROM `{$p}users`")->loadResult();
-$carrier = static function (string $label, int $state) use ($db, $p, $run, $nameTables, $nobody, &$owned): int {
+$carrier = static function (string $label, int $state) use ($db, $p, $run, $nameTables, $nobody): int {
     $row = (object) [
         'type' => 'standard', 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)', 'params' => '{}', 'price_entry_mode' => 'tax_included',
         'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => $state,
@@ -264,7 +172,6 @@ $carrier = static function (string $label, int $state) use ($db, $p, $run, $name
         throw new RuntimeException('The shipping method ' . $label . ' was not made.');
     }
 
-    $owned['methods'][] = $id;
 
     foreach (['alfa_shipment_categories' => ['category_id', 0], 'alfa_shipment_manufacturers' => ['manufacturer_id', 0],
         'alfa_shipment_places' => ['place_id', 0], 'alfa_shipment_usergroups' => ['usergroup_id', 0], 'alfa_shipment_users' => ['user_id', $nobody]] as $table => [$column, $value]) {
@@ -296,7 +203,6 @@ try {
     $b = $carrier('B', 1);
     $c = $carrier('C', 2);
     $d = $carrier('D', 0);
-    sort($owned['methods']);
 
     $category = $ask('POST', 'v1/alfa/categories', $named($run . ' category') + ['parent_id' => 0, 'state' => 0]);
     $owned['category'] = (int) ($category['json']['data']['id'] ?? 0);
@@ -306,7 +212,6 @@ try {
         'prices' => [['id' => 0, 'value' => '10.00', 'currency_id' => $currency, 'quantity_start' => 1]],
     ]);
     $item = (int) ($made['json']['data']['id'] ?? 0);
-    $owned['item'] = $runItem = $item;
 
     // A fixture that was not made stops the run: nothing is written for an id that is not the run's.
     if ($owned['category'] <= 0 || $item <= 0) {
@@ -338,7 +243,6 @@ try {
             throw new RuntimeException('A value or a combination of the run was not made.');
         }
 
-        $owned['combinations'][] = (int) $combination->id;
         $db->setQuery("INSERT INTO `{$p}alfa_item_combination_values` (combination_id, value_id) VALUES (" . (int) $combination->id . ', ' . (int) $value->id . ')')->execute();
         $variants[] = (int) $combination->id;
     }
@@ -456,35 +360,14 @@ try {
     ], [['422 /combinations/0/shipments'], [$a], [$c]]);
 } catch (\Throwable $e) {
     check('[IR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
 }
 
 // [IR7]
 check('[IR7] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
-// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
-// environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'IR7', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
-check('[IR7] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
-// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
-// which none of its writes makes.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[IR7] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
-check('[IR7] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-check('[IR7] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued', [
-    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
-        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], [], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'IR7');
+check('[IR7] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[IR7] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\nitem shipments rest: {$pass} passed, {$fail} failed\n";
 

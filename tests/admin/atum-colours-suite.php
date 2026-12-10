@@ -19,6 +19,10 @@
  *        window's previous and next, the drop zone, a row or group being dragged.
  *   [A6] ★ focus is the template's ring (its box shadow), never an outline of the screen's own.
  *   [A7] the boxes, buttons and the price row take the template's corner.
+ *   [A8] ★ a field's "+ New value" button in the Generate, Options and Specifications windows takes the shape of the
+ *        value pills on its row from the pills' own tokens (padding, corner, size), with no margin and the row's line
+ *        height; it is the template's grey, its hover and focus that grey toward the text, every colour a template
+ *        variable; its focus is the pills' ring, and Atum's modal button shadow is left to it.
  *
  * Reads files only: nothing is written.
  *
@@ -177,6 +181,27 @@ echo "\nA7 corners\n";
 $check('[A7] the price row: the template\'s corner', [str_contains($ruleOf($prices, ':where(.alfa-app) .prices .price-row'), 'border-radius: var(--price-radius);'), $priceTokens['--price-radius'] ?? ''], [true, 'var(--border-radius, 0.25rem)']);
 $check('[A7] the generator\'s panels and the window\'s buttons: the template\'s corner', [str_contains($ruleOf($combinations, ':where(.alfa-app) .combi-tools .tools-panel'), 'border-radius: var(--combi-radius);'), str_contains($ruleOf($combinations, ':where(.alfa-app) #combinationStudioModal .studio-nav button'), 'border-radius: var(--combi-radius);')], [true, true]);
 $check('[A7] the minified stylesheets are made from these', [str_contains($read($media . '/css/admin/combinations.min.css'), '--combi-focus'), str_contains($read($media . '/css/admin/prices.min.css'), '--price-focus')], [true, true]);
+
+echo "\nA8 the new value button on the pills' row\n";
+$pillRule = $ruleOf($combinations, ':where(.alfa-app) .combi-tools .value-pill label');
+$newValue = $ruleOf($combinations, ':where(.alfa-app) .combi-tools .btn[data-field-new-value]');
+$newValueHover = $ruleOf($combinations, ':where(.alfa-app) .combi-tools .btn[data-field-new-value]:hover');
+$newValueFocus = $ruleOf($combinations, ':where(.alfa-app) .combi-tools .btn[data-field-new-value]:focus-visible');
+$pillShape = static fn (string $rule): array => [
+    str_contains($rule, 'padding: var(--combi-pill-padding);'), str_contains($rule, 'border-radius: var(--combi-pill-radius);'), str_contains($rule, 'font-size: var(--combi-pill-font);'),
+];
+$check('[A8] ★ the "+ New value" button takes the pills\' shape from their own tokens, and lines up on their row: no margin, the row\'s line height', [
+    $pillShape($pillRule), $pillShape($newValue), str_contains($newValue, 'margin: 0;'), str_contains($newValue, 'line-height: inherit;'),
+], [[true, true, true], [true, true, true], true, true]);
+$check('[A8] ★ the template\'s grey, its hover and focus that grey toward the text, every colour a template variable', [
+    str_contains($newValue, 'background: var(--secondary-bg);'),
+    str_contains($newValueHover, 'background: color-mix(in srgb, var(--secondary-bg) 85%, var(--body-color));'),
+    str_contains($newValueFocus, 'background: color-mix(in srgb, var(--secondary-bg) 85%, var(--body-color));'),
+    $colour($newValue . $newValueHover . $newValueFocus),
+], [true, true, true, false]);
+$check('[A8] its focus is the pills\' ring, and Atum\'s modal button shadow is left to it', [
+    str_contains($newValueFocus, 'box-shadow: var(--combi-focus);'), str_contains($newValue . $newValueHover, 'box-shadow'),
+], [true, false]);
 
 echo "\natum colours: {$pass} passed, {$fail} failed\n";
 

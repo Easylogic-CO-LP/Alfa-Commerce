@@ -11,6 +11,10 @@
  *      the record states; a change of the reason through the Change form keeps a dispute stated in another currency
  *      as stated, never restated in the order's
  *
+ * Fixtures: the disputes kit's (DisputeKit.php) paid orders of the run's own, on a run of the suite's own tables
+ * (harness IsolatedRun, word zdar): the orders, the disputes and every request's writes are rows of the run, dropped
+ * with it; the census reads the shop's tables on their own prefix, and no statement of the run may name one.
+ *
  * Run where the disputes suites run (tests/disputes, with DisputeKit.php and the harness's ApiCall.php), as the site
  * user, from the site's root:
  *
@@ -29,7 +33,7 @@ use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Joomla\CMS\Factory;
 
-$k = new DisputeKit('dispute-api-rounds');
+$k = new DisputeKit('dispute-api-rounds', run: 'zdar');
 $code = $k->code();
 $other = $code === 'USD' ? 'EUR' : 'USD';
 $api = ApiCall::open($k->db, (string) Factory::getApplication()->get('secret'));

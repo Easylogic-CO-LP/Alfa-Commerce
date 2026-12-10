@@ -16,9 +16,10 @@
  *         the suite, holding it, counts it in its copy; the shop's bells hold nothing of the run's, and no shop row
  *         changed (ProcessSeam::untouched())
  *   [PS6] ★ a table held beside the runner's is read back once the suite names it (readBack()): before, what a REST
- *         request writes there is not in its answer and carry() refuses it; after, a webhook of the run's copy enabled
- *         over REST is in the answer, held, read enabled by the suite and by the next request, and deleted over REST
- *         it is gone from the suite's copy too; the shop's webhooks hold nothing of the run's, and no shop row changed
+ *         request writes there is not in its answer and carry() refuses it; after, a currency of the run's copy
+ *         published over REST is in the answer, held, read published by the suite and by the next request, and deleted
+ *         over REST it is gone from the suite's copy too; the shop's currencies hold nothing of the run's, and no shop
+ *         row changed
  *
  * What the product derives from a table a process holds is held with it (ProcessSeam::DERIVATIONS). The alignment of
  * the price contexts, which every save of a product, a price, a discount or a tax runs, drops every group set and
@@ -32,7 +33,8 @@
  *         the map writes, each statement read; every table whose rows hang on one it writes (a foreign key of the
  *         install SQL) is written with it, and the map writes nothing else
  *   [PS4] copies(): a copy of any table the derivation reads brings every table it writes; one it does not read brings
- *         none
+ *         nothing more than every copy holds (the runner's tables, Joomla's extensions and what the alignment writes
+ *         from them, Joomla's first-use registries)
  *   [PS5] ★ every membership taken away in the copy of the user group map, then the alignment every save runs: the
  *         shop's group sets and price contexts as they were (census connection), and no shop row changed; the alignment
  *         never runs over the copy unless every table it writes is held
@@ -79,15 +81,18 @@
  *
  * A suite whose work must reach no table of the shop's seals its process around that work (ProcessSeam::seal()): a
  * statement that would write a table the process holds no copy of, or lock rows of one, is refused before it runs.
- *   [PS13] ★ what a statement reaches is read off it: the table an INSERT or a REPLACE writes, every table an UPDATE
- *          names before its SET and a DELETE before its WHERE, every table a statement that changes or locks one
- *          names, and a locking read's; a plain read and a temporary table reach none; a process that holds no copy
- *          cannot be sealed
+ *   [PS13] ★ what a statement reaches is read off it: every table a statement that writes names (the one it writes
+ *          and every one it reads under the write's locks: an INSERT ... SELECT's, a subquery's in its values, an
+ *          UPDATE's joins and subqueries after its SET, a DELETE's after its WHERE), every table a statement that
+ *          changes or locks one names, and a locking read's; a name inside a string is none; a plain read and a
+ *          temporary table made LIKE another or dropped reach none, one made from a SELECT what it reads; a process
+ *          that holds no copy cannot be sealed
  *   [PS14] ★ a sealed process: a write to a table it holds, to a temporary table of its own and to a real table of the
  *          run's own it makes with made() (created, a column added, a row written) runs, and made() of a table that
- *          exists already is refused by the server; a write to a table it does not hold, a locking read of one, and
- *          the same write under a monitor of its own are refused before they run, the shop's table holding what it
- *          held, and untouched() counts each, naming the table
+ *          exists already is refused by the server; a write to a table it does not hold, a locking read of one, a write
+ *          to a table it holds that reads one (under the write's locks), and the same write under a monitor of its own
+ *          are refused before they run, the shop's table holding what it held, and untouched() counts each, naming the
+ *          table
  *   [PS15] ★ a process whose session nothing started seals itself, and its sealed work asks for the session first (a
  *          user state): it runs and untouched() counts nothing, as seal() started the session, and wrote its row in
  *          #__session, before the seal (without that start, the row's INSERT is refused and counted)
@@ -96,8 +101,39 @@
  *          categories' cache the product keeps, made before the seam, is made again there; the group reaches none of
  *          the site's cache folders, and the process's folder is gone once it has ended
  *
+ * Joomla's registries filled on the first use of a feature (BackgroundTables::FIRST_USE) are held with the runner's
+ * tables, whole. Build 85, on the clean site: a sealed save fired the content event, Smart Search registered its content
+ * types in finder_types, which no copy held, and the seal refused the insert (scope-guard, item-labels,
+ * field-placement, page-section-records, featured).
+ *   [PS17] ★ a sealed process on a site where no finder plugin registered its content type (the registry's copy
+ *          emptied, as on a site laid fresh): the content event a save fires registers them, and one type of the run's
+ *          own, in the copy; nothing is refused, the shop's registry holds what it held, and untouched() counts
+ *          nothing; the same process with the registry taken out of its copies (the seam as it was) is refused the
+ *          run's own type, and untouched() counts it, naming the table
+ *
+ * The shop's receivers (alfa_outbound_consumers) are held empty with the runner's tables: a sealed suite that runs the
+ * delivery job must never reach a receiver of the shop's, nor sign with its secret.
+ *   [PS18] ★ a receiver planted in the shop's table, as the shop's are (its secret sealed), then a sealed process: a
+ *          change of the receiver's topic owes it nothing, the delivery job for it posts nothing, its copy of the
+ *          receivers holds no row, and untouched() counts nothing; the same process with the receivers taken out of
+ *          its copies (the seam as it was) owes it the change, posts it to the receiver (a stand-in that counts, never
+ *          the network), and the job's write to the shop's receiver is refused and counted
+ *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15 and PS16 run only on a site (the installed copy), where the seam has
+ * Joomla's extensions are held with every first copy, the settings of the payment and shipping plugins blank
+ * (ProcessSeam::BLANKED, which IsolatedRun's tables take blank too): an event the run's work defers never reaches a
+ * gateway with the shop's keys.
+ *   [PS19] ★ a payment plugin of the run's own planted in the shop's extensions with settings (disabled, its files none),
+ *          then a process that holds the copies: its copy holds the planted plugin's settings blank, and every payment
+ *          and shipping plugin's; every other extension keeps its settings, as the shop's rows hold them; the shop's
+ *          planted row keeps its settings; untouched() counts nothing
+ *
+ * The log lines of the run's processes are written in a folder of the seam's own, never in the site's log folder.
+ *   [PS20] ★ a process that holds the copies writes its log lines in the seam's folder, and so does a process it
+ *          starts that adopts them; the site's log folder holds neither line; the folder is gone once the process that
+ *          made it ended
+ *
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19 and PS20 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -229,7 +265,8 @@ if (($options['child'] ?? '') === 'stray') {
 
 // [PS14]'s process: it holds the runner's tables, seals itself, and tries a write to a table it holds, a temporary table
 // of its own, a real table of the run's own it makes (made()) and one that exists already, a write to a table it does
-// not hold, a locking read of one, and the same write under a monitor of its own;
+// not hold, a locking read of one, a write to a table it holds that reads one, and the same write under a monitor of its
+// own;
 // it answers what each did, what the shop's table held before and after (census connection) and what untouched()
 // counted.
 if (($options['child'] ?? '') === 'sealed') {
@@ -270,6 +307,8 @@ if (($options['child'] ?? '') === 'sealed') {
         })(),
         'outside' => $try($claim),
         'locked' => $try('SELECT id_user FROM ' . $db->quoteName($p . 'alfa_action_once') . ' LIMIT 1 FOR UPDATE'),
+        'read under a write' => $try('INSERT INTO ' . $db->quoteName($p . 'alfa_meta') . " (name, value) SELECT 'ps14.read', key_hash FROM "
+            . $db->quoteName($p . 'alfa_action_once') . ' LIMIT 1'),
         'monitored' => ProcessSeam::monitored($db, new class () implements QueryMonitorInterface {
             /**
              * @param string     $sql         The statement.
@@ -315,6 +354,201 @@ if (($options['child'] ?? '') === 'session') {
     }
 
     ProcessSeam::unseal();
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS20]'s processes: one holds the copies and writes a log line, then starts one that adopts them and writes its own;
+// each answers where its lines went. The site's log folder is read for the lines' words, never written.
+if (\in_array($options['child'] ?? '', ['logs', 'logwriter'], true)) {
+    $words = $options['child'] === 'logs' ? 'PS20 the holder ' . bin2hex(random_bytes(3)) : (string) ($options['words'] ?? '');
+
+    if ($options['child'] === 'logs') {
+        ProcessSeam::engage($db);
+    } else {
+        ProcessSeam::adopt($db);
+    }
+
+    \Joomla\CMS\Log\Log::addLogger(['text_file' => 'ps20.php'], \Joomla\CMS\Log\Log::ALL, ['ps20']);
+    \Joomla\CMS\Log\Log::add($words, \Joomla\CMS\Log\Log::WARNING, 'ps20');
+    $said = ['folder' => ProcessSeam::logFolder(), 'log_path' => (string) $app->get('log_path'), 'words' => $words];
+
+    if ($options['child'] === 'logs') {
+        $process = proc_open([PHP_BINARY, __FILE__, 'child=logwriter', 'words=PS20 the adopter ' . bin2hex(random_bytes(3))], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $out = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($out)) ?: [], static fn (string $line): bool => $line !== ''));
+        $said['adopter'] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($out), 0, 300)];
+        $file = ProcessSeam::logFolder() . '/ps20.php';
+        $kept = is_file($file) ? (string) file_get_contents($file) : '';
+        $site = JPATH_ADMINISTRATOR . '/logs/ps20.php';
+        $siteKept = is_file($site) ? (string) file_get_contents($site) : '';
+        $said['kept'] = [str_contains($kept, $words), str_contains($kept, (string) ($said['adopter']['words'] ?? '?'))];
+        $said['site'] = [str_contains($siteKept, $words), str_contains($siteKept, (string) ($said['adopter']['words'] ?? '?'))];
+    }
+
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS19]'s process: a payment plugin of the run's own planted in the shop's extensions with settings, disabled and with
+// no files (BackgroundTables::plant(), on the census connection), then the copies held: it answers what its copy and
+// the shop's table hold of the plugins' settings, read in SQL, and what untouched() counted, and takes the row away.
+if (($options['child'] ?? '') === 'blanked') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $extensions = $p . 'extensions';
+    $element = 'ps19' . bin2hex(random_bytes(3));
+    $settings = '{"key":"' . $element . '"}';
+    $gateways = "`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')";
+    BackgroundTables::plant(db: $census, table: '#__extensions', row: [
+        'package_id' => 0, 'name' => $element, 'type' => 'plugin', 'element' => $element, 'folder' => 'alfa-payments',
+        'client_id' => 0, 'enabled' => 0, 'access' => 1, 'protected' => 0, 'locked' => 0,
+        'manifest_cache' => '{}', 'params' => $settings, 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+    ]);
+    $others = static fn (\Joomla\Database\DatabaseInterface $on): string => (string) json_encode($on->setQuery(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', extension_id, params))), 0) FROM " . $on->quoteName($extensions) . " WHERE NOT ({$gateways})",
+    )->loadRow());
+    $said = [];
+
+    try {
+        ProcessSeam::engage($db);
+        $said = [
+            'planted' => (string) $db->setQuery('SELECT params FROM ' . $db->quoteName($extensions) . ' WHERE element = ' . $db->quote($element))->loadResult(),
+            'gateways' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($extensions) . " WHERE {$gateways} AND params <> '{}'")->loadResult(),
+            'others' => $others($db) === $others($census),
+            'shop' => (string) $census->setQuery('SELECT params FROM ' . $census->quoteName($extensions) . ' WHERE element = ' . $census->quote($element))->loadResult() === $settings,
+        ];
+        ob_start();
+        $said['counted'] = ProcessSeam::untouched();
+        ob_end_clean();
+    } catch (\Throwable $e) {
+        $said['error'] = $e::class . ': ' . $e->getMessage();
+    } finally {
+        BackgroundTables::uproot(db: $census, table: '#__extensions', row: ['element' => $element, 'folder' => 'alfa-payments']);
+    }
+
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS18]'s process: a receiver of the run's own planted in the shop's table as a shop's receiver is (its secret sealed;
+// BackgroundTables::plant(), on the census connection), then sealed: a change of the receiver's topic recorded, and the
+// delivery job's run for it, its address vetted and posted to by stand-ins that count and never reach the network;
+// with hold=0 the receivers are first taken out of its copies, as the seam was before it held them. It answers what it
+// owed the receiver, what reached the stand-in, what its copy of the receivers holds and what untouched() counted, and
+// takes the receiver away.
+if (($options['child'] ?? '') === 'receivers') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $receivers = $p . 'alfa_outbound_consumers';
+    $hold = ($options['hold'] ?? '1') === '1';
+    $name = 'PS18 receiver ' . bin2hex(random_bytes(3));
+    BackgroundTables::plant(db: $census, table: '#__alfa_outbound_consumers', row: [
+        'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => $name, 'url' => 'https://' . bin2hex(random_bytes(3)) . '.invalid/hook',
+        'secret' => WebhookSecretVault::seal(secret: $name), 'topics' => OutboundTopics::ORDER_DISPUTE, 'state' => 1,
+        'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
+    ]);
+    $receiver = (int) $census->setQuery('SELECT id FROM ' . $census->quoteName($receivers) . ' WHERE name = ' . $census->quote($name))->loadResult();
+    $said = ['owed' => null, 'posted' => 0, 'job' => 'ran'];
+
+    try {
+        ProcessSeam::engage($db);
+
+        if (!$hold) {
+            $db->setQuery('DROP TEMPORARY TABLE ' . $db->quoteName($receivers))->execute();
+            $tables = new \ReflectionProperty(ProcessSeam::class, 'tables');
+            $tables->setValue(null, array_diff_key((array) $tables->getValue(), ['alfa_outbound_consumers' => true]));
+        }
+
+        $posted = 0;
+        ProcessSeam::seal();
+
+        try {
+            \Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed::forget();
+            \Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed::record(db: $db, topic: OutboundTopics::ORDER_DISPUTE, subjectId: 1_999_000_000 + random_int(0, 99_999), payload: '1:open');
+            $said['owed'] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($p . 'alfa_outbound_deliveries') . ' WHERE consumer_id = ' . $receiver)->loadResult();
+            (new \Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery(
+                vet: static fn (string $url): array => ['host' => 'receiver.invalid', 'port' => 443, 'ip' => '192.0.2.1'],
+                post: static function (string $url, array $vetted, string $body, array $headers) use (&$posted): array {
+                    $posted++;
+
+                    return ['status' => 200, 'body' => '', 'error' => '', 'retryAfter' => null];
+                },
+            ))->run(consumerId: $receiver);
+        } catch (\Throwable $e) {
+            $said['job'] = str_starts_with($e->getMessage(), 'a statement the seal refused, before it ran: it reaches ' . $receivers . ',') ? 'refused' : 'failed: ' . $e->getMessage();
+        } finally {
+            ProcessSeam::unseal();
+        }
+
+        $said['posted'] = $posted;
+        $said['copy'] = $hold ? (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($receivers))->loadResult() : null;
+        ob_start();
+        $said['counted'] = ProcessSeam::untouched();
+        ob_end_clean();
+    } catch (\Throwable $e) {
+        $said['error'] = $e::class . ': ' . $e->getMessage();
+    } finally {
+        BackgroundTables::uproot(db: $census, table: '#__alfa_outbound_consumers', row: ['name' => $name]);
+    }
+
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS17]'s process: sealed, on a site where no finder plugin registered its content type (its copy of the registry
+// emptied, as on a site laid fresh), it fires the content event a save fires and registers one type of the run's own,
+// as a finder plugin of a new kind would; with hold=0 the registry is first taken out of its copies, as the seam was
+// before it held Joomla's first-use registries. It answers what each did, what its copy holds, whether the shop's
+// registry holds what it held (its checksum, on the census connection) and what untouched() counted.
+if (($options['child'] ?? '') === 'firstuse') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $registry = $p . 'finder_types';
+    $sum = static fn (): string => (string) json_encode($census->setQuery(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', id, title, mime))), 0) FROM " . $census->quoteName($registry),
+    )->loadRow());
+    $before = $sum();
+    $hold = ($options['hold'] ?? '1') === '1';
+    ProcessSeam::engage($db);
+
+    if ($hold) {
+        $db->setQuery('DELETE FROM ' . $db->quoteName($registry))->execute();
+    } else {
+        $db->setQuery('DROP TEMPORARY TABLE ' . $db->quoteName($registry))->execute();
+        $tables = new \ReflectionProperty(ProcessSeam::class, 'tables');
+        $tables->setValue(null, array_diff_key((array) $tables->getValue(), ['finder_types' => true]));
+    }
+
+    $title = 'Alfa process seam ' . bin2hex(random_bytes(3));
+    $refusal = 'a statement the seal refused, before it ran: it reaches ' . $registry . ',';
+    $said = ['event' => 'ran', 'own' => 'ran'];
+    ProcessSeam::seal();
+
+    try {
+        \Joomla\CMS\Plugin\PluginHelper::importPlugin('content', 'finder', true, $app->getDispatcher());
+        $app->getDispatcher()->dispatch('onContentAfterSave', new \Joomla\CMS\Event\Model\AfterSaveEvent('onContentAfterSave', [
+            'context' => 'com_alfa.item', 'subject' => new \stdClass(), 'isNew' => true, 'data' => [],
+        ]));
+    } catch (\Throwable $e) {
+        $said['event'] = str_starts_with($e->getMessage(), $refusal) ? 'refused' : 'failed: ' . $e->getMessage();
+    }
+
+    try {
+        \Joomla\Component\Finder\Administrator\Indexer\Helper::addContentType($title, '');
+    } catch (\Throwable $e) {
+        $said['own'] = str_starts_with($e->getMessage(), $refusal) ? 'refused' : 'failed: ' . $e->getMessage();
+    }
+
+    ProcessSeam::unseal();
+    $said['copy'] = $hold ? (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($registry) . ' WHERE title = ' . $db->quote($title))->loadResult() : null;
+    $said['shop'] = $before === $sum();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
@@ -553,13 +787,15 @@ foreach ($derivation['reads'] as $read) {
     }
 }
 
-$runnerTables = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE];
+// Held with every first copy: the runner's tables, Joomla's extensions (their payment and shipping plugins' settings
+// blank) and Joomla's first-use registries; the extensions are read by the alignment, so what it writes comes too.
+$always = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...array_keys(ProcessSeam::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$derivation['writes']];
 $plain = ProcessSeam::copies(['alfa_orders', '#__alfa_orders']);
 sort($plain);
-$want = [...$runnerTables, 'alfa_orders'];
+$want = [...$always, 'alfa_orders'];
 sort($want);
 $check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
-$check('[PS4] a table it does not read brings none: the runner\'s tables and the one named, once', $plain, $want);
+$check('[PS4] a table it does not read brings nothing more than every copy holds (the runner\'s tables, Joomla\'s extensions and what the alignment writes from them, Joomla\'s first-use registries) and the one named, once', $plain, $want);
 
 // ── PS10 ────────────────────────────────────────────────────────────────────
 echo "PS10 the product's connections of its own\n";
@@ -701,32 +937,38 @@ $check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran u
 ], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
 
 // ── PS13 ────────────────────────────────────────────────────────────────────
-echo "PS13 the seal reads off a statement every table it writes or locks\n";
+echo "PS13 the seal reads off a statement every table it writes or locks, those a write reads included\n";
 $reached = [
-    'an INSERT ... SELECT writes the table it names first' => "INSERT INTO `jos_alfa_items` (a) SELECT a FROM `jos_alfa_categories`",
-    'a REPLACE' => "REPLACE INTO jos_alfa_meta (name, value) VALUES ('a', 'jos_b')",
-    'an UPDATE, every table before its SET' => "UPDATE `jos_alfa_items` AS i INNER JOIN `jos_alfa_categories` AS c ON c.id = i.id_category_default SET i.state = 0 WHERE c.id IN (SELECT id FROM `jos_alfa_tasks`)",
-    'a DELETE, every table before its WHERE' => "DELETE c FROM `jos_alfa_cart` AS c LEFT JOIN `jos_users` AS u ON u.id = c.id_customer WHERE u.id IS NULL",
+    'an INSERT ... SELECT: the table it writes and the one it reads' => "INSERT INTO `jos_alfa_items` (a) SELECT a FROM `jos_alfa_categories`",
+    'a subquery in an INSERT\'s values' => "INSERT INTO jos_alfa_meta (name, value) VALUES ('a', (SELECT MAX(id) FROM jos_alfa_items))",
+    'a REPLACE, a name inside its strings none' => "REPLACE INTO jos_alfa_meta (name, value) VALUES ('a', 'jos_b'), ('it''s jos_users', \"jos_x\"), ('a \\' jos_y', 'b')",
+    'an UPDATE, its joins and its subqueries' => "UPDATE `jos_alfa_items` AS i INNER JOIN `jos_alfa_categories` AS c ON c.id = i.id_category_default SET i.state = 0 WHERE c.id IN (SELECT id FROM `jos_alfa_tasks`)",
+    'an UPDATE with a subquery after its SET' => "UPDATE `jos_alfa_items` SET stock = (SELECT SUM(quantity) FROM `jos_alfa_inventory_stock` WHERE item_id = 1)",
+    'a DELETE, its joins' => "DELETE c FROM `jos_alfa_cart` AS c LEFT JOIN `jos_users` AS u ON u.id = c.id_customer WHERE u.id IS NULL",
     'a DELETE with a subquery' => "DELETE FROM `jos_alfa_tasks` WHERE id IN (SELECT id FROM `jos_alfa_meta`)",
     'a locking read' => "SELECT id FROM `jos_alfa_tasks` WHERE id = 1 FOR UPDATE",
     'a shared lock' => "SELECT id FROM jos_alfa_tasks LOCK IN SHARE MODE",
     'a plain read' => "SELECT id FROM `jos_alfa_tasks` WHERE id = 1",
     'a temporary table made' => "CREATE TEMPORARY TABLE `jos_scratch` LIKE `jos_alfa_items`",
+    'a temporary table made from a SELECT' => "CREATE TEMPORARY TABLE `jos_scratch` SELECT id FROM `jos_alfa_items` WHERE state = 1",
     'a temporary table dropped' => "DROP TEMPORARY TABLE IF EXISTS `jos_scratch`",
     'a column added' => "ALTER TABLE `jos_alfa_items` ADD COLUMN x INT",
     'a table emptied' => "TRUNCATE TABLE `jos_alfa_tasks`",
     'a table locked' => "LOCK TABLES `jos_alfa_items` WRITE",
 ];
 $check('[PS13] ★ what each statement reaches, by name with the prefix', array_map(static fn (string $sql): array => ProcessSeam::reaches(sql: $sql, prefix: 'jos_'), $reached), [
-    'an INSERT ... SELECT writes the table it names first' => ['jos_alfa_items'],
-    'a REPLACE' => ['jos_alfa_meta'],
-    'an UPDATE, every table before its SET' => ['jos_alfa_items', 'jos_alfa_categories'],
-    'a DELETE, every table before its WHERE' => ['jos_alfa_cart', 'jos_users'],
-    'a DELETE with a subquery' => ['jos_alfa_tasks'],
+    'an INSERT ... SELECT: the table it writes and the one it reads' => ['jos_alfa_items', 'jos_alfa_categories'],
+    'a subquery in an INSERT\'s values' => ['jos_alfa_meta', 'jos_alfa_items'],
+    'a REPLACE, a name inside its strings none' => ['jos_alfa_meta'],
+    'an UPDATE, its joins and its subqueries' => ['jos_alfa_items', 'jos_alfa_categories', 'jos_alfa_tasks'],
+    'an UPDATE with a subquery after its SET' => ['jos_alfa_items', 'jos_alfa_inventory_stock'],
+    'a DELETE, its joins' => ['jos_alfa_cart', 'jos_users'],
+    'a DELETE with a subquery' => ['jos_alfa_tasks', 'jos_alfa_meta'],
     'a locking read' => ['jos_alfa_tasks'],
     'a shared lock' => ['jos_alfa_tasks'],
     'a plain read' => [],
     'a temporary table made' => [],
+    'a temporary table made from a SELECT' => ['jos_alfa_items'],
     'a temporary table dropped' => [],
     'a column added' => ['jos_alfa_items'],
     'a table emptied' => ['jos_alfa_tasks'],
@@ -754,6 +996,10 @@ if (!$installed) {
     echo "  SKIP [PS14] a sealed process and the shop's tables need a site: run the installed copy\n";
     echo "  SKIP [PS15] a sealed process's session needs a site: run the installed copy\n";
     echo "  SKIP [PS16] a sealed process's cache needs a site: run the installed copy\n";
+    echo "  SKIP [PS17] a sealed process and Joomla's first-use registry need a site: run the installed copy\n";
+    echo "  SKIP [PS18] a sealed process and the shop's receivers need a site: run the installed copy\n";
+    echo "  SKIP [PS19] the shop's extensions and their copy need a site: run the installed copy\n";
+    echo "  SKIP [PS20] a process's log lines beside the copies need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -837,47 +1083,52 @@ if (!$installed) {
 
         // [PS6]
         echo "PS6 a table held beside the runner's is read back once the suite names it\n";
-        $consumers = 'alfa_outbound_consumers';
-        ProcessSeam::engage($db, $consumers);
-        $hook = ProcessSeam::insert($consumers, [
-            'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => $run . ' hook', 'url' => 'https://' . strtolower($run) . '.invalid/hook',
-            'secret' => WebhookSecretVault::seal(secret: $run), 'topics' => OutboundTopics::STOCK, 'state' => 0,
-            'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
+        $currencies = 'alfa_currencies';
+        ProcessSeam::engage($db, $currencies);
+        $taken = array_map('strval', $db->setQuery("SELECT code FROM `{$p}{$currencies}`")->loadColumn() ?: []);
+
+        do {
+            $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
+        } while (\in_array($code, $taken, true));
+
+        $currency = ProcessSeam::insert($currencies, [
+            'name' => $run . ' currency', 'code' => $code, 'symbol' => 'Q', 'decimal_place' => 2, 'decimal_separator' => ',',
+            'thousand_separator' => '.', 'format_pattern' => '{number}{symbol}', 'ordering' => 0, 'state' => 0,
         ]);
-        $stateHere = static fn (): ?int => ($state = $db->setQuery("SELECT state FROM `{$p}{$consumers}` WHERE id = {$hook}")->loadResult()) === null ? null : (int) $state;
+        $stateHere = static fn (): ?int => ($state = $db->setQuery("SELECT state FROM `{$p}{$currencies}` WHERE id = {$currency}")->loadResult()) === null ? null : (int) $state;
         $stateThere = static fn (array $answer): mixed => $answer['json']['data']['attributes']['state'] ?? 'absent';
-        $unnamed = $api->request('POST', 'v1/alfa/webhooks/state', ['cid' => [$hook], 'state' => 1]);
+        $unnamed = $api->request('POST', 'v1/alfa/currencies/state', ['cid' => [$currency], 'state' => 1]);
 
         try {
-            ProcessSeam::carry($unnamed['runner'], $consumers);
+            ProcessSeam::carry($unnamed['runner'], $currencies);
             $carriedUnnamed = 'carried';
         } catch (\LogicException) {
             $carriedUnnamed = 'refused';
         }
 
         $check('[PS6] ★ before the suite names the table, what a request writes there is not in its answer, carry() refuses it, and the suite reads its copy as it was', [
-            $unnamed['status'], \array_key_exists($consumers, $unnamed['runner']), $carriedUnnamed, $stateHere(),
+            $unnamed['status'], \array_key_exists($currencies, $unnamed['runner']), $carriedUnnamed, $stateHere(),
         ], [200, false, 'refused', 0]);
 
-        ProcessSeam::readBack($consumers);
-        $enabled = $api->request('POST', 'v1/alfa/webhooks/state', ['cid' => [$hook], 'state' => 1]);
-        $reportedHook = $enabled['runner'][$consumers][(string) $hook] ?? null;
-        $heldHook = ProcessSeam::carry($enabled['runner'], $consumers);
-        $readAgain = $api->request('GET', 'v1/alfa/webhooks/' . $hook);
-        $check('[PS6] ★ named, a webhook of the run\'s copy enabled over REST is in the answer; held, the suite reads it enabled, and so does the next request', [
-            $enabled['status'], (int) ($reportedHook['state'] ?? -1), $heldHook, $stateHere(), $readAgain['status'], $stateThere($readAgain),
+        ProcessSeam::readBack($currencies);
+        $published = $api->request('POST', 'v1/alfa/currencies/state', ['cid' => [$currency], 'state' => 1]);
+        $reported = $published['runner'][$currencies][(string) $currency] ?? null;
+        $held = ProcessSeam::carry($published['runner'], $currencies);
+        $readAgain = $api->request('GET', 'v1/alfa/currencies/' . $currency);
+        $check('[PS6] ★ named, a currency of the run\'s copy published over REST is in the answer; held, the suite reads it published, and so does the next request', [
+            $published['status'], (int) ($reported['state'] ?? -1), $held, $stateHere(), $readAgain['status'], $stateThere($readAgain),
         ], [200, 1, 1, 1, 200, 1]);
 
-        $deleted = $api->request('DELETE', 'v1/alfa/webhooks/' . $hook);
-        $goneRows = (array) ($deleted['runner'][$consumers] ?? []);
-        $reportedGone = \array_key_exists((string) $hook, $goneRows) && $goneRows[(string) $hook] === null;
-        ProcessSeam::carry($deleted['runner'], $consumers);
+        $deleted = $api->request('DELETE', 'v1/alfa/currencies/' . $currency);
+        $goneRows = (array) ($deleted['runner'][$currencies] ?? []);
+        $reportedGone = \array_key_exists((string) $currency, $goneRows) && $goneRows[(string) $currency] === null;
+        ProcessSeam::carry($deleted['runner'], $currencies);
         $check('[PS6] ★ deleted over REST, it is said gone in the answer, gone from the suite\'s copy, and the next request does not find it', [
-            $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/webhooks/' . $hook)['status'],
-            [...$unnamed['log'], ...$enabled['log'], ...$readAgain['log'], ...$deleted['log']],
+            $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/currencies/' . $currency)['status'],
+            [...$unnamed['log'], ...$published['log'], ...$readAgain['log'], ...$deleted['log']],
         ], [204, true, null, 404, []]);
-        $check('[PS6] the shop\'s webhooks hold nothing of the run\'s, and no shop row changed', [
-            (int) $census->setQuery("SELECT COUNT(*) FROM `{$p}{$consumers}` WHERE id = {$hook} OR name = " . $census->quote($run . ' hook'))->loadResult(),
+        $check('[PS6] the shop\'s currencies hold nothing of the run\'s, and no shop row changed', [
+            (int) $census->setQuery("SELECT COUNT(*) FROM `{$p}{$currencies}` WHERE id = {$currency} OR code = " . $census->quote($code))->loadResult(),
             ProcessSeam::untouched(),
         ], [0, []]);
     } catch (\Throwable $e) {
@@ -1079,13 +1330,13 @@ if (!$installed) {
 
     $counted = array_map('strval', (array) ($answer['counted'] ?? []));
     $real = (array) ($answer['real'] ?? []);
-    $check('[PS14] ★ sealed: a write to a table it holds, to a temporary table of its own and to a real table of the run\'s own made with made() runs, and made() of a table that exists is refused; a write to a table it does not hold, a locking read of one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
+    $check('[PS14] ★ sealed: a write to a table it holds, to a temporary table of its own and to a real table of the run\'s own made with made() runs, and made() of a table that exists is refused; a write to a table it does not hold, a locking read of one, a write to a table it holds that reads one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
         $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['made'] ?? null, $answer['existing'] ?? null,
-        $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['monitored'] ?? null,
+        $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['read under a write'] ?? null, $answer['monitored'] ?? null,
         \count($real) === 2 && $real[0] === $real[1],
         \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_action_once, '))),
         \count($counted),
-    ], ['ran', 'ran, ran', 'ran, ran, ran', 'refused', 'refused', 'refused', 'refused', true, 3, 3]);
+    ], ['ran', 'ran, ran', 'ran, ran, ran', 'refused', 'refused', 'refused', 'refused', 'refused', true, 4, 4]);
 
     // [PS15] In a process of its own, whose session nothing started before it sealed itself.
     echo "PS15 sealed work that asks for the session first runs\n";
@@ -1129,6 +1380,85 @@ if (!$installed) {
         $answer['categories'] ?? null, $answer['kept'] ?? null, $answer['answers'] ?? null, $answer['ran'] ?? null,
         $reached, isset($answer['folder']) && $answer['folder'] !== '' && !file_exists((string) $answer['folder']), $answer['counted'] ?? null,
     ], [[true, true], [true, true, 'file', true], ['ps16', 'ps16'], 1, [], true, []]);
+
+    // [PS17] In processes of their own, so what their untouched() counts never reaches this run's.
+    echo "PS17 Joomla's first-use registry is held with the runner's tables\n";
+    $firstUse = [];
+
+    foreach (['1', '0'] as $hold) {
+        $process = proc_open([PHP_BINARY, __FILE__, 'child=firstuse', 'hold=' . $hold], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $said = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+        $firstUse[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    }
+
+    $naming = static fn (array $answer): int => \count(array_filter(
+        array_map('strval', (array) ($answer['counted'] ?? [])),
+        static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'finder_types,'),
+    ));
+    $check('[PS17] ★ held: the content event a save fires and a type of the run\'s own register in the copy, nothing refused, the shop\'s registry as it was, nothing counted', [
+        $firstUse['1']['event'] ?? $firstUse['1'], $firstUse['1']['own'] ?? null, $firstUse['1']['copy'] ?? null, $firstUse['1']['shop'] ?? null, $firstUse['1']['counted'] ?? null,
+    ], ['ran', 'ran', 1, true, []]);
+    $check('[PS17] ★ taken out of the copies, as the seam was: the run\'s own type is refused before it runs, the shop\'s registry as it was, and untouched() counts it, naming the table', [
+        $firstUse['0']['own'] ?? $firstUse['0'], $firstUse['0']['shop'] ?? null, $naming($firstUse['0']) >= 1,
+    ], ['refused', true, true]);
+
+    // [PS18] In processes of their own, so what their untouched() counts never reaches this run's.
+    echo "PS18 the shop's receivers are held empty\n";
+    $sent = [];
+
+    foreach (['1', '0'] as $hold) {
+        $process = proc_open([PHP_BINARY, __FILE__, 'child=receivers', 'hold=' . $hold], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $said = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+        $sent[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    }
+
+    $check('[PS18] ★ held empty: a change of the planted receiver\'s topic owes it nothing, the job posts nothing, the copy holds no receiver, nothing counted', [
+        $sent['1']['owed'] ?? $sent['1'], $sent['1']['posted'] ?? null, $sent['1']['job'] ?? null, $sent['1']['copy'] ?? null, $sent['1']['counted'] ?? null,
+    ], [0, 0, 'ran', 0, []]);
+    $check('[PS18] ★ taken out of the copies, as the seam was: the change is owed to the shop\'s receiver and posted to it, and the job\'s write to it is refused and counted', [
+        $sent['0']['owed'] ?? $sent['0'], $sent['0']['posted'] ?? null, $sent['0']['job'] ?? null,
+        \count(array_filter(array_map('strval', (array) ($sent['0']['counted'] ?? [])), static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_outbound_consumers,'))) >= 1,
+    ], [1, 1, 'refused', true]);
+
+    // [PS19] In a process of its own, whose first copy is taken after the plugin is planted.
+    echo "PS19 the payment and shipping plugins' settings blank in the copies\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=blanked'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $blanked = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $check('[PS19] ★ the copy holds the planted payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings; the shop\'s row keeps its own; nothing counted', [
+        $blanked['planted'] ?? $blanked, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['shop'] ?? null, $blanked['counted'] ?? null,
+    ], ['{}', 0, true, true, []]);
+
+    // [PS20] In a process of its own, so its folder's end is seen.
+    echo "PS20 the run's log lines in the seam's own folder\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=logs'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $logs = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $folder = (string) ($logs['folder'] ?? '');
+    $check('[PS20] ★ the holder and the process it started write their lines in the seam\'s folder, which their log_path names; the site\'s log folder holds neither; the folder is gone once the holder ended', [
+        str_starts_with(basename($folder), 'alfa-process-seam-log-'), ($logs['log_path'] ?? null) === $folder, ($logs['adopter']['folder'] ?? null) === $folder,
+        $logs['kept'] ?? $logs, $logs['site'] ?? null, $folder !== '' && !file_exists($folder),
+    ], [true, true, true, [true, true], [false, false], true]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";
