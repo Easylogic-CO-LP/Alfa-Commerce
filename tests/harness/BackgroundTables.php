@@ -428,7 +428,7 @@ final class BackgroundTables
     public static function census(DatabaseInterface $db, string $prefix, ?string $site = null): array
     {
         $out = [];
-        $tables = array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: []);
+        $tables = self::tables(db: $db, prefix: $prefix);
 
         foreach ($tables as $table) {
             if (!str_contains($table, 'session')) {
@@ -460,24 +460,10 @@ final class BackgroundTables
      */
     private static function roots(DatabaseInterface $db, string $prefix, string $site, array $tables): array
     {
-        $params = [];
-
-        foreach ($db->setQuery('SELECT ' . $db->quoteName('element') . ', ' . $db->quoteName('params') . ' FROM ' . $db->quoteName($prefix . 'extensions')
-            . ' WHERE ' . $db->quoteName('type') . " = 'component' AND " . $db->quoteName('element') . " IN ('com_media', 'com_alfa')")->loadAssocList() ?: [] as $row) {
-            $params[(string) $row['element']] = (array) (json_decode((string) $row['params'], true) ?: []);
-        }
-
+        $params = self::settings(db: $db, prefix: $prefix);
         $setting = static fn (string $component, string $name, string $default): string => trim((string) (($params[$component][$name] ?? '') ?: $default), '/');
         $roots = [];
-
-        $store = trim((string) ($params['com_alfa']['downloads_storage_path'] ?? ''));
-
-        if ($store === '' && \in_array($prefix . 'alfa_meta', $tables, true)) {
-            $store = trim((string) $db->setQuery(
-                'SELECT ' . $db->quoteName('value') . ' FROM ' . $db->quoteName($prefix . 'alfa_meta') . ' WHERE ' . $db->quoteName('name') . ' = ' . $db->quote(Storage::META_ROOT),
-            )->loadResult());
-        }
-
+        $store = self::store(db: $db, prefix: $prefix, params: $params, tables: $tables);
         $folders = [$setting('com_media', 'file_path', 'images'), $setting('com_media', 'image_path', 'images'), $setting('com_alfa', 'media_save_location', 'images/commerce')];
         $absolute = $store === '' ? [] : [$store];
 
@@ -491,6 +477,75 @@ final class BackgroundTables
 
         $inside = static fn (string $root): bool => array_filter($roots, static fn (string $other): bool => $other !== $root && str_starts_with($root, $other . \DIRECTORY_SEPARATOR)) !== [];
         return array_values(array_filter($roots, static fn (string $root): bool => !$inside($root)));
+    }
+
+    /**
+     * The shop's download store as Storage::root() takes it, read from the settings under the prefix given: the
+     * Options' path (downloads_storage_path) when it names one, else the root the install recorded in alfa_meta
+     * (Storage::META_ROOT). The census walks it (roots()); a suite reads by it that a file of its run is not there.
+     *
+     * @param DatabaseInterface $db A connection that reads the tables under the prefix.
+     * @param string $prefix The site's table prefix.
+     *
+     * @return string Its path as recorded, '' when neither names one.
+     */
+    public static function downloadStore(DatabaseInterface $db, string $prefix): string
+    {
+        return self::store(db: $db, prefix: $prefix, params: self::settings(db: $db, prefix: $prefix), tables: self::tables(db: $db, prefix: $prefix));
+    }
+
+    /**
+     * The tables under the prefix given, by their full names.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     *
+     * @return list<string>
+     */
+    private static function tables(DatabaseInterface $db, string $prefix): array
+    {
+        return array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: []);
+    }
+
+    /**
+     * The settings of the Media component and of Alfa Commerce in the extensions table under the prefix given.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     *
+     * @return array<string, array<mixed>> By the component's element.
+     */
+    private static function settings(DatabaseInterface $db, string $prefix): array
+    {
+        $params = [];
+
+        foreach ($db->setQuery('SELECT ' . $db->quoteName('element') . ', ' . $db->quoteName('params') . ' FROM ' . $db->quoteName($prefix . 'extensions')
+            . ' WHERE ' . $db->quoteName('type') . " = 'component' AND " . $db->quoteName('element') . " IN ('com_media', 'com_alfa')")->loadAssocList() ?: [] as $row) {
+            $params[(string) $row['element']] = (array) (json_decode((string) $row['params'], true) ?: []);
+        }
+
+        return $params;
+    }
+
+    /**
+     * The download store by the settings and tables already read (downloadStore()).
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     * @param array<string, array<mixed>> $params The components' settings (settings()).
+     * @param list<string> $tables The tables under the prefix (tables()).
+     */
+    private static function store(DatabaseInterface $db, string $prefix, array $params, array $tables): string
+    {
+        $store = trim((string) ($params['com_alfa']['downloads_storage_path'] ?? ''));
+
+        if ($store === '' && \in_array($prefix . 'alfa_meta', $tables, true)) {
+            $store = trim((string) $db->setQuery(
+                'SELECT ' . $db->quoteName('value') . ' FROM ' . $db->quoteName($prefix . 'alfa_meta') . ' WHERE ' . $db->quoteName('name') . ' = ' . $db->quote(Storage::META_ROOT),
+            )->loadResult());
+        }
+
+        return rtrim($store, '/\\');
     }
 
     /**

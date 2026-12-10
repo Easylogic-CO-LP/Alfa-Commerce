@@ -19,8 +19,9 @@
  * permissions), the accounts and the queue empty; Joomla's other tables empty. Every request's process adopts the run
  * (ApiCallWorker), so what one request writes is there for the next; the run's runner gates are shut, so no request
  * runs the work its writes owe. The run's drop takes every row the suite and its requests wrote, the one end there
- * is. The downloads' files are stored outside the run's tables: the code the Downloads tab deletes them with removes
- * them, every one a product of the run's holds, when the run ends.
+ * is, the files of the downloads with them: a run's settings name a download store of its own
+ * (IsolatedRun::downloadStore(), tmp/<the run's prefix>downloads), removed with the run, so no file of the run is in
+ * the shop's store.
  *
  *   [CP1]  ★ the one batch route: POST <resource>/batch is routed for the Products, Categories and Checkout fields lists
  *          alone, the three whose model declares batch commands, each asking its list's Edit; a resource without them
@@ -42,9 +43,10 @@
  *   [CP5]  ★ Generate: the product's two variants of the field's two values, meta.generated.created 2; refused at its
  *          pointer: no values, a field the panel does not offer, a value not of the field
  *   [CP6]  ★ the Downloads tab: a file sent as base64 is stored (201, Location, its name, size and hash, no storage key),
- *          listed, its title and limits changed, replaced by another file (a new hash), deleted (204); a body without a
- *          file and bytes that are not base64 are refused; every field a file is read with is a column of its row, but
- *          the file name, which is the one the customer receives
+ *          in the run's own download store and not in the shop's; listed, its title and limits changed, replaced by
+ *          another file (a new hash, the new file in the run's store, the old one gone), deleted (204, its file gone);
+ *          a body without a file and bytes that are not base64 are refused; every field a file is read with is a column
+ *          of its row, but the file name, which is the one the customer receives
  *   [CP7]  ★ the field order and the Required choices, read and written as the Variants tab posts them; an order that
  *          is not the product's fields is refused
  *   [CP8]  ★ a field's Visibility for the product: read (none), saved, read back with its state, removed with null; a
@@ -196,20 +198,16 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 
 // The run's fixtures, as the arms name them.
 $owned = ['items' => [], 'categories' => [], 'field' => 0, 'values' => [], 'formfield' => 0, 'group' => 0, 'discount' => 0];
-// The downloads' files are stored outside the run's tables: the code the Downloads tab deletes them with removes each
-// one a product of the run's holds when the run ends (and before the end's census), its row with it.
-$removeDownloads = static function () use (&$owned, $db): void {
-    $items = array_values(array_filter(array_map('intval', $owned['items']), static fn (int $id): bool => $id > 0));
+// The download stores: the run's own, which the run's settings name, and the shop's, read from the shop's settings.
+$runStore = (string) IsolatedRun::downloadStore();
+$shopStore = BackgroundTables::downloadStore(db: $oracle, prefix: $sitePrefix);
+/** Where a download's file is, by its row's storage key: in the run's store, in the shop's (aa/bb/<key>, Storage). */
+$fileOf = static function (int $id) use ($oracle, $p, $runStore, $shopStore): array {
+    $key = (string) $oracle->setQuery('SELECT storage_key FROM ' . $oracle->quoteName($p . 'alfa_item_downloads') . ' WHERE id = ' . $id)->loadResult();
+    $path = static fn (string $store): string => $store . '/' . substr($key, 0, 2) . '/' . substr($key, 2, 2) . '/' . $key;
 
-    if ($items === []) {
-        return;
-    }
-
-    foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName(ItemDownloadFiles::TABLE) . ' WHERE item_id IN (' . implode(',', $items) . ')')->loadObjectList() ?: [] as $row) {
-        ItemDownloadFiles::delete(row: $row);
-    }
+    return ['key' => $key, 'where' => [$key !== '' && is_file($path($runStore)), $key !== '' && $shopStore !== '' && is_file($path($shopStore))], 'path' => $path($runStore)];
 };
-register_shutdown_function($removeDownloads);
 
 /** A text in every content language, as a write sends it. */
 $named = static fn (string $text): array => ['translations' => array_fill_keys($languages, ['name' => $text])];
@@ -502,6 +500,10 @@ try {
         str_ends_with((string) ($upload['headers']['location'] ?? ''), '/downloads/' . $downloadId), $file['filename'] ?? null, $file['file_size'] ?? null,
         $file['sha256'] ?? null, \array_key_exists('storage_key', $file) || \array_key_exists('storage_disk', $file)],
         [201, [], true, true, 'manual.txt', \strlen($run . ' first'), hash('sha256', $run . ' first'), false]);
+    $firstFile = $fileOf($downloadId);
+    $check('[CP6] ★ its file is in the run\'s own download store, which the run\'s settings name, and not in the shop\'s', [
+        $runStore !== '' && $runStore !== $shopStore, rtrim((string) ComponentHelper::getParams('com_alfa')->get('downloads_storage_path', ''), '/') === $runStore, $firstFile['where'],
+    ], [true, true, [true, false]]);
     // Every field but the name the customer receives is read from a column of the file's row: none is always empty.
     $fileColumns = array_keys($db->getTableColumns(ItemDownloadFiles::TABLE));
     $check('[CP6] every field a file is read with is a column of its row, but the name the customer receives', [
@@ -515,12 +517,15 @@ try {
     $replaced = $ask('POST', $route . '/downloads/' . $downloadId . '/file', ['file' => ['name' => 'manual-2.txt', 'content' => base64_encode($run . ' second')]]);
     $check('[CP6] ★ replaced by another file: its new name and hash', [$replaced['status'], $attributes($replaced)['filename'] ?? null, $attributes($replaced)['sha256'] ?? null],
         [200, 'manual-2.txt', hash('sha256', $run . ' second')]);
+    $secondFile = $fileOf($downloadId);
+    $check('[CP6] ★ the new file is in the run\'s store and not in the shop\'s; the old one is gone', [$secondFile['key'] !== $firstFile['key'], $secondFile['where'], is_file($firstFile['path'])],
+        [true, [true, false], false]);
     $check('[CP6] a body without a file, and bytes that are not base64, are refused', [
         $errors($ask('POST', $route . '/downloads', ['title' => 'x'])),
         $errors($ask('POST', $route . '/downloads', ['file' => ['name' => 'x.txt', 'content' => '***']])),
     ], [['422 /file'], ['422 /file']]);
     $deleted = $ask('DELETE', $route . '/downloads/' . $downloadId);
-    $check('[CP6] ★ deleted: 204, its row gone', [$deleted['status'], $column('SELECT id FROM ' . $db->replacePrefix(ItemDownloadFiles::TABLE) . " WHERE item_id = {$item}")], [204, []]);
+    $check('[CP6] ★ deleted: 204, its row and its file gone', [$deleted['status'], $column('SELECT id FROM ' . $db->replacePrefix(ItemDownloadFiles::TABLE) . " WHERE item_id = {$item}"), is_file($secondFile['path'])], [204, [], false]);
 
     // [CP7]
     $read = $attributes($ask('GET', $route));
@@ -680,8 +685,6 @@ try {
     ));
 } catch (\Throwable $e) {
     $check('[CP0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $removeDownloads();
 }
 
 // [CP14]

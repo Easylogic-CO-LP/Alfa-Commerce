@@ -54,7 +54,7 @@
  *          not read
  *   [TC16] ★ the census lists the shop's download store too: the Options' path when it names one, else the root the
  *          install recorded (alfa_meta), an absolute path outside the site's root; a file left there is left, named by
- *          its path
+ *          its path; a suite reads the store the same way (downloadStore())
  *   [TC15] ★ the census holds one folder's names at a time, never the listing: a census of 20,000 files in 100
  *          folders, and a judge that names one of them, raise the process's peak memory by less than 1 MB; of 20,000
  *          files in one folder, by less than 6 MB, what that folder's names take sorted
@@ -704,6 +704,13 @@ $check('[TC16] ★ the download store is listed, named by the Options\' path or,
 ], [
     [[], [$realStore . '/aa/bb/run-left.bin']], [[], [$realStore . '/aa/bb/run-left.bin']],
 ]);
+/** The store as a suite reads it, by the Options' path, the recorded root, or neither. */
+$storeOf = static fn (string $options, ?string $recorded): string => BackgroundTables::downloadStore(db: new CensusTables(['ab1_extensions' => 2, 'ab1_alfa_meta' => 1], [
+    'com_media' => $settings['com_media'], 'com_alfa' => (string) json_encode($options === '' ? [] : ['downloads_storage_path' => $options]),
+], $recorded), prefix: 'ab1_');
+$check('[TC16] ★ a suite reads the shop\'s download store the same way: the Options\' path, else the recorded root, else none', [
+    $storeOf($store . '/', '/elsewhere'), $storeOf('', $store), $storeOf('', null),
+], [$store, $store, '']);
 
 // ── TC15 ────────────────────────────────────────────────────────────────────
 echo "TC15 the census's memory\n";
