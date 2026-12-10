@@ -155,12 +155,6 @@ echo "When a translation is missing in a text ({$default} is the default languag
 /** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$params = ComponentHelper::getParams('com_alfa');
-$stored = $params->get(MultilingualHelper::MISSING_TEXT_OPTION);
-$setOption = static function (string $value) use ($params): void {
-    $params->set(MultilingualHelper::MISSING_TEXT_OPTION, $value);
-};
-
 /** Write one record's texts in one language table. */
 $writeTexts = static function (string $base, string $key, int $id, string $tag, array $texts) use ($db): void {
     $sets = [];
@@ -186,6 +180,15 @@ $endRefused = '';
 $fx->begin();
 // The run's own Super User, made by begin() in this process's copies now that the work is sealed.
 $runSuperUser = $fx->operator();
+
+// The Options the run sets in memory are set on the component's record as the copies left it: making them reads the
+// component's settings anew from the copy of the extensions (ProcessSeam), and a record taken before is no longer the
+// one the product reads (build 88).
+$params = ComponentHelper::getParams('com_alfa');
+$stored = $params->get(MultilingualHelper::MISSING_TEXT_OPTION);
+$setOption = static function (string $value) use ($params): void {
+    $params->set(MultilingualHelper::MISSING_TEXT_OPTION, $value);
+};
 
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();

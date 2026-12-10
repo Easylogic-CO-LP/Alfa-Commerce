@@ -28,7 +28,10 @@
  *         REST suite answered 401, the run's user asked for a reset)
  *   [OS8] ★ the fixtures (InventoryFixtures) act as the run's own Super User: a person of the shop, a Super User, and
  *         an id the run never made are refused as their operator; the run's own is the operator of their kernel
- *         commands, and their Super Users group is the one OwnShop puts it in
+ *         commands, and their Super Users group is the one OwnShop puts it in; on a run the fixtures hold no copy and
+ *         seal nothing, the run's tables being the process's own, and begin() makes their operator in the run's users
+ *         (build 88: begin() held the copies on the run's driver, which hid the run's rows from its workers and left
+ *         the run's tables behind its drop); OwnShop engages no copy on a run, sealed or not
  *   [OS9] ★ registeredGroup(): the group com_users puts a user who registers in (new_usertype), as the site sets it;
  *         a site whose com_users names none is refused, never answered with the guest group or a number of a stock
  *         Joomla
@@ -288,6 +291,44 @@ $refused = [false, 'InventoryFixtures: the operator must be the run\'s own Super
 $check('[OS8] ★ the fixtures act as the run\'s own Super User: the owner, a Super User of the shop, and an id the run never made are refused; the run\'s own is their operator, in the group OwnShop puts it in', [
     $fixturesFor(7), $fixturesFor($made + 1000), $fixturesFor($made),
 ], [$refused, $refused, [true, $made, 8]]);
+
+// On a run the run's tables are the process's own: the fixtures hold no copy and seal nothing, and the operator begin()
+// makes is a row of the run's users. OwnShop, asked under a seal while on the run, still writes the run's table.
+$onTheRun = static function () use ($db): array|string {
+    $fx = new InventoryFixtures(db: $db, token: 'OwnShopOnRun');
+
+    try {
+        $fx->begin();
+        $operator = $fx->operator();
+
+        return [
+            $fx->begun(), ProcessSeam::holds('alfa_orders'), ProcessSeam::holds('users'), ProcessSeam::sealed(),
+            \in_array($operator, OwnShop::superUsers(), true),
+            (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__users') . ' WHERE ' . $db->quoteName('id') . ' = ' . $operator)->loadResult(),
+        ];
+    } catch (Throwable $e) {
+        return 'threw ' . $e::class . ': ' . $e->getMessage();
+    } finally {
+        $fx->teardown();
+    }
+};
+$sealedFlag = new ReflectionProperty(ProcessSeam::class, 'sealed');
+$underSeal = static function () use ($db, $sealedFlag): array|string {
+    $sealedFlag->setValue(null, true);
+
+    try {
+        $super = OwnShop::superUser($db, 'sealed-on-run');
+
+        return [ProcessSeam::holds('users'), (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__users') . ' WHERE ' . $db->quoteName('id') . ' = ' . $super)->loadResult()];
+    } catch (Throwable $e) {
+        return 'threw ' . $e::class . ': ' . $e->getMessage();
+    } finally {
+        $sealedFlag->setValue(null, false);
+    }
+};
+$check('[OS8] ★ on a run the fixtures hold no copy and seal nothing: begin() makes their operator in the run\'s users; OwnShop under a seal on the run engages no copy', [
+    $onTheRun(), $underSeal(),
+], [[true, false, false, false, true, 1], [false, 1]]);
 
 // ── OS9 ─────────────────────────────────────────────────────────────────────
 echo "OS9 the group of a user who registers\n";

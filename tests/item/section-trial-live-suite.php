@@ -35,7 +35,8 @@
  *         names the language; the storefront's reading is put back after; the editor tab's language posted is
  *         tried, one the site has not, or none, is the shop's default.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables); the run's template folder is gone; the sealed work
+ *         writes on its own meanwhile (harness BackgroundTables); the shop's template styles and template folders as
+ *         they were, the run's child template aside (SiteTemplate::shopState()); the sealed work
  *         ended clean: no row of the shop's changed and nothing was written outside this process's copies
  *         (InventoryFixtures::end())
  *
@@ -45,8 +46,9 @@
  * the notices it raised in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a
  * statement that would reach a table no copy holds is refused and named; [TL5] runs inside a transaction of its own
  * over the copies, rolled back, since the follow it proves waits for a commit. The site template the checks read is
- * a folder of this run under templates/, holding one product page override, removed at the end; the shop's template
- * is never read or written. Nothing survives the run, no stock is read or moved, no mail is sent.
+ * a child template of the run's own (SiteTemplate::child()), holding one product page override, its style the default
+ * in this process's copy of the template styles alone, removed when the process ends; the shop's template and styles
+ * are never written. Nothing survives the run, no stock is read or moved, no mail is sent.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-live-suite.php
  *
@@ -72,7 +74,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Field\SectionchecksField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
-use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
@@ -153,11 +154,8 @@ $fx = new InventoryFixtures(db: $db, token: 'TL' . $run);
 $tags = MultilingualHelper::getLanguageTags();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 
-// The site template the checks read: a folder of this run, never the shop's, pinned as the default site template.
-$template = 'alfa_tl_' . $run;
-$pageFolder = 'templates/' . $template . '/html/com_alfa/item';
-$pageFile = $pageFolder . '/default.php';
-$pin = new \ReflectionProperty(PluginLayoutHelper::class, 'siteTemplates');
+// The shop's template styles and template folders, to find as they were at the end (SiteTemplate::shopState()).
+$shopTemplates = SiteTemplate::shopState(db: $oracle, prefix: $p);
 
 // The methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a shipping
 // method of the kit's own, named without the run's word so no arm reads them (OwnMethods): the run's carriers are
@@ -171,9 +169,13 @@ $fx->begin();
 // The run's own Super User, made by begin() in this process's copies now that the work is sealed.
 $runSuperUser = $fx->operator();
 $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
+// The site template the checks read: a child template of the run's own, the site's default only in this process's
+// copy of the template styles (harness SiteTemplate), never the shop's.
+$template = basename(SiteTemplate::child(db: $db, word: 'zsectiontrial'));
+$pageFolder = 'templates/' . $template . '/html/com_alfa/item';
+$pageFile = $pageFolder . '/default.php';
 
 try {
-    $pin->setValue(null, [$template]);
 
     // The place the run's product page leaves out: one no published section of the shop stands at, so the notice
     // answers for the run's section alone.
@@ -439,20 +441,14 @@ try {
         $endRefused = $e->getMessage();
     }
 
-    $pin->setValue(null, null);
     PageSectionRecords::forget();
-    @unlink(JPATH_SITE . '/' . $pageFile);
-
-    foreach (['/html/com_alfa/item', '/html/com_alfa', '/html', ''] as $below) {
-        @rmdir(JPATH_SITE . '/templates/' . $template . $below);
-    }
 }
 
 $check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; the run\'s template folder is gone', [$counted['moved'], $counted['left'], is_dir(JPATH_SITE . '/templates/' . $template)], [[], [], false]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; the shop\'s template styles and template folders as they were', [$counted['moved'], $counted['left'], SiteTemplate::shopState(db: $oracle, prefix: $p) === $shopTemplates], [[], [], true]);
 
 echo "\nsection trial live: {$pass} passed, {$fail} failed\n";
 

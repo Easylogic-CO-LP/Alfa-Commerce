@@ -194,8 +194,6 @@ $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 // Products list's of the same name.
 \Joomla\CMS\Form\Form::addFormPath($admin . '/forms');
 
-$options = ComponentHelper::getParams('com_alfa');
-$discountFilterBefore = $options->get('discount_filter');
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = gmdate('Y-m-d H:i:s');
 $result = ['error' => 'not run'];
@@ -211,6 +209,12 @@ foreach (['alfa_categories', 'alfa_manufacturers', 'alfa_items'] as $base) {
 ProcessSeam::engage($db, 'alfa_categories', 'alfa_manufacturers', 'alfa_items', 'alfa_items_categories', ...array_keys(array_merge(...array_values($names))));
 HeldRules::engage($db, 'discount');
 ProcessSeam::seal();
+
+// The Options the run sets in memory are set on the component's record as the copies left it: making them reads the
+// component's settings anew from the copy of the extensions (ProcessSeam), and a record taken before is no longer the
+// one the product reads (build 88).
+$options = ComponentHelper::getParams('com_alfa');
+$discountFilterBefore = $options->get('discount_filter');
 
 // The run's own Super User (OwnShop), after the seal, in this process's copies.
 $runSuperUser = OwnShop::superUser($db, 'storefront');

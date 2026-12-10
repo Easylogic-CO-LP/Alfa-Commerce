@@ -12,19 +12,17 @@
  *   [U1] ★ through the seam (a hydrated line whose price is gone when buildOrderDraft() freezes it): the placement is
  *        refused with the unavailable line's failure, naming the product, and the shopper is shown its sentence
  *   [U2] ★ nothing is written: no order, no order line, payment, shipment or history, no address; the cart and its
- *        line are as they were; no stock moved (every table as this process reads it, its copies and the shop's own
- *        tables, as it was)
+ *        line are as they were; no stock moved (every table of the run's as this process reads it, as it was)
  *   [U3] the orders log names the line's product and combination, at error level
  *   [U4] nothing of the run reached the shop: every table of the shop's holds exactly the rows it held before the run's
  *        first row, read on a second connection under the site's prefix, but those the shop writes on its own
  *        meanwhile and those another writer added (harness BackgroundTables); no statement of the run named a table
- *        outside its prefix (IsolatedRun::refused()); no row of the run's tables changed outside this process's copies
- *        (ProcessSeam::untouched())
+ *        outside its prefix (IsolatedRun::refused())
  *
  * THE SEAM. A placement whose three checks before the order pass (the line is priced when they run, so they would)
  * and whose buildOrderDraft() takes the price off the cart's hydrated line before the freeze reads it: a line that
  * lost its price between the checks and the order. The guest's address is the run's own, a row of the run's address
- * table made before the seal (no copy can hold the addresses), and the placement's saveUserInfo() answers it in place
+ * table (InventoryFixtures::address()), and the placement's saveUserInfo() answers it in place
  * of writing the posted one. Everything
  * else from the transaction on is the placement's own code.
  *
@@ -32,9 +30,9 @@
  * configuration and catalogue under a prefix of its own with their rows, people's and orders' data empty, Joomla's
  * other tables empty, dropped when it ends; mail is off in it. Fixtures: a product of this run's own
  * (InventoryFixtures: published for half an hour, priced, managing no stock, in no category) and a guest cart of
- * this run's own holding one line of it, in this process's copies of the run's catalogue and orders
- * (InventoryFixtures, HeldOrders), the work sealed (ProcessSeam::seal()): a statement that would reach a table no
- * copy holds is refused and named. The address is a row of the run's own address table
+ * this run's own holding one line of it, in the run's own tables, which are the process's own: on a run the fixtures
+ * hold no copy and seal nothing (InventoryFixtures), and a statement that names a table outside the run's prefix is
+ * refused and named (IsolatedRun's guard). The address is a row of the run's own address table
  * (InventoryFixtures::address(), which makes one on a run alone). No shop product is sold and no shop stock is read
  * or moved.
  *
@@ -132,7 +130,7 @@ final class PriceLostAtFreeze extends OrderPlacement
     /** @var list<array{item: int, combination: int, name: string}> The lines whose price was taken off. */
     public array $stripped = [];
 
-    /** @var int The run's own address, made before the seal: answered in place of saving the posted one. */
+    /** @var int The run's own address: answered in place of saving the posted one. */
     public int $address = 0;
 
     protected function saveUserInfo(array $data): object
@@ -176,15 +174,13 @@ $runBefore = $census();
 
 $fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)));
 // The guest's details, and their address: a row of the run's own address table, written as the placement writes a
-// guest's (its columns only), made before the seal.
+// guest's (its columns only).
 $delivery = ['name' => 'Unpriced', 'epitheto' => 'Line', 'email' => 'test@easylogic.gr', 'tilefono' => '+306900000000'];
 $addressId = $fx->address(['id_user' => 0] + UserInfoHelper::normalizeFieldValues($delivery, 0));
-// The catalogue and the orders in this process's copies, then the seal: the product, the cart and what the placement
-// writes are written there.
+// The work begins in the run's own tables: the product, the cart and what the placement writes are written there.
 $fx->begin();
-// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+// The run's own Super User, made by begin() in the run's users.
 $runSuperUser = $fx->operator();
-$reached = '';
 
 try {
     // In no category: the harness's own is unpublished, and a product all of whose categories are unpublished is hidden
@@ -208,8 +204,8 @@ try {
     $lineId = (int) $line->id;
     echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}, address {$addressId}\n";
 
-    // What a placement writes, counted before and after as this process reads every table: its copies (the order and
-    // its parts, the cart, the stock) and the run's own tables (the addresses).
+    // What a placement writes, counted before and after as this process reads every table of the run's: the order and
+    // its parts, the cart, the stock and the addresses.
     $here = static fn (): array => BackgroundTables::census(db: $db, prefix: $p);
     $logFile = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/') . '/com_alfa_orders.php';
     $logSize = is_file($logFile) ? (int) filesize($logFile) : 0;
@@ -249,11 +245,7 @@ try {
 } catch (\Throwable $e) {
     $check('the fixtures and the placement', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'run');
 } finally {
-    try {
-        $fx->end();
-    } catch (\RuntimeException $e) {
-        $reached = $e->getMessage();
-    }
+    $fx->end();
 }
 
 // [U4]
@@ -261,7 +253,6 @@ $left = BackgroundTables::judge(before: $runBefore, after: $census(), prefix: $s
 BackgroundTables::say(judged: $left, arm: 'U4');
 $check('[U4] nothing of the run reached the shop: every table of the shop\'s holds exactly the rows it held before the run\'s first row (' . \count($runBefore) . ' read on a second connection), and no table of this run is left' . $left['which'], [$left['moved'], $left['left']], [[], []]);
 $check('[U4] ★ no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[U4] no row of the run\'s tables changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo str_repeat('=', 70), "\nunpriced line: {$pass} passed, {$fail} failed\n";
 

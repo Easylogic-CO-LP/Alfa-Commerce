@@ -246,6 +246,17 @@ $named = static function (string $base, string $alias) use ($tags): array {
     return $data;
 };
 
+$result = ['error' => 'not run'];
+// Every table the categories' and the products' saves write, this process's copies from here (HeldCatalogue), and the
+// discount tables the run's two rules are written in (HeldRules); the categories' name tables, read before their
+// copies are made. The work is sealed. First: the copies give the component its settings anew from the copy of the
+// extensions (ProcessSeam), so the Options the run sets in memory are set on that record, after it (build 88: set
+// before, they were lost, and NU4 and NU5 read the shop's days).
+$categoryNames = ProcessSeam::languageTables($db, 'alfa_categories');
+HeldCatalogue::engage($db);
+HeldRules::engage($db, 'discount');
+ProcessSeam::seal();
+
 $params = ComponentHelper::getParams('com_alfa');
 $kept = ['days' => $params->get(NewProducts::PARAM_DAYS), 'from' => $params->get(NewProducts::PARAM_FROM), 'offset' => $app->get('offset')];
 $restore = static function () use ($params, $kept, $app): void {
@@ -262,14 +273,6 @@ $app->set('offset', 'UTC');
 $zone = (string) $app->getIdentity()->getParam('timezone', $app->get('offset'));
 Labels::forget();
 
-$result = ['error' => 'not run'];
-// Every table the categories' and the products' saves write, this process's copies from here (HeldCatalogue), and the
-// discount tables the run's two rules are written in (HeldRules); the categories' name tables, read before their
-// copies are made. The work is sealed.
-$categoryNames = ProcessSeam::languageTables($db, 'alfa_categories');
-HeldCatalogue::engage($db);
-HeldRules::engage($db, 'discount');
-ProcessSeam::seal();
 
 // The run's own Super User (OwnShop), after the seal, in this process's copies.
 $runSuperUser = OwnShop::superUser($db, 'new-until');

@@ -9,19 +9,22 @@
  * his customers' mail about the run's orders. Writing the shop's status rows to suit the run would change every order
  * screen while it runs.
  *
- * WHAT IT DOES. It holds the status table, its per-language name tables and the administrator recipients a status's
- * save rewrites (alfa_orderstatus_recipients) in this process's own copies (tests/harness/ProcessSeam.php): every table
- * the status's model writes (HELD, read against the model's code by tests/setup/own-statuses-suite.php). It writes a
- * status of the run's own there, named in every language table. By default
+ * WHAT IT DOES. Off a run it holds the status table, its per-language name tables and the administrator recipients a
+ * status's save rewrites (alfa_orderstatus_recipients) in this process's own copies (tests/harness/ProcessSeam.php):
+ * every table the status's model writes (HELD, read against the model's code by tests/setup/own-statuses-suite.php).
+ * On a run of its own tables (harness IsolatedRun) those tables are already the process's own and nothing is held:
+ * the rows are written in the run's tables (harness OwnRows, the one rule of the kits). It writes a status of the
+ * run's own there, named in every language table. By default
  * the status is quiet: published, neither the initial status nor one of the cancelled or completed families, no
  * customer cancel, no mail to anybody, no document, no delivery note, no download, no payment asked before it, stock
  * as the shop's seeded working statuses leave it (QUIET). A suite asks for the roles and gates an arm needs on top of
- * it. The product's own queries read the copies, and the statuses it read before are forgotten; every other process
- * reads the real tables, which are never written. The copies go when the connection closes.
+ * it. The product's own queries read the copies, or the run's tables, and the statuses it read before are forgotten;
+ * off a run every other process reads the real tables, which are never written. The copies go when the connection
+ * closes, a run's tables with the run.
  *
  * Where the code under test picks a status by itself (the first published status of a stock claim, the initial
  * status, the status a customer's cancel moves an order to), alone() leaves the run's statuses the only ones it can
- * find: every status of the shop unpublished and holding neither singleton role, in the same copies.
+ * find: every status of the shop unpublished and holding neither singleton role, in the same copies or run.
  *
  * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction; one that
  * writes statuses through the status's model, and makes none here, holds them with hold():
@@ -34,7 +37,8 @@
  *   OwnStatuses::alone($db);    // first, when the code under test chooses a status itself
  *   ProcessSeam::untouched();   // [] when no shop row was changed
  *
- * A process the suite starts sees the statuses only if it adopts the seam (ProcessSeam::adopt()).
+ * Off a run, a process the suite starts sees the statuses only if it adopts the seam (ProcessSeam::adopt()); on a run
+ * it adopts the run. ours() says whether a status is one this process made.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -47,6 +51,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -83,8 +88,11 @@ final class OwnStatuses
     /** @var array<string, string[]>|null The per-language name tables, with their columns, once engaged. */
     private static ?array $names = null;
 
+    /** @var array<int, true> The statuses make() wrote in this process, by id. */
+    private static array $made = [];
+
     /**
-     * An order status of the run's own, in this process's copies.
+     * An order status of the run's own, in this process's copies or the run's tables (OwnRows).
      *
      * @param DatabaseInterface        $db   The process's driver.
      * @param string                   $name Its name in every language, the run's tag in it.
@@ -117,7 +125,8 @@ final class OwnStatuses
         }
 
         self::engage($db);
-        $id = ProcessSeam::insert(self::TABLE, ['modified' => gmdate('Y-m-d H:i:s')] + $set + self::QUIET);
+        $id = OwnRows::insert($db, self::TABLE, ['modified' => gmdate('Y-m-d H:i:s')] + $set + self::QUIET);
+        self::$made[$id] = true;
 
         foreach (self::$names as $table => $columns) {
             $row = ['id_orderstatus' => $id, 'name' => $name];
@@ -128,7 +137,7 @@ final class OwnStatuses
 
             $row += array_intersect_key($texts, array_flip($columns));
 
-            ProcessSeam::link($table, $row);
+            OwnRows::link($db, $table, $row);
         }
 
         self::forget();
@@ -137,8 +146,21 @@ final class OwnStatuses
     }
 
     /**
+     * Whether a status is one make() wrote in this process: a status of the run's own, never one of the shop's.
+     *
+     * @param int $id The status's id.
+     *
+     * @return bool
+     */
+    public static function ours(int $id): bool
+    {
+        return isset(self::$made[$id]);
+    }
+
+    /**
      * The run's statuses alone: every status of the shop unpublished, and holding neither singleton role (the initial
-     * status, the customer cancel status), in this process's copies. The shop's rows are never written.
+     * status, the customer cancel status), in this process's copies or the run's tables. The shop's rows are never
+     * written.
      *
      * @param DatabaseInterface $db The process's driver.
      *
@@ -153,13 +175,14 @@ final class OwnStatuses
         }
 
         self::engage($db);
-        ProcessSeam::update(self::TABLE, ['state' => 0, 'is_initial' => 0, 'is_customer_cancel' => 0], []);
+        OwnRows::update($db, self::TABLE, ['state' => 0, 'is_initial' => 0, 'is_customer_cancel' => 0], []);
         self::forget();
     }
 
     /**
-     * Hold the statuses, their names and their recipients in this process's copies, and make none: for a suite that
-     * writes statuses through the status's own model. The statuses the product read before are forgotten.
+     * Hold the statuses, their names and their recipients in this process's copies (on a run, nothing: OwnRows), and
+     * make none: for a suite that writes statuses through the status's own model. The statuses the product read before
+     * are forgotten.
      *
      * @param DatabaseInterface $db The process's driver, outside a transaction.
      *
@@ -197,7 +220,7 @@ final class OwnStatuses
 
         // The name tables are listed before any copy exists: a listing never shows a copy.
         $names = ProcessSeam::languageTables($db, self::TABLE);
-        ProcessSeam::engage($db, ...self::HELD, ...array_keys($names));
+        OwnRows::hold($db, ...self::HELD, ...array_keys($names));
         self::$names = $names;
     }
 }

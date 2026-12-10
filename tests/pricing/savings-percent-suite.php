@@ -75,7 +75,10 @@ namespace {
     }
     define('JPATH_BASE', $docroot);
     require_once $docroot . '/includes/defines.php';
-    require_once $docroot . '/libraries/vendor/autoload.php';
+    // Joomla's own bootstrap, its class loader among what it sets up: a site's configuration makes the harness that
+    // every suite process starts with (SuiteStart, MailOff) ask Joomla's container for it, whose provider needs that
+    // loader (build 86 to 88: exit 255 on both sites, "Class JLoader not found", with only Composer's loader here).
+    require_once JPATH_LIBRARIES . '/bootstrap.php';
     require_once \dirname(__DIR__) . '/harness/Components.php';
 
     // Where each part is: beside this suite in the repository (tests/pricing, two folders below the repository's root),

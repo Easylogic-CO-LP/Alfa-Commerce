@@ -286,7 +286,28 @@ try {
     // the text firstTranslated() answered and the shipped Greek and English texts, each by a prefix; whether Alfa takes
     // el-GR for an installed administrator language; and the files a Language of el-GR made as the helper makes it
     // loaded com_alfa from, each with whether it was loaded.
-    $answered = $first('el-GR');
+    // The helper is asked once for el-GR, here, so that what it threw is kept with where (build 88, the demo: "threw
+    // Error"): the first Language made of a tag runs the tag's localise.php, which require_once never runs again, so a
+    // second asking, or the Language below, may not throw. The localise files the asking ran are named too.
+    $thrownBy = '';
+    $includedBefore = get_included_files();
+
+    try {
+        $answered = MultilingualHelper::firstTranslated(key: 'COM_ALFA_SETUP_MENU_TITLE_SHOP', langTag: 'el-GR');
+    } catch (Throwable $e) {
+        $answered = 'threw ' . $e::class;
+        $thrownBy = '; it threw ' . $e::class . ': ' . $e->getMessage() . ' at ' . str_replace(JPATH_ROOT . '/', '', $e->getFile()) . ':' . $e->getLine()
+            . ', called from ' . implode(' < ', array_map(
+                static fn (array $frame): string => basename($frame['file'] ?? '?') . ':' . ($frame['line'] ?? '?'),
+                \array_slice($e->getTrace(), 0, 3),
+            ));
+    }
+
+    $localiseRan = array_values(array_filter(
+        array_diff(get_included_files(), $includedBefore),
+        static fn (string $file): bool => str_contains(basename($file), 'localise'),
+    ));
+    $thrownBy .= '; the asking ran ' . ($localiseRan === [] ? 'no localise file' : implode(', ', str_replace(JPATH_ROOT . '/', '', $localiseRan)));
     $prefix = static fn (?string $text): string => $text === null ? '(none)' : '"' . mb_substr($text, 0, 40) . '"';
     $loadedFrom = $attempt(static function (): array {
         $greekLanguage = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage('el-GR');
@@ -301,7 +322,7 @@ try {
     });
     echo '  note [T3] key COM_ALFA_SETUP_MENU_TITLE_SHOP: answered ', $prefix($answered), ', shipped el-GR ', $prefix($greek), ', shipped en-GB ', $prefix($english),
         '; InstalledLanguage::tag(el-GR) ', var_export($tag('el-GR'), true), '; a Language of el-GR loaded com_alfa from ',
-        \is_array($loadedFrom) ? (implode(', ', $loadedFrom['files']) ?: 'no file') . ' and says ' . $prefix((string) $loadedFrom['says']) : (string) $loadedFrom, "\n";
+        \is_array($loadedFrom) ? (implode(', ', $loadedFrom['files']) ?: 'no file') . ' and says ' . $prefix((string) $loadedFrom['says']) : (string) $loadedFrom, $thrownBy, "\n";
     $check('[T3] an installed tag (el-GR) still answers in its language', [$answered === $greek, $greek !== null && $greek !== $english], [true, true]);
 
     // ── T4 ──────────────────────────────────────────────────────────────────────
