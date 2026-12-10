@@ -98,6 +98,8 @@ $site = $root . '/site';
 $tests = 'site/administrator/components/com_alfa/tests';
 $write($tests . '/run-suites.php', (string) file_get_contents(\dirname(__DIR__) . '/run-suites.php'));
 $write($tests . '/harness/SuiteRun.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/SuiteRun.php'));
+$write($tests . '/harness/MailOffAtStart.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/MailOffAtStart.php'));
+$write($tests . '/harness/MailOff.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/MailOff.php'));
 $write($tests . '/harness/not-a-suite.php', "<?php\nexit(1);\n");
 $write($tests . '/a/green-suite.php', "<?php\necho is_file('administrator/components/com_alfa/tests/a/green-suite.php') ? \"  ok   from the root\\n\" : \"  FAIL [G1] not from the site's root\\n\";\necho \"green: 1 passed, 0 failed\\n\";\n");
 $write($tests . '/a/red-suite.php', "<?php\necho \"  FAIL [R1] \u{2605} the red one\\n\";\necho \"red: 1 passed, 1 failed\\n\";\nexit(1);\n");

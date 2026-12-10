@@ -20,17 +20,19 @@
  * how many it was addressed to (refused()). So the product does everything it
  * does up to the hand-off (it builds the message, it logs the refusal) and
  * nothing is sent. Given a record file, the refusals of every process that
- * names the same file are kept there together (IsolatedRun names its run's).
+ * names the same file are kept there together (IsolatedRun names its run's),
+ * and every process this one starts that engages MailOff keeps its refusals
+ * in the same file (RECORD, in the environment).
  *
- * WHO CALLS IT. Every suite that was measured handing a message to the
- * mailer, once, as soon as the container exists:
+ * WHO CALLS IT. Every PHP process of a suite that SuiteRun runs, as soon as
+ * Joomla's container stands (tests/harness/MailOffAtStart.php): the suites
+ * and the workers they start never need to. A REST request of ApiCall engages
+ * it in its own process (tests/harness/ApiCallWorker.php), and IsolatedRun
+ * with its run's record. A suite run by hand outside SuiteRun calls it once,
+ * as soon as the container exists:
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
  *   MailOff::engage();
- *
- * The measurement is a run of each roster entry on a site whose mailer hands
- * every message to a counting stand-in; a suite that reaches the mailer and
- * does not call this shows there with its count.
  *
  * An arm that asserts a message WAS handed over reads what the product
  * recorded about it, or refused(), never the mailer's own answer: with mail
@@ -59,6 +61,9 @@ use Joomla\Registry\Registry;
 
 final class MailOff
 {
+    /** The environment variable that names the record file to the processes this one starts. */
+    public const RECORD = 'ALFA_MAIL_OFF_RECORD';
+
     /** @var string|null The file the refusals are kept in for every process that names it; null: this process alone. */
     private static ?string $record = null;
 
@@ -74,7 +79,9 @@ final class MailOff
      * built on a configuration of its own is told as well. A mailer made
      * before the call (Factory::getMailer()'s own) still asks the setting.
      *
-     * @param string|null $record The file the refusals are kept in, shared by every process that names it.
+     * @param string|null $record The file the refusals are kept in, shared by every process that names it; null keeps the
+     *                            file an earlier call named, else the one the process that started this one named, else
+     *                            none (the refusals are kept in this process).
      *
      * @return void
      *
@@ -89,7 +96,13 @@ final class MailOff
             Factory::$application->set('mailonline', false);
         }
 
-        self::$record = $record ?? self::$record;
+        $inherited = getenv(self::RECORD);
+        self::$record = $record ?? self::$record ?? (\is_string($inherited) && $inherited !== '' ? $inherited : null);
+
+        if (self::$record !== null) {
+            putenv(self::RECORD . '=' . self::$record);
+        }
+
         // Joomla's mailer factory is a protected service: its place is taken as the container keeps it.
         $resources = new \ReflectionProperty(Container::class, 'resources');
         $resources->setValue($container, [MailerFactoryInterface::class => new ContainerResource(
