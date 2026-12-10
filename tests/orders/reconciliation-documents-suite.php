@@ -110,7 +110,7 @@ if ($invoicePool !== null && (string) $invoicePool !== DocumentHelper::POOL_SALE
 }
 
 if (DocumentHelper::poolOf(DocumentHelper::TYPE_INVOICE) !== DocumentHelper::POOL_SALES) {
-    echo "  the site has no invoice document type (an installation without its seeded types); nothing run\n";
+    echo "  the site has no core.invoice document type, which the installer seeds and a core type cannot be deleted: an installation that did not finish; nothing run\n";
     exit(1);
 }
 
