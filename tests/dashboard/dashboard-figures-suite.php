@@ -62,8 +62,8 @@
  * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
  * and after on a second connection: the figures' kept rows and marks (the last Update all among them) and their jobs,
  * counted by their names, since the runner writes the rest of those tables meanwhile (harness BackgroundTables), the
- * stock command the suite journals, and the rows of the suite's own stored result. An arm that throws is a failure,
- * and the census still runs.
+ * stock command the suite journals, and the rows of the suite's own stored result; and every table's row count, but
+ * those the shop writes on its own. An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/dashboard/dashboard-figures-suite.php
  *
@@ -200,6 +200,10 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+// And every table's row count but those the shop writes on its own (BackgroundTables), without the rows of the run's own
+// users: the stock commands among them.
+$shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$shopBefore = $shopCensus();
 
 /** The attention strip's tiles for this viewer, as the Dashboard draws them: every tile declared on the card event. */
 $stripRows = static fn (): array => (array) (AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD))['rows'] ?? []);
@@ -994,6 +998,9 @@ try {
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\ndashboard figures: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

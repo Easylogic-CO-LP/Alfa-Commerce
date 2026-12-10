@@ -23,7 +23,8 @@
  *   [M2] ★ after the interrupted write the product left is still owed: its mark stands.
  *   [M3]   a write that runs to its end clears every mark and reports nothing pending.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *          own meanwhile (harness BackgroundTables), and nothing of the run's products outlived the rollback.
+ *          own meanwhile (harness BackgroundTables), and no table of the run is left; nothing of the run's products
+ *          outlived the rollback, in those tables either.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-sync-marks-suite.php
  */
@@ -46,7 +47,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
@@ -80,10 +80,7 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -105,21 +102,9 @@ function check(string $what, $got, $want): void
 
 echo "The price index writer leaves the rest owed when it stops between chunks\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $like = str_replace('_', '\\_', $p);
-$census = static function () use ($oracle, $like): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . $like . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $runSuperUser = OwnShop::superUser($db, 'price-sync-marks');
 $before = $census();
 
@@ -331,26 +316,16 @@ foreach (array_keys($moved) as $table) {
     if ($found > 0) {
         $oracle->setQuery("DELETE FROM `{$table}` WHERE " . implode(' OR ', $where))->execute();
         $outlived[$table] = $found;
-        $after[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
     }
 }
 
 check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a row found is removed and named)', $outlived, []);
-$others = [];
-
-foreach ($moved as $table => $count) {
-    if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $others[$table] = ['held' => $count, 'holds' => $after[$table] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $others, []);
+// The tables the census leaves out (BackgroundTables), read by the run's products whether their count moved or not.
+check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
+// Every other table as it was, counted again once what outlived the rollback is removed.
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nprice sync marks: {$pass} passed, {$fail} failed\n";
 

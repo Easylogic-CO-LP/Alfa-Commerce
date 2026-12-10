@@ -39,7 +39,8 @@
  *         make is left to the catalogue job and logged, never thrown); the engine applies the run's discount alone to
  *         each product, it stands beside each product's live row once, and no rule stands without its row.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is
+ *         left; no row of the run's products is in those tables, the price index among them.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/tax-scope-suite.php
  *
@@ -78,7 +79,6 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\Log\LogEntry;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -111,10 +111,7 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -136,21 +133,8 @@ function check(string $what, $got, $want): void
 
 echo "A tax rule can name products\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$like = str_replace('_', '\\_', $p);
-$census = static function () use ($oracle, $like): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . $like . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $runSuperUser = OwnShop::superUser($db, 'tax-scope');
 $before = $census();
 
@@ -450,22 +434,13 @@ if (($result['rules'] ?? null) !== null) {
 }
 
 echo "\nthe tables as they were\n";
-$after = $census();
-$diff = [];
-
-foreach ($before as $table => $count) {
-    if (($after[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $diff[$table] = ['before' => $count, 'after' => $after[$table] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held', $diff, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// The price index the run's discount rewrote [TX8] is a table the census leaves out (BackgroundTables): read by the run's
+// products.
+check('[T1] no row of the run\'s products is in a table the shop writes on its own, the price index among them',
+    BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => array_values(array_intersect_key((array) ($result['ids'] ?? []), array_flip(['a', 'b', 'c'])))]), []);
 check('[T1] no shop row changed: the shop\'s taxes stood aside in this process only', ProcessSeam::untouched(), []);
 
 echo "\ntax scope: {$pass} passed, {$fail} failed\n";

@@ -63,9 +63,9 @@
  *   [RW1] the product's price row says the sale replaces the rules it names, or which rules apply now; prices.js keeps
  *         that sentence live.
  *   [T1]  nothing of the run outlived the rollback, by the ids it knows: a row of its products, rules or tax found on
- *         a second connection is a failure, removed and named; and every table holds exactly the rows it held, a
- *         table that moved with none of the run's rows named with its newest rows (another writer's, on a shared shop),
- *         but those the shop writes on its own meanwhile (harness BackgroundTables), which a note names.
+ *         a second connection is a failure, removed and named; no row of them is in a table the shop writes on its
+ *         own meanwhile (harness BackgroundTables); and every other table holds exactly the rows it held, and no
+ *         table of the run is left.
  *
  * Fixtures: products, discounts and taxes of this run's own, in two published categories and one published
  * manufacturer of the shop (read, not written). The run needs those three to exist; it says so and stops otherwise.
@@ -122,7 +122,6 @@ use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -169,10 +168,7 @@ $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFi
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -194,21 +190,9 @@ function check(string $what, $got, $want): void
 
 echo "The price check finds what the catalogue's prices say wrong\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $like = str_replace('_', '\\_', $p);
-$census = static function () use ($oracle, $like): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . $like . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'price-audit');
 $before = $census();
@@ -842,39 +826,17 @@ foreach (array_keys($moved) as $table) {
     if ($found > 0) {
         $oracle->setQuery("DELETE FROM `{$table}` WHERE " . implode(' OR ', $where))->execute();
         $outlived[$table] = $found;
-        $after[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
     }
 }
 
 check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a row found is removed and named)', $outlived, []);
+// The tables the census leaves out (BackgroundTables), read by the run's ids whether their count moved or not.
+check('[T1] no row of the run\'s products, rules or taxes is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds), []);
 
-// Every other table as it was. One that moved holds none of the run's rows: its newest rows are named, with the
-// columns that say who wrote them when it has them, so a writer sharing the shop during the run can be told apart.
-$telling = ['id', 'created_at', 'created', 'modified', 'handler', 'origin', 'subject_type', 'dedup_key', 'name'];
-$others = [];
-
-foreach ($moved as $table => $count) {
-    if (($after[$table] ?? null) === $count || BackgroundTables::owns(table: $table, prefix: $p)) {
-        continue;
-    }
-
-    $shown = array_values(array_intersect($telling, $columns[$table] ?? []));
-    $newest = [];
-
-    if (\in_array('id', $shown, true) && ($after[$table] ?? 0) > $count) {
-        $newest = $oracle->setQuery('SELECT `' . implode('`, `', $shown) . "` FROM `{$table}` ORDER BY `id` DESC", 0, min(3, $after[$table] - $count))->loadAssocList();
-    }
-
-    $others[$table] = ['held' => $count, 'holds' => $after[$table] ?? null, 'newest' => $newest];
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $others, []);
+// Every other table as it was, counted again once what outlived the rollback is removed.
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nprice audit: {$pass} passed, {$fail} failed\n";
 

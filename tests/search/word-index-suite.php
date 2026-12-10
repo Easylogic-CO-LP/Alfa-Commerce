@@ -28,7 +28,9 @@
  *   WI9    relevance: a whole code first, then the name's first word whole, a later word of the name whole, a word the
  *          name's first word only begins;
  *   WI10   a product no longer in the shop loses its words; one unpublished keeps them;
- *   WI11   every table holds exactly the rows it held: everything ran in one transaction that is rolled back.
+ *   WI11   every table holds exactly the rows it held, read on a second connection, but those the shop writes on
+ *          its own meanwhile (harness BackgroundTables), and no table of the run is left: everything ran in one
+ *          transaction that is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/word-index-suite.php
  *
@@ -72,7 +74,6 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -90,11 +91,8 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -112,21 +110,8 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 
 echo "The shop's own search index\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$like = str_replace('_', '\\_', $p);
-$census = static function () use ($oracle, $like): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . $like . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 $languages = WordIndex::languages();
@@ -370,7 +355,9 @@ try {
 }
 
 echo "WI11 the tables\n";
-$check('WI11 every table holds exactly the rows it held', array_diff_assoc($census(), $before), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'WI11');
+$check('WI11 every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nword index: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

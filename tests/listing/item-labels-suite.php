@@ -98,7 +98,6 @@ use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
@@ -132,10 +131,7 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -162,20 +158,8 @@ echo "A product shows the labels it ticks, each in its corner, and the list filt
 // first label save below runs no DDL inside the transaction that is rolled back.
 MultilingualHelper::ensureLangSchema(tableName: '#__alfa_labels', primaryColumnName: 'id_label', fields: ['name']);
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'item-labels');
 $before = $census();
@@ -825,22 +809,9 @@ if ($restDates['error'] !== null) {
 }
 
 echo "\nthe tables as they were\n";
-$after = $census();
-$diff = [];
-
-foreach ($after as $table => $count) {
-    if (($before[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $diff[$table] = [$before[$table] ?? null, $count];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held', $diff, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nitem labels: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail > 0 ? 1 : 0);
