@@ -52,6 +52,7 @@ if (!is_file($docroot . '/administrator/includes/defines.php') || !\extension_lo
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 
 use Joomla\Application\AbstractApplication;
 use Joomla\CMS\Application\CMSApplication;
@@ -124,18 +125,8 @@ foreach ([$siteThemes . '/aaa' => true, $siteThemes . '/atum' => true, $siteThem
     }
 }
 
-$remove = static function (string $path) use (&$remove): void {
-    if (is_dir($path)) {
-        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $name) {
-            $remove($path . '/' . $name);
-        }
-
-        rmdir($path);
-    } elseif (is_file($path)) {
-        unlink($path);
-    }
-};
-register_shutdown_function(static fn () => $remove($root));
+// Removed with everything in it when this process ends (harness ProcessEnd).
+ProcessEnd::folder($root);
 
 /** An application as a suite has one, its template not yet resolved. */
 $application = static function (): CMSApplication {
