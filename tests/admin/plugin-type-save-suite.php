@@ -128,16 +128,6 @@ echo "A record is saved only with a type that is an installed plugin of its grou
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
-// The seam's copies first (ProcessSeam), the queue empty: the run's Super User is made in them, never in the shop's
-// tables (OwnShop); the methods and the catalogue are added to them below, then the seal.
-ProcessSeam::engage($db);
-$runSuperUser = OwnShop::superUser($db, 'plugin-type-save');
-
-$super = $runSuperUser;
-$check('fixture: a Super User acts', $super > 0, true);
-$superUser = new User($super);
-$app->loadIdentity($superUser);
-
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
@@ -223,7 +213,7 @@ $apiFactory = $apiApp->bootComponent('com_alfa')->getMVCFactory();
  * refusal of keys a create does not write, and its own save. The answer add() then draws needs the JSON:API document a
  * CLI run has not; the id the save gives is what it would answer.
  */
-$restSave = static function (string $kind, array $body) use ($app, $apiApp, $apiFactory, $kinds, $superUser): array {
+$restSave = static function (string $kind, array $body) use ($app, $apiApp, $apiFactory, $kinds, &$superUser): array {
     Factory::$application = $apiApp;
     $input = $apiApp->getInput();
     $input->set('option', 'com_alfa');
@@ -275,6 +265,13 @@ OwnMethods::engage(
 );
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+// The run's own Super User (OwnShop), after the seal, in this process's copies; the REST saves act as it too.
+$runSuperUser = OwnShop::superUser($db, 'plugin-type-save');
+$super = $runSuperUser;
+$check('fixture: a Super User acts', $super > 0, true);
+$superUser = new User($super);
+$app->loadIdentity($superUser);
 
 try {
     // ── PS1 / PS2 the edit screen ───────────────────────────────────────────

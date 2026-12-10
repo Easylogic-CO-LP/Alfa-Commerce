@@ -112,11 +112,6 @@ echo "The variants table's bulk Set stock sets each location through the stock l
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-$runSuperUser = OwnShop::superUser($db, 'bulk-location-stock');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 
@@ -136,10 +131,12 @@ while (\count($shopEnabled) < 2) {
 $off = $location('BS off', 0);
 [$locA, $locB] = [$shopEnabled[0], $shopEnabled[1]];
 
-$fx = new InventoryFixtures(db: $db, token: 'BS' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'BS' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 $num = static fn ($value): float => round((float) $value, 4);
 $lastMove = static fn (int $item): int => (int) $db->setQuery(

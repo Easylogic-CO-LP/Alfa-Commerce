@@ -24,7 +24,7 @@
  *
  * WHERE ITS ROWS ARE. A maker never writes the shop's own tables. On a run of its own tables (onRun(): harness
  * IsolatedRun) its rows are the run's, made as on any site and dropped with the run. Off a run, while this process
- * holds copies (harness ProcessSeam, the seal's), they are made in this process's copies: the user, its group links
+ * is sealed (harness ProcessSeam::sealed()), they are made in this process's copies: the user, its group links
  * and its profile rows in copies of users, user_usergroup_map and user_profiles, a group by ProcessSeam::group() in
  * the copy of the tree, the maker engaging the copies it needs; they go with the connection. On a site laid fresh for
  * the run (harness DisposableSite) they are real rows, taken away as below. Anywhere else every maker refuses before
@@ -500,15 +500,15 @@ final class OwnShop
 
     /**
      * Where a maker writes (the header, WHERE ITS ROWS ARE): 'run' on a run of its own tables, 'copies' while this
-     * process holds copies of the seam's, 'site' on a site laid fresh for the run; anywhere else it refuses.
+     * process is sealed, 'site' on a site laid fresh for the run; anywhere else it refuses.
      *
      * @param DatabaseInterface $db   The suite's driver.
      * @param string            $what What the maker makes, as the refusal names it.
      *
      * @return 'run'|'copies'|'site'
      *
-     * @throws RuntimeException When the process is on no run, holds no copy and the site is not one laid fresh for
-     *                          the run: the refusal names the suite.
+     * @throws RuntimeException When the process is on no run, is not sealed and the site is not one laid fresh for the
+     *                          run: the refusal names the suite.
      */
     private static function where(DatabaseInterface $db, string $what): string
     {
@@ -516,7 +516,7 @@ final class OwnShop
             return 'run';
         }
 
-        if (class_exists('ProcessSeam', false) && ProcessSeam::adoption()['tables'] !== []) {
+        if (class_exists('ProcessSeam', false) && ProcessSeam::sealed()) {
             return 'copies';
         }
 

@@ -69,8 +69,10 @@
  *
  * OPERATOR. The kernel commands that need an operator, and the teardown's
  * delete of adopted products through the item model, act as the run's own
- * Super User (OwnShop::superUser()), which the suite makes before its first
- * count and hands to the constructor; never as a person of the shop. The
+ * Super User (OwnShop::superUser()); never as a person of the shop. Off a run
+ * OwnShop makes it only under the seal, so a suite names none and begin()
+ * makes it in this process's copies once it has sealed the work (operator());
+ * on a run the suite may make it first and hand it to the constructor. The
  * Super Users group is OwnShop's too: the group that user is in.
  *
  * ORDER STATUSES. A fixture order is put in a status of the run's own
@@ -327,7 +329,7 @@ final class InventoryFixtures
     private array $columns = [];
 
     /** @var int The run's own Super User (OwnShop::superUser()): the operator of the kernel commands and of the teardown. */
-    private int $superUserId;
+    private ?int $superUserId = null;
 
     private ?int $superUserGroup = null;
 
@@ -391,21 +393,22 @@ final class InventoryFixtures
     /**
      * @param DatabaseInterface $db          The site database driver the suite and the kernel share.
      * @param string            $token       This run's token (4-32 letters or digits); every marker carries it.
-     * @param int               $superUserId The run's own Super User (OwnShop::superUser()), made before the suite's
-     *                                       first count: the operator of the kernel commands and of the teardown.
+     * @param int|null          $superUserId The operator of the kernel commands and of the teardown: the run's own
+     *                                       Super User (OwnShop::superUser()), or null for the one begin() makes in
+     *                                       this process's copies once the work is sealed (operator()).
      *
      * @throws \InvalidArgumentException When the token is not a plain alphanumeric string, or the user is not one this
      *                                   run made as its Super User (OwnShop::superUsers()).
      *
      * @since  1.10.0
      */
-    public function __construct(DatabaseInterface $db, string $token, int $superUserId)
+    public function __construct(DatabaseInterface $db, string $token, ?int $superUserId = null)
     {
         if (!preg_match('/^[A-Za-z0-9]{4,32}$/', $token)) {
             throw new \InvalidArgumentException('InventoryFixtures: the run token must be 4 to 32 letters or digits.');
         }
 
-        if (!\in_array($superUserId, OwnShop::superUsers(), true)) {
+        if ($superUserId !== null && !\in_array($superUserId, OwnShop::superUsers(), true)) {
             throw new \InvalidArgumentException('InventoryFixtures: the operator must be the run\'s own Super User (OwnShop::superUser()), never a person of the shop.');
         }
 
@@ -531,7 +534,7 @@ final class InventoryFixtures
      */
     public function operatorContext(): InventoryContext
     {
-        return new InventoryContext(userId: $this->superUserId, correlationId: $this->runTag(), note: $this->token);
+        return new InventoryContext(userId: $this->operator(), correlationId: $this->runTag(), note: $this->token);
     }
 
     /**
@@ -585,6 +588,26 @@ final class InventoryFixtures
 
         ProcessSeam::seal();
         $this->begun = true;
+
+        // The operator, when the suite named none: the run's own Super User, made in this process's copies now that the
+        // work is sealed (OwnShop makes nothing in the shop's tables).
+        $this->superUserId ??= OwnShop::superUser($this->db, $this->token);
+    }
+
+    /**
+     * The operator: the run's own Super User the suite named, or the one begin() made.
+     *
+     * @throws \LogicException When no operator was named and begin() did not run.
+     *
+     * @since  2.3.0
+     */
+    public function operator(): int
+    {
+        if ($this->superUserId === null) {
+            throw new \LogicException('InventoryFixtures: no operator before begin(); name one, or call begin() first.');
+        }
+
+        return $this->superUserId;
     }
 
     /**
@@ -1408,11 +1431,11 @@ final class InventoryFixtures
      * @param float    $quantityDelta Signed correction.
      * @param int|null $locationId    Target; null = the default location.
      *
-     * @return array|null The kernel's result.
+     * @return array The kernel's result: the adjustment's operation (InventoryService::adjust() answers one or throws).
      *
      * @since  1.10.0
      */
-    public function adjust(int $itemId, ?int $combinationId, float $quantityDelta, ?int $locationId = null): ?array
+    public function adjust(int $itemId, ?int $combinationId, float $quantityDelta, ?int $locationId = null): array
     {
         $this->assertFixtureItem(itemId: $itemId);
         $this->touched();
@@ -2902,8 +2925,8 @@ final class InventoryFixtures
             $previous = $app->getIdentity();
 
             try {
-                ShopChanges::actedAs($this->superUserId);
-                $app->loadIdentity(new User($this->superUserId));
+                ShopChanges::actedAs($this->operator());
+                $app->loadIdentity(new User($this->operator()));
                 $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Administrator', ['ignore_request' => true]);
                 $pks = $present;
 

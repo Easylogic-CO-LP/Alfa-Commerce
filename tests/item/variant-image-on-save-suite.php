@@ -131,11 +131,6 @@ echo "An image dropped in a variant's cell is stored with the product's save, an
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-$runSuperUser = OwnShop::superUser($db, 'variant-image-on-save');
 $before = $census();
 $run = strtolower(bin2hex(random_bytes(3)));
 $stem = 'vi-' . $run;
@@ -165,10 +160,12 @@ $dropped = static function (string $name) use (&$made, $stem): array {
     return ['name' => $stem . '-' . $name . '.png', 'type' => 'image/png', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize($file)];
 };
 
-$fx = new InventoryFixtures(db: $db, token: 'VI' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'VI' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     $operatorId = $runSuperUser;

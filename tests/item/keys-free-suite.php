@@ -100,14 +100,6 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// An identity, as an administrator page has one: a Super User of the run's own.
-$runSuperUser = OwnShop::superUser($db, 'keys-free');
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
-
 $pass = 0;
 $fail = 0;
 
@@ -134,7 +126,7 @@ MultilingualHelper::ensureLangSchema(tableName: '#__alfa_item_fields', primaryCo
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'KF' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'KF' . $run);
 $default = MultilingualHelper::getDefaultLanguageTag();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 // The tables the update's step reads and rewrites, and its facts (the runner's own rows), this process's copies: it
@@ -143,6 +135,9 @@ ProcessSeam::engage($db, 'alfa_form_fields', 'alfa_item_fields', 'alfa_item_fiel
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
+$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
 
 /** Save a record through its model, as its screen does: whether it saved, the id, the error and what it said. */
 $save = static function (string $model, string $name, array $data) use ($factory, $app): array {

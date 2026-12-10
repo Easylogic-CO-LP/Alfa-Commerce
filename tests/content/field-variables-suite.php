@@ -203,18 +203,14 @@ $span = static fn (array $field, string $html): string => '<span class="afield" 
 $both = static fn (array $field, string $label, string $html): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-label">' . $label . '</span>: <span class="afield-values">' . $html . '</span></span>';
 $named = static fn (array $field, string $label): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-label">' . $label . '</span></span>';
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
-$runSuperUser = OwnShop::superUser($db, 'field-variables');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'AF' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'AF' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     $category = $fx->category(state: 1);
