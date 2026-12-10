@@ -42,6 +42,9 @@ if ($installed) {
     \define('JPATH_BASE', getcwd());
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
+    // The installed component's classes, as Joomla's namespace map names them: no application is made here to load it.
+    \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', JPATH_ADMINISTRATOR . '/components/com_alfa/src');
+    \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', JPATH_SITE . '/components/com_alfa/src');
 } else {
     $docroot = rtrim((string) ($options['joomla'] ?? ''), '/');
 

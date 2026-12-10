@@ -350,7 +350,7 @@ try {
     }
 
     check('[SP2] ★ the code of the section placed under the price prints it where a text writes it, and it stays under the price', [
-        PageSections::forCode(item: $item, token: TextTokens::of(text: $priceCode, names: [TextTokens::SECTION])[0]) !== null,
+        ($priceToken = TextTokens::of(text: $priceCode, names: [TextTokens::SECTION])[0] ?? null) !== null && PageSections::forCode(item: $item, token: $priceToken) !== null,
         str_contains($coded, 'id="section-' . $placed['price']['id'] . '"') && str_contains($coded, 'Body price ' . $run),
         str_contains(Surface::render($item, ItemSurface::Price), 'id="section-' . $placed['price']['id'] . '"'),
     ], [true, true, true]);
