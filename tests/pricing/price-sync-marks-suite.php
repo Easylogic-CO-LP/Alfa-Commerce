@@ -25,6 +25,8 @@
  *
  *   [M1] ★ when the second chunk asks its locks, the first chunk's products are written and no longer marked, and
  *          the product of the second chunk is still marked: marked before the first chunk, cleared chunk by chunk.
+ *          Every run says, on a note line, what the writer ran under (its chunk size and the work policy's budget, the
+ *          contexts, the units and whether the run's products fit) and what was read at the second chunk's lock.
  *   [M2] ★ after the interrupted write the product left is still owed: its mark stands.
  *   [M3]   a write that runs to its end clears every mark and reports nothing pending.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
@@ -46,6 +48,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
@@ -262,6 +265,16 @@ try {
         $lockNames[$locks->name(itemId: $itemId)] = intdiv($position, 50);
     }
 
+    // What the writer runs under, read before it runs (build 86: M1 and M2 red on the demo alone): its chunk size, and
+    // the work policy's budget, the contexts it divides, the units it leaves each product's write, the run's products'
+    // units and whether they fit, the one judgement that writes them now or marks them owed.
+    $policy = new PriceIndexWorkPolicy();
+    $contexts = $policy->contexts();
+    $ranUnder = [
+        'chunk size' => (int) (new \ReflectionClassConstant(PriceIndexSyncService::class, 'CHUNK_SIZE'))->getValue(),
+        'rows' => $policy->rows, 'seconds' => $policy->seconds, 'contexts' => $contexts, 'units' => $policy->units($contexts),
+        'run units' => PriceIndexSyncService::unitsUpTo(itemIds: $runIds, limit: \count($runIds) * 4), 'fits' => $policy->fits($runIds, $contexts),
+    ];
     $watch = new LockWatch(connection: $db->getConnection(), prefix: $p, itemIds: $runIds, firstChunk: $firstChunk, lockNames: $lockNames, secondLock: $locks->name(itemId: $last));
     $service = new PriceIndexSyncService();
     ProcessSeam::monitored($db, $watch, static fn (): mixed => $service->syncItems($runIds));
@@ -286,6 +299,9 @@ try {
         'writtenAfter' => $writtenAfter,
         'completed' => ['products' => $completed->products, 'pending' => $completed->pending],
         'markedWhole' => $markedWhole,
+        'ranUnder' => $ranUnder,
+        'firstChunk' => \count($firstChunk),
+        'ids' => ['first' => $firstChunk],
     ];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
@@ -297,6 +313,12 @@ if (isset($result['error'])) {
     $check('the fixtures and the writes', $result, 'writes');
 } else {
     echo "\nbetween two chunks\n";
+    // What the arm read at the second chunk's lock, said whatever M1 and M2 decide.
+    $seenAt = $result['seen'];
+    echo '  note [M1] the writer ran under ', json_encode($result['ranUnder']), '; the first chunk named ', $result['firstChunk'], ' products; ',
+        $seenAt === null ? 'the second chunk\'s lock was never asked' : 'at the second chunk\'s lock ' . $seenAt['written'] . ' of them were written and '
+        . \count(array_diff($result['ids']['first'], $seenAt['marked'])) . ' unmarked, ' . \count($seenAt['marked']) . ' of the run\'s products still marked',
+        '; the chunks whose locks were asked: ', json_encode($result['chunks']), "\n";
     $check('[M1] ★ at the second chunk\'s lock ask the first chunk is written and unmarked, the product left is still marked',
         [$result['seen']['written'] ?? null, $result['seen']['marked'] ?? null], [50, [$result['last']]]);
     $check('[M1] the writer asked the locks of two chunks, the first and the second', $result['chunks'], [0, 1]);
