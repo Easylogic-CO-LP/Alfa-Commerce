@@ -97,9 +97,10 @@ final class SuiteRun
 
     /**
      * The environment a suite runs in: this process's, and PHP's folders of ini files with one more, whose ini file
-     * prepends harness/MailOffAtStart.php to every PHP script of the suite. A folder the environment already names is
-     * kept; an empty first entry keeps the folder PHP was built with. A file this process's configuration prepends, but
-     * MailOffAtStart itself, is named to MailOffAtStart, which runs it first.
+     * prepends harness/MailOffAtStart.php to every PHP script of the suite. The folders this process read stay first, by
+     * name: the ones the environment names, else the one PHP was built with (PHP_CONFIG_FILE_SCAN_DIR), whose files load
+     * the extensions on many servers (mysqli among them): a list without it would start PHP without them. A file this
+     * process's configuration prepends, but MailOffAtStart itself, is named to MailOffAtStart, which runs it first.
      *
      * @return array<string, string>
      */
@@ -124,10 +125,11 @@ final class SuiteRun
         }
 
         $folders = getenv('PHP_INI_SCAN_DIR');
+        $folders = \is_string($folders) ? $folders : PHP_CONFIG_FILE_SCAN_DIR;
         $earlier = (string) ini_get('auto_prepend_file');
 
         return array_merge(getenv(), [
-            'PHP_INI_SCAN_DIR' => (\is_string($folders) ? $folders : '') . PATH_SEPARATOR . self::$mailOff,
+            'PHP_INI_SCAN_DIR' => ($folders !== '' ? $folders . PATH_SEPARATOR : '') . self::$mailOff,
             // A runner run by a runner prepends MailOffAtStart already: what it ran first is still run first, once.
             'ALFA_MAIL_OFF_EARLIER' => basename($earlier) === 'MailOffAtStart.php' ? (string) getenv('ALFA_MAIL_OFF_EARLIER') : $earlier,
         ]);

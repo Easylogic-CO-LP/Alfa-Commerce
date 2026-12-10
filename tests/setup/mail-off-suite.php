@@ -14,6 +14,9 @@
  *         the stand-in in [MO1] is SuiteRun's doing
  *   [MO3] ★ a record file the suite's environment names (MailOff::RECORD) keeps the refusals of the suite and of the
  *         process it starts together
+ *   [MO4] ★ a PHP process SuiteRun starts loads every extension this process loads, from every ini file this process
+ *         read, and one ini file more, SuiteRun's: PHP's own folder of ini files is kept (on many servers its files
+ *         load mysqli)
  *
  * Each script is a Joomla of its own, booted from the docroot's libraries with a configuration in memory: no database,
  * mail on, and a mailer that would only reach a port nothing listens on, so a message that were let through could still
@@ -44,6 +47,14 @@ $repository = \dirname(__DIR__, 2);
 if (!is_file($docroot . '/administrator/includes/defines.php')) {
     fwrite(STDERR, "Run with joomla=<docroot>: Joomla's libraries are read.\n");
     exit(2);
+}
+
+// ── what PHP loaded, for [MO4] ──────────────────────────────────────────────
+if (isset($options['loaded'])) {
+    $extensions = get_loaded_extensions();
+    sort($extensions);
+    echo json_encode(['extensions' => $extensions, 'ini' => array_values(array_filter(array_map('trim', explode(',', (string) php_ini_scanned_files()))))], JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
 }
 
 // ── the scripts a suite would be ────────────────────────────────────────────
@@ -212,6 +223,19 @@ putenv($recordName);
 $kept = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), is_file($record) ? (file($record, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []) : []);
 sort($kept);
 $check('[MO3] ★ the suite\'s refusal and the refusal of the process it started are kept together in the file its environment names', [$run['code'], $kept], [0, [$started, $suite]]);
+
+// ── MO4 ─────────────────────────────────────────────────────────────────────
+echo "MO4 PHP's own ini files in a process SuiteRun starts\n";
+$run = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'loaded=1'], cwd: $root, timeout: 60);
+$there = $first($run['output']);
+$here = get_loaded_extensions();
+sort($here);
+$read = array_values(array_filter(array_map('trim', explode(',', (string) php_ini_scanned_files()))));
+$more = \is_array($there) ? array_values(array_diff($there['ini'], $read)) : [];
+$check('[MO4] ★ every extension this process loads, every ini file it read, and SuiteRun\'s one more', [
+    $run['code'], \is_array($there) ? $there['extensions'] : $there, \is_array($there) ? array_values(array_diff($read, $there['ini'])) : null,
+    \count($more), basename((string) ($more[0] ?? '')),
+], [0, $here, [], 1, 'alfa-mail-off.ini']);
 
 echo "\nmail off: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
