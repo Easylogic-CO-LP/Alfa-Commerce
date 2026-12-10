@@ -22,8 +22,10 @@
  *   SW6  only the setup checklist's job loads the component's administrator language when it runs: its plugins' steps
  *        write their values then; no other stored job writes a word.
  *
- * Read only, but for one notice journaled inside a transaction that is rolled back; a census of the touched tables is
- * taken before and after on a second connection.
+ * Read only, but for one notice journaled inside a transaction that is rolled back and SW5's rows of the run's own
+ * there. The runner's tables are this process's own copies (harness ProcessSeam): the facts told before are forgotten
+ * and the notice is journaled there alone. A census of the touched tables is taken before and after on a second
+ * connection, and no row of the shop's changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/background/stored-words-suite.php
  *
@@ -48,6 +50,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -170,6 +173,8 @@ $stockWords = static fn (Language $language, array $counts): string => implode('
 $counts = [InventoryIntegrityReader::CATEGORY_LEDGER_MISSING => 2, InventoryIntegrityReader::CATEGORY_PHYSICAL_MISMATCH => 1];
 $summary = ['sections' => array_map(static fn (int $count): array => ['count' => $count], $counts)];
 
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
+ProcessSeam::engage($db);
 $db->transactionStart();
 
 try {
@@ -196,7 +201,7 @@ try {
 
     // ── SW2 ───────────────────────────────────────────────────────────────────
     echo "SW2 the notice\n";
-    // Raised once more: the facts told before are forgotten inside this transaction, so the push is journaled.
+    // Raised once more: the facts told before are forgotten in the copy of the runner's rows, so the push is journaled.
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote(ConditionNotice::META_PREFIX . StockAuditNotice::KEY))->execute();
     $status = ['state' => StoredResult::STATE_FAILED, 'summary' => $summary + ['finished_at' => gmdate('Y-m-d H:i:s')], 'failure' => 'x', 'error' => Tasks::errorKey('COM_ALFA_TASKS_ERROR_DATABASE')];
     $under($englishVisit, static fn () => StockAuditNotice::follow(status: $status));
@@ -326,6 +331,7 @@ try {
 
 echo "census\n";
 $check('every table counted is as it was (second connection)', $census(), $before);
+$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstored words: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
