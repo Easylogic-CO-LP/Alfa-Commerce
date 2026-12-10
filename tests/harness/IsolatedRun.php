@@ -13,11 +13,20 @@
  * table of the site is the run's own empty copy of it (siteTables()).
  *
  * THE SHOP'S TABLES IN THE RUN. On a site, a run whose processes work together (one holds an order's lock while another
- * queues behind it, a worker the suite talks to) holds what its orders reach under its prefix, as the shop has it, its
- * definition and its rows: heldOrders() lays the orders and the catalogue (HeldOrders, HeldCatalogue), what their code
- * reads (HeldOrders::LEFT), Joomla's groups and what each may do (ACCESS), the runner's tables and what the product
- * derives from them (ProcessSeam::copies(): the runner's queues empty), and every other table of the component empty.
- * A table's foreign keys come with it, pointing at the run's tables, and the tables they point at come too.
+ * queues behind it, a worker the suite talks to) holds every table its orders reach under its prefix, with the shop's
+ * definition and keys (heldOrders()). Only the configuration the product reads comes with the shop's rows
+ * (CONFIGURATION: the currencies, the form's fields, the languages, the plugins, the statuses, the taxes, the
+ * discounts, the groups and their permissions, the document types, the places, the catalogue), the settings of the
+ * payment and shipping plugins blank (BLANKED). Every table that holds people's or orders' data is laid empty (PEOPLE:
+ * the accounts, the addresses, the orders, the carts, the documents, the credit, the payment references, the methods'
+ * logs, the stock's ledgers of orders' lines, the action log), and so are the shop's payment and shipping methods with
+ * their scopes, whose settings hold its gateways' keys (a run's arms use methods of their own), and every other table
+ * of the component (among them the API keys and the outbound feed's listeners, which hold keys): the run makes its own
+ * rows there. A table's foreign keys point at the run's tables, and the tables they point at come too, with the shop's
+ * rows only when they are configuration.
+ *
+ * A RUN THAT STOPPED. start() drops every table an earlier run of the same word left (a run killed before its end) and
+ * names them (swept), never a table of the shop's.
  *
  * ITS PROCESSES. Every process the run starts inherits it (ENV). A worker adopts it after Joomla's framework.php, before
  * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
@@ -42,7 +51,7 @@
  * database, and its workers:
  *
  *   $run = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zkwm', settings: []);
- *   $run->heldOrders();         // the orders and the catalogue as the shop has them, the component's other tables empty
+ *   $run->heldOrders();         // every table an order reaches: the configuration with the shop's rows, the rest empty
  *   $run->siteTables();         // Joomla's other tables, empty
  *   ...
  *   IsolatedRun::refused();     // [] when no process of the run named a table outside its prefix
@@ -80,8 +89,103 @@ final class IsolatedRun
     /** The environment entry every process of a run inherits: its prefix, the site's, and its log folder. */
     public const ENV = 'ALFA_ISOLATED_RUN';
 
-    /** Joomla's tables of the users' groups and of what each group may do, which every permission check reads. */
-    public const ACCESS = ['assets', 'usergroups', 'viewlevels', 'user_usergroup_map'];
+    /**
+     * What a run lays with the shop's rows: the configuration the product reads, by table, with why. A name ending in _
+     * stands for every table it begins; any other name for itself and every table named after it (its names per
+     * language, its scopes). A table PEOPLE names is laid empty all the same.
+     *
+     * @var array<string, string>
+     */
+    public const CONFIGURATION = [
+        'alfa_currencies' => 'the currencies an order and its amounts are in',
+        'alfa_form_fields' => 'the checkout form\'s fields, their names per language and who sees them',
+        'alfa_form_field_groups' => 'the groups the form\'s fields are shown in',
+        'languages' => 'the content languages, which name the tables kept per language',
+        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: BLANKED)',
+        'alfa_orders_statuses' => 'the order statuses, their names per language and what each one does',
+        'alfa_orderstatus_recipients' => 'the administrators a status e-mails, by their user ids',
+        'assets' => 'what each group may do, which every permission check reads',
+        'usergroups' => 'the users\' groups, which every permission check reads',
+        'viewlevels' => 'the access levels, the groups each one admits',
+        'alfa_usergroups' => 'the component\'s settings of each group: how its prices are shown',
+        'alfa_document_types' => 'the document types an order\'s documents are issued as',
+        'alfa_document_series' => 'the numbering series of the document types',
+        'alfa_places' => 'the countries and regions, their names and their order per language',
+        'alfa_items' => 'the products, their names, categories, prices and price index',
+        'alfa_item_' => 'the products\' fields, variants, sections and downloads',
+        'alfa_categories' => 'the categories, their names and who sees them',
+        'alfa_manufacturers' => 'the manufacturers',
+        'alfa_labels' => 'the products\' labels',
+        'alfa_media' => 'the products\' pictures',
+        'alfa_page_sections' => 'the sections a product\'s page shows',
+        'alfa_page_section_' => 'the categories a page section is shown or not shown in',
+        'alfa_search_' => 'the product search\'s words and rebuilds',
+        'alfa_inventory_stock' => 'the stock of each product at each location',
+        'alfa_inventory_locations' => 'the stock\'s locations',
+        'alfa_skus' => 'the products\' stock keeping units',
+        'alfa_taxes' => 'the taxes an order\'s lines, shipping and fees are charged',
+        'alfa_tax_' => 'a tax\'s scopes: the products, categories, manufacturers, places and groups it applies to',
+        'alfa_discounts' => 'the discounts the prices are given',
+        'alfa_discount_' => 'a discount\'s scopes',
+        'alfa_price_contexts' => 'the price contexts the price index is kept for',
+        'alfa_price_group_sets' => 'the sets of groups the price contexts are kept for',
+        'alfa_cart_rules' => 'the cart rules and coupons, and who they are for',
+        'alfa_cart_rule_' => 'a cart rule\'s groups and conditions',
+        'alfa_work_declarations' => 'the work the component and its plugins declare to the runner',
+        'alfa_meta' => 'the runner\'s own facts',
+        'alfa_task_slots' => 'the runner\'s slots and gates',
+    ];
+
+    /**
+     * What a run lays empty though CONFIGURATION names it, by table (a name ending in _ for every table it begins, one in
+     * slashes a pattern), with why: every table that holds people's or orders' data, and the shop's payment and shipping
+     * methods with their scopes, whose settings hold its gateways' keys. The run makes its own rows there.
+     *
+     * @var array<string, string>
+     */
+    public const PEOPLE = [
+        'users' => 'people\'s accounts: their names, e-mails and password hashes',
+        'user_usergroup_map' => 'which person is in which group',
+        'alfa_user_info' => 'the customers\' names, addresses and telephone numbers',
+        'alfa_users' => 'the shop\'s notes on its customers',
+        'alfa_orders' => 'the orders: who bought what and where it goes',
+        'alfa_order_' => 'every table of an order: its lines, payments, shipments, disputes and activity',
+        'alfa_cart' => 'the carts',
+        'alfa_cart_items' => 'the carts\' lines',
+        'alfa_cart_item_fields' => 'what a cart\'s lines were given',
+        'alfa_cart_coupons' => 'the coupons a cart holds',
+        'alfa_documents' => 'the documents issued for orders',
+        'alfa_document_items' => 'the documents\' lines',
+        'alfa_document_taxes' => 'the documents\' taxes',
+        'alfa_customer_credit_' => 'the customers\' credit accounts and transactions',
+        'alfa_payment_references' => 'the payments\' references at their providers',
+        'alfa_refund_report_outcomes' => 'the outcomes of the providers\' refund reports',
+        'alfa_action_once' => 'the actions done once for an order or a payment',
+        '/^alfa_(payments|shipments)_[a-z0-9_]+_logs$/' => 'what a payment or shipping method logged about its payments',
+        '/^alfa_(payments|shipments)(_[a-z]{2,3}_[a-z]{2,3})?$/' => 'the shop\'s payment and shipping methods and their names per language: their settings hold its gateways\' keys, and a run\'s arms use methods of their own (OwnMethods)',
+        'alfa_payment_' => 'a payment method\'s scopes, fee taxes and the shipping methods it goes with, which follow the methods',
+        'alfa_shipment_' => 'a shipping method\'s scopes and taxes, which follow the methods',
+        'alfa_items_shipments' => 'the shipping methods each product is sent with, which follow the methods',
+        'alfa_inventory_reservations' => 'the stock held for orders\' lines',
+        'alfa_inventory_movements' => 'the stock\'s ledger: what each order, document and person moved',
+        'alfa_inventory_operations' => 'the stock commands each order and document gave',
+        'alfa_inventory_line_provenance' => 'what stock each order line was placed on',
+        'alfa_inventory_line_resolutions' => 'how staff resolved an order line\'s stock',
+        'alfa_inventory_integrity_holds' => 'the stock held back after an order line\'s command',
+        'action_logs' => 'what people did on the site, by name and address',
+    ];
+
+    /**
+     * What a table copied with the shop's rows takes blank, by table and column: the rows it applies to (a condition on
+     * the shop's row) and the value they take. The settings of the payment and shipping plugins may hold the keys of
+     * the shop's gateways, and a run needs those plugins enabled only; every other extension, the component among them,
+     * keeps its settings, which the product reads.
+     *
+     * @var array<string, array<string, array{0: string, 1: string}>>
+     */
+    public const BLANKED = [
+        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
+    ];
 
     /** A table of a run, by its prefix: the run's word, six hex digits, _. */
     private const RUN_TABLE = '/^z[a-z]{2,10}[0-9a-f]{6}_/';
@@ -107,12 +211,14 @@ final class IsolatedRun
      * @param  string             $options     The table options of a table the suite makes itself: MySQL's InnoDB in
      *                                         utf8mb4, as Joomla makes its own, or none on SQLite.
      * @param  string             $sitePrefix  The site's own table prefix, on a site; '' on SQLite.
+     * @param  list<string>       $swept       The tables an earlier run of the same word left, dropped at its start.
      */
     private function __construct(
         public readonly bool $onSite,
         public readonly DatabaseInterface $db,
         public readonly string $options,
         private readonly string $sitePrefix = '',
+        public readonly array $swept = [],
     ) {
     }
 
@@ -292,38 +398,98 @@ final class IsolatedRun
     }
 
     /**
-     * The orders and the catalogue under the run's prefix, as the shop has them, for a run whose processes work
-     * together: the tables HeldOrders and HeldCatalogue hold, what their code reads (HeldOrders::LEFT), Joomla's
-     * groups and what each may do (ACCESS), the runner's tables and what the product derives from them
-     * (ProcessSeam::copies()), each with the shop's definition and rows, the runner's queues (ProcessSeam::RUNNER_EMPTY)
-     * empty; and every other table of the component, empty. Called once, before siteTables().
+     * Every table an order reaches under the run's prefix, for a run whose processes work together: every table of the
+     * component, and Joomla's that CONFIGURATION or PEOPLE names, each with the shop's definition and keys; with the
+     * shop's rows only where copied() says so. Called once, before siteTables(), which lays Joomla's other tables.
      *
      * @return list<string> The tables laid, without the prefix.
      */
     public function heldOrders(): array
     {
-        require_once __DIR__ . '/HeldOrders.php';
+        $tables = [];
 
-        $listed = array_map('strval', $this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: []);
-        $held = ProcessSeam::copies([
-            ...HeldCatalogue::tables(listed: $listed, prefix: $this->sitePrefix),
-            ...HeldOrders::tables(listed: $listed, prefix: $this->sitePrefix),
-            ...array_keys(HeldOrders::LEFT),
-            ...self::ACCESS,
-        ]);
-        $component = array_map(
-            fn (string $table): string => substr($table, \strlen($this->sitePrefix)),
-            array_filter($listed, fn (string $table): bool => str_starts_with($table, $this->sitePrefix . 'alfa_')),
-        );
+        foreach ($this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [] as $table) {
+            $name = substr((string) $table, \strlen($this->sitePrefix));
 
-        return $this->shopTables(tables: [...$held, ...$component], empty: [...ProcessSeam::RUNNER_EMPTY, ...array_diff($component, $held)]);
+            if (str_starts_with((string) $table, $this->sitePrefix) && (str_starts_with($name, 'alfa_') || self::copied($name) || self::withheld($name))) {
+                $tables[] = $name;
+            }
+        }
+
+        return $this->shopTables(tables: $tables, empty: array_values(array_filter($tables, static fn (string $name): bool => !self::copied($name))));
+    }
+
+    /**
+     * Whether a run lays a table with the shop's rows: CONFIGURATION names it and PEOPLE does not.
+     *
+     * @param  string  $name  The table, without the prefix.
+     */
+    public static function copied(string $name): bool
+    {
+        return self::of($name, self::CONFIGURATION, family: true) !== null && !self::withheld($name);
+    }
+
+    /**
+     * Whether a run withholds the shop's rows of a table (PEOPLE): people's or orders' data, or the shop's methods and
+     * their scopes. It lays the table empty and makes its own rows there.
+     *
+     * @param  string  $name  The table, without the prefix.
+     */
+    public static function withheld(string $name): bool
+    {
+        return self::of($name, self::PEOPLE, family: false) !== null;
+    }
+
+    /**
+     * What the run's copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED
+     * names its blank value in the rows it applies to.
+     *
+     * @param  string        $table    The table, without the prefix.
+     * @param  list<string>  $columns  Its columns, without quotes.
+     *
+     * @return string The list a SELECT of the shop's table says.
+     */
+    public static function selected(string $table, array $columns): string
+    {
+        return implode(', ', array_map(
+            static fn (string $column): string => isset(self::BLANKED[$table][$column])
+                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
+                : '`' . $column . '`',
+            $columns,
+        ));
+    }
+
+    /**
+     * The entry of a list that names a table: a name ending in _ every table it begins, one in slashes a pattern, any
+     * other name the table itself, and with $family every table named after it too.
+     *
+     * @param  string                 $name    The table, without the prefix.
+     * @param  array<string, string>  $list    The list.
+     * @param  bool                   $family  Whether a name stands for the tables named after it.
+     */
+    private static function of(string $name, array $list, bool $family): ?string
+    {
+        foreach (array_keys($list) as $entry) {
+            $named = match (true) {
+                str_starts_with($entry, '/') => preg_match($entry, $name) === 1,
+                str_ends_with($entry, '_') => str_starts_with($name, $entry),
+                default => $name === $entry || ($family && str_starts_with($name, $entry . '_')),
+            };
+
+            if ($named) {
+                return $entry;
+            }
+        }
+
+        return null;
     }
 
     /**
      * Tables of the shop under the run's prefix, as the shop has them: each with the shop's definition (SHOW CREATE
      * TABLE), its foreign keys named with the run's prefix (ownConstraints()) and pointing at the run's tables, which
-     * come too; and with the shop's rows, but a table named among the empty ones. A table the site does not have, or the
-     * run has already, is passed over.
+     * come too (with the shop's rows only when they are configuration: copied()); and with the shop's rows, but a table
+     * named among the empty ones, the columns BLANKED names blank in the rows it says. A table the site does not have,
+     * or the run has already, is passed over.
      *
      * @param  list<string>  $tables  The tables laid with their rows, without the prefix.
      * @param  list<string>  $empty   The tables laid without them, named here or there.
@@ -350,7 +516,7 @@ final class IsolatedRun
             }
         }
 
-        // The tables a laid table's foreign keys point at come with their rows: a child row needs its parent.
+        // The tables a laid table's foreign keys point at come too, with the shop's rows when they are configuration.
         $references = $db->setQuery('SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()')->loadRowList() ?: [];
 
         do {
@@ -365,7 +531,7 @@ final class IsolatedRun
                 $parent = substr((string) $parent, \strlen($site));
 
                 if (isset($rows[$child]) && !isset($rows[$parent]) && isset($has[$site . $parent]) && !isset($has[$run . $parent])) {
-                    $rows[$parent] = !isset($empty[$parent]);
+                    $rows[$parent] = !isset($empty[$parent]) && self::copied($parent);
                     $more = true;
                 }
             }
@@ -382,12 +548,12 @@ final class IsolatedRun
                     $db->setQuery(self::laid(statement: (string) ($db->setQuery('SHOW CREATE TABLE ' . $shop)->loadRow()[1] ?? ''), site: $site, run: $run))->execute();
 
                     if ($withRows) {
-                        $columns = array_map(
-                            static fn (array $column): string => $db->quoteName((string) $column['Field']),
+                        $columns = array_values(array_map(
+                            static fn (array $column): string => (string) $column['Field'],
                             array_filter($db->setQuery('SHOW COLUMNS FROM ' . $shop)->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
-                        );
-                        $list = implode(', ', $columns);
-                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $shop)->execute();
+                        ));
+                        $list = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $columns));
+                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
                     }
                 }
             } finally {
@@ -700,10 +866,16 @@ final class IsolatedRun
             }
         };
 
+        // What an earlier run of the same word left, never a table of the shop's, dropped and named.
         try {
-            self::own(static fn () => $drop($runTables('/^' . $word . '[0-9a-f]{6}_/')));
+            $swept = array_values(array_filter($runTables('/^' . $word . '[0-9a-f]{6}_/'), static fn (string $table): bool => !str_starts_with($table, $sitePrefix)));
+            self::own(static fn () => $drop($swept));
         } catch (\Throwable $e) {
             self::stop("The site's database cannot be reached: " . ErrorText::of($e));
+        }
+
+        if ($swept !== []) {
+            fwrite(STDERR, 'IsolatedRun: dropped the ' . \count($swept) . ' tables an earlier run of ' . $word . ' left: ' . implode(', ', $swept) . "\n");
         }
 
         register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
@@ -713,7 +885,7 @@ final class IsolatedRun
         putenv(self::ENV . '=' . json_encode(self::$run));
         self::outsideOf($db);
 
-        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix);
+        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix, $swept);
     }
 
     /** SQLite in memory, in Joomla's container in place of the site's database. */
@@ -730,16 +902,13 @@ final class IsolatedRun
         return new self(false, $db, '');
     }
 
-    /** The run's log folder, of its own in the system's temporary folder, removed with its files when the run ends. */
+    /**
+     * The run's log folder, of its own in the system's temporary folder, removed with its files when the run ends. The
+     * folders an earlier run of the same word left (a run killed before its end) are removed first, and named.
+     */
     private static function logFolder(string $word): string
     {
-        $folder = sys_get_temp_dir() . '/' . $word . '-log-' . bin2hex(random_bytes(3));
-
-        if (!mkdir($folder, 0700)) {
-            self::stop("The run's log folder {$folder} cannot be made.");
-        }
-
-        register_shutdown_function(static function () use ($folder): void {
+        $remove = static function (string $folder): void {
             foreach (scandir($folder) ?: [] as $file) {
                 if ($file !== '.' && $file !== '..') {
                     unlink($folder . '/' . $file);
@@ -747,7 +916,21 @@ final class IsolatedRun
             }
 
             rmdir($folder);
-        });
+        };
+        $left = glob(sys_get_temp_dir() . '/' . $word . '-log-*', GLOB_ONLYDIR) ?: [];
+        array_map($remove, $left);
+
+        if ($left !== []) {
+            fwrite(STDERR, 'IsolatedRun: removed the log folders an earlier run of ' . $word . ' left: ' . implode(', ', array_map('basename', $left)) . "\n");
+        }
+
+        $folder = sys_get_temp_dir() . '/' . $word . '-log-' . bin2hex(random_bytes(3));
+
+        if (!mkdir($folder, 0700)) {
+            self::stop("The run's log folder {$folder} cannot be made.");
+        }
+
+        register_shutdown_function(static fn () => $remove($folder));
 
         return $folder;
     }
