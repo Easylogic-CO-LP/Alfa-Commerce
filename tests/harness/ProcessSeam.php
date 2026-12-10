@@ -120,6 +120,13 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * Joomla's registries filled on the first use of a feature
+ * (BackgroundTables::FIRST_USE, the one list of them: Smart Search's content
+ * types) are held with the first copy too, whole: a sealed save fires the
+ * content event, Smart Search loads its finder plugins and each registers its
+ * content type where none is; on a site where nothing did before, that
+ * registration is written in the copy, never refused by the seal and never in
+ * the shop's table.
  * The runner's tables are the tables read back by default: a suite names any
  * other table it holds whose rows its processes write and it reads
  * (readBack(): the webhooks a REST request makes, changes or deletes), and
@@ -481,8 +488,9 @@ final class ProcessSeam
     }
 
     /**
-     * The tables engage() holds for the tables a suite names: the runner's, the ones named, and every table a
-     * derivation writes from one of them (DERIVATIONS), until nothing more is added.
+     * The tables engage() holds for the tables a suite names: the runner's, Joomla's first-use registries
+     * (BackgroundTables::FIRST_USE), the ones named, and every table a derivation writes from one of them (DERIVATIONS),
+     * until nothing more is added.
      *
      * @param list<string> $tables Table names without the prefix, or with #__.
      *
@@ -492,7 +500,7 @@ final class ProcessSeam
      */
     public static function copies(array $tables): array
     {
-        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables])));
+        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(BackgroundTables::FIRST_USE), ...$tables])));
 
         do {
             $held = \count($all);
