@@ -77,11 +77,10 @@
  *
  * ADDRESSES. A customer's address (alfa_user_info) is a table no copy can
  * hold (ProcessSeam::OWN_CONNECTIONS), so address() makes one only where the
- * table is the run's: on a run of its own tables (harness IsolatedRun), or on
- * a site laid fresh for the run (harness DisposableSite), before begin(), for
- * the run's orders to name; the seal refuses one made after. Anywhere else it
- * refuses before any statement, naming the suite: a real row of the shop's
- * would be made. The run's drop, or the disposable site, is its end.
+ * table is the run's: on a run of its own tables (harness IsolatedRun), before
+ * begin(), for the run's orders to name; the seal refuses one made after.
+ * Anywhere else it refuses before any statement, naming the suite: a real row
+ * of the shop's would be made. The run's drop is its end.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -115,7 +114,6 @@ use Joomla\Database\DatabaseInterface;
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/OwnShop.php';
 require_once __DIR__ . '/OwnRows.php';
-require_once __DIR__ . '/DisposableSite.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/HeldOrders.php';
 require_once __DIR__ . '/HeldRules.php';
@@ -611,8 +609,8 @@ final class InventoryFixtures
      *
      * @return int The address's id.
      *
-     * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run and a site laid
-     *                         fresh for the run, before any statement: it would be a real row of the shop's.
+     * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run, before any
+     *                         statement: it would be a real row of the shop's.
      *
      * @since  2.3.0
      */
@@ -623,14 +621,9 @@ final class InventoryFixtures
         }
 
         if (!OwnRows::onRun()) {
-            $database = class_exists('JConfig', false) ? (string) (new \JConfig())->db : '';
-            $fresh = $database === '' ? 'no site configuration names a database' : DisposableSite::refusal(root: JPATH_ROOT, database: $database, prefix: $this->db->getPrefix());
+            $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
 
-            if ($fresh !== null) {
-                $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
-
-                throw new \LogicException('InventoryFixtures: ' . $suite . ' would make an address in the shop\'s own alfa_user_info, which no copy can hold. An address is made on a run of the suite\'s own tables (IsolatedRun) or on a site laid fresh for the run (DisposableSite), never in the shop\'s: ' . $fresh);
-            }
+            throw new \LogicException('InventoryFixtures: ' . $suite . ' would make an address in the shop\'s own alfa_user_info, which no copy can hold. An address is made on a run of the suite\'s own tables (IsolatedRun), never in the shop\'s.');
         }
 
         $row = (object) $columns;
