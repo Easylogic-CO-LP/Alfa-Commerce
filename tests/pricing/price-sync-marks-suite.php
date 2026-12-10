@@ -26,7 +26,8 @@
  *   [M1] ★ when the second chunk asks its locks, the first chunk's products are written and no longer marked, and
  *          the product of the second chunk is still marked: marked before the first chunk, cleared chunk by chunk.
  *          Every run says, on a note line, what the writer ran under (its chunk size and the work policy's budget, the
- *          contexts, the units and whether the run's products fit) and what was read at the second chunk's lock.
+ *          contexts, the units and whether the run's products fit), what was read at the second chunk's lock, and the
+ *          writer's lock asks before it (the chunks they named, and the first that named no product of the run).
  *   [M2] ★ after the interrupted write the product left is still owed: its mark stands.
  *   [M3]   a write that runs to its end clears every mark and reports nothing pending.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
@@ -182,6 +183,12 @@ final class LockWatch implements QueryMonitorInterface
     /** @var array{marked: int[], written: int}|null What was read at the second chunk's lock ask. */
     public ?array $seen = null;
 
+    /** How many lock asks the writer sent before the second chunk's, or in all when it sent none. */
+    public int $asks = 0;
+
+    /** @var list<string> The first lock asks that named no product of the run, each by its first 160 characters. */
+    public array $unnamed = [];
+
     /**
      * @param array<string, int> $lockNames Each of the run's products' lock name => its chunk's number.
      * @param string $secondLock The lock name of the second chunk's product.
@@ -202,13 +209,22 @@ final class LockWatch implements QueryMonitorInterface
             return;
         }
 
+        $named = false;
+
         foreach ($this->lockNames as $name => $chunk) {
             if (str_contains($sql, "'" . $name . "'")) {
                 $this->chunks[$chunk] = true;
+                $named = true;
             }
         }
 
         if (!str_contains($sql, "'" . $this->secondLock . "'")) {
+            $this->asks++;
+
+            if (!$named && \count($this->unnamed) < 3) {
+                $this->unnamed[] = substr($sql, 0, 160);
+            }
+
             return;
         }
 
@@ -293,6 +309,8 @@ try {
     $result = [
         'seen' => $watch->seen,
         'chunks' => array_keys($watch->chunks),
+        'asks' => $watch->asks,
+        'unnamed' => $watch->unnamed,
         'last' => $last,
         'interrupted' => ['products' => $interrupted->products, 'pending' => $interrupted->pending],
         'markedAfter' => $markedAfter,
@@ -318,7 +336,8 @@ if (isset($result['error'])) {
     echo '  note [M1] the writer ran under ', json_encode($result['ranUnder']), '; the first chunk named ', $result['firstChunk'], ' products; ',
         $seenAt === null ? 'the second chunk\'s lock was never asked' : 'at the second chunk\'s lock ' . $seenAt['written'] . ' of them were written and '
         . \count(array_diff($result['ids']['first'], $seenAt['marked'])) . ' unmarked, ' . \count($seenAt['marked']) . ' of the run\'s products still marked',
-        '; the chunks whose locks were asked: ', json_encode($result['chunks']), "\n";
+        '; the chunks whose locks were asked: ', json_encode($result['chunks']), ', in ', $result['asks'], ' lock asks before the second chunk\'s',
+        $result['unnamed'] === [] ? '' : ', the first naming no product of the run: ' . json_encode($result['unnamed'], JSON_UNESCAPED_SLASHES), "\n";
     $check('[M1] ★ at the second chunk\'s lock ask the first chunk is written and unmarked, the product left is still marked',
         [$result['seen']['written'] ?? null, $result['seen']['marked'] ?? null], [50, [$result['last']]]);
     $check('[M1] the writer asked the locks of two chunks, the first and the second', $result['chunks'], [0, 1]);
