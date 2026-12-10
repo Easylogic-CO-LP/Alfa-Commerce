@@ -88,6 +88,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatus
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LockedCaller.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
@@ -124,25 +125,9 @@ $app->getLanguage()->load('plg_alfa-payments_standard', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
 
-// An administrator request run from the site root in CLI finds no template of its own (JPATH_THEMES is the site's
-// templates folder, so getTemplate() would throw). The site's default template style, the one this suite renders its
-// layouts with as a storefront request, is pinned, so they render as before; a site with none stops the run.
-$siteStyle = $container->get('DatabaseDriver')->setQuery(
-    "SELECT template, params, parent FROM #__template_styles WHERE client_id = 0 AND home = '1'",
-    0,
-    1,
-)->loadObject();
-
-if ($siteStyle === null || !is_file(JPATH_THEMES . '/' . $siteStyle->template . '/index.php')) {
-    throw new \RuntimeException('the site has no default template to render with');
-}
-
-(new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))->setValue($app, (object) [
-    'template' => (string) $siteStyle->template,
-    'params'   => new \Joomla\Registry\Registry((string) $siteStyle->params),
-    'parent'   => (string) ($siteStyle->parent ?? ''),
-]);
-$app->set('themeInherits', (string) ($siteStyle->parent ?? ''));
+// The site's default template style, which its layouts and e-mails draw with as a storefront request (harness
+// SiteTemplate): an administrator request run from the site's root finds no template of its own.
+SiteTemplate::pin($app);
 
 define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');

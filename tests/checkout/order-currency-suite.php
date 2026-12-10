@@ -98,6 +98,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrder
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCurrencies.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
@@ -165,18 +166,8 @@ $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
 
-// Rendering a view needs a template, and a suite runs from the site docroot:
-// JPATH_THEMES is the site templates folder, so the administrator's own
-// template is out of reach and getTemplate() throws. An installed template is
-// pinned instead; none overrides com_alfa's order layouts, so the component's
-// own tmpl is what renders.
-$installed = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installed !== []) {
-    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installed[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 // The component's asset registry, as its dispatcher loads it on a real request.
 $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');

@@ -298,6 +298,7 @@ define('JDEBUG', false);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
@@ -486,9 +487,8 @@ foreach ($styleForms as $form) {
 $app->loadDocument();
 // The administrator's layouts ask the application for its template, which Joomla reads from the database: an installed
 // one is pinned, as the suites that draw the administrator's layouts do.
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 // com_alfa installed and on, as Joomla reads it from the database (the stand-in holds no row): Joomla draws a
 // component's layouts only for one it finds enabled.
 (new ReflectionProperty(ComponentHelper::class, 'components'))

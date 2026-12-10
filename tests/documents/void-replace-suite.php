@@ -368,6 +368,7 @@ $p  = $db->getPrefix();
 
 // The run's status of its own is this process's copy of the status tables (OwnStatuses, tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 // A SECOND CONNECTION: what another request can see is what is COMMITTED, in the run's tables (its prefix the run's).
 $oracle = BackgroundTables::second();
@@ -1743,18 +1744,8 @@ try {
     // 2026-10-08 (TEST-CLEANUP): printed as it is recorded, so a killed run's session row is found by id.
     $state['session'] = FixtureIds::id('session', (string) $session->getId());
 
-    // Rendering needs a template, and a suite runs from the SITE docroot:
-    // JPATH_THEMES is the site templates folder, so the admin's atum is out of
-    // reach and getTemplate() throws. An installed template is pinned instead
-    // (decimal-rule-values-suite does the same); none overrides com_alfa's
-    // order layouts, so the component's own tmpl is what renders.
-    $installed = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-    if ($installed !== []) {
-        (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-            ->setValue($app, (object) ['template' => basename($installed[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
-        $app->set('themeInherits', '');
-    }
+    // The site's default template style, which the layouts draw with (harness SiteTemplate).
+    SiteTemplate::pin($app);
 
     // The component's asset registry, as its dispatcher loads it on a real request.
     $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');

@@ -89,6 +89,7 @@ define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 
@@ -106,8 +107,10 @@ foreach ([
     'CREATE TABLE `#__user_usergroup_map` (`user_id` INTEGER, `group_id` INTEGER)' . $own,
     'CREATE TABLE `#__users` (`id` INTEGER PRIMARY KEY, `name` VARCHAR(400), `username` VARCHAR(150), `email` VARCHAR(100), `block` INTEGER, `params` TEXT)' . $own,
     'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER, `lft` INTEGER, `rgt` INTEGER, `level` INTEGER, `name` VARCHAR(50), `title` VARCHAR(100), `rules` VARCHAR(5120))' . $own,
-    // The site's templates, which the trial reads for the overrides it notes; the run has none.
+    // The template styles: the trial reads the site's for the overrides it notes, and the run has none; the
+    // administrator's default, Joomla's own (Atum), is the one its layouts draw with (harness SiteTemplate).
     'CREATE TABLE `#__template_styles` (`id` INTEGER PRIMARY KEY, `template` VARCHAR(50), `client_id` INTEGER, `home` CHAR(7), `title` VARCHAR(255), `inheritable` INTEGER, `parent` VARCHAR(50), `params` TEXT)' . $own,
+    "INSERT INTO `#__template_styles` VALUES (1, 'atum', 1, '1', 'Atum - Default', 1, '', '{}')",
     // Joomla's batch reads the content type of what it changes; the run's products have none.
     'CREATE TABLE `#__content_types` (`type_id` INTEGER PRIMARY KEY, `type_title` VARCHAR(255), `type_alias` VARCHAR(400), `table` VARCHAR(2048), `rules` TEXT, `field_mappings` TEXT, `router` VARCHAR(255), `content_history_options` VARCHAR(5120))' . $own,
     'INSERT INTO `#__assets` VALUES (1, 0, 0, 3, 0, \'root.1\', \'Root Asset\', \'{"core.admin":{"8":1}}\'), (2, 1, 1, 2, 1, \'com_alfa\', \'com_alfa\', \'{}\')',
@@ -139,9 +142,8 @@ $readIni = static fn (string $file): array => array_map(static fn (string $text)
 $strings = new ReflectionProperty(\Joomla\CMS\Language\Language::class, 'strings');
 $strings->setValue($language, $readIni($adminLanguage) + (is_file($siteLanguage) ? $readIni($siteLanguage) : []) + $strings->getValue($language));
 $app->loadDocument();
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
     'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
     'com_media' => new \Joomla\CMS\Component\ComponentRecord(['id' => 2, 'option' => 'com_media', 'enabled' => 1, 'params' => '{"image_extensions":"jpg,png,webp","restrict_uploads_extensions":"jpg,png,webp"}']),

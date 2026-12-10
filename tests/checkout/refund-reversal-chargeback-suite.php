@@ -110,6 +110,7 @@ use Joomla\Session\SessionInterface;
 // 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
 // session table, which no census counts. It is removed when the run ends.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -1496,16 +1497,8 @@ $check('[RC21] (b) ★ a plugin that offers nothing (as a disabled one will) sti
     [$rc21b['wired'], $rc21b['error'], $rc21b['result'], \count(array_filter($rc21b['asked'], static fn (array $q): bool => $q[0] === 'onGetActions')) > 0],
     [true, '', ['ledger_reversal'], true]);
 
-// Rendering needs a template, and a suite runs from the site docroot, where the
-// admin's atum is out of reach: an installed template is pinned, as
-// void-replace-suite does. None overrides the component's action layouts.
-$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installedTemplates !== []) {
-    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 // The component's asset registry, as its dispatcher loads it on a real request.
 $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFile('com_alfa');
