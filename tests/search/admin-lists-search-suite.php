@@ -20,10 +20,10 @@
  *        its own meanwhile (harness BackgroundTables), and no table of the run is left; no row of the shop's changed
  *        and nothing was written outside this process's copies (ProcessSeam::untouched()).
  *
- * The account is a customer of the run's own (harness OwnShop), with its customer record: real rows, made before the
- * seal and removed after it, as the run's addresses are. Everything else is written in this process's copies of the
- * orders, the documents and the catalogue (harness HeldOrders), the work sealed (ProcessSeam::seal()): a statement that
- * would reach a table no copy holds is refused and named. Nothing is rolled back.
+ * The account is a customer of the run's own (harness OwnShop), with its customer record, made after the seal in
+ * this process's copies like everything else it writes: the copies of the orders, the documents and the catalogue
+ * (harness HeldOrders), the work sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is
+ * refused and named. Nothing is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/admin-lists-search-suite.php
  *
@@ -135,16 +135,16 @@ $keyed = static function (string $table, string $column) use ($db, $p): bool {
     return false;
 };
 
-// The account, a customer of the run's own, and its customer record: real rows, made before the seal.
+// The orders, the documents and the catalogue in this process's copies; then the seal.
+HeldOrders::engage($db);
+ProcessSeam::seal();
+
+// The account, a customer of the run's own, and its customer record: in this process's copies, after the seal.
 $account = OwnShop::customer($db, 'qu' . $run);
 $accountRow = $db->setQuery("SELECT name, username, email FROM `{$p}users` WHERE id = {$account}")->loadAssoc();
 $customerRow = (object) ['id_user' => $account, 'note' => ''];
 $db->insertObject('#__alfa_users', $customerRow, 'id');
 $customer = (int) $customerRow->id;
-
-// The orders, the documents and the catalogue in this process's copies; then the seal.
-HeldOrders::engage($db);
-ProcessSeam::seal();
 
 try {
     $state = WordIndex::advance();
@@ -265,8 +265,7 @@ try {
 } finally {
     ProcessSeam::unseal();
     WordIndex::forget();
-    // The customer record goes before the census; the account goes with the run's users (OwnShop).
-    $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id = {$customer}")->execute();
+    // The account and its customer record are this process's copies: they go with the connection.
 }
 
 echo "AL7 the tables\n";

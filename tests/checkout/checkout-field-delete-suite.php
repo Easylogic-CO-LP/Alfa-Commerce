@@ -144,10 +144,6 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 
 $before = $census();
 
-$super = OwnShop::superUser($db, 'checkout-field-delete');
-check('fixture: a Super User acts', $super > 0, true);
-$app->loadIdentity(new User($super));
-
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $scratch = '#__alfa_user_info_fd' . $run;
@@ -162,6 +158,10 @@ $languageTables = array_map(static fn (string $tag): string => '#__alfa_form_fie
 // removes them there. From here the process writes only its copies and the run's two tables.
 ProcessSeam::engage($db, 'alfa_form_fields', 'alfa_form_fields_usergroups', 'alfa_form_fields_users', ...array_keys(ProcessSeam::languageTables($db, 'alfa_form_fields')));
 ProcessSeam::seal();
+
+$super = OwnShop::superUser($db, 'checkout-field-delete');
+check('fixture: a Super User acts', $super > 0, true);
+$app->loadIdentity(new User($super));
 
 /** A field of this run's own: its row, its text in every language, a visibility row, and its column unless told not. */
 $makeField = static function (string $suffix, bool $withColumn = true) use ($db, $run, $super, $scratch, $languageTables): array {
