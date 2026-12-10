@@ -26,7 +26,8 @@
  * (ProcessSeam::DERIVATIONS): the group sets, the price contexts and the index, whole. The product's own queries read
  * and write the copies, every other process reads the shop's tables, which are never written. A suite seals its work
  * after it (ProcessSeam::seal()), so a table a save reaches that the kit does not hold is refused and named the first
- * time it is reached.
+ * time it is reached. On a run of its own tables (harness IsolatedRun) the run's tables are already the process's own:
+ * nothing is held there (OwnRows::hold()), and the suite's saves write the run's tables.
  *
  * A delete reaches further (the rules that name the record, the order lines a product was sold in, read under a lock):
  * that is not what this kit holds.
@@ -51,6 +52,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -77,11 +79,13 @@ final class HeldCatalogue
     public const PLUGIN_GROUPS = '/^alfa(-[a-z0-9]+)*$/';
 
     /**
-     * Hold every table of the catalogue the site lists, and what a save writes beside it, in this process's copies.
+     * Hold every table of the catalogue the site lists, and what a save writes beside it, in this process's copies; on
+     * a run nothing, the run's tables being the process's own (OwnRows::hold()).
      *
      * @param DatabaseInterface $db The process's driver, outside a transaction.
      *
-     * @return list<string> The tables held for the catalogue, without the prefix.
+     * @return list<string> The tables of the catalogue, without the prefix: held in copies off a run, the run's own on
+     *                      one.
      */
     public static function engage(DatabaseInterface $db): array
     {
@@ -97,7 +101,7 @@ final class HeldCatalogue
             prefix: $prefix,
             plugins: array_map(static fn (array $row): string => self::plugin(group: (string) $row[0], element: (string) $row[1]), $plugins),
         );
-        ProcessSeam::engage($db, ...$tables);
+        OwnRows::hold($db, ...$tables);
 
         return $tables;
     }

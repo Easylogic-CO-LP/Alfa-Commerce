@@ -18,11 +18,15 @@
  *         then saved again with another SKU and its stock tracking switched on with an opening figure, runs; the SKU
  *         index, the product's methods and its stock read back from the copies; untouched() counts nothing, every
  *         table of the shop holds the rows it held, and the shop's products table never holds the run's product
- *   [HC4] ★ on a site: a table planted under the name of an enabled plugin of Alfa's groups is held, a row written
- *         to it reaches the copy alone, and the shop's list of tables is as it was once the planted table is dropped
+ *   [HC4] ★ on a run of its own tables (harness IsolatedRun) the run's tables are the process's own: engage() names
+ *         the run's tables of the catalogue, the table of an enabled plugin of Alfa's groups among them and not a
+ *         disabled one's, reading the plugins from the run's extensions; it holds none of them in a copy
+ *         (OwnRows::hold()), and a write reaches the run's own table beside the row the run laid (build 88: a kit's
+ *         copies on a run hid the run's rows and the run's drop took them in place of its tables)
  *
- * HC1 and HC2 read the code and a listing; HC3 and HC4 run only on a site (the installed copy) and SKIP in the
- * repository.
+ * HC1 and HC2 read the code and a listing; HC4 a run's tables in SQLite in memory; HC3 runs only on a site (the
+ * installed copy) and SKIPs in the repository. No table is made among the shop's: a plugin's table is made among the
+ * run's (HC4).
  *
  *   php tests/setup/held-catalogue-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/held-catalogue-suite.php
@@ -75,6 +79,7 @@ if ($installed) {
 require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/HeldCatalogue.php';
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 require_once \dirname(__DIR__) . '/harness/MailOff.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
@@ -196,10 +201,53 @@ $check('[HC2] holding the catalogue holds the group sets, the price contexts and
     ProcessSeam::copies(HeldCatalogue::tables(listed: ['jos_alfa_items', 'jos_alfa_items_prices'], prefix: 'jos_')),
 )), []);
 
+// ── HC4 ─────────────────────────────────────────────────────────────────────
+echo "HC4 on a run\n";
+// The run this process is on, as IsolatedRun keeps a site's run, for this arm alone; its tables in SQLite in memory.
+$onRun = (static function (): array {
+    $state = new ReflectionProperty(IsolatedRun::class, 'run');
+    $state->setValue(null, ['prefix' => 'zhc_', 'site' => 'zhs_', 'log' => sys_get_temp_dir()]);
+    $memory = new IsolatedSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'zhc_']);
+
+    try {
+        foreach ([
+            'CREATE TABLE `#__extensions` (`extension_id` INTEGER PRIMARY KEY, `type` TEXT, `folder` TEXT, `element` TEXT, `enabled` INTEGER)',
+            "INSERT INTO `#__extensions` (`type`, `folder`, `element`, `enabled`) VALUES ('plugin', 'alfa-fields', 'hc', 1), ('plugin', 'alfa-fields', 'hcoff', 0), ('plugin', 'system', 'hc', 1)",
+            'CREATE TABLE `#__alfa_items` (`id` INTEGER PRIMARY KEY, `state` INTEGER)',
+            'INSERT INTO `#__alfa_items` (`id`, `state`) VALUES (1, 1)',
+            'CREATE TABLE `#__alfa_items_prices` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__alfa_categories` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__plg_alfa_fields_hc_values` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__plg_alfa_fields_hcoff` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__plg_system_hc` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__alfa_orders` (`id` INTEGER PRIMARY KEY)',
+        ] as $statement) {
+            $memory->setQuery($statement)->execute();
+        }
+
+        $named = HeldCatalogue::engage($memory);
+        $memory->setQuery('INSERT INTO `#__alfa_items` (`id`, `state`) VALUES (2, 0)')->execute();
+
+        return [
+            'named' => $named,
+            'held' => array_values(array_filter($named, static fn (string $table): bool => ProcessSeam::holds($table))),
+            'rows' => array_map('intval', $memory->setQuery('SELECT `id` FROM `#__alfa_items` ORDER BY `id`')->loadColumn() ?: []),
+        ];
+    } catch (\Throwable $e) {
+        return ['error' => $e::class . ': ' . mb_substr($e->getMessage(), 0, 240)];
+    } finally {
+        $state->setValue(null, null);
+    }
+})();
+$check('[HC4] ★ on a run: the run\'s tables of the catalogue named, an enabled plugin\'s of Alfa\'s groups among them and not a disabled one\'s or another group\'s, none held in a copy, and a write reaches the run\'s own table beside the row the run laid', $onRun, [
+    'named' => ['alfa_categories', 'alfa_items', 'alfa_items_prices', 'plg_alfa_fields_hc_values'],
+    'held' => [],
+    'rows' => [1, 2],
+]);
+
 // ── HC3 ─────────────────────────────────────────────────────────────────────
 if (!$installed) {
     echo "  SKIP [HC3] a sealed save through the product's model needs a site: run the installed copy\n";
-    echo "  SKIP [HC4] a plugin's table planted on MySQL needs a site: run the installed copy\n";
 } else {
     echo "HC3 a sealed save through the product's model\n";
     CliSessionRow::watch();
@@ -362,50 +410,6 @@ if (!$installed) {
     $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
     BackgroundTables::say(judged: $counted, arm: 'HC3');
     $check('[HC3] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of the run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-
-    // ── HC4 ─────────────────────────────────────────────────────────────────
-    echo "HC4 a plugin's table, planted\n";
-    $shopTables = static fn (): array => array_map('strval', $oracle->setQuery('SHOW TABLES LIKE ' . $oracle->quote(str_replace('_', '\\_', $p) . '%'))->loadColumn() ?: []);
-    $enabled = array_values(array_filter(
-        $oracle->setQuery("SELECT `folder`, `element` FROM `{$p}extensions` WHERE `type` = 'plugin' AND `enabled` = 1 AND `folder` LIKE 'alfa%' ORDER BY `folder`, `element`")->loadRowList() ?: [],
-        static fn (array $row): bool => preg_match(HeldCatalogue::PLUGIN_GROUPS, (string) $row[0]) === 1,
-    ));
-
-    if ($enabled === []) {
-        echo "  SKIP [HC4] no plugin of Alfa's groups is enabled on this site\n";
-    } else {
-        $listBefore = $shopTables();
-        // A table of the run's own, under the name of the first enabled plugin, made and dropped on the census's
-        // connection; the process's own driver writes its row.
-        $planted = HeldCatalogue::plugin(group: (string) $enabled[0][0], element: (string) $enabled[0][1]) . '_hc' . $run;
-        $plantedDone = ['error' => 'not run'];
-
-        try {
-            $oracle->setQuery('CREATE TABLE ' . $oracle->quoteName($p . $planted) . ' (`id` int UNSIGNED NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
-            $heldNow = HeldCatalogue::engage($db);
-            ProcessSeam::seal();
-
-            try {
-                $db->setQuery('INSERT INTO ' . $db->quoteName('#__' . $planted) . ' (`id`) VALUES (1)')->execute();
-            } finally {
-                ProcessSeam::unseal();
-            }
-
-            $plantedDone = [
-                'held' => \in_array($planted, $heldNow, true),
-                'copy' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $planted))->loadResult(),
-                'shop' => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($p . $planted))->loadResult(),
-            ];
-        } catch (\Throwable $e) {
-            $plantedDone = ['error' => $e::class . ': ' . $e->getMessage()];
-        } finally {
-            $oracle->setQuery('DROP TABLE IF EXISTS ' . $oracle->quoteName($p . $planted))->execute();
-        }
-
-        $check('[HC4] ★ a table planted under the name of an enabled plugin of Alfa\'s groups is held, its row is written to the copy alone, and the shop\'s list of tables is as it was once the planted table is dropped',
-            [$plantedDone, $shopTables() === $listBefore],
-            [['held' => true, 'copy' => 1, 'shop' => 0], true]);
-    }
 }
 
 echo "\nheld catalogue: {$pass} passed, {$fail} failed\n";
