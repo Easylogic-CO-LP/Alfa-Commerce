@@ -415,12 +415,6 @@ $skipped = static function (string $reason) use (&$skip): void {
 
 echo "A stock effect the inventory service refuses is said to be refused\n", str_repeat('=', 74), "\n";
 
-// ── actor ────────────────────────────────────────────────────────────────────
-// The run's own Super User (OwnShop), recorded as the operator of the kernel
-// commands the fixtures need and of the order screen's save.
-$superId = OwnShop::superUser($db, 'effect-refusal');
-$app->loadIdentity(new User($superId));
-
 // ── census: every table's row count before the first fixture, on the second connection, which never counts this
 // process's copies or the rows of the run's own users (BackgroundTables) ──
 $oracle = BackgroundTables::second();
@@ -429,7 +423,7 @@ $censusBefore = $census();
 
 // ── fixtures, teardown registered by the helper before any write ────────────
 $token = bin2hex(random_bytes(4));
-$fx = new InventoryFixtures(db: $db, token: $token, superUserId: $superId);
+$fx = new InventoryFixtures(db: $db, token: $token);
 
 // Every status an arm moves an order into is the run's own, one per stock claim: it asks no payment, grants no download,
 // issues nothing and notifies nobody (OwnStatuses), so a move that cannot be made silent sends no mail either. Every
@@ -456,6 +450,9 @@ echo '  NOTE allocation providers taken out of this process: ', $withheldProvide
 
 // The catalogue, the orders and the rules in this process's copies, the work sealed from here to [T].
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$superId = $fx->operator();
+$app->loadIdentity(new User($superId));
 
 // The run's context: its operation rows carry the run's correlation, so the
 // helper's teardown owns them; a Super User as the operator (a line resolution
@@ -3479,7 +3476,7 @@ try {
         $drained['applied'],
         $drained['failed'],
         $drained['errors'],
-        $drained['reservedFloor'] ?? null,
+        $drained['reservedFloor'],
         (string) ($drained['results'][$order['order_id']]['action'] ?? ''),
         $obligation(sourceType: 'order_claim', sourceId: $order['order_id'])['status'] ?? null,
         $lineMoves(lineId: $order['line_ids'][0]),
@@ -4506,7 +4503,7 @@ try {
 
     $check(label: '[E22] restoring both: the order whose status holds reservations stays in the trash and is taken off the selection; the order in a deducting status is restored', got: [
         $restored,
-        array_values(array: $selected),
+        $selected,
         $stateOf(orderId: $waiting['order_id']),
         $stateOf(orderId: $shipping['order_id']),
     ], want: [true, [$shipping['order_id']], -2, 1]);
@@ -4530,7 +4527,7 @@ try {
 
     $check(label: '[E22] once the variant tracks stock again the same order is restored, with no warning', got: [
         $restored,
-        array_values(array: $selected),
+        $selected,
         $stateOf(orderId: $waiting['order_id']),
         \count(value: array_filter(array: $app->getMessageQueue(clear: true), callback: static fn (array $message): bool => ($message['type'] ?? '') === 'warning')),
     ], want: [true, [$waiting['order_id']], 1, 0]);
@@ -4555,7 +4552,6 @@ try {
     // Re-authored 2026-10-08 (release unit ATOMICITY): its refusals and its commit close
     // through TransactionState too, and a busy database in its window is answered by
     // busy() once the level is closed; it calls the driver for no close at all.
-    $guarded = [];
     $helped = [
         'order bridge'    => 'Service/Order/InventoryBridge.php',
         'status change'   => 'Service/Order/Transition.php',
@@ -4583,10 +4579,6 @@ try {
         'genericPublish'     => $squash(code: $methodCode(path: $sources . 'Model/AlfaAdminModel.php', method: 'publish')),
     ];
 
-    foreach ($guarded as $name => $file) {
-        $code['guard: ' . $name] = $squash(code: $methodCode(path: $sources . $file, method: 'rollbackQuietly'));
-    }
-
     $rethrow = '}catch(\Throwable$e){self::rollbackQuietly(db:$db);throw$e;}';
     $closed = '}catch(\Throwable$e){TransactionState::rollBackLevel(db:$db,failure:$e);throw$e;}';
     // The status change's window: each catch closes the level, then busy() answers a
@@ -4597,19 +4589,6 @@ try {
     foreach ($helped as $name => $file) {
         $code['no guard: ' . $name] = (string) SourceFile::code(path: $sources . $file);
     }
-
-    /** Whether a guard rolls back to the savepoint first and in full only when that was refused, answers which, and throws nothing. */
-    $guardShape = static function (string $guard): bool {
-        $savepoint = strpos(haystack: $guard, needle: '$db->transactionRollback(toSavepoint:true);returnfalse;}catch(\Throwable$savepointGone){');
-        $full = strpos(haystack: $guard, needle: '$db->transactionRollback(toSavepoint:false);');
-
-        return $savepoint !== false && $full !== false && $savepoint < $full
-            && substr_count(haystack: $guard, needle: 'transactionRollback(') === 2
-            && substr_count(haystack: $guard, needle: 'catch(\Throwable') === 3
-            && !str_contains(haystack: $guard, needle: 'throw')
-            && str_ends_with(haystack: $guard, needle: 'returntrue;}}')
-            && str_starts_with(haystack: $guard, needle: 'functionrollbackQuietly(object$db):bool{try{');
-    };
 
     /** What the code must say, judged on the given method bodies. */
     $stated = static fn (array $code): array => [
@@ -4700,9 +4679,6 @@ try {
             'the order creator'                   => str_contains(haystack: $code['create'], needle: 'if($manageTransaction){TransactionState::rollBackLevel(db:$db,failure:$e);}thrownew\RuntimeException('),
             'the outbox'                          => str_contains(haystack: $code['applyOrderClaim'], needle: $closed),
         ]) + array_filter(array: array_map(
-            callback: static fn (string $name): bool => $guardShape(guard: $code['guard: ' . $name]),
-            array: array_combine(keys: array_keys(array: $guarded), values: array_keys(array: $guarded)),
-        )) + array_filter(array: array_map(
             callback: static fn (string $name): bool => !str_contains(haystack: $code['no guard: ' . $name], needle: 'rollbackQuietly')
                 && !str_contains(haystack: $code['no guard: ' . $name], needle: 'transactionCommit(')
                 && !str_contains(haystack: $code['no guard: ' . $name], needle: 'transactionRollback('),
@@ -4721,8 +4697,7 @@ try {
         'the document bridge'                => true,
         'the order creator'                  => true,
         'the outbox'                         => true,
-    ] + array_fill_keys(keys: array_keys(array: $guarded), value: true)
-      + array_fill_keys(keys: array_map(static fn (string $name): string => 'only the helper: ' . $name, array_keys(array: $helped)), value: true);
+    ] + array_fill_keys(keys: array_map(static fn (string $name): string => 'only the helper: ' . $name, array_keys(array: $helped)), value: true);
 
     $check(label: '[E23] the status commit locks the order\'s row, reads what other sources have out, and what the order itself has out per unit of the lines they have something out on, as the latest committed state, counts as no longer out only what the order put back of their stock on a unit other than the one the line sells now, clamps it and sends the rest as its target; the status change asks the order bridge before the payment gate\'s early return and before the status is written, under the stock-record locks only for a move that changes the claim into one that holds a reservation, and never from the screen\'s check; the reader answers only for a claim that holds a reservation, judges lines placed as stock claims on a current unit, and counts what a reservation would have to cover (what other sources still have out on that unit, what the order put back there not counted); the order\'s stock claim is judged again under locks in one transaction with its reconciliation; the orders model asks before it restores and the generic model does not; every rollback of these callers goes through a guard that rolls back to the savepoint first and in full only when that was refused; the outbox takes the least recently tried failed obligation first', got: $stated(code: $code), want: [
         'status commit'             => true,
