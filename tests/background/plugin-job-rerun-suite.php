@@ -23,10 +23,12 @@
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its own
  *         (harness BackgroundTables), and no table of the run is left; no job of the run's plugin and no probe of the
  *         price check's handler on the run's scope is in the queue, which the count leaves out; a job of each, left
- *         behind for a moment, turns that read red.
+ *         behind for a moment, turns that read red. No row of the shop's changed and nothing was written outside this
+ *         process's copies (ProcessSeam::untouched()).
  *
- * Fixtures: the declarations of a plugin of this run's own (an owner no installed plugin has) and its jobs, written
- * inside a transaction that is rolled back; nothing runs and nothing is committed.
+ * Fixtures: the declarations of a plugin of this run's own (an owner no installed plugin has) and its jobs, in this
+ * process's copies of the declarations and of the runner's tables, the queue empty (harness ProcessSeam), the work
+ * sealed (ProcessSeam::seal()); nothing runs, and the copies go with the connection.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/background/plugin-job-rerun-suite.php
  *
@@ -61,6 +63,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -111,7 +114,9 @@ $before = $census();
 $run = strtolower(bin2hex(random_bytes(3)));
 $owner = 'alfa.rerunprobe' . $run;
 
-$db->transactionStart();
+// The declarations and the runner's tables in this process's copies, the queue empty, then the seal.
+ProcessSeam::engage($db, substr(WorkDeclarations::TABLE, 3));
+ProcessSeam::seal();
 
 try {
     // The plugin's declarations, as core reads them from it: the stock check, a heavy job and one that calls out.
@@ -156,7 +161,7 @@ try {
     ], [true, false, true, ['item' => 42, 'note' => 'first'], 0]);
 
     // [PR3]
-    $db->setQuery('UPDATE ' . $db->quoteName(Tasks::TABLE) . ' SET state = ' . $db->quote(Tasks::STATE_RUNNING) . ' WHERE id = ' . $first->id)->execute();
+    ProcessSeam::update(substr(Tasks::TABLE, 3), ['state' => Tasks::STATE_RUNNING], ['id' => $first->id]);
     $third = $ask(42, 'third');
     check('[PR3] ★ a request once the job has started joins it and marks it to run once more from the start', [
         $third->id === $first->id, $third->merged, (int) ($row($first->id)['rerun'] ?? -1), $dataOf($first->id), $row($first->id)['state'] ?? null,
@@ -187,13 +192,13 @@ try {
     $again = $probe();
     check('[PR6] ★ asked again while it waits, the stored result\'s job is joined and nothing is marked to run again',
         [$again->id === $waiting->id, $again->merged, (int) ($row($waiting->id)['rerun'] ?? -1)], [true, true, 0]);
-    $db->setQuery('UPDATE ' . $db->quoteName(Tasks::TABLE) . ' SET state = ' . $db->quote(Tasks::STATE_RUNNING) . ' WHERE id = ' . $waiting->id)->execute();
+    ProcessSeam::update(substr(Tasks::TABLE, 3), ['state' => Tasks::STATE_RUNNING], ['id' => $waiting->id]);
     $during = $probe();
     check('[PR6] ★ asked once it has started, it is joined and marked to run once more from the start',
         [$during->id === $waiting->id, $during->merged, (int) ($row($waiting->id)['rerun'] ?? -1), $row($waiting->id)['state'] ?? null],
         [true, true, 1, Tasks::STATE_RUNNING]);
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
@@ -213,6 +218,7 @@ check('[T1] a job of each kind the run writes, left behind for a moment, turns t
         'scope_key' => PriceAuditJob::NAME . ':rerunprobe' . $run, 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'),
         'updated_at' => gmdate('Y-m-d H:i:s')]]),
 ], [[], []]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nplugin job rerun: {$pass} passed, {$fail} failed\n";
 

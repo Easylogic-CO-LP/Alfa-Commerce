@@ -9,11 +9,12 @@
  * price check's finding of products no tax reaches; the price index writes it; the saved tax and its REST resource
  * answer its products as ids; a product a tax names alone is not deleted from under it.
  *
- * Every arm runs on disposable fixtures of this run's own inside one transaction that is rolled back: a category of the
- * run (by SQL, as the scope guard suite makes one), three products in it through the item model, and two taxes through
- * the tax model, ordered before every tax of the shop so the shop's own taxes never stand in front of them. The shop's
- * taxes are unpublished in this process's copy of the tax table (harness ProcessSeam), so none reaches the run's
- * category; no shop row is written, and [T1] proves it.
+ * Every arm runs on disposable fixtures of this run's own, in this process's copies of the catalogue (harness
+ * HeldCatalogue) and of the tax and discount rules (harness HeldRules): a category of the run (harness OwnCatalogue),
+ * three products in it through the item model, and two taxes through the tax model, ordered before every tax of the
+ * shop so the shop's own taxes never stand in front of them. The shop's taxes are unpublished in the copy, so none
+ * reaches the run's category. The work is sealed (ProcessSeam::seal()): a statement that would reach a table no copy
+ * holds is refused and named. No shop row is written, nothing is rolled back, and [T1] proves it.
  *
  * A discount of the run's own reaches its category, first in the rules' order and "only this discount", so it alone
  * prices the three products whatever discounts the shop has (the first such rule in the order is applied and the
@@ -64,7 +65,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
@@ -86,6 +86,9 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -214,9 +217,11 @@ $saveTax = static function (array $data) use ($app, $factory, $ruleNamed, $run):
     return (int) $model->getState('tax.id');
 };
 
-// The shop's taxes stand aside: unpublished in this process's copy of the tax table, so no tax of the shop reaches the
-// run's category, and the run's taxes are the only ones this process prices with.
-ProcessSeam::engage($db, 'alfa_taxes');
+// The rules and the catalogue in this process's copies. The shop's taxes stand aside: unpublished in the copy, so no tax
+// of the shop reaches the run's category, and the run's taxes are the only ones this process prices with.
+HeldRules::engage($db, 'tax');
+HeldRules::engage($db, 'discount');
+HeldCatalogue::engage($db);
 
 // [TX8] Every warning of the index writer in this process, the site's database names left out.
 $indexWarnings = [];
@@ -225,28 +230,14 @@ Log::addLogger(['logger' => 'callback', 'callback' => static function (LogEntry 
         $indexWarnings[] = str_replace(array_filter([(string) $conf->get('db'), (string) $conf->get('user'), (string) $conf->get('host')]), '(site)', (string) $entry->message);
     }
 }], Log::ALL, ['com_alfa']);
-$shopTaxIds = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_taxes` WHERE state = 1")->loadColumn() ?: []);
-
-if ($shopTaxIds !== []) {
-    ProcessSeam::update('alfa_taxes', ['state' => 0], ['id' => $shopTaxIds]);
-}
+HeldRules::quiet('tax');
+ProcessSeam::seal();
 
 $result = ['error' => 'not run'];
-$db->transactionStart();
 
 try {
-    // The run's category, by SQL, with its name in every language table.
-    $categoryRow = (object) ['parent_id' => 0, 'state' => 1, 'modified' => gmdate('Y-m-d H:i:s')];
-    $db->insertObject('#__alfa_categories', $categoryRow, 'id');
-    $category = (int) $categoryRow->id;
-
-    foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_categories\\_%'")->loadColumn() as $table) {
-        if (preg_match('/^' . preg_quote($p . 'alfa_categories', '/') . '_[a-z]{2,3}_[a-z]{2,3}$/', $table)
-            && \in_array('name', $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn(), true)) {
-            $nameRow = (object) ['id_category' => $category, 'name' => 'TX disposable category ' . $run];
-            $db->insertObject($table, $nameRow);
-        }
-    }
+    // The run's category, with its name in every language table.
+    $category = OwnCatalogue::category($db, name: 'TX disposable category ' . $run);
 
     $product = static fn (string $tag): int => $saveItem([
         'id' => 0, 'state' => 1, 'sku' => 'TX-' . strtoupper($run) . '-' . $tag,
@@ -388,7 +379,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    TransactionState::rollBackLevel(db: $db);
+    ProcessSeam::unseal();
     PriceDataLoader::forgetLoaded();
 }
 
@@ -441,7 +432,7 @@ check('[T1] every table holds exactly the rows it held (' . \count($before) . ' 
 // products.
 check('[T1] no row of the run\'s products is in a table the shop writes on its own, the price index among them',
     BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => array_values(array_intersect_key((array) ($result['ids'] ?? []), array_flip(['a', 'b', 'c'])))]), []);
-check('[T1] no shop row changed: the shop\'s taxes stood aside in this process only', ProcessSeam::untouched(), []);
+check('[T1] no shop row changed and nothing was written outside this process\'s copies: the shop\'s taxes stood aside in this process only', ProcessSeam::untouched(), []);
 
 echo "\ntax scope: {$pass} passed, {$fail} failed\n";
 

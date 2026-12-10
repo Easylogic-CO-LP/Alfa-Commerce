@@ -77,8 +77,7 @@
  * written directly; all in this process's own copies of every table the work writes (harness ProcessSeam, with the
  * rules and the price index the shop derives from the prices, harness HeldRules). The work is sealed: a statement that
  * would write or lock a table of the shop's is refused before it runs, so no shop table is written, not even for a
- * moment. The products live in a published category of the shop (read, not written); the run says so and stops when
- * there is none. The account search's 101 accounts are made in a copy of the accounts alone, after the run's own Super
+ * moment. The products live in a published category of the run's own (harness OwnCatalogue). The account search's 101 accounts are made in a copy of the accounts alone, after the run's own Super
  * User is removed ([LU2], [LU3]).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/list-price-suite.php
@@ -128,6 +127,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -211,13 +211,8 @@ $super = $runSuperUser;
 $operator = new User($super);
 $app->loadIdentity($operator);
 
-$category = (int) $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 1)->loadResult();
-
-if ($category <= 0 || $super <= 0) {
-    echo "\nThe shop needs a published category and a super user for the fixtures; it has not.\n";
-    echo "\nlist price: {$pass} passed, " . ($fail + 1) . " failed\n";
-    exit(1);
-}
+// The category the products live in: the run's own, made in the copies once they are held (below).
+$category = 0;
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $itemModel = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
@@ -257,7 +252,7 @@ $posted = static fn (string $value, string $sale = '', string $saleType = ''): a
 $posts = [];
 
 /** A disposable product: unpublished, excluded from every discount rule, with the price rows and the fields given. */
-$product = static function (string $tag, array $rows, array $fields = []) use ($saveItem, $tags, $run, $category, &$posts): int {
+$product = static function (string $tag, array $rows, array $fields = []) use ($saveItem, $tags, $run, &$category, &$posts): int {
     $data = $fields + [
         'id' => 0, 'state' => 0, 'discount_rules' => '0',
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
@@ -372,6 +367,7 @@ $result = ['error' => 'not run'];
 // work sealed.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+$category = OwnCatalogue::category($db, name: 'LP category ' . $run);
 
 try {
     // [LP1] [LP2] [LP4] products without variants.

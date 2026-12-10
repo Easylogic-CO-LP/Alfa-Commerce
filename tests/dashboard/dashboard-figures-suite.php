@@ -60,10 +60,12 @@
  *        job, and the tile then says its check waits to be picked up.
  *
  * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
- * slots and its own rows (the kept figures, checks and marks) are held whole. Every job asked, joined, emptied or
- * moved and every kept row cleared below is the copies', never the shop's. Everything runs inside one transaction
- * that is rolled back, for the stock command the suite journals, the run's own row; a census of the rows the run
- * reaches is taken before and after on a second connection: the figures' kept rows and marks (the last Update all
+ * slots and its own rows (the kept figures, checks and marks) are held whole. The catalogue and the inventory's tables
+ * are copies too (harness HeldCatalogue), so the stock command the suite journals, the run's own row, and whatever a
+ * check run here writes are the copies'. Every job asked, joined, emptied or moved and every kept row cleared below is
+ * the copies', never the shop's; the work is sealed (ProcessSeam::seal()), so a statement that would reach a table no
+ * copy holds is refused and named. Nothing is rolled back; a census of the rows the run reaches is taken before and
+ * after on a second connection: the figures' kept rows and marks (the last Update all
  * among them) and their jobs, counted by their names, since the runner writes the rest of those tables meanwhile
  * (harness BackgroundTables), the stock command the suite journals, and the rows of the suite's own stored result;
  * every table's row count, but those the shop writes on its own; and no row of the shop's changed
@@ -95,6 +97,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\AttentionTile;
@@ -286,9 +289,10 @@ final class SuiteWaitResult extends StoredResult
     }
 }
 
-// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
-ProcessSeam::engage($db);
-$db->transactionStart();
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole; the
+// catalogue and the inventory's tables whole beside them. Then the seal.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     $store = new DashboardFiguresStore(db: $db);
@@ -400,10 +404,10 @@ try {
     $store->store(summary: $yesterday, rowsBySection: []);
     $check('DF6 ★ figures of another day are out of date', $store->status()['state'], StoredResult::STATE_STALE);
     $runJob();
-    $db->setQuery(
-        "INSERT INTO `{$p}alfa_inventory_operations` (operation_id, command, source_type, source_id, status, created, created_by) VALUES ("
-        . $db->quote('suite-' . bin2hex(random_bytes(8))) . ", 'suite', 'suite', 0, 'completed', " . $db->quote(gmdate('Y-m-d H:i:s')) . ', 0)',
-    )->execute();
+    ProcessSeam::insert('alfa_inventory_operations', [
+        'operation_id' => 'suite-' . bin2hex(random_bytes(8)), 'command' => 'suite', 'source_type' => 'suite', 'source_id' => 0,
+        'status' => 'completed', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0,
+    ]);
     $check('DF6 ★ a stock command journaled after the figures makes them out of date', $store->status()['state'], StoredResult::STATE_STALE);
 
     // ── DF7 ───────────────────────────────────────────────────────────────────
@@ -488,7 +492,7 @@ try {
 
     // ── DF10 ──────────────────────────────────────────────────────────────────
     echo "DF10 every attention tile has one shape\n";
-    // A kept stock check of nine kinds, inside the transaction: its tile on the strip as the provider builds it.
+    // A kept stock check of nine kinds, in the copies: its tile on the strip as the provider builds it.
     $kinds = \array_slice(InventoryIntegrityReader::CATEGORIES, 0, 9);
     $kindCounts = array_combine($kinds, [5, 6382, 12, 3, 40, 1, 2, 7, 9]);
     $stockStore = new StockAuditStore(db: $db);
@@ -1000,7 +1004,7 @@ try {
 } catch (\Throwable $e) {
     $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 echo "census\n";
@@ -1008,7 +1012,7 @@ $check('every row the run reaches is as it was (second connection)', $census(), 
 $counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('no shop row was changed and nothing was written outside this process\'s copies: the runner\'s, the catalogue\'s and the inventory\'s', ProcessSeam::untouched(), []);
 
 echo "\ndashboard figures: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

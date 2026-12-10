@@ -29,9 +29,10 @@
  *
  * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
  * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken
- * away in the copy alone, and the store's rows, the job rows and the bell the run writes are the copies'. Everything
- * runs inside one transaction that is rolled back, for the stock commands the suite journals, the run's own rows. A
- * census of the rows the run reaches is taken before and after on a second connection: the check's kept rows and
+ * away in the copy alone, and the store's rows, the job rows and the bell the run writes are the copies'. The catalogue
+ * and the inventory's tables are copies too (harness HeldCatalogue), so the stock commands the suite journals, the
+ * run's own rows, and whatever the check writes are the copies'; the work is sealed (ProcessSeam::seal()), so a
+ * statement that would reach a table no copy holds is refused and named. Nothing is rolled back. A census of the rows the run reaches is taken before and after on a second connection: the check's kept rows and
  * marks, its jobs and its bell, counted by their names, since the runner writes the rest of those tables meanwhile
  * (harness BackgroundTables), and the stock commands the suite journals; and every table's row count, but those the
  * shop writes on its own; and no row of the shop's changed (ProcessSeam::untouched()).
@@ -62,6 +63,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
@@ -178,9 +180,10 @@ $runJob = static function (int $units, ?callable $betweenChunks = null): array {
     return ['chunks' => $chunks, 'result' => json_decode((string) $chunk->result, true), 'checkpoints' => $checkpoints];
 };
 
-// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
-ProcessSeam::engage($db);
-$db->transactionStart();
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole; the
+// catalogue and the inventory's tables whole beside them. Then the seal.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     $store = new StockAuditStore(db: $db);
@@ -249,10 +252,10 @@ try {
     $fresh = $store->status();
     sleep(1);
     $moment = gmdate('Y-m-d H:i:s');
-    $db->setQuery(
-        "INSERT INTO `{$p}alfa_inventory_operations` (operation_id, command, source_type, source_id, status, created, created_by) VALUES ("
-        . $db->quote('suite-' . bin2hex(random_bytes(8))) . ", 'suite', 'suite', 0, 'completed', " . $db->quote($moment) . ', 0)',
-    )->execute();
+    ProcessSeam::insert('alfa_inventory_operations', [
+        'operation_id' => 'suite-' . bin2hex(random_bytes(8)), 'command' => 'suite', 'source_type' => 'suite', 'source_id' => 0,
+        'status' => 'completed', 'created' => $moment, 'created_by' => 0,
+    ]);
     $journaled = $store->status();
     $check('IA5 ★ a stock command journaled after the check makes it out of date, from its moment', [$fresh['state'], $journaled['state'], $journaled['stale_since']], [StoredResult::STATE_COMPLETE, StoredResult::STATE_STALE, $moment]);
     $runJob(50);
@@ -330,7 +333,7 @@ try {
     $check('IA10 the model reads the store and audits nothing itself', [str_contains($model, 'StockAuditStore'), str_contains($model, '->audit(')], [true, false]);
     $check('IA10 the view pages the kept rows and shows where the check stands', [str_contains($view, 'getPage('), str_contains($report, "'stored.state'"), str_contains($report, 'getPagesLinks()')], [true, true, true]);
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 echo "census\n";
@@ -338,7 +341,7 @@ $check('every row the run reaches is as it was (second connection)', $census(), 
 $counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('no shop row was changed and nothing was written outside this process\'s copies: the runner\'s, the catalogue\'s and the inventory\'s', ProcessSeam::untouched(), []);
 
 echo "\nstock audit: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

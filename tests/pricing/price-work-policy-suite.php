@@ -20,9 +20,12 @@
  * The arms run with policies of their own (a budget the run's three products fit, and one they do not), built from the
  * shop's count of contexts, so the run needs no large catalogue to cross a budget.
  *
- * Fixtures: 51 products of this run's own in one published category of the shop (one more than the writer's chunk of
- * 50), one with a variant that has a price row of its own, and a discount naming the first three, written through the
- * item and discount models inside one transaction that is rolled back.
+ * Fixtures: 51 products of this run's own in one published category of the run's own (harness OwnCatalogue), one more
+ * than the writer's chunk of 50, one with a variant that has a price row of its own, and a discount naming the first
+ * three, written through the item and discount models into this process's copies of the catalogue, of what the shop
+ * derives from its prices (harness HeldCatalogue) and of the discount rules (harness HeldRules). The work is sealed
+ * (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is rolled
+ * back.
  *
  *   [WP1]  the standard numbers are named in one place: 2,000 index rows and one second; the units a request may write
  *          in every context are the rows over the contexts of the sets not retired, at least one.
@@ -34,13 +37,13 @@
  *          rows written, their marks cleared) and it answers so; past it they are marked by the condition, the
  *          catalogue job waits, no row is written now, and it answers that the work was left.
  *   [WP5]  ★ before a delete: within the budget the reach is read and nothing is marked; past it every product is
- *          marked in the caller's transaction and nothing is read, and the rebuild after the commit enqueues the job.
+ *          marked before the change and nothing is read, and the rebuild after it enqueues the job.
  *   [WP6]  ★ a rule's change (syncReach(), the discount's scope): within the budget written now and told so; past it
  *          marked and left, the operator told that the background work follows, as information.
  *   [WP7]  ★ the seconds: a write past its deadline finishes the chunk under way and leaves the next marked and owed.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *          own meanwhile (harness BackgroundTables), and no table of the run is left; nothing of the run's products
- *          outlived the rollback, in those tables either.
+ *          own meanwhile (harness BackgroundTables), and no table of the run is left; nothing of the run's products is
+ *          in the shop's tables, in those tables either; no row of the shop's changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-work-policy-suite.php
  */
@@ -57,7 +60,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
@@ -74,6 +76,9 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -140,12 +145,8 @@ check('[WP1] the units a request may write in every context are the rows over th
 $super = $runSuperUser;
 $app->loadIdentity(new User($super));
 
-$category = (int) $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 1)->loadResult();
-
-if ($category <= 0) {
-    echo "\nThe shop needs one published category for the fixtures.\n\nprice work policy: {$pass} passed, " . ($fail + 1) . " failed\n";
-    exit(1);
-}
+// The category the products live in: the run's own, made in the copies once they are held (below).
+$category = 0;
 
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
 $named = static function (string $base, string $alias) use ($tags): array {
@@ -195,7 +196,7 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
 };
 
 /** A published product of this run with one price row. */
-$product = static function (int $n) use ($saveItem, $named, $run, $category): int {
+$product = static function (int $n) use ($saveItem, $named, $run, &$category): int {
     return $saveItem([
         'id' => 0, 'state' => 1, 'sku' => 'WP-' . strtoupper($run) . '-' . $n,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
@@ -219,10 +220,19 @@ $unwrite = static function (array $ids) use ($db, $p): void {
     $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE item_id IN (" . implode(',', $ids) . ')')->execute();
 };
 $jobWaits = static fn (): bool => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(CatalogueRebuildJob::NAME) . " AND state IN ('pending', 'running')")->loadResult() > 0;
+// The catalogue job no longer waits in the copy of the queue, so an arm reads the job its own step enqueued.
+$unqueue = static function () use ($db, $p): void {
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE handler = " . $db->quote(CatalogueRebuildJob::NAME))->execute();
+};
 
 $result = ['error' => 'not run'];
 $runIds = [];
-$db->transactionStart();
+// The catalogue, what the shop derives from its prices and the discount rules, this process's copies from here, the
+// work sealed.
+HeldRules::engage($db, 'discount');
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+$category = OwnCatalogue::category($db, name: 'WP category ' . $run);
 
 try {
     for ($n = 1; $n <= 51; $n++) {
@@ -233,8 +243,8 @@ try {
     $three = \array_slice($runIds, 0, 3);
     $threeCondition = $db->quoteName('id') . ' IN (' . implode(',', $three) . ')';
 
-    // The saves left their marks and deferred their rebuilds to the commit, which never comes here: cleared first, so
-    // what the arms read is the policy's own doing. The contexts are brought in line with the run's price rows first,
+    // Each save committed and left its marks, or its rebuilt rows, as its policy has it: cleared first, so what the
+    // arms read is the policy's own doing. The contexts are brought in line with the run's price rows first,
     // so no write below adds one between a policy and its use.
     (new PriceIndexSyncService())->syncGroupSets();
     $unmark($runIds);
@@ -266,14 +276,16 @@ try {
     $manager = ['within' => ['answer' => $within, 'rows' => $rowsOf($three) > 0, 'marked' => $markedOf($three)]];
     $unwrite($three);
     $unmark($three);
+    $unqueue();
     $past = (new ProjectionManager(policy: $policyOf(2)))->syncWhere(condition: $threeCondition, cause: PricesChangedEvent::CAUSE_ITEM);
     $manager['past'] = ['answer' => $past, 'rows' => $rowsOf($three), 'marked' => $markedOf($three), 'job' => $jobWaits()];
     $unmark($three);
 
-    // [WP5] before a delete, inside the caller's transaction (this run's), and the rebuild after it.
+    // [WP5] before a delete, as the delete asks it before its change, and the rebuild after it.
     $read = (new ProjectionManager(policy: $policyOf(4)))->reachBefore(condition: $threeCondition);
     $before5 = ['within' => ['read' => $read, 'marked' => $markedOf($three)]];
     $largeManager = new ProjectionManager(policy: $policyOf(2));
+    $unqueue();
     $largeRead = $largeManager->reachBefore(condition: $threeCondition);
     $before5['past'] = ['read' => $largeRead, 'marked' => $markedOf($three), 'rebuilt' => $largeManager->syncReached(itemIds: $largeRead), 'rows' => $rowsOf($three), 'job' => $jobWaits()];
     $unmark($three);
@@ -322,8 +334,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    // Closed through TransactionState: the work the saves deferred to their commit goes with the transaction.
-    TransactionState::rollBackLevel(db: $db);
+    ProcessSeam::unseal();
     PriceDataLoader::forgetLoaded();
 }
 
@@ -348,7 +359,7 @@ if (isset($result['error'])) {
 
     echo "\nbefore a delete\n";
     check('[WP5] ★ within the budget the reach is read and nothing is marked', $result['before']['within'], ['read' => $three, 'marked' => []]);
-    check('[WP5] ★ past it nothing is read, every product is marked in the caller\'s transaction, and the rebuild after it enqueues the job and writes nothing',
+    check('[WP5] ★ past it nothing is read, every product is marked before the change, and the rebuild after it enqueues the job and writes nothing',
         $result['before']['past'], ['read' => null, 'marked' => $three, 'rebuilt' => false, 'rows' => 0, 'job' => true]);
 
     echo "\na rule's change\n";
@@ -398,13 +409,14 @@ foreach (array_keys($moved) as $table) {
     }
 }
 
-check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a row found is removed and named)', $outlived, []);
+check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's products whether their count moved or not.
 check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
-// Every other table as it was, counted again once what outlived the rollback is removed.
+// Every other table as it was, counted again once what left the copies is removed.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nprice work policy: {$pass} passed, {$fail} failed\n";
 

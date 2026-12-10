@@ -58,8 +58,8 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
  *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
- * Fixtures: labels and products of this run's own, the products in a published category of the shop (read, not
- * written). The run needs one; it says so and stops otherwise.
+ * Fixtures: labels and products of this run's own, the products in a published category of the run's own (harness
+ * OwnCatalogue), all in this process's copies.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/item-labels-suite.php
  *
@@ -106,6 +106,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -219,14 +220,8 @@ check('[LB3] each own label whose period ends before it starts is refused by its
     [ItemLabels::refusals(ItemLabels::settingsPosted('', [['name' => [$defaultKey => 'Late'], 'publish_up' => '2026-12-31 00:00:00', 'publish_down' => '2026-12-01 00:00:00'], ['name' => [$defaultKey => 'Fine']]])), ItemLabels::refusals($posted)],
     [[Text::sprintf('COM_ALFA_ITEM_LABEL_PERIOD_END_BEFORE_START', 'Late')], []]);
 
-// The shop's own category the fixtures live in.
-$category = (int) $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 1)->loadResult();
-
-if ($category <= 0) {
-    echo "\nThe shop needs a published category for the fixtures; it has none.\n";
-    echo "\nitem labels: {$pass} passed, " . ($fail + 1) . " failed, {$skip} skipped\n";
-    exit(1);
-}
+// The category the fixtures live in: the run's own, made in the copies once they are held (below).
+$category = 0;
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
@@ -291,7 +286,7 @@ $saveLabel = static function (array $data) use ($app, $factory, $labelNamed, $ru
 };
 
 /** A product's data as the item screen posts it: this run's own SKU and names, its labels and its label settings. */
-$productData = static function (string $tag, array $labels = [], array $settings = []) use ($named, $run, $category): array {
+$productData = static function (string $tag, array $labels = [], array $settings = []) use ($named, $run, &$category): array {
     return [
         'id' => 0, 'state' => 1, 'sku' => 'LB-' . strtoupper($run) . '-' . $tag,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
@@ -349,6 +344,7 @@ $offsetKept = $app->get('offset');
 // sealed.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+$category = OwnCatalogue::category($db, name: 'LB category ' . $run);
 
 try {
     // The shop's labels of this run: Black Friday, filterable; Bestseller, cards only, in the bottom left, not a filter;

@@ -29,13 +29,14 @@
  *          name's first word only begins;
  *   WI10   a product no longer in the shop loses its words; one unpublished keeps them;
  *   WI11   every table holds exactly the rows it held, read on a second connection, but those the shop writes on
- *          its own meanwhile (harness BackgroundTables), and no table of the run is left: everything ran in one
- *          transaction that is rolled back; and no row of the shop's changed (ProcessSeam::untouched()).
- * The products table is this process's own copy (harness ProcessSeam), with the price tables the item save's
- * projections write beside it and the runner's own rows, where the index keeps its state: there the shop's products are
- * set written and unmarked, so the run's own products are the ones the job walks and the live read takes, and the run's
- * products are made. The shop's products are never written, not for a moment; the run's names, field values and words
- * are written inside the transaction, in the shop's tables, and go with its rollback.
+ *          its own meanwhile (harness BackgroundTables), and no table of the run is left; and no row of the shop's
+ *          changed and nothing was written outside this process's copies (ProcessSeam::untouched()).
+ * The catalogue is this process's own copies (harness HeldCatalogue): the products with their names, the item fields
+ * and their values, the search words, the price tables the item save's projections write beside them, and the runner's
+ * own rows, where the index keeps its state. There the shop's products are set written and unmarked, so the run's own
+ * products are the ones the job walks and the live read takes, and the run's products, names, field values and words
+ * are made. The work is sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and
+ * named. The shop's tables are never written, not for a moment, and nothing is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/word-index-suite.php
  *
@@ -61,6 +62,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
@@ -155,10 +157,11 @@ $storefront = static function (string $keyword, string $language, int $limit = 5
     return ['ids' => $result->ids(), 'partial' => $result->partial];
 };
 
-// The products, this process's copy, with the price tables the item save's projections write beside them (the index's
-// rows name a product): the shop's products are set written and unmarked there alone, and the run's are made there.
-ProcessSeam::engage($db, 'alfa_items', 'alfa_price_group_sets', 'alfa_price_contexts', 'alfa_items_price_index', 'alfa_items_price_index_discounts');
-$db->transactionStart();
+// The catalogue, this process's copies, with the price tables the item save's projections write beside them (the
+// index's rows name a product): the shop's products are set written and unmarked there alone, and the run's are made
+// there. Then the seal.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     // The rest of the shop as written and unmarked, in the copy, so the run's own products are the ones the job walks
@@ -359,7 +362,7 @@ try {
     $fail++;
     echo '  FAIL  the run stopped: ' . $e::class . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine() . "\n";
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     WordIndex::forget();
 }
 
@@ -367,7 +370,7 @@ echo "WI11 the tables\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'WI11');
 $check('WI11 every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-$check('WI11 no shop row was changed: the products, the price tables and the index\'s state were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('WI11 no shop row was changed and nothing was written outside this process\'s copies: the catalogue, the price tables and the index\'s state', ProcessSeam::untouched(), []);
 
 echo "\nword index: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

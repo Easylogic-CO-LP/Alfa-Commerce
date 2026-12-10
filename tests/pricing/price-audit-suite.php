@@ -14,14 +14,15 @@
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models (products as the item
  * screen saves them, discounts and taxes through their models, one sale row set above its price by SQL, as a row saved
- * before the save refused it) inside one transaction that is rolled back. The report is read inside that transaction
- * by the check's job (PriceAuditJob::chunk(), run chunk by chunk in this process from a checkpoint, two rows a chunk, so
+ * before the save refused it) into this process's own copies, in two categories and under a manufacturer of the run's
+ * own. The report is read there by the check's job (PriceAuditJob::chunk(), run chunk by chunk in this process from a checkpoint, two rows a chunk, so
  * every piece of the check crosses a chunk) and read back from the store (PriceAuditStore), as the page, the tile and
  * the bell read it; the SQL and the engine runs are the job's. The discount and tax tables are this process's own
  * copies (harness HeldRules, ProcessSeam), with the price contexts and the index the shop derives from them, and the
  * shop's own discount rules are switched off there, so the run's products are priced by the run's rules alone (a rule
- * of the shop's set to "only this" would otherwise be the one rule the engine applies); no rule of the shop's is
- * written, not for a moment.
+ * of the shop's set to "only this" would otherwise be the one rule the engine applies); the catalogue is copies too
+ * (harness HeldCatalogue). The work is sealed (ProcessSeam::seal()): a save that reaches a table no copy holds is
+ * refused and named. Nothing of the shop's is written, not for a moment, and nothing is rolled back.
  *
  *   [PE1] ★ RulePeriod::status() judges a period as the engine does: an end equal to the clock is still active, a
  *         start equal to the clock has begun, empty and null dates are open ends.
@@ -64,7 +65,7 @@
  *         as of the run's start.
  *   [RW1] the product's price row says the sale replaces the rules it names, or which rules apply now; prices.js keeps
  *         that sentence live.
- *   [T1]  nothing of the run outlived the rollback, by the ids it knows: a row of its products, rules or tax found on
+ *   [T1]  nothing of the run is in the shop's tables, by the ids it knows: a row of its products, rules or tax found on
  *         a second connection is a failure, removed and named; no row of them is in a table the shop writes on its
  *         own meanwhile (harness BackgroundTables); and every other table holds exactly the rows it held, and no
  *         table of the run is left; no row of the shop's changed (ProcessSeam::untouched()).
@@ -101,7 +102,6 @@ use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
-use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountReach;
 use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
@@ -131,6 +131,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -217,17 +219,6 @@ check('[PE1] ★ a start equal to the clock has begun', RulePeriod::status($cloc
 check('[PE1] empty and null dates are open ends', [RulePeriod::status('', '0000-00-00 00:00:00', $clock), RulePeriod::status(null, null, $clock)], [RulePeriod::ACTIVE, RulePeriod::ACTIVE]);
 check('[PE1] an unknown filter value narrows nothing', RulePeriod::sql('whatever', 'a.publish_up', 'a.publish_down', $clock), '1 = 1');
 
-// The shop's own category pair and manufacturer the fixtures live in.
-$categories = array_map('intval', $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 2)->loadColumn());
-$manufacturer = (int) $db->setQuery("SELECT m.id FROM `{$p}alfa_manufacturers` m WHERE m.state = 1 ORDER BY m.id", 0, 1)->loadResult();
-
-if (\count($categories) < 2 || $manufacturer <= 0) {
-    echo "\nThe shop needs two published categories and one published manufacturer for the fixtures; it has " . \count($categories) . " and " . ($manufacturer > 0 ? 1 : 0) . ".\n";
-    echo "\nprice audit: {$pass} passed, " . ($fail + 1) . " failed\n";
-    exit(1);
-}
-
-[$catA, $catB] = $categories;
 
 // The content languages the names are typed in, as the multilingual fields post them (name_en_gb).
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
@@ -282,7 +273,7 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
     return (int) $itemModel->getState('item.id');
 };
 
-// The ids of the run's rows, by the column that references them: what the sweep after the rollback looks for.
+// The ids of the run's rows, by the column that references them: what the sweep of the shop's tables looks for.
 $runIds = ['item_id' => [], 'discount_id' => [], 'tax_id' => []];
 
 /** A published product of this run in a category, with or without a manufacturer, with the price rows given. */
@@ -342,7 +333,13 @@ ProcessSeam::engage($db);
 HeldRules::engage($db, 'discount');
 HeldRules::engage($db, 'tax');
 HeldRules::quiet('discount');
-$db->transactionStart();
+// The catalogue in this process's copies too; then the seal.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+// The two published categories and the published manufacturer the fixtures live in, the run's own (OwnCatalogue).
+$catA = OwnCatalogue::category($db, name: 'PA category a ' . $run);
+$catB = OwnCatalogue::category($db, name: 'PA category b ' . $run);
+$manufacturer = OwnCatalogue::manufacturer($db, name: 'PA manufacturer ' . $run);
 
 try {
     // The rules: D1 40% on category A for the manufacturer, combining; D2 30% on category A, compounding; D3 only this,
@@ -447,7 +444,7 @@ try {
         "SELECT a.id FROM `{$p}alfa_items` a WHERE a.state = 1 AND " . RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $d1, itemId: 'a.id') . ' ORDER BY a.id',
     )->loadColumn() ?: []);
 
-    // The check, by its job's chunks in this transaction, two rows a chunk, read back from the store as the page reads it.
+    // The check, by its job's chunks in this process, two rows a chunk, read back from the store as the page reads it.
     PriceDataLoader::forgetLoaded();
     $store = new PriceAuditStore(db: $db);
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'price\\_audit.%'")->execute();
@@ -675,8 +672,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    // Closed through TransactionState: the work the saves deferred to their commit goes with the transaction.
-    TransactionState::rollBackLevel(db: $db);
+    ProcessSeam::unseal();
 }
 
 if (isset($result['error'])) {
@@ -796,9 +792,9 @@ check('[RW1] prices.js keeps the sentence live from the preview\'s rules, the ro
     [str_contains($pricesJs, "row.querySelector('[data-price-rules-note]')"), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_SALE_REPLACES_RULES')"), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_RULES_APPLIED')"), str_contains($pricesJs, 'note.dataset.ruleNames = discounts.map(ruleLabel)'), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_RULES_EXCLUDED')")],
     [true, true, true, true, true]);
 
-// [T1] The run's rows, by the ids it knows: a product, rule or tax id of this run in a table that references them
-// (information_schema names the columns) outlived the rollback. Looked for in the tables whose count moved, since a
-// row of the run moves its table's count; removed, so the shop is left as found, and named as the failure it is.
+// [T1] The run's rows, by the ids it knows: a product, rule or tax id of this run in a shop's table that references
+// them (information_schema names the columns) left the copies. Looked for in the tables whose count moved, since a row
+// of the run moves its table's count; removed, so the shop is left as found, and named as the failure it is.
 $after = $census();
 $moved = array_filter($before, static fn (int $count, string $table): bool => ($after[$table] ?? null) !== $count, ARRAY_FILTER_USE_BOTH);
 $known = ['item_id' => $runIds['item_id'], 'id_item' => $runIds['item_id'], 'discount_id' => $runIds['discount_id'], 'id_discount' => $runIds['discount_id'], 'tax_id' => $runIds['tax_id'], 'id_tax' => $runIds['tax_id']];
@@ -834,11 +830,11 @@ foreach (array_keys($moved) as $table) {
     }
 }
 
-check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a row found is removed and named)', $outlived, []);
+check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's ids whether their count moved or not.
 check('[T1] no row of the run\'s products, rules or taxes is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds), []);
 
-// Every other table as it was, counted again once what outlived the rollback is removed.
+// Every other table as it was, counted again once what left the copies is removed.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

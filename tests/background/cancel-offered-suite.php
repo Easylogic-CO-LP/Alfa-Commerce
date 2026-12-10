@@ -16,11 +16,13 @@
  *        again, Cancel refuses nothing and changes nothing; a task that does not exist is refused as finished
  *   [C3] ★ Cancel's refusals are its own: no reason refused with Cancel's sentence; no refusal of Cancel uses a key or
  *        a sentence of Mark resolved; each has its sentence in the language
- *   [T1] every table holds exactly the rows it held, read on a second connection
+ *   [T1] every table holds exactly the rows it held, read on a second connection; no row of the shop's changed and
+ *        nothing was written outside this process's copies (ProcessSeam::untouched())
  *
- * Fixtures: rows of the run's own in the tasks table (an extension's owner no installed plugin has, and one of core's
- * jobs that is never cancelled), written inside a transaction that is rolled back with all that Cancel wrote; nothing
- * runs and nothing is committed.
+ * Fixtures: rows of the run's own in this process's copy of the tasks table (harness ProcessSeam, which holds the
+ * runner's tables, the queue empty): an extension's owner no installed plugin has, and one of core's jobs that is never
+ * cancelled. Cancel writes there too, sealed (ProcessSeam::seal()); nothing runs, and the copies go with the
+ * connection.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/background/cancel-offered-suite.php
  *
@@ -54,6 +56,7 @@ use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -130,7 +133,9 @@ $cancel = static function (int $id, string $reason = 'suite: started by mistake'
     }
 };
 
-$db->transactionStart();
+// The runner's tables in this process's copies, the queue empty, then the seal.
+ProcessSeam::engage($db);
+ProcessSeam::seal();
 
 try {
     /** A row of the run's own, as the work writes one; never due. */
@@ -231,7 +236,7 @@ try {
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')', 'no Throwable');
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 // [T1]
@@ -245,6 +250,7 @@ foreach ($before as $table => $count) {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo str_repeat('=', 70), "\ncancel offered: {$pass} passed, {$fail} failed\n";
 
