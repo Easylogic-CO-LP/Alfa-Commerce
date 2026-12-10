@@ -8,8 +8,9 @@
  * modules (one with two tabs, one with one), two cart modules and two search modules on every page of the site, in a
  * position the template draws, opens the page of a product of the run's own as a visitor who is not logged in, and reads
  * what the visitor gets: the whole page, drawn by the site's own application, router, template and modules, in a
- * process of its own. The six modules are this run's own, real rows made before the seal and deleted when the run
- * ends, whatever the outcome; nothing else of the shop's is written.
+ * process of its own. It all runs on a run of the suite's own tables (harness IsolatedRun, word zapppage): the shop's
+ * configuration and catalogue with their rows, the site's menus and modules with theirs (shopTables()), Joomla's other
+ * tables empty. The six modules are this run's own rows there, dropped with the run; nothing of the shop's is written.
  *
  *   [AP1] ★ the page carries the id alfa-app exactly once: the component's wrapper, with the class alfa-app and the
  *         product page's view.
@@ -18,19 +19,20 @@
  *   [AP3] ★ no id repeats anywhere in the page.
  *   [AP4] every label's for, and every aria-controls, aria-labelledby and aria-describedby, inside the shop's class
  *         names an id the page has.
- *   [AP5] the page answered 200 and logged no PHP error.
- *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables), and no table of the run is left: this run's six modules are gone;
- *         no row of the shop's changed and nothing was written outside this process's copies
- *         (ProcessSeam::untouched()).
+ *   [AP5] the page answered 200 and logged no PHP error, from a process on the run's tables (IsolatedRun::adoption()).
+ *   [T1]  every table of the shop's holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile and those another writer added (harness BackgroundTables); no statement of the
+ *         run, in any of its processes, named a table outside its prefix (IsolatedRun::refused()); no row of the run's
+ *         tables changed outside this process's copies (ProcessSeam::untouched()).
  *
  * The position: --position=<name>, else the position of the site's published cart module, else the position most
  * modules shown on every page use. The product: one of the run's own, published, public, in a published category of
- * the run's own (harness OwnCatalogue), named in every language, in this process's copies of the catalogue's tables
- * (harness ProcessSeam), the work sealed after it: a statement that would reach a table no copy holds is refused and
- * named. The page process adopts the copies (ProcessSeam::adopt()), so the site draws the run's product, and no shop
- * product is read for it. Its page is opened at the component's address; every redirect is followed as a browser
- * follows it, up to five: the language's prefix, the address the router writes.
+ * the run's own (harness OwnCatalogue), named in every language, in this process's copies of the run's catalogue
+ * tables (harness ProcessSeam), the work sealed after it: a statement that would reach a table no copy holds is
+ * refused and named. The page process adopts the run (IsolatedRun::adopt()) and the copies (ProcessSeam::adopt()),
+ * so the site draws the run's product, and no shop product is read for it. Its page is opened at the component's
+ * address; every redirect is followed as a browser follows it, up to five: the language's prefix, the address the
+ * router writes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/alfa-app-page-live-suite.php [--position=<name>]
  *
@@ -75,6 +77,11 @@ if (($argv[1] ?? '') === '--page') {
     \define('JPATH_BASE', $cwd);
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
+    \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', JPATH_ADMINISTRATOR . '/components/com_alfa/src');
+    \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', JPATH_SITE . '/components/com_alfa/src');
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    // The suite's run, which this process inherits, before anything reads the database (harness IsolatedRun).
+    IsolatedRun::adopt();
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
     CliSessionRow::watch();
@@ -125,6 +132,7 @@ if (($argv[1] ?? '') === '--page') {
             'body' => base64_encode($body),
             'fatal' => \in_array($error['type'] ?? 0, [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true) ? (string) strtok((string) $error['message'], "\n") : '',
             'log' => $logged,
+            'isolated' => IsolatedRun::adoption(),
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
     });
 
@@ -147,10 +155,21 @@ require_once JPATH_BASE . '/includes/framework.php';
 // the copies (ProcessSeam) read the runner's names.
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', JPATH_ADMINISTRATOR . '/components/com_alfa/src');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', JPATH_SITE . '/components/com_alfa/src');
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, the site's menus and modules with theirs (the page is the site's page), Joomla's other tables empty
+// (harness IsolatedRun); the page process adopts it. The shop's tables are read once more, on a connection of their
+// own under the site's prefix, for [T1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zapppage', settings: []);
+$isolated->heldOrders();
+$isolated->shopTables(['menu', 'menu_types', 'modules', 'modules_menu']);
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 CliSessionRow::watch();
 
 use Joomla\CMS\Factory;
@@ -182,10 +201,7 @@ $fail = 0;
  *
  * @return void
  */
-function check(string $what, mixed $got, mixed $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
 
@@ -194,7 +210,7 @@ function check(string $what, mixed $got, mixed $want): void
 
     $fail++;
     echo "  FAIL  {$what}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
-}
+};
 
 /**
  * An address on the site (a full address, or a path from the domain's root as a link or a redirect gives it) as the
@@ -329,10 +345,10 @@ if ($position === '') {
     exit(2);
 }
 
-// Every table's row count, on a connection of the census's own, before the run's first row: a table the shop writes on
-// its own is left out (BackgroundTables).
+// Every table of the shop's, its row count on a connection of the census's own under the site's prefix, before the
+// run's first row (BackgroundTables).
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $db->getPrefix());
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 
 // The six modules of this run, on every page.
@@ -346,28 +362,12 @@ $modules = [
 ];
 $ids = [];
 
-$remove = static function () use (&$ids, $db): void {
-    if ($ids === []) {
-        return;
-    }
-
-    $list = array_values(array_map('intval', $ids));
-    $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__modules_menu'))->whereIn($db->quoteName('moduleid'), $list))->execute();
-    $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__modules'))->whereIn($db->quoteName('id'), $list))->execute();
-    $ids = [];
-};
-
-// At shutdown the seal is lifted first: the six modules are real rows, which the seal refuses to remove.
-register_shutdown_function(static function () use ($remove): void {
-    ProcessSeam::unseal();
-    $remove();
-});
-
 try {
+    // The six modules, rows of the run's own tables, dropped with the run.
     foreach ($modules as $name => [$module, $params]) {
         $row = (object) [
             'title' => 'alfa-app suite ' . $run . ' ' . $name,
-            'note' => 'alfa-app-page-live-suite, removed when the run ends',
+            'note' => 'alfa-app-page-live-suite, dropped with the run',
             'content' => '',
             'ordering' => 99,
             'position' => $position,
@@ -390,8 +390,8 @@ try {
         )->execute();
     }
 
-    // The run's product, in this process's copies of the catalogue: a published category of the run's own and the
-    // product in it, named in every language (the name tables are listed before their copies are made). The page
+    // The run's product, in this process's copies of the run's catalogue: a published category of the run's own and
+    // the product in it, named in every language (the name tables are listed before their copies are made). The page
     // process adopts them. The work is sealed from here.
     $now = gmdate('Y-m-d H:i:s');
     $itemNames = ProcessSeam::languageTables($db, 'alfa_items');
@@ -412,28 +412,25 @@ try {
     $answer = page($site, 'index.php?option=com_alfa&view=item&id=' . $product . '&alfaapp=' . $run);
 } finally {
     $shown = $ids;
-    // The six modules are real rows: the seal is lifted before they are removed.
     ProcessSeam::unseal();
-    $remove();
 }
 
 $touched = ProcessSeam::untouched();
 
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $db->getPrefix());
-$left = (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__modules'))->where($db->quoteName('title') . ' LIKE ' . $db->quote('alfa-app suite ' . $run . '%')))->loadResult();
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 
 if ($answer === null) {
-    check('[AP5] the product page answered', false, true);
+    $check('[AP5] the product page answered', false, true);
 } else {
-    check('[AP5] the product page answered 200 and logged no PHP error', [$answer['status'], $answer['fatal'], trim($answer['log'])], [200, '', '']);
+    $check('[AP5] the product page answered 200 and logged no PHP error, from a process on the run\'s tables', [$answer['status'], $answer['fatal'], trim($answer['log']), $answer['isolated'] ?? null], [200, '', '', IsolatedRun::adoption()]);
 
     $x = document_of($answer['body']);
 
     // [AP1] The page's id.
     $wrappers = $x->query('//*[@id="alfa-app"]');
     $wrapper = $wrappers->item(0);
-    check('[AP1] ★ the id alfa-app is on the page exactly once', $wrappers->length, 1);
-    check(
+    $check('[AP1] ★ the id alfa-app is on the page exactly once', $wrappers->length, 1);
+    $check(
         '[AP1] ★ it is the component\'s wrapper: the class alfa-app, the product page\'s view',
         $wrapper instanceof DOMElement ? [\in_array('alfa-app', preg_split('/\s+/', $wrapper->getAttribute('class')), true), $wrapper->getAttribute('data-view')] : null,
         [true, 'item'],
@@ -448,7 +445,7 @@ if ($answer === null) {
         $own[$name] = $found->length === 1 && $found->item(0) instanceof DOMElement && \in_array('alfa-app', preg_split('/\s+/', $found->item(0)->getAttribute('class')), true);
     }
 
-    check('[AP2] ★ the six modules are on the page, each root once and carrying alfa-app (position ' . $position . ')', $own, array_fill_keys(array_keys($modules), true));
+    $check('[AP2] ★ the six modules are on the page, each root once and carrying alfa-app (position ' . $position . ')', $own, array_fill_keys(array_keys($modules), true));
 
     $without = [];
 
@@ -458,7 +455,7 @@ if ($answer === null) {
         }
     }
 
-    check('[AP2] ★ every root of the shop\'s modules on the page carries alfa-app', $without, []);
+    $check('[AP2] ★ every root of the shop\'s modules on the page carries alfa-app', $without, []);
 
     // [AP3] No id twice.
     $seen = [];
@@ -469,8 +466,8 @@ if ($answer === null) {
         }
     }
 
-    check('[AP3] the page has ids to compare', \count($seen) > 10, true);
-    check('[AP3] ★ no id repeats in the page', array_filter($seen, static fn (int $times): bool => $times > 1), []);
+    $check('[AP3] the page has ids to compare', \count($seen) > 10, true);
+    $check('[AP3] ★ no id repeats in the page', array_filter($seen, static fn (int $times): bool => $times > 1), []);
 
     // [AP4] The pairs inside the shop's class.
     $broken = [];
@@ -489,14 +486,15 @@ if ($answer === null) {
         }
     }
 
-    check('[AP4] every for and aria reference inside the shop\'s class names an id the page has', array_values(array_unique($broken)), []);
+    $check('[AP4] every for and aria reference inside the shop\'s class names an id the page has', array_values(array_unique($broken)), []);
 }
 
-// [T1] This run's modules are gone, and every table holds the rows it held.
+// [T1] Every table of the shop's holds the rows it held, and nothing of the run reached one.
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; this run\'s six modules gone',
-    [$counted['moved'], $counted['left'], $left], [[], [], 0]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $touched, []);
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'],
+    [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] ★ no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T1] no row of the run\'s tables changed outside this process\'s copies', $touched, []);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 
