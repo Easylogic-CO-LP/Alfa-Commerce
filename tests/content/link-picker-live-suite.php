@@ -16,11 +16,16 @@
  *         engine friendly address when the site has them on, and the site's router reads it back as that record's
  *         page: the product (view=item, its number), the category's products (view=items, its category_id), the
  *         manufacturer (view=manufacturer, its number). Up to five records of each list.
- *   [LL3] ★ an alias changed: the product's link, drawn again by its tab, is the same; routed again, its address
- *         carries the new alias, and the router still reads it as the same product.
+ *   [LL3] ★ an alias changed: the run's own product's link, drawn again by its tab, is the same; routed again, its
+ *         address carries the new alias, and the router still reads it as the same product; the alias put back, the
+ *         address is the one before.
+ *   [T1]  no row of the shop's changed, and the work reached no table this process holds no copy of
+ *         (ProcessSeam::untouched()).
  *
- * Fixtures: none. LL3 changes the first product's alias in its language tables inside a transaction that is rolled
- * back, and checks the address is the old one again after. Nothing else is written, nothing is sent.
+ * Fixtures: a published category, manufacturer and product of the run's own, named in every name table, in this
+ * process's own copies of those tables (harness ProcessSeam), so every list has a record to draw and route whatever
+ * the shop holds; LL3 changes the alias of the run's own product alone. The work is sealed: a statement that would
+ * write or lock a table of the shop's is refused before it runs. Nothing is sent.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/link-picker-live-suite.php
  *
@@ -49,6 +54,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
@@ -134,14 +140,55 @@ $superId = OwnShop::superUser($db, 'link-picker-live');
 $super = new User($superId);
 $app->loadIdentity($super);
 
+// The run's own records, one of each list, published, in this process's copies of their tables and name tables: the
+// name tables are read before their copies are made. The work is sealed from here.
+$names = [];
+
+foreach (['alfa_categories', 'alfa_manufacturers', 'alfa_items'] as $base) {
+    $names[$base] = ProcessSeam::languageTables($db, $base);
+}
+
+ProcessSeam::engage($db, 'alfa_categories', 'alfa_manufacturers', 'alfa_items', 'alfa_items_categories', ...array_keys(array_merge(...array_values($names))));
+$now = gmdate('Y-m-d H:i:s');
+
 /**
- * One list's modal as its tab opens it: the view's modal layout, its first page of published records by number, its
- * own state (modal=1) left as it was.
+ * A record's name, and its alias where the table keeps one, in every name table of its kind.
+ *
+ * @return array<string, string> The alias written, by name table.
+ */
+$named = static function (string $base, string $key, int $id, string $label) use ($names, $run): array {
+    $aliases = [];
+
+    foreach ($names[$base] as $table => $columns) {
+        $row = [$key => $id, 'name' => 'LP ' . $label . ' ' . $run];
+
+        if (\in_array('alias', $columns, true)) {
+            $row['alias'] = $aliases[$table] = 'lp-' . $label . '-' . $run;
+        }
+
+        ProcessSeam::link($table, $row);
+    }
+
+    return $aliases;
+};
+$ownCategory = ProcessSeam::insert('alfa_categories', ['parent_id' => 0, 'state' => 1, 'modified' => $now]);
+$named('alfa_categories', 'id_category', $ownCategory, 'category');
+$ownManufacturer = ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'modified' => $now]);
+$named('alfa_manufacturers', 'id_manufacturer', $ownManufacturer, 'manufacturer');
+$ownItem = ProcessSeam::insert('alfa_items', ['id_category_default' => $ownCategory, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
+$ownAliases = $named('alfa_items', 'id_item', $ownItem, 'product');
+ProcessSeam::link('alfa_items_categories', ['item_id' => $ownItem, 'category_id' => $ownCategory]);
+echo "fixture ids: alfa_categories={$ownCategory} alfa_manufacturers={$ownManufacturer} alfa_items={$ownItem} (in this process's copies)\n";
+ProcessSeam::seal();
+
+/**
+ * One list's modal as its tab opens it: the view's modal layout, its first page of published records by number (those
+ * a search names, when one is given), its own state (modal=1) left as it was.
  *
  * @return array{rows: list<array{type: string, id: int, uri: string}>, trs: int, empty: bool} The rows' names in the
  *         page's order, the number of rows the table draws, and whether the page says no record matched.
  */
-$modalRows = static function (string $viewName) use ($app, $factory, $super): array {
+$modalRows = static function (string $viewName, string $search = '') use ($app, $factory, $super): array {
     $input = $app->getInput();
 
     foreach (['option' => 'com_alfa', 'view' => strtolower($viewName), 'layout' => 'modal', 'tmpl' => 'component', 'modal' => 1] as $key => $value) {
@@ -149,7 +196,7 @@ $modalRows = static function (string $viewName) use ($app, $factory, $super): ar
     }
 
     $model = $factory->createModel($viewName, 'Administrator', ['ignore_request' => true]);
-    $model->setState('filter.search', '');
+    $model->setState('filter.search', $search);
     $model->setState('filter.state', '1');
     $model->setState('list.limit', 20);
     $model->setState('list.start', 0);
@@ -216,13 +263,6 @@ foreach ($tabs as $viewName => $tab) {
     try {
         $page = $modalRows($viewName);
         $rendered[$viewName] = $page['rows'];
-
-        if ($page['rows'] === [] && $page['empty']) {
-            echo "  skip  [LL1] {$viewName}: the shop has no published record in this list\n";
-
-            continue;
-        }
-
         $check("[LL1] ★ {$viewName}: every row's name carries data-content-select, its type, its number and its link", [\count($page['rows']) > 0, \count($page['rows']), array_values(array_unique(array_column($page['rows'], 'type')))], [true, $page['trs'], [$tab['type']]]);
         $check("[LL1] ★ {$viewName}: each link is the record's" . ($viewName === 'Items' ? ', through the category its page\'s canonical address names' : ''), array_map(
             static fn (array $row): string => $row['uri'],
@@ -350,45 +390,37 @@ $forget = static function (int $itemId) use ($siteRouter): void {
 };
 
 try {
-    $product = $rendered['Items'][0] ?? null;
+    $itemId = $ownItem;
+    $forget($itemId);
+    $uri = (string) (array_column($modalRows('Items', 'id:' . $itemId)['rows'], 'uri', 'id')[$itemId] ?? '');
+    $check('[LL3] the run\'s own product is drawn by its tab, with its link', $uri, EditorLinks::product(itemId: $itemId, categoryId: $canonicalCategory($itemId)));
+    $before = $route($uri);
+    $suffix = '-lp' . $run;
 
-    if ($product === null) {
-        echo "  skip  [LL3] the shop has no published product\n";
-    } else {
-        $itemId = $product['id'];
-        $forget($itemId);
-        $before = $route($product['uri']);
-        $tables = array_values(array_filter(
-            array_map(static fn (string $tag): string => '#__alfa_items_' . MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags()),
-            static fn (string $table): bool => MultilingualHelper::hasLanguageTable(tableName: '#__alfa_items', langTag: substr($table, \strlen('#__alfa_items_'))),
-        ));
-        $suffix = '-lp' . $run;
-        $db->transactionStart();
-
-        try {
-            foreach ($tables as $table) {
-                $db->setQuery(
-                    'UPDATE ' . $db->quoteName($table) . ' SET ' . $db->quoteName('alias') . ' = CONCAT(' . $db->quoteName('alias') . ', ' . $db->quote($suffix) . ')'
-                    . ' WHERE ' . $db->quoteName('id_item') . ' = ' . $itemId . ' AND ' . $db->quoteName('alias') . ' <> ' . $db->quote(''),
-                )->execute();
-            }
-
-            $forget($itemId);
-            $after = $route($product['uri']);
-            $again = array_column($modalRows('Items')['rows'], 'uri', 'id');
-            $check('[LL3] ★ the product\'s link is the same, drawn again by its tab', $again[$itemId] ?? null, $product['uri']);
-            $check('[LL3] ★ routed again, its address carries the new alias' . ($sef ? '' : ' (skipped: the site has search engine friendly addresses off)'), $sef ? [$after !== $before, str_contains($after, $suffix)] : [true, true], [true, true]);
-            $check('[LL3] ★ and the site\'s router still reads it as the same product', $opens($after), ['com_alfa', 'item', $itemId]);
-        } finally {
-            $db->transactionRollback();
-            $forget($itemId);
-        }
-
-        $check('[LL3] after the rollback the address is the one before', $route($product['uri']), $before);
+    foreach ($ownAliases as $table => $alias) {
+        ProcessSeam::update($table, ['alias' => $alias . $suffix], ['id_item' => $itemId]);
     }
+
+    $forget($itemId);
+    $after = $route($uri);
+    $again = array_column($modalRows('Items', 'id:' . $itemId)['rows'], 'uri', 'id');
+    $check('[LL3] ★ the product\'s link is the same, drawn again by its tab', $again[$itemId] ?? null, $uri);
+    $check('[LL3] ★ routed again, its address carries the new alias' . ($sef ? '' : ' (skipped: the site has search engine friendly addresses off)'), $sef ? [$after !== $before, str_contains($after, $suffix)] : [true, true], [true, true]);
+    $check('[LL3] ★ and the site\'s router still reads it as the same product', $opens($after), ['com_alfa', 'item', $itemId]);
+
+    foreach ($ownAliases as $table => $alias) {
+        ProcessSeam::update($table, ['alias' => $alias], ['id_item' => $itemId]);
+    }
+
+    $forget($itemId);
+    $check('[LL3] the alias put back, the address is the one before', $route($uri), $before);
 } catch (Throwable $e) {
     $stopped('LL3', $e);
 }
+
+// The work is done: the seal ends before the removal of the run's own Super User.
+ProcessSeam::unseal();
+$check('[T1] no shop row was changed and no table of the shop\'s was reached: the run\'s records were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 $app->loadIdentity(new User(0));
 
