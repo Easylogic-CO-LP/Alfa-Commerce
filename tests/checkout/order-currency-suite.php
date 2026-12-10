@@ -43,24 +43,18 @@
  *          the last, and never empty, since the run's own orders are in it
  *   [OCZ]  nothing is left behind
  *
- * Every row is the run's own: one disposable currency, one disposable
- * customer with wallet money, a sales and a credit document type with one
- * numbering series each, registered after every type the shop has, and orders
- * with one line on an item id no catalogue row holds. The orders, documents,
- * wallet, catalogue and currencies are this process's copies of their tables
- * (harness/HeldOrders.php, harness/OwnCurrencies.php) and go with the
- * connection, the customer's account and the run's Super User among them
- * (OwnShop, made after the seal); from the seal on a statement that would
- * write a table the process holds no copy of is refused and counted ([OCZ]). An order is made malformed by a raw UPDATE of a fixture, never of a
- * shop order, with the value the schema still admits (0, or an id that names
- * no currency row). No shop document series is read or written, no email is
- * sent, no stock moves. The orders carry the fixture marker the gate's leak
- * census reads. Their two quiet statuses are the run's own, in this process's
- * copies of the status tables (harness/OwnStatuses.php), and the staff verbs
- * act as the run's own Super User (harness/OwnShop.php), made before the first
- * count. What an arm judges is read on this process's connection, where the
- * copies are; [OCZ] counts every table of the site on a connection of its own
- * (harness/BackgroundTables.php).
+ * Every row is the run's own: one disposable currency, one disposable customer with wallet money, a sales and a
+ * credit document type with one numbering series each, registered after every type the shop has, and orders with one
+ * line on an item id no catalogue row holds. The orders, documents, wallet, catalogue and currencies are this
+ * process's copies of their tables (harness/HeldOrders.php, harness/OwnCurrencies.php) and go with the connection,
+ * the customer's account and the run's Super User among them (OwnShop, made after the seal); from the seal on a
+ * statement that would write a table the process holds no copy of is refused and counted ([OCZ]). An order is made
+ * malformed by a raw UPDATE of a fixture, never of a shop order, with the value the schema still admits (0, or an id
+ * that names no currency row). No shop document series is read or written, no email is sent, no stock moves. The
+ * orders carry the fixture marker the gate's leak census reads. Their two quiet statuses are the run's own, in this
+ * process's copies of the status tables (harness/OwnStatuses.php), and the staff verbs act as the run's own Super
+ * User (harness/OwnShop.php), made after the seal. What an arm judges is read on this process's connection, where
+ * the copies are; [OCZ] counts every table of the site on a connection of its own (harness/BackgroundTables.php).
  *
  * Run against a real install, as the site user, while no other suite writes:
  *
