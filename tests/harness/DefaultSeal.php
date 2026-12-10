@@ -53,6 +53,13 @@ final class DefaultSeal
     /** What any other statement the seal would refuse records. */
     public const WRITE = 'write';
 
+    /**
+     * What the first statement a watch saw records, where the driver ran statements before the watch came: how many
+     * it could not see. SuiteStart's loader is asked only for the classes Joomla's own loaders do not know, so Joomla
+     * can make the site's driver and run statements on it before the container point SuiteStart reaches.
+     */
+    public const LATE = 'record began late';
+
     /** @var string The site's table prefix, as the configuration named it when the watch was attached. */
     private static string $prefix = '';
 
@@ -64,6 +71,9 @@ final class DefaultSeal
 
     /** @var array<int, true> The drivers watched, by object id. */
     private static array $watched = [];
+
+    /** How many statements the site's driver ran before its watch came, said with the first one it saw (LATE). */
+    private static int $unseen = 0;
 
     /** The container whose database driver is watched, once the record is on. */
     private static ?Container $container = null;
@@ -183,6 +193,7 @@ final class DefaultSeal
         }
 
         self::$watched[spl_object_id($db)] = true;
+        self::$unseen = (int) $db->getCount();
         // Its own file, loaded only here: this one loads where Joomla's classes do not (the runner, SuiteRun).
         require_once __DIR__ . '/DefaultSealWatch.php';
         $db->setMonitor(new DefaultSealWatch($db->getMonitor()));
@@ -216,6 +227,11 @@ final class DefaultSeal
     public static function statement(string $sql): void
     {
         try {
+            if (self::$unseen > 0) {
+                self::line(kind: self::LATE, tables: 'after ' . self::$unseen . (self::$unseen === 1 ? ' statement' : ' statements'), sql: $sql);
+                self::$unseen = 0;
+            }
+
             $trimmed = ltrim($sql);
 
             if (preg_match('/^CREATE\s+TEMPORARY\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)/i', $trimmed, $made) === 1) {
@@ -288,16 +304,27 @@ final class DefaultSeal
      */
     private static function write(array $tables, string $sql): void
     {
+        $names = array_map(static fn (string $table): string => '#__' . substr($table, \strlen(self::$prefix)), $tables);
+        self::line(kind: $names === ['#__session'] ? self::SESSION_ROW : self::WRITE, tables: implode(', ', $names), sql: $sql);
+    }
+
+    /**
+     * Write one line of the record (write()); a line the process wrote before is not written again.
+     *
+     * @param string $kind   What it is.
+     * @param string $tables The tables, or what stands for them.
+     * @param string $sql    The statement.
+     */
+    private static function line(string $kind, string $tables, string $sql): void
+    {
         $record = getenv(self::RECORD);
 
         if (!\is_string($record) || $record === '') {
             return;
         }
 
-        $names = array_map(static fn (string $table): string => '#__' . substr($table, \strlen(self::$prefix)), $tables);
-        $kind = $names === ['#__session'] ? self::SESSION_ROW : self::WRITE;
         $script = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'php'));
-        $line = $kind . "\t" . implode(', ', $names) . "\t" . $script . "\t" . mb_substr((string) preg_replace('/\s+/', ' ', trim($sql)), 0, 160);
+        $line = $kind . "\t" . $tables . "\t" . $script . "\t" . mb_substr((string) preg_replace('/\s+/', ' ', trim($sql)), 0, 160);
 
         if (isset(self::$written[$line])) {
             return;

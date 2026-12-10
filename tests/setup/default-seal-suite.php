@@ -21,6 +21,8 @@
  *         hold still does (ProcessSeam::lets(), the seal's one rule)
  *   [DS5] the runner's lines: one per statement however many processes ran it, with how many and which scripts
  *   [DS6] Joomla's debug monitor under the watch is the watch's to drop (DebugMonitorOff): the watch stays
+ *   [DS7] ★ where the site's driver ran statements before the watch came (Joomla made it before the first class its
+ *         own loaders do not know), the record says so first: how many, and the first statement it saw
  *
  * The statements change no row: each names a row no table holds, or WHERE 1 = 0; the temporary table is the process's
  * own. The seam's copies (DS4) are made and dropped in the process, its folders removed at its end. Writes only in a
@@ -84,6 +86,11 @@ if (isset($options['child'])) {
     $db = \Joomla\CMS\Factory::getContainer()->get('DatabaseDriver');
     $db->createQuery();
     $unwatched = $db->getMonitor() instanceof DefaultSealWatch;
+
+    // [DS7] a statement before the record's watch came: no class Joomla's own loaders do not know was asked yet.
+    if ($site && $db->getServerType() === 'mysql') {
+        $db->setQuery('SELECT 2')->execute();
+    }
 
     if (isset($options['begin'])) {
         // The harness's first step on the database, where no class Joomla's loaders do not know came yet.
@@ -196,15 +203,16 @@ if (!$onSite) {
     echo "  skip [DS1], [DS2] the statements: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
     $kinds = array_map(static fn (string $line): string => strstr($line, '): ', true) . ')', $run['sealed']);
-    $check('[DS1] ★ the session row, the write and the lock, each once, by kind, table and process; nothing else', $kinds, [
+    $check('[DS1] ★ the session row, the write and the lock, each once, by kind, table and process; nothing else; [DS7] first, where the watch came late, how many statements it could not see', $kinds, [
+        'record began late after 1 statement (1 process: ' . $script . ')',
         'session row #__session (1 process: ' . $script . ')',
         'write #__users (1 process: ' . $script . ')',
         'write #__users (1 process: ' . $script . ')',
     ]);
-    $check('[DS1] ★ each with the statement\'s first 160 characters, the site\'s prefix in it', array_map(
-        static fn (string $line): bool => preg_match('/\): (DELETE FROM `\w+session`|UPDATE `\w+users` SET|SELECT `id` FROM `\w+users` WHERE 1 = 0 FOR UPDATE)/', $line) === 1,
+    $check('[DS1] ★ each with the statement\'s first 160 characters, the site\'s prefix in it; [DS7] the first statement the watch saw', array_map(
+        static fn (string $line): bool => preg_match('/\): (SELECT 1$|DELETE FROM `\w+session`|UPDATE `\w+users` SET|SELECT `id` FROM `\w+users` WHERE 1 = 0 FOR UPDATE)/', $line) === 1,
         $run['sealed'],
-    ), [true, true, true]);
+    ), [true, true, true, true]);
     $check('[DS2] ★ the record refused nothing: every statement ran', $said['ran'] ?? null, ['select', 'session', 'write', 'lock', 'temporary', 'own', 'dropped', 'again']);
 }
 

@@ -132,7 +132,8 @@ foreach ($suites as $suite) {
     // What the default seal would have refused in the suite's processes, refused by nothing yet: not counted. The
     // first SEALED here, every one in the suite's output file.
     if ($run['sealed'] !== []) {
-        $withSeal++;
+        // A suite whose record only says where it began (DefaultSeal::LATE) had nothing the seal would refuse.
+        $withSeal += array_filter($run['sealed'], static fn (string $line): bool => !str_starts_with($line, DefaultSeal::LATE)) !== [] ? 1 : 0;
         $sealed = array_map(static fn (string $line): string => '           SEAL ' . $line, $run['sealed']);
         echo implode("\n", \array_slice($sealed, 0, SEALED)) . "\n";
 
