@@ -59,7 +59,6 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
@@ -83,7 +82,6 @@ $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zunp
 $isolated->heldOrders();
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')

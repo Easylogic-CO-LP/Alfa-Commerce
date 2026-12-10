@@ -59,7 +59,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 
 use Alfa\Component\Alfa\Administrator\Field\Modal\ItemField;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
@@ -77,8 +76,6 @@ use Joomla\CMS\User\User;
 use Joomla\Event\Dispatcher;
 use Joomla\Event\Priority;
 use Joomla\Session\SessionInterface;
-
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')

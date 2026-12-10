@@ -76,7 +76,6 @@ if ($installed) {
     \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $repository . '/site/src');
 }
 
-require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/HeldCatalogue.php';
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
@@ -250,7 +249,6 @@ if (!$installed) {
     echo "  SKIP [HC3] a sealed save through the product's model needs a site: run the installed copy\n";
 } else {
     echo "HC3 a sealed save through the product's model\n";
-    CliSessionRow::watch();
     $container = Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')

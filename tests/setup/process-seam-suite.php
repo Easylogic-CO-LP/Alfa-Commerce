@@ -192,7 +192,6 @@ if ($installed) {
     \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $repository . '/site/src');
 }
 
-require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
@@ -219,7 +218,6 @@ $db = null;
 $app = null;
 
 if ($installed) {
-    CliSessionRow::watch();
     $container = Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')

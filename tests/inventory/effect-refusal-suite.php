@@ -358,8 +358,6 @@ MailOff::engage();
 
 // The session this run starts leaves a row in the session table, which no
 // census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')

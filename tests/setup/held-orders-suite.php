@@ -78,7 +78,6 @@ if ($installed) {
     \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $repository . '/site/src');
 }
 
-require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/HeldOrders.php';
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
@@ -287,7 +286,6 @@ if (!$installed) {
     echo "  SKIP [HO3] a sealed order needs a site: run the installed copy\n";
 } else {
     echo "HO3 a sealed cart, order, payment and invoice\n";
-    CliSessionRow::watch();
     $container = Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')
