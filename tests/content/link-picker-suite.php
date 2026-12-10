@@ -32,7 +32,8 @@
  *         layout=modal, tmpl=component, modal=1 and the form token), the same list the Product tab opens; its rows
  *         still carry com_alfa.item, data-id and data-title, the two values Joomla's field script reads.
  *
- * Nothing is written: the tabs are set on this process's document, the users are this process's, the files are read.
+ * Nothing is written: the tabs are set on this process's document, the files are read, and the process is sealed
+ * (harness ProcessSeam): its Super User (OwnShop) is in this process's copies, and the seal refused nothing.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/link-picker-suite.php
  *
@@ -57,6 +58,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 
 use Alfa\Component\Alfa\Administrator\Field\Modal\ItemField;
@@ -191,8 +193,11 @@ $holding = static fn (array $grants): User => new class ($grants) extends User {
     }
 };
 
-// A Super User, who holds every permission without a grant: the run's own (OwnShop), never a person of the shop.
+// The seal: the process holds the seam's copies and writes nothing else. A Super User, who holds every permission
+// without a grant: the run's own (OwnShop), in those copies, never a person of the shop.
 $db = $container->get('DatabaseDriver');
+ProcessSeam::engage($db);
+ProcessSeam::seal();
 $superId = OwnShop::superUser($db, 'link-picker');
 
 // [LP1] The priority.
@@ -385,6 +390,8 @@ try {
 } catch (Throwable $e) {
     $stopped('LP7', $e);
 }
+
+$check('[LP0] the seal refused nothing: the process wrote only its copies', ProcessSeam::untouched(), []);
 
 echo "\nlink picker: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
