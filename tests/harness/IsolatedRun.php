@@ -32,6 +32,10 @@
  * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
  * refuses a worker that booted on the shop's tables (adopted()), so nothing it would run reaches them.
  *
+ * ITS RUNNER. The runner's slots come with the shop's rows and the gates shut (ProcessSeam::shutGates()): no request of
+ * the run ticks the runner after its answer, which would run the run's work, a delivery to a receiver of the run's
+ * among it, beside the suite's arms. A suite runs its work itself, by its batch or by its job.
+ *
  * ITS CACHE AND ITS LOG. Every process of a run keeps its cache in a folder of its own and caching off
  * (ProcessSeam::ownCache(), the seam's one way of it), so nothing the run reads from its tables is stored where the shop
  * reads, and writes its log lines in the run's log folder (log_path), never in the site's: a line, deferred ones among
@@ -548,6 +552,12 @@ final class IsolatedRun
                         ));
                         $list = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $columns));
                         $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . ProcessSeam::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
+                    }
+
+                    // The runner's gates shut in the run's slots, as the seam shuts them in its copies: no request of
+                    // the run ticks the runner after its answer.
+                    if ($table === 'alfa_task_slots') {
+                        ProcessSeam::shutGates(db: $db, table: $run . $table);
                     }
                 }
             } finally {

@@ -29,7 +29,8 @@
  *   [IR5] ★ on a site's MySQL: no table of the run that holds people's or orders' data holds a row the run did not
  *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
  *         the shop, the rest of its configuration comes with the shop's rows, the template styles among them (a run
- *         renders with the site's default template), the shop's own as they were; a worker of the run holds a lock on the run's own order
+ *         renders with the site's default template), the shop's own as they were, and the runner's slots with the
+ *         gates shut, the shop's open; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -243,6 +244,15 @@ if ($lock) {
     $said['template'] = [
         (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__template_styles` WHERE client_id = 0 AND home = '1'")->loadResult() > 0,
         $styles($ldb, $ldb->getPrefix()) === $stylesBefore,
+    ];
+    // The runner's gates: shut in the run's slots, as the seam shuts them, and not in the shop's.
+    $gates = 'name IN (' . implode(', ', array_map([$ldb, 'quote'], [\Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_PAGE,
+        \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_ENDPOINT, \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_API])) . ')';
+    $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
+    $said['gates'] = [
+        (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() > 0,
+        (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() === (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}{$shut}")->loadResult(),
+        (int) $shopStyles->setQuery("SELECT COUNT(*) FROM `{$site}alfa_task_slots` WHERE {$gates}{$shut}")->loadResult(),
     ];
     $ldb->setQuery('INSERT INTO `#__alfa_orders` (`id_currency`, `modified`, `created`) VALUES (0, UTC_TIMESTAMP(), UTC_TIMESTAMP())')->execute();
     $order = (int) $ldb->insertid();
@@ -516,6 +526,7 @@ if ($site === null || !$site->onSite) {
             'plugin settings' => [true, 0],
             'configuration' => [true, true, true, true, true],
             'template' => [true, true, true],
+            'gates' => [true, true, 0],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
             'worker statement' => 'refused',
