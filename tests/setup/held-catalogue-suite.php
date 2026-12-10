@@ -80,6 +80,7 @@ require_once \dirname(__DIR__) . '/harness/MailOff.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -303,9 +304,16 @@ if (!$installed) {
         $created = $skus($itemId);
         $featured = $itemId > 0 && $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->featured(pks: [$itemId], value: 1);
 
-        // Saved again: another SKU, and its stock tracked from an opening figure of 3 at the default location.
+        // Saved again: another SKU, and its stock tracked from an opening figure of 3 at the default location. The
+        // figures are posted as the item screen posts them when tracking is switched on: the plain figure where the
+        // shop stocks one location, else one for every location the screen lists (the default first), 3 at the
+        // default and 0 at the others.
         $priceId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$itemId} ORDER BY id", 0, 1)->loadResult();
-        [$changed] = $save(['id' => $itemId, 'featured' => '1', 'sku' => 'HC-' . strtoupper($run) . '-B', 'manage_stock' => '1', 'stock' => '3', 'prices' => [['id' => $priceId] + $price]] + $data);
+        $locations = array_map('intval', array_column((new InventoryAvailabilityService())->locationBreakdown(itemId: $itemId), 'location_id'));
+        $opening = \count($locations) > 1
+            ? ['inventory_stock' => array_combine($locations, array_map(static fn (int $at): string => $at === 0 ? '3' : '0', array_keys($locations)))]
+            : ['stock' => '3'];
+        [$changed] = $save(['id' => $itemId, 'featured' => '1', 'sku' => 'HC-' . strtoupper($run) . '-B', 'manage_stock' => '1', 'prices' => [['id' => $priceId] + $price]] + $opening + $data);
         $done = [
             'saved' => [$saved, $changed],
             'featured' => $featured,

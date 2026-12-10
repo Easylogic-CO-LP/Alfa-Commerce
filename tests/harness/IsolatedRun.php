@@ -32,6 +32,10 @@
  * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
  * refuses a worker that booted on the shop's tables (adopted()), so nothing it would run reaches them.
  *
+ * ITS MAIL. No process of a run reaches the mailer, whatever its fixtures look like: start() and adopt() engage MailOff
+ * (harness/MailOff.php), whose stand-in refuses every message as Joomla does with mail off, and every refusal of every
+ * process of the run is kept in the run's log folder, read with MailOff::refused().
+ *
  * THE GUARD. In every process of a run on a site, a statement that names a table outside the run's prefix is refused
  * before it runs, and counted for the whole run (refused()). The run's driver says every statement through guard(), so
  * no monitor a suite sets takes its place. Only the run's own statements that lay its tables from the shop's, and drop
@@ -71,6 +75,8 @@ PHP_SAPI === 'cli' or exit;
 // Joomla's own framework.php defines JDEBUG from the site's configuration; a run reaches Joomla through bootstrap.php
 // alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
 \defined('JDEBUG') || \define('JDEBUG', false);
+
+require_once __DIR__ . '/MailOff.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Factory;
@@ -187,6 +193,9 @@ final class IsolatedRun
         'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
     ];
 
+    /** The file in the run's log folder that keeps every message refused in any process of the run (MailOff). */
+    public const MAIL = 'mail';
+
     /** A table of a run, by its prefix: the run's word, six hex digits, _. */
     private const RUN_TABLE = '/^z[a-z]{2,10}[0-9a-f]{6}_/';
 
@@ -266,10 +275,14 @@ final class IsolatedRun
 
         $container = Factory::getContainer();
         $config = $container->get('config');
+        $log = self::logFolder($word);
 
-        foreach (['log_path' => self::logFolder($word)] + $settings as $name => $value) {
+        foreach (['log_path' => $log] + $settings as $name => $value) {
             $config->set($name, $value);
         }
+
+        // No process of the run reaches the mailer: every message is refused and kept in the run's log folder.
+        MailOff::engage(record: $log . '/' . self::MAIL);
 
         return $onSite ? self::onSite($container, $word) : self::inMemory($container);
     }
@@ -607,6 +620,7 @@ final class IsolatedRun
         }
 
         $config->set('log_path', (string) $stated['log']);
+        MailOff::engage(record: (string) $stated['log'] . '/' . self::MAIL);
         $db = self::driver($container, (string) $stated['prefix']);
         self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log']];
         self::outsideOf($db);
@@ -846,8 +860,8 @@ final class IsolatedRun
 
     /**
      * The site's database server under the run's own prefix. The tables of a run of the same suite that was stopped
-     * before it ended are dropped first, then this run's when it ends, however it ends, each child before the table it
-     * references ({@see self::dropOrder()}).
+     * before it ended are dropped first, then this run's when it ends, however it ends, after everything else of its
+     * end ({@see self::atEnd()}), each child before the table it references ({@see self::dropOrder()}).
      */
     private static function onSite(Container $container, string $word): self
     {
@@ -887,7 +901,7 @@ final class IsolatedRun
             fwrite(STDERR, 'IsolatedRun: dropped the ' . \count($swept) . ' tables an earlier run of ' . $word . ' left: ' . implode(', ', $swept) . "\n");
         }
 
-        register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
+        self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
         // From here on every statement of the run is guarded, in this process and in every process it starts.
         self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
@@ -939,9 +953,31 @@ final class IsolatedRun
             self::stop("The run's log folder {$folder} cannot be made.");
         }
 
-        register_shutdown_function(static fn () => $remove($folder));
+        self::atEnd(static fn () => $remove($folder));
 
         return $folder;
+    }
+
+    /**
+     * Work for the run's end, done in the process that started the run alone, after everything else that process does
+     * at its end: it is queued from inside a shutdown function queued from inside another, so it comes after every
+     * shutdown function a suite registers and after the work the harness's helpers queue one level deep for their own
+     * end (OwnShop, OwnProduct, ProcessSeam, CliSessionRow), whose statements still find the run's tables. A process
+     * forked from the run's ends with the same shutdown functions and does nothing here: the run is its parent's.
+     */
+    private static function atEnd(\Closure $work): void
+    {
+        $pid = getmypid();
+
+        register_shutdown_function(static function () use ($work, $pid): void {
+            register_shutdown_function(static function () use ($work, $pid): void {
+                register_shutdown_function(static function () use ($work, $pid): void {
+                    if (getmypid() === $pid) {
+                        $work();
+                    }
+                });
+            });
+        });
     }
 
     private static function stop(string $reason): never

@@ -191,7 +191,7 @@ ProcessSeam::seal();
 
 try {
     // The product and the item field the sections, the variants and the value belong to, of the run's own.
-    $itemId = OwnProduct::make($db, 'tb-' . $run);
+    $itemId = OwnProduct::make($db, 'tb' . $run);
     $db->setQuery("INSERT INTO `{$p}alfa_item_fields` (type, state) VALUES ('choice', 1)")->execute();
     $fieldId = (int) $db->insertid();
 

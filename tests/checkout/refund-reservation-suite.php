@@ -35,12 +35,19 @@
  * ceiling are asked. Two arms run a second process that holds the order's row while it books.
  *
  * Every arm that writes runs inside a transaction that is rolled back, except the two
- * concurrent arms, whose orders are this run's own. The fixture orders carry the leak census's
- * mark (invfx-...@invalid) and are removed on every exit path. They are paid with a Standard method and placed in a
- * quiet status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their
- * tables; the children only lock an order and write its payment rows), the staff verbs act as the run's own Super User
- * and the credit customer is a customer of the run's own, both made before the first count (harness/OwnShop.php), and
- * [X1] counts every table of the site on a connection of its own (harness/BackgroundTables.php).
+ * concurrent arms, which commit this run's own orders, for the other process reads them.
+ *
+ * It runs on tables of its own (harness/IsolatedRun.php): every table its orders reach is laid under the run's prefix
+ * before anything reads the database, the configuration the product reads with the shop's rows and every table of
+ * people's or orders' data empty, and all of them are dropped at the run's end, on exit or on an error; a run stopped
+ * harder leaves them, and the next run of this suite drops them. Its children connect on their own and name the run's
+ * tables; every statement of this process passes the run's guard: one that names a table of the shop's is refused
+ * before it runs and counted (X1). No process of the run reaches the mailer (MailOff, engaged by the run). The orders
+ * are paid with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
+ * harness/OwnStatuses.php, in this process's copies of their tables; the children only lock an order and write its
+ * payment rows), the staff verbs act as the run's own Super User and the credit customer is a customer of the run's
+ * own (harness/OwnShop.php), and [X1] counts every table of the shop's before the first fixture and after the last arm,
+ * on a connection of its own and by the shop's prefix (harness/BackgroundTables.php).
  *
  * Run from the docroot:
  *
@@ -66,6 +73,11 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+// The run's tables, before anything reads the database: every process of the run is on them from here on.
+$isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zrres', settings: []);
+$isolatedRun->heldOrders();
+$isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
@@ -290,12 +302,16 @@ $overReserved = static fn (Money $requested, int $orderId, Money $left, Money $r
     implode('; ', $items),
 );
 
+// The census: every table of the shop's, on a connection of the census's own and by the shop's prefix, before the first
+// fixture and after the last arm (X1). The run's tables are not among them.
+$shopPrefix = (string) IsolatedRun::site();
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $shopPrefix);
+$before = $census();
+
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds.
-$itemId = 0;
 // The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
 $quietStatus = OwnStatuses::make($db, 'refund-reservation quiet');
 // The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
@@ -308,84 +324,9 @@ $quietStatus = OwnStatuses::make($db, 'refund-reservation quiet');
 // The staff verbs (edit, resolve a refund) act as the run's own Super User, never as a person of the shop.
 $superId = OwnShop::superUser($db, 'refund-reservation');
 
-$standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
-
-// Teardown, registered before the first fixture row.
-$torn = false;
 $orders = [];
-// The credit customer: a customer of the run's own (OwnShop), made before the first count, taken away with the run.
+// The credit customer: a customer of the run's own (OwnShop).
 $memberMade = OwnShop::customer($db, 'refund-reservation');
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-
-$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInfoMark, &$standardLogTable, &$torn, $hasTable, $table): void {
-    if ($torn) {
-        return;
-    }
-
-    $failed = false;
-    $guarded = static function (callable $statement) use (&$failed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $owned = array_values(array_unique(array_map('intval', $orders)));
-    $addresses = [];
-
-    if ($owned !== []) {
-        $list = implode(',', $owned);
-        $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-             UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-        )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
-
-        if ($hasTable) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$table}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-
-        if ($standardLogTable !== '') {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        // The work the orders' changes owed after their commit, in any state, goes with the orders.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
-    }
-
-    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
-    $guarded(static fn () => OwnProduct::cleanup(db: $db));
-
-    if ($addresses !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
-    }
-
-    // The credit customer is this run's alone: its credit rows and addresses go by its id; the account, its group link
-    // and what it queued go with the run's users (OwnShop).
-    if ($memberMade > 0) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$memberMade}")->execute());
-    }
-
-    $torn = !$failed;
-};
-
-register_shutdown_function($teardown);
-
-// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
-$oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-$before = $census();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'rres' . bin2hex(random_bytes(4)));
@@ -442,7 +383,6 @@ $ready = $itemId > 0 && $quietStatus > 0 && $methodId > 0 && $superId > 0 && $me
 
 if (!$ready) {
     $check('[RS0] fixtures: this install can host the suite', ['item' => $itemId, 'quiet' => $quietStatus, 'standard' => $methodId, 'super' => $superId, 'member' => $memberMade], 'every value positive');
-    $teardown();
     echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";
 
     exit(1);
@@ -1705,13 +1645,12 @@ $check(
 P251eStubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p251estub:alfa-payments']);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
-$teardown();
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[X1] no statement of the run named a table of the shop\'s (each refused before it ran)', IsolatedRun::refused(), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $shopPrefix);
+$check('[X1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X4] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[X4] no row under the copies changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";
 
