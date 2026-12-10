@@ -57,6 +57,13 @@
  *          its path; a suite reads the store the same way (downloadStore())
  *   [TC17] ★ a census a suite takes in its own end, a shutdown function queued after its first census, still lists:
  *          the census folder is removed after every shutdown function (ProcessEnd)
+ *   [TC18] ★ another writer's rows are the environment, by the one rule of whose change a row is (ProcessSeam::
+ *          attribution()): the owner adds a value to a field in the admin while the run runs (build 86, the demo), and
+ *          the values' table and its name table each gain a row that names nothing of the run: nothing is counted, each
+ *          table is an ENV line with its counts and the rows' keys. A row that names the run (an id of its range) and
+ *          a row the run planted count, named with why in the arm's label. Counted by their count, as before: rows
+ *          gone with rows added, a row added below the highest key, more rows than are read one by one, rows gone, and
+ *          any move where the process's own writes reach the shop's tables (no copies held, no run)
  *   [TC15] ★ the census holds one folder's names at a time, never the listing: a census of 20,000 files in 100
  *          folders, and a judge that names one of them, raise the process's peak memory by less than 1 MB; of 20,000
  *          files in one folder, by less than 6 MB, what that folder's names take sorted
@@ -127,6 +134,7 @@ $check('[TC1] ★ the content types registered, nothing indexed: a first-use reg
     'moved' => [],
     'left' => [],
     'firstUse' => ['#__finder_types from 0 to 5: Joomla\'s own registry, filled on the first use of its feature (#__finder_links held 0 rows before and after)'],
+    'environment' => [],
     'busy' => '',
     'which' => '',
 ]);
@@ -152,6 +160,7 @@ $check('[TC3] a table that moved or was removed counts, one only the second cens
     'moved' => ['ab1_alfa_items' => [4, 5], 'ab1_users' => [1, null]],
     'left' => ['ab1_alfa_items_fd1'],
     'firstUse' => [],
+    'environment' => [],
     'busy' => 'written by the shop meanwhile, not judged by their count: alfa_tasks 2 to 9',
     'which' => ': #__alfa_items from 4 to 5; #__users from 1 to gone; #__alfa_items_fd1 left',
 ]);
@@ -192,6 +201,11 @@ final class CensusTables extends MysqliDriver
 
     public function loadAssocList($key = '', $column = null)
     {
+        // The tables whose key is one integer column: none here, so the census keeps counts alone.
+        if (str_contains((string) $this->sql, 'information_schema.STATISTICS')) {
+            return [];
+        }
+
         if (preg_match("/^SELECT `element`, `params` FROM `ab1_extensions` WHERE `type` = 'component' AND `element` IN \\('com_media', 'com_alfa'\\)$/", (string) $this->sql) !== 1) {
             return [['element' => 'not a read of the components', 'params' => '']];
         }
@@ -732,6 +746,167 @@ $endScript = '\\define("_JEXEC", 1); \\define("JPATH_BASE", ' . var_export($docr
 $endOut = [];
 exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($endScript) . ' 2>&1', $endOut);
 $check('[TC17] ★ a census a suite takes in a shutdown function queued after its first one still lists: the census folder goes last (ProcessEnd)', implode("\n", $endOut), 'listed');
+
+// ── TC18 ────────────────────────────────────────────────────────────────────
+echo "TC18 another writer's rows\n";
+
+/**
+ * Tables in memory, each keyed by one integer column (id): information_schema names that key, a count is read with the
+ * highest key, the rows above a key up to another are read in its order (at most the rows its LIMIT asks), and a row
+ * written is given the next number, as the census, the judge and plant() ask them.
+ */
+final class KeyedTables extends MysqliDriver
+{
+    /** The number the last row written was given. */
+    private int $numbered = 0;
+
+    /** @param array<string, list<array<string, int|string|null>>> $tables Table => its rows. */
+    public function __construct(public array $tables)
+    {
+        parent::__construct(['prefix' => 'ab1_']);
+    }
+
+    public function connect()
+    {
+    }
+
+    public function escape($text, $extra = false)
+    {
+        return addslashes((string) $text);
+    }
+
+    public function setQuery($query, $offset = 0, $limit = 0)
+    {
+        $this->sql = $this->replacePrefix((string) $query);
+
+        return $this;
+    }
+
+    public function loadColumn($offset = 0)
+    {
+        if (!str_starts_with((string) $this->sql, 'SHOW TABLES LIKE ')) {
+            throw new \RuntimeException('not a listing of the tables: ' . $this->sql);
+        }
+
+        return array_keys($this->tables);
+    }
+
+    public function loadAssocList($key = '', $column = null)
+    {
+        if (str_contains((string) $this->sql, 'information_schema.STATISTICS')) {
+            return array_map(static fn (string $table): array => ['name' => $table, 'keyColumn' => 'id'], array_keys($this->tables));
+        }
+
+        if (preg_match('/^SELECT \* FROM `(\w+)` WHERE (?:`id` > (\d+) AND )?`id` <= (\d+) ORDER BY `id` LIMIT (\d+)$/', (string) $this->sql, $m) !== 1) {
+            throw new \RuntimeException('not a read of the rows above a key: ' . $this->sql);
+        }
+
+        $rows = array_values(array_filter($this->tables[$m[1]] ?? [], static fn (array $row): bool => ($m[2] === '' || (int) $row['id'] > (int) $m[2]) && (int) $row['id'] <= (int) $m[3]));
+        usort($rows, static fn (array $one, array $other): int => (int) $one['id'] <=> (int) $other['id']);
+
+        return \array_slice($rows, 0, (int) $m[4]);
+    }
+
+    public function loadRow()
+    {
+        if (preg_match('/^SELECT COUNT\(\*\), MAX\(`id`\) FROM `(\w+)`$/', (string) $this->sql, $m) !== 1) {
+            throw new \RuntimeException('not a count with the highest key: ' . $this->sql);
+        }
+
+        $ids = array_map(static fn (array $row): int => (int) $row['id'], $this->tables[$m[1]] ?? []);
+
+        return [(string) \count($ids), $ids === [] ? null : (string) max($ids)];
+    }
+
+    public function insertObject($table, &$object, $key = null)
+    {
+        $name = $this->replacePrefix((string) $table);
+        $this->numbered = max([0, ...array_map(static fn (array $row): int => (int) $row['id'], $this->tables[$name] ?? [])]) + 1;
+        $this->tables[$name][] = ['id' => $this->numbered] + (array) $object;
+
+        return true;
+    }
+
+    public function insertid()
+    {
+        return $this->numbered;
+    }
+}
+
+// The run holds the seam's copies (its range from 1900010000), so its own writes do not reach the shop's tables.
+$seamBase = new ReflectionProperty(ProcessSeam::class, 'base');
+$seamBase->setValue(null, 1_900_010_000);
+/** A census, what happens meanwhile, a census, judged: the shop's field values, their Greek names, its products. */
+$judged = static function (callable $meanwhile): array {
+    $db = new KeyedTables([
+        'ab1_alfa_item_field_values' => [['id' => 50, 'item_field_id' => 8, 'code' => 's', 'created_by' => 0], ['id' => 51, 'item_field_id' => 8, 'code' => 'm', 'created_by' => 0]],
+        'ab1_alfa_item_field_values_el_gr' => [['id' => 50, 'name' => 'S'], ['id' => 51, 'name' => 'M']],
+        'ab1_alfa_items' => [['id' => 12, 'sku' => 'A12']],
+    ]);
+    $before = BackgroundTables::census(db: $db, prefix: 'ab1_');
+    $meanwhile($db);
+
+    return BackgroundTables::judge(before: $before, after: BackgroundTables::census(db: $db, prefix: 'ab1_'), prefix: 'ab1_');
+};
+$valueAdded = static function (KeyedTables $db, int $field = 8): void {
+    $db->tables['ab1_alfa_item_field_values'][] = ['id' => 52, 'item_field_id' => $field, 'code' => 'xl', 'created_by' => 0];
+};
+
+// The owner adds the value XL to field 8 in the admin while the run runs: its row and its Greek name.
+$byOwner = $judged(static function (KeyedTables $db) use ($valueAdded): void {
+    $valueAdded($db);
+    $db->tables['ab1_alfa_item_field_values_el_gr'][] = ['id' => 52, 'name' => 'XL'];
+});
+ob_start();
+BackgroundTables::say(judged: $byOwner, arm: 'T1');
+$saidOwner = (string) ob_get_clean();
+$ownerLine = static fn (string $table): string => '#__' . $table . ' from 2 to 3: id 52 added while the run ran, by another writer: nothing on it names the run';
+$check('[TC18] ★ another writer\'s value and its name, which name nothing of the run: nothing counted, each table an ENV line under the arm', [
+    $byOwner['moved'], $byOwner['which'], $byOwner['environment'], $saidOwner,
+], [[], '', [$ownerLine('alfa_item_field_values'), $ownerLine('alfa_item_field_values_el_gr')],
+    '  ENV   [T1] ' . $ownerLine('alfa_item_field_values') . "\n" . '  ENV   [T1] ' . $ownerLine('alfa_item_field_values_el_gr') . "\n"]);
+
+// A value of a field of the run's (an id of its range) reached the shop's table, and the run planted a product there.
+$ofRun = $judged(static function (KeyedTables $db) use ($valueAdded): void {
+    $valueAdded($db, 1_900_010_007);
+    BackgroundTables::plant(db: $db, table: '#__alfa_items', row: ['sku' => 'planted']);
+});
+$check('[TC18] ★ a row that names the run and a row the run planted count, each named with why in the arm\'s label', [$ofRun['moved'], $ofRun['environment'], $ofRun['which']], [
+    ['ab1_alfa_item_field_values' => [2, 3], 'ab1_alfa_items' => [1, 2]],
+    [],
+    ': #__alfa_item_field_values from 2 to 3 (id 52: item_field_id names 1900010007, of this run\'s id range); #__alfa_items from 1 to 2 (id 13: planted by the run)',
+]);
+
+// What the census cannot read row by row counts by its count, as before.
+$goneToo = $judged(static function (KeyedTables $db) use ($valueAdded): void {
+    array_shift($db->tables['ab1_alfa_item_field_values']);
+    $valueAdded($db);
+    $db->tables['ab1_alfa_item_field_values'][] = ['id' => 53, 'item_field_id' => 8, 'code' => 'xxl', 'created_by' => 0];
+});
+$below = $judged(static function (KeyedTables $db): void {
+    $db->tables['ab1_alfa_item_field_values_el_gr'][] = ['id' => 49, 'name' => 'XS'];
+});
+$many = $judged(static function (KeyedTables $db): void {
+    foreach (range(13, 213) as $id) {
+        $db->tables['ab1_alfa_items'][] = ['id' => $id, 'sku' => 'B' . $id];
+    }
+});
+$gone = $judged(static function (KeyedTables $db): void {
+    array_shift($db->tables['ab1_alfa_item_field_values']);
+});
+$seamBase->setValue(null, 0);
+$reached = $judged($valueAdded);
+$seamBase->setValue(null, 1_900_010_000);
+$check('[TC18] ★ counted by the count: rows gone with rows added, a row added below the highest key, more rows than are read one by one, a row gone, and a process whose writes reach the shop\'s tables', [
+    $goneToo['which'], $below['which'], $many['which'], [$gone['moved'], $gone['environment']], [$reached['moved'], $reached['environment'], $reached['which']],
+], [
+    ': #__alfa_item_field_values from 2 to 3 (rows gone too, or added below its highest key: not read one by one)',
+    ': #__alfa_item_field_values_el_gr from 2 to 3 (rows gone too, or added below its highest key: not read one by one)',
+    ': #__alfa_items from 1 to 202 (more rows than are read one by one)',
+    [['ab1_alfa_item_field_values' => [2, 1]], []],
+    [['ab1_alfa_item_field_values' => [2, 3]], [], ': #__alfa_item_field_values from 2 to 3'],
+]);
+$seamBase->setValue(null, 0);
 
 // ── TC15 ────────────────────────────────────────────────────────────────────
 echo "TC15 the census's memory\n";
