@@ -227,9 +227,13 @@
  * the process holds no copy of, or lock rows of one, is refused before it
  * reaches the server, so the shop's table is neither written nor locked, not
  * even inside a transaction that is rolled back. What it reaches is read off
- * the statement (reaches()): the table an INSERT writes, every table an UPDATE
- * or a DELETE names before its conditions, every table a statement that changes
- * or locks one names; a temporary table the process makes is its own, and so
+ * the statement (reaches()), a name inside a string aside: every table a
+ * statement that writes names, the one it writes and every one it reads, which
+ * it reads under locks (an INSERT ... SELECT, a subquery of an UPDATE or a
+ * DELETE: shared next-key locks to the end of the transaction at REPEATABLE
+ * READ), every table a statement that changes or locks one names, and a
+ * locking read's; the seam's own read of a table it is copying goes through
+ * (copy()); a temporary table the process makes is its own, and so
  * is a real table the suite makes through made(), one that another
  * connection must see (a column the product changes on a connection of its
  * own, a lock another connection holds): made() creates it, so a table that
@@ -359,8 +363,8 @@ final class ProcessSeam
     /** @var DatabaseDriver|null The driver whose connection holds the copies. */
     private static ?DatabaseDriver $db = null;
 
-    /** @var object|null The connection that holds them. */
-    private static ?object $connection = null;
+    /** @var mixed The connection that holds them, as the driver's getConnection() gives it. */
+    private static mixed $connection = null;
 
     /** @var DatabaseDriver|null A connection of the seam's own, on the real tables. */
     private static ?DatabaseDriver $real = null;
@@ -428,6 +432,9 @@ final class ProcessSeam
 
     /** @var bool Whether this process writes only what it holds (seal()), until unseal(). */
     private static bool $sealed = false;
+
+    /** True while copy() reads a shop table into the stage of its copy: the one statement the seal lets through (copy()). */
+    private static bool $copying = false;
 
     /** @var array<string, true> The temporary tables this process made, by name with the prefix, as the watch saw them. */
     private static array $temporary = [];
@@ -1515,6 +1522,18 @@ final class ProcessSeam
     }
 
     /**
+     * Whether this process is sealed (seal(), until unseal()): it writes only the tables it holds a copy of.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function sealed(): bool
+    {
+        return self::$sealed;
+    }
+
+    /**
      * The seal ends: from here this process writes the shop's tables again (its teardown, the run's own Super User).
      *
      * @since  2.3.0
@@ -1525,11 +1544,15 @@ final class ProcessSeam
     }
 
     /**
-     * The tables a statement writes or locks rows of, by name with the prefix: the one an INSERT or a REPLACE writes;
-     * every one an UPDATE names before its SET, and a DELETE before its WHERE (a table it only joins too, so none is
-     * missed); every one a statement that changes or locks a table names (ALTER, TRUNCATE, DROP, CREATE, RENAME, LOAD,
-     * LOCK), and a SELECT that locks the rows it reads (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE). A temporary table
-     * made or dropped is none. Every other statement reaches none.
+     * The tables a statement writes or locks rows of, by name with the prefix, a name inside a string aside.
+     *
+     * A statement that writes (INSERT, REPLACE, UPDATE, DELETE) reaches every table it names: the one it writes, and
+     * every one it reads, which it reads under locks (InnoDB at REPEATABLE READ, MySQL's and MariaDB's default, sets
+     * shared next-key locks on the rows an INSERT ... SELECT, a REPLACE ... SELECT or an UPDATE or a DELETE with a
+     * subquery reads, held to the end of the transaction). A statement that changes or locks a table reaches every one
+     * it names (ALTER, TRUNCATE, DROP, CREATE, RENAME, LOAD, LOCK), and so does a SELECT that locks the rows it reads
+     * (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE). A temporary table made LIKE another or dropped is none; one made
+     * from a SELECT reaches what that SELECT reads. Every other statement reaches none.
      *
      * @param string $sql    The statement, its prefix replaced.
      * @param string $prefix The site's table prefix.
@@ -1540,24 +1563,18 @@ final class ProcessSeam
      */
     public static function reaches(string $sql, string $prefix): array
     {
-        $sql = ltrim($sql);
+        // The strings out first: a name inside one is a value, not a table. Should the pattern give up on a statement,
+        // the statement is read whole: a name in a string may then be refused, a table is never missed.
+        $sql = ltrim(preg_replace('/\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"/s', "''", $sql) ?? $sql);
         $named = static fn (string $part): array => preg_match_all('/(?<![\w$])' . preg_quote($prefix, '/') . '[A-Za-z0-9_$]+/', $part, $found) > 0
             ? array_values(array_unique($found[0]))
             : [];
 
-        if (preg_match('/^(?:INSERT|REPLACE)\b/i', $sql) === 1) {
-            return \array_slice($named($sql), 0, 1);
-        }
-
-        if (preg_match('/^UPDATE\b(.*?)\bSET\b/is', $sql, $part) === 1 || preg_match('/^DELETE\b(.*?)(?:\bWHERE\b|\bORDER\s+BY\b|\bLIMIT\b|$)/is', $sql, $part) === 1) {
-            return $named($part[1]);
-        }
-
         if (preg_match('/^(?:CREATE|DROP)\s+TEMPORARY\b/i', $sql) === 1) {
-            return [];
+            return preg_match('/\bSELECT\b(.*)$/is', $sql, $read) === 1 ? $named($read[1]) : [];
         }
 
-        if (preg_match('/^(?:UPDATE|ALTER|TRUNCATE|DROP|CREATE|RENAME|LOAD|LOCK)\b/i', $sql) === 1
+        if (preg_match('/^(?:INSERT|REPLACE|UPDATE|DELETE|ALTER|TRUNCATE|DROP|CREATE|RENAME|LOAD|LOCK)\b/i', $sql) === 1
             || preg_match('/\b(?:FOR\s+UPDATE|FOR\s+SHARE|LOCK\s+IN\s+SHARE\s+MODE)\b/i', $sql) === 1) {
             return $named($sql);
         }
@@ -1776,6 +1793,7 @@ final class ProcessSeam
             'insert' => self::insertRow((string) $write[1], (array) $write[2]),
             'delete' => self::removeRows((string) $write[1], (array) $write[2]),
             'column' => self::addColumn((string) $write[1], (string) $write[2], (string) $write[3]),
+            default => throw new \LogicException('the seam records no write of the kind ' . var_export($write[0], true)),
         };
     }
 
@@ -1820,9 +1838,7 @@ final class ProcessSeam
                 break;
             case 'usergroups':
                 Access::clearStatics();
-                \Closure::bind(static function (): void {
-                    self::$instance = null;
-                }, null, UserGroupsHelper::class)();
+                (new \ReflectionProperty(UserGroupsHelper::class, 'instance'))->setValue(null, null);
                 break;
             case 'extensions':
                 $plugins = new \ReflectionProperty(PluginHelper::class, 'plugins');
@@ -1877,9 +1893,17 @@ final class ProcessSeam
         $list = implode(', ', $columns);
         $db->setQuery('CREATE TEMPORARY TABLE ' . $stage . ' LIKE ' . $base)->execute();
 
-        // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header).
+        // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header). The one statement
+        // of the seam's that reads a table it does not hold yet, outside any transaction (engage() and a reconnection),
+        // so its shared locks last the statement: the seal lets it through.
         if (!\in_array($table, self::RUNNER_EMPTY, true)) {
-            $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $fields) . ' FROM ' . $base)->execute();
+            self::$copying = true;
+
+            try {
+                $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $fields) . ' FROM ' . $base)->execute();
+            } finally {
+                self::$copying = false;
+            }
         }
 
         $copied = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $stage)->loadResult();
@@ -2143,13 +2167,19 @@ final class ProcessSeam
     {
         if (self::$real === null) {
             $config = Factory::getContainer()->get('config');
-            self::$real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+            $real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
                 'host'     => (string) $config->get('host'),
                 'user'     => (string) $config->get('user'),
                 'password' => (string) $config->get('password'),
                 'database' => (string) $config->get('db'),
                 'prefix'   => (string) $config->get('dbprefix'),
             ]);
+
+            if (!$real instanceof DatabaseDriver) {
+                throw new \RuntimeException('the seam\'s own connection is no driver of Joomla\'s: ' . $real::class);
+            }
+
+            self::$real = $real;
         }
 
         return self::$real;
@@ -2253,7 +2283,7 @@ final class ProcessSeam
             self::$temporary[$made[1]] = true;
         }
 
-        if (!self::$sealed) {
+        if (!self::$sealed || self::$copying) {
             return;
         }
 

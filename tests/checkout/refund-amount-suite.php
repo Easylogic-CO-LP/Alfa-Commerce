@@ -25,12 +25,13 @@
  * customer got back, the order's status and its activity log, plus a second
  * database connection that proves the per-arm rollback really isolates.
  *
- * Its orders, their payments, the wallet's entries and its product live in this
- * process's copies of their tables (harness/HeldOrders.php, harness/ProcessSeam.php),
- * and the process is sealed while they are made and the arms run: a statement that
- * would write a table it holds no copy of is refused and counted ([X1]). Its wallet
- * customer is a real user of its own, made before the seal and removed on every
- * exit path, and it censuses itself.
+ * The suite runs whole on tables of its own (harness IsolatedRun, word zram): the
+ * shop's configuration and catalogue under the run's prefix with their rows,
+ * people's and orders' data and the shop's methods empty. Its orders, their
+ * payments, the wallet's customer and entries and its product are rows of the
+ * run's tables, dropped at its end. [X1] reads every table of the shop on a
+ * connection of its own under the site's prefix, and no statement of the run may
+ * name one (IsolatedRun::refused()).
  *
  * Run against a real install, as the site user:
  *
@@ -60,7 +61,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -91,6 +92,14 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun). The shop's tables are read once more, on a connection of their own under the site's prefix, for [X1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zram', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -176,36 +185,26 @@ $activityCount = static fn (int $orderId): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId,
 )->loadResult();
 
-// The shipped standard plugin keeps its own log table, which its partial-refund arm writes (held with the orders).
+// The shipped standard plugin keeps its own log table, which its partial-refund arm writes (the run's, with the orders).
 $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
 
-// ── census: every table of the site, on a connection of the census's own ────
-// (it never counts this process's copies of the method and status tables in place of the shop's)
+// ── census: every table of the shop, on a connection of the census's own, under the site's prefix ────
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 
-// The orders, their payments, documents, wallets and stock, with the catalogue they reach, in this process's copies,
-// the shipped standard plugin's log table among them.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
-HeldOrders::engage($db);
-
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
-// 2026-10-09 (final gate, Lane DEMO; main's finding C): the wallet member was the site's first unblocked
-// user, a real account (the owner's), and every run moved its credit account's modified time. It is now a
-// disposable user of this run, made once the teardown is registered (below).
+// The wallet member: an account of the run's own (below), never a person of the shop.
 $memberId     = 0;
-$memberMade   = 0;
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds.
+// The orders' line is a product of the run's own (OwnProduct, made below), made from nothing the shop holds.
 $itemId       = 0;
-// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses).
 $quietStatus  = OwnStatuses::make($db, 'refund-amount quiet');
 
-// The run's own 'standard' method whose params carry NO status_on_refunded, and its own standard shipping method, in
-// this process's copies of the method tables (OwnMethods), before the first fixture: that absence is what makes "no
+// The run's own 'standard' method whose params carry NO status_on_refunded, and its own standard shipping method
+// (OwnMethods), before the first fixture: that absence is what makes "no
 // order-wide automation fired" an observation rather than luck, and it is asserted, not assumed.
 [$methodId, $standardShipmentMethod] = OwnMethods::engage(
     $db,
@@ -225,30 +224,9 @@ $threeDecimalId  = (int) $db->setQuery(
 // Users only, so the guard is real and the arms are not vacuous 403s.
 $superId = OwnShop::superUser($db, 'refund-amount');
 
-// ── teardown, registered before the first fixture row ───────────────────────
-// What the run writes is in the copies and goes with the process. The teardown ends the seal, puts back the shop's
-// currency the arms switch in this request's Options, and removes the wallet customer from the shop's tables; the
-// run's Super User goes with the run's users (OwnShop). Called explicitly at the normal end and as a shutdown function.
+// What the arms record: the run's orders and the one-time keys they presented.
 $created            = ['orders' => []];
 $onceClaims         = [];
-$shopDefaultNumber  = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 978);
-
-$teardown = static function () use (&$db, &$p, &$memberMade, $shopDefaultNumber): void {
-    ProcessSeam::unseal();
-    ComponentHelper::getParams('com_alfa')->set('default_currency', $shopDefaultNumber);
-
-    if ($memberMade > 0) {
-        foreach (['alfa_user_info' => 'id_user', 'alfa_users' => 'id_user', 'user_usergroup_map' => 'user_id', 'users' => 'id'] as $table => $column) {
-            try {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE {$column} = " . (int) $memberMade)->execute();
-            } catch (\Throwable $e) {
-                echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-            }
-        }
-    }
-};
-
-register_shutdown_function($teardown);
 
 // The wallet member: a registered customer of this run alone, no password, so it cannot sign in.
 $memberRow = (object) [
@@ -257,15 +235,11 @@ $memberRow = (object) [
     'block' => 0, 'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'authProvider' => '',
 ];
 $db->insertObject('#__users', $memberRow, 'id');
-$memberMade = (int) ($memberRow->id ?? 0);
-$memberId = $memberMade;
+$memberId = (int) ($memberRow->id ?? 0);
 
-if ($memberMade > 0) {
-    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
+if ($memberId > 0) {
+    $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberId}, " . OwnShop::registeredGroup() . ")")->execute();
 }
-
-// Every real row of the run's is made: from here the process writes only its copies.
-ProcessSeam::seal();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'ras' . bin2hex(random_bytes(4)));
@@ -350,7 +324,6 @@ if (!$fixturesReady) {
         'super_user' => $superId,
     ]), "\n";
     echo "    want every value above to be positive\n";
-    $teardown();
 
     echo "\nrefund-amount: 0 passed, 1 failed\n";
 
@@ -436,7 +409,6 @@ $check('[X0] …and the rollback removes it', $refundFacts($creditPaymentId)['ro
 
 if ($insideRows !== 1 || $refundFacts($creditPaymentId)['rows'] !== 0) {
     echo "\n  the per-arm isolation is broken; refusing to report on arms that would silently commit\n";
-    $teardown();
 
     echo "\nrefund-amount: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 
@@ -720,6 +692,7 @@ $check('[A12] the AMOUNT decides what a refund is: the whole remainder through t
 // while the shop default IS the three-decimal currency. The swap is a
 // process-global in-memory Registry value and is restored on both exit paths.
 $params = ComponentHelper::getParams('com_alfa');
+$shopDefaultNumber = (int) $params->get('default_currency', 978);
 $three  = Currency::loadById($threeDecimalId);
 $params->set('default_currency', $three->getNumber());
 
@@ -890,7 +863,7 @@ $check('[V1] ★ a stale payment button answers with the refusal notice — its 
     $V, $refusalNotice + ['rows' => 1, 'burned' => false]);
 
 // ── [V2] the same one-time key submitted twice ──────────────────────────────
-$V = $isolated(static function () use ($actionPage, $readRefusal, $pageButtons, $creditPaymentId, $refundFacts, $half, $remainder, $eight): array {
+$V = $isolated(static function () use ($actionPage, $readRefusal, $pageButtons, $creditPaymentId, $refundFacts, $half, $remainder): array {
     $key    = 'once-v2-' . bin2hex(random_bytes(6));
     $fields = [
         'group'      => 'alfa-payments',
@@ -1551,20 +1524,13 @@ $runClaims = static function (?int $userId) use ($db, &$onceClaims): int {
     return (int) $db->setQuery(query: $query)->loadResult();
 };
 
-// Counted before the teardown removes them: the arms inside a rolled-back
-// transaction leave none, the plugin path's included (2026-10-06, PDO-FIX).
+// The arms inside a rolled-back transaction leave no claim, the plugin path's included (2026-10-06, PDO-FIX).
 $claimsBefore = [$runClaims(null), $runClaims($superId)];
 
-// Also registered as a shutdown function, so exit()/fatal cleans up too; calling
-// it here is what lets the census below assert a clean table.
-$teardown();
-
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[X1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no shop row changed, and nothing written outside this process\'s copies: the orders, their payments, the wallet\'s entries, the run\'s methods and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders']), []);
-$check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X1] no statement of the run named a table outside its prefix: the orders, their payments, the wallet\'s entries, the run\'s methods and its status were the run\'s', IsolatedRun::refused(), []);
 
 // Re-authored 2026-10-06 (PDO-FIX). This pinned that the plugin path had
 // COMMITTED its claim, which it did only because the plugin's first log write
@@ -1572,7 +1538,7 @@ $check('[X1] every inventory table reads as it did before the run\'s product was
 // driver the wrapper's rollback then threw and the suite stopped). A log write
 // runs no DDL inside a transaction any more: the plugin path's claim rolls
 // back with its arm, as every other arm's does.
-$check('[X1] every claim of this run was made inside an arm that rolled back: none was committed before the teardown, under any user or under the Super User',
+$check('[X1] every claim of this run was made inside an arm that rolled back: none was committed, under any user or under the Super User',
     $claimsBefore, [0, 0]);
 $check('[X1] no one-time key claim of this run is left, under any user (non-vacuous: the arms presented keys)',
     [$onceClaims !== [], $runClaims(null)], [true, 0]);

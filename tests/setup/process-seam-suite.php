@@ -81,15 +81,18 @@
  *
  * A suite whose work must reach no table of the shop's seals its process around that work (ProcessSeam::seal()): a
  * statement that would write a table the process holds no copy of, or lock rows of one, is refused before it runs.
- *   [PS13] ★ what a statement reaches is read off it: the table an INSERT or a REPLACE writes, every table an UPDATE
- *          names before its SET and a DELETE before its WHERE, every table a statement that changes or locks one
- *          names, and a locking read's; a plain read and a temporary table reach none; a process that holds no copy
- *          cannot be sealed
+ *   [PS13] ★ what a statement reaches is read off it: every table a statement that writes names (the one it writes
+ *          and every one it reads under the write's locks: an INSERT ... SELECT's, a subquery's in its values, an
+ *          UPDATE's joins and subqueries after its SET, a DELETE's after its WHERE), every table a statement that
+ *          changes or locks one names, and a locking read's; a name inside a string is none; a plain read and a
+ *          temporary table made LIKE another or dropped reach none, one made from a SELECT what it reads; a process
+ *          that holds no copy cannot be sealed
  *   [PS14] ★ a sealed process: a write to a table it holds, to a temporary table of its own and to a real table of the
  *          run's own it makes with made() (created, a column added, a row written) runs, and made() of a table that
- *          exists already is refused by the server; a write to a table it does not hold, a locking read of one, and
- *          the same write under a monitor of its own are refused before they run, the shop's table holding what it
- *          held, and untouched() counts each, naming the table
+ *          exists already is refused by the server; a write to a table it does not hold, a locking read of one, a write
+ *          to a table it holds that reads one (under the write's locks), and the same write under a monitor of its own
+ *          are refused before they run, the shop's table holding what it held, and untouched() counts each, naming the
+ *          table
  *   [PS15] ★ a process whose session nothing started seals itself, and its sealed work asks for the session first (a
  *          user state): it runs and untouched() counts nothing, as seal() started the session, and wrote its row in
  *          #__session, before the seal (without that start, the row's INSERT is refused and counted)
@@ -262,7 +265,8 @@ if (($options['child'] ?? '') === 'stray') {
 
 // [PS14]'s process: it holds the runner's tables, seals itself, and tries a write to a table it holds, a temporary table
 // of its own, a real table of the run's own it makes (made()) and one that exists already, a write to a table it does
-// not hold, a locking read of one, and the same write under a monitor of its own;
+// not hold, a locking read of one, a write to a table it holds that reads one, and the same write under a monitor of its
+// own;
 // it answers what each did, what the shop's table held before and after (census connection) and what untouched()
 // counted.
 if (($options['child'] ?? '') === 'sealed') {
@@ -303,6 +307,8 @@ if (($options['child'] ?? '') === 'sealed') {
         })(),
         'outside' => $try($claim),
         'locked' => $try('SELECT id_user FROM ' . $db->quoteName($p . 'alfa_action_once') . ' LIMIT 1 FOR UPDATE'),
+        'read under a write' => $try('INSERT INTO ' . $db->quoteName($p . 'alfa_meta') . " (name, value) SELECT 'ps14.read', key_hash FROM "
+            . $db->quoteName($p . 'alfa_action_once') . ' LIMIT 1'),
         'monitored' => ProcessSeam::monitored($db, new class () implements QueryMonitorInterface {
             /**
              * @param string     $sql         The statement.
@@ -931,32 +937,38 @@ $check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran u
 ], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
 
 // ── PS13 ────────────────────────────────────────────────────────────────────
-echo "PS13 the seal reads off a statement every table it writes or locks\n";
+echo "PS13 the seal reads off a statement every table it writes or locks, those a write reads included\n";
 $reached = [
-    'an INSERT ... SELECT writes the table it names first' => "INSERT INTO `jos_alfa_items` (a) SELECT a FROM `jos_alfa_categories`",
-    'a REPLACE' => "REPLACE INTO jos_alfa_meta (name, value) VALUES ('a', 'jos_b')",
-    'an UPDATE, every table before its SET' => "UPDATE `jos_alfa_items` AS i INNER JOIN `jos_alfa_categories` AS c ON c.id = i.id_category_default SET i.state = 0 WHERE c.id IN (SELECT id FROM `jos_alfa_tasks`)",
-    'a DELETE, every table before its WHERE' => "DELETE c FROM `jos_alfa_cart` AS c LEFT JOIN `jos_users` AS u ON u.id = c.id_customer WHERE u.id IS NULL",
+    'an INSERT ... SELECT: the table it writes and the one it reads' => "INSERT INTO `jos_alfa_items` (a) SELECT a FROM `jos_alfa_categories`",
+    'a subquery in an INSERT\'s values' => "INSERT INTO jos_alfa_meta (name, value) VALUES ('a', (SELECT MAX(id) FROM jos_alfa_items))",
+    'a REPLACE, a name inside its strings none' => "REPLACE INTO jos_alfa_meta (name, value) VALUES ('a', 'jos_b'), ('it''s jos_users', \"jos_x\"), ('a \\' jos_y', 'b')",
+    'an UPDATE, its joins and its subqueries' => "UPDATE `jos_alfa_items` AS i INNER JOIN `jos_alfa_categories` AS c ON c.id = i.id_category_default SET i.state = 0 WHERE c.id IN (SELECT id FROM `jos_alfa_tasks`)",
+    'an UPDATE with a subquery after its SET' => "UPDATE `jos_alfa_items` SET stock = (SELECT SUM(quantity) FROM `jos_alfa_inventory_stock` WHERE item_id = 1)",
+    'a DELETE, its joins' => "DELETE c FROM `jos_alfa_cart` AS c LEFT JOIN `jos_users` AS u ON u.id = c.id_customer WHERE u.id IS NULL",
     'a DELETE with a subquery' => "DELETE FROM `jos_alfa_tasks` WHERE id IN (SELECT id FROM `jos_alfa_meta`)",
     'a locking read' => "SELECT id FROM `jos_alfa_tasks` WHERE id = 1 FOR UPDATE",
     'a shared lock' => "SELECT id FROM jos_alfa_tasks LOCK IN SHARE MODE",
     'a plain read' => "SELECT id FROM `jos_alfa_tasks` WHERE id = 1",
     'a temporary table made' => "CREATE TEMPORARY TABLE `jos_scratch` LIKE `jos_alfa_items`",
+    'a temporary table made from a SELECT' => "CREATE TEMPORARY TABLE `jos_scratch` SELECT id FROM `jos_alfa_items` WHERE state = 1",
     'a temporary table dropped' => "DROP TEMPORARY TABLE IF EXISTS `jos_scratch`",
     'a column added' => "ALTER TABLE `jos_alfa_items` ADD COLUMN x INT",
     'a table emptied' => "TRUNCATE TABLE `jos_alfa_tasks`",
     'a table locked' => "LOCK TABLES `jos_alfa_items` WRITE",
 ];
 $check('[PS13] ★ what each statement reaches, by name with the prefix', array_map(static fn (string $sql): array => ProcessSeam::reaches(sql: $sql, prefix: 'jos_'), $reached), [
-    'an INSERT ... SELECT writes the table it names first' => ['jos_alfa_items'],
-    'a REPLACE' => ['jos_alfa_meta'],
-    'an UPDATE, every table before its SET' => ['jos_alfa_items', 'jos_alfa_categories'],
-    'a DELETE, every table before its WHERE' => ['jos_alfa_cart', 'jos_users'],
-    'a DELETE with a subquery' => ['jos_alfa_tasks'],
+    'an INSERT ... SELECT: the table it writes and the one it reads' => ['jos_alfa_items', 'jos_alfa_categories'],
+    'a subquery in an INSERT\'s values' => ['jos_alfa_meta', 'jos_alfa_items'],
+    'a REPLACE, a name inside its strings none' => ['jos_alfa_meta'],
+    'an UPDATE, its joins and its subqueries' => ['jos_alfa_items', 'jos_alfa_categories', 'jos_alfa_tasks'],
+    'an UPDATE with a subquery after its SET' => ['jos_alfa_items', 'jos_alfa_inventory_stock'],
+    'a DELETE, its joins' => ['jos_alfa_cart', 'jos_users'],
+    'a DELETE with a subquery' => ['jos_alfa_tasks', 'jos_alfa_meta'],
     'a locking read' => ['jos_alfa_tasks'],
     'a shared lock' => ['jos_alfa_tasks'],
     'a plain read' => [],
     'a temporary table made' => [],
+    'a temporary table made from a SELECT' => ['jos_alfa_items'],
     'a temporary table dropped' => [],
     'a column added' => ['jos_alfa_items'],
     'a table emptied' => ['jos_alfa_tasks'],
@@ -1318,13 +1330,13 @@ if (!$installed) {
 
     $counted = array_map('strval', (array) ($answer['counted'] ?? []));
     $real = (array) ($answer['real'] ?? []);
-    $check('[PS14] ★ sealed: a write to a table it holds, to a temporary table of its own and to a real table of the run\'s own made with made() runs, and made() of a table that exists is refused; a write to a table it does not hold, a locking read of one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
+    $check('[PS14] ★ sealed: a write to a table it holds, to a temporary table of its own and to a real table of the run\'s own made with made() runs, and made() of a table that exists is refused; a write to a table it does not hold, a locking read of one, a write to a table it holds that reads one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
         $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['made'] ?? null, $answer['existing'] ?? null,
-        $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['monitored'] ?? null,
+        $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['read under a write'] ?? null, $answer['monitored'] ?? null,
         \count($real) === 2 && $real[0] === $real[1],
         \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_action_once, '))),
         \count($counted),
-    ], ['ran', 'ran, ran', 'ran, ran, ran', 'refused', 'refused', 'refused', 'refused', true, 3, 3]);
+    ], ['ran', 'ran, ran', 'ran, ran, ran', 'refused', 'refused', 'refused', 'refused', 'refused', true, 4, 4]);
 
     // [PS15] In a process of its own, whose session nothing started before it sealed itself.
     echo "PS15 sealed work that asks for the session first runs\n";

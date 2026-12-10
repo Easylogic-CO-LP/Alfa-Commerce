@@ -23,7 +23,9 @@
  *        layout the document's.
  *
  * Joomla's libraries and a stand-in application whose language records each language the component's words are
- * loaded in: nothing reaches a database, nothing is sent.
+ * loaded in: nothing reaches a database, nothing is sent. The arms that write Greek (M1, M3, the first of M5, M6) need
+ * Joomla's Greek administrator language (el-GR) installed on the docroot: Joomla loads no language it has not
+ * installed, and the e-mail falls back to the application's. On a docroot without it they are skipped, with the reason.
  *
  *   php tests/orders/email-language-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/email-language-suite.php
@@ -86,6 +88,7 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Language\LanguageHelper;
 
 /**
  * The application's language, recording each language the component's words are loaded in. A pack's words are marked
@@ -148,6 +151,20 @@ final class EmailLanguageSuiteApplication
 
 $pass = 0;
 $fail = 0;
+$skipped = 0;
+// Joomla's Greek administrator language on this docroot: the arms that write Greek need it (the header).
+$greekPack = LanguageHelper::exists('el-GR', JPATH_ADMINISTRATOR);
+/** An arm that writes Greek, run when the Greek administrator language is installed, else skipped with the reason. */
+$greekArm = static function (string $label, callable $arm) use ($greekPack, &$skipped): void {
+    if ($greekPack) {
+        $arm();
+
+        return;
+    }
+
+    $skipped++;
+    echo "  SKIP  {$label}: Joomla's Greek administrator language (el-GR) is not installed on this docroot, so no e-mail can be written in Greek here\n";
+};
 $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
@@ -200,12 +217,16 @@ $render = static function (string $appTag, string $emailTag) use ($setStatic): a
 
 // ── M1 to M4 ────────────────────────────────────────────────────────────────
 echo "M1 to M4 the order e-mail\n";
-$greek = $render('en-GB', 'el-GR');
-$check('[M1] ★ an e-mail rendered in Greek, the administrator working in English: lang el-GR, the Greek words', [$greek['lang'], $greek['words']], ['el-GR', 'el-GR']);
+$greekArm('[M1] an e-mail rendered in Greek', static function () use ($render, $check): void {
+    $greek = $render('en-GB', 'el-GR');
+    $check('[M1] ★ an e-mail rendered in Greek, the administrator working in English: lang el-GR, the Greek words', [$greek['lang'], $greek['words']], ['el-GR', 'el-GR']);
+});
 $english = $render('el-GR', 'en-GB');
 $check('[M2] ★ an e-mail rendered in English, the administrator working in Greek: lang en-GB, the English words', [$english['lang'], $english['words']], ['en-GB', 'en-GB']);
-$none = $render('el-GR', '');
-$check('[M3] an e-mail naming no language: the application\'s, its words and its lang', [$none['lang'], $none['words']], ['el-GR', 'el-GR']);
+$greekArm('[M3] an e-mail naming no language, the administrator working in Greek', static function () use ($render, $check): void {
+    $none = $render('el-GR', '');
+    $check('[M3] an e-mail naming no language: the application\'s, its words and its lang', [$none['lang'], $none['words']], ['el-GR', 'el-GR']);
+});
 $notTags = [];
 
 foreach (['../../tmp', 'el-GR"><b>x</b>', 'el_GR'] as $notTag) {
@@ -226,13 +247,15 @@ Factory::$language = $language;
 $setStatic(Factory::class, 'application', new EmailLanguageSuiteApplication($language));
 $staffHtml = $method(EmailService::class, 'staffMessageHtml');
 $staff = static fn (string $tag): string => (string) $staffHtml?->invoke(null, 'Αμφισβήτηση <πληρωμής>', "Η τράπεζα άνοιξε αμφισβήτηση.\nΔείτε την παραγγελία.", 'https://shop.example/administrator/index.php?option=com_alfa&task=order.edit&id=12', $tag);
-$check('[M5] ★ the staff message is a whole document whose lang is its text\'s language; text, title and link escaped', [
-    $staffHtml !== null,
-    str_starts_with($staff('el-GR'), '<!DOCTYPE html><html lang="el-GR"><head><meta charset="UTF-8"><title>Αμφισβήτηση &lt;πληρωμής&gt;</title>'),
-    str_contains($staff('el-GR'), '<p>Η τράπεζα άνοιξε αμφισβήτηση.<br />' . "\n" . 'Δείτε την παραγγελία.</p>'),
-    str_contains($staff('el-GR'), 'href="https://shop.example/administrator/index.php?option=com_alfa&amp;task=order.edit&amp;id=12"'),
-    str_ends_with($staff('el-GR'), '</body></html>'),
-], [true, true, true, true, true]);
+$greekArm('[M5] the staff message written in Greek', static function () use ($check, $staffHtml, $staff): void {
+    $check('[M5] ★ the staff message is a whole document whose lang is its text\'s language; text, title and link escaped', [
+        $staffHtml !== null,
+        str_starts_with($staff('el-GR'), '<!DOCTYPE html><html lang="el-GR"><head><meta charset="UTF-8"><title>Αμφισβήτηση &lt;πληρωμής&gt;</title>'),
+        str_contains($staff('el-GR'), '<p>Η τράπεζα άνοιξε αμφισβήτηση.<br />' . "\n" . 'Δείτε την παραγγελία.</p>'),
+        str_contains($staff('el-GR'), 'href="https://shop.example/administrator/index.php?option=com_alfa&amp;task=order.edit&amp;id=12"'),
+        str_ends_with($staff('el-GR'), '</body></html>'),
+    ], [true, true, true, true, true]);
+});
 $check('[M5] given no tag, or one that is no tag, it is in the application\'s language', [
     str_starts_with($staff(''), '<!DOCTYPE html><html lang="en-GB">'),
     str_starts_with($staff('el-GR"><b>'), '<!DOCTYPE html><html lang="en-GB">'),
@@ -248,10 +271,12 @@ $said = static function (string $administrator) use ($withLanguage, $setStatic):
 
     return [$with[1] ?? null, $with !== null && $with[0] === NotificationText::snapshot(text: $text)];
 };
-$check('[M6] the text of a staff message names its language: the administrator language that says it, else English', [
-    $said('el-GR'),
-    $said('xx-XX'),
-], [['el-GR', true], ['en-GB', true]]);
+$greekArm('[M6] a staff message\'s text in the Greek administrator language', static function () use ($check, $said): void {
+    $check('[M6] the text of a staff message names its language: the administrator language that says it, else English', [
+        $said('el-GR'),
+        $said('xx-XX'),
+    ], [['el-GR', true], ['en-GB', true]]);
+});
 
 // ── M7 ──────────────────────────────────────────────────────────────────────
 echo "M7 no language of their own\n";
@@ -324,5 +349,5 @@ $check('[M7] the e-mail layout, the document layouts and the staff message are a
     \count(array_filter($drawn, static fn (string $name): bool => str_ends_with($name, 'Order/EmailService.php'))),
 ], [1, true, 1]);
 
-echo "\nemail language: {$pass} passed, {$fail} failed\n";
+echo "\nemail language: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);
