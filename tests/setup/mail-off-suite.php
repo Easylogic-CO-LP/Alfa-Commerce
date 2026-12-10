@@ -70,13 +70,14 @@ if (isset($options['application'])) {
     \defined('JDEBUG') or \define('JDEBUG', false);
     require JPATH_LIBRARIES . '/bootstrap.php';
     require_once \dirname(__DIR__) . '/harness/MailOff.php';
-    \Joomla\CMS\Factory::$application = new class () {
+    // Set as a suite sets its stand-in, which is no application of Joomla's type.
+    (new \ReflectionProperty(\Joomla\CMS\Factory::class, 'application'))->setValue(null, new class () {
         /** A stand-in's own call, as a suite's application has. */
         public function getName(): string
         {
             return 'stand-in';
         }
-    };
+    });
 
     try {
         MailOff::engage();
