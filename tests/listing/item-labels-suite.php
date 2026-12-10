@@ -11,9 +11,10 @@
  * labels with the New label's corner (label_settings).
  *
  * Every database arm runs on disposable fixtures of this run's own: labels through the real label model, products
- * through the real product model, inside one transaction that is rolled back; the shop's days are set on the
- * component's params in this process and put back. The labels' language tables are made before the transaction opens,
- * so no DDL commits it.
+ * through the real product model, in this process's own copies of every table those saves write (harness ProcessSeam);
+ * the shop's days are set on the component's params in this process and put back. The work is sealed: a statement that
+ * would write or lock a table of the shop's is refused before it runs, so no shop table is written, not even for a
+ * moment. The labels' language tables are made before the copies, which are made from the shop's tables as they are.
  *
  *   [LB1] a corner is one of four; an empty or unknown value is the top left.
  *   [LB2] a label from its settings: its name in the default language, its slots validated per context, shown only
@@ -54,7 +55,8 @@
  *         by itself, and stands on no slot of the page; on a card of the listing (the site's items model, its slots
  *         drawn), the own label off the cards likewise, the labels shown there on their slots.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
+ *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
  * Fixtures: labels and products of this run's own, the products in a published category of the shop (read, not
  * written). The run needs one; it says so and stops otherwise.
@@ -103,6 +105,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -154,8 +157,8 @@ function check(string $what, $got, $want): void
 
 echo "A product shows the labels it ticks, each in its corner, and the list filters by them\n", str_repeat('=', 70), "\n";
 
-// The labels' language tables, before any transaction: made here when the installation has not made them yet, so the
-// first label save below runs no DDL inside the transaction that is rolled back.
+// The labels' language tables, before this process's copies of them are made: made here when the installation has not
+// made them yet, so no label save below runs DDL, which the seal refuses.
 MultilingualHelper::ensureLangSchema(tableName: '#__alfa_labels', primaryColumnName: 'id_label', fields: ['name']);
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
@@ -342,7 +345,10 @@ Labels::forget();
 
 $result = ['error' => 'not run'];
 $offsetKept = $app->get('offset');
-$db->transactionStart();
+// Every table the labels' and the products' saves write, this process's copies from here (HeldCatalogue), the work
+// sealed.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     // The shop's labels of this run: Black Friday, filterable; Bestseller, cards only, in the bottom left, not a filter;
@@ -368,12 +374,12 @@ try {
     $pOver = $product('over', [], ['new' => '0', 'own' => [$ownRow('Only here', '', $shift(-86400))]]);
     // Its own label not yet begun; nothing ticked; made sixty days ago.
     $pLater = $product('later', [], ['own' => [$ownRow('Only here', $shift(86400))]]);
-    $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote($shift(-60 * 86400)) . " WHERE id = {$pLater}")->execute();
+    ProcessSeam::update('alfa_items', ['created' => $shift(-60 * 86400)], ['id' => $pLater]);
     // Bestseller ticked, in its own corner (bottom left), shown on cards only.
     $pHot = $product('hot', [$lHot => ['on' => '1', 'corner' => '']]);
     // The New label always, on a product made sixty days ago; never, on a product made today.
     $pAlways = $product('always', [], ['new' => '1']);
-    $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote($shift(-60 * 86400)) . " WHERE id = {$pAlways}")->execute();
+    ProcessSeam::update('alfa_items', ['created' => $shift(-60 * 86400)], ['id' => $pAlways]);
     $pNever = $product('never', [], ['new' => '0']);
     // Three own labels: one always, one over, one begun that shows on the page only, beside the add-to-cart.
     $pMany = $product('many', [], ['new' => '0', 'own' => [
@@ -397,7 +403,7 @@ try {
     $pBatchB = $product('batch-b', [], ['new' => '0']);
 
     $products = [$pTicked, $pOver, $pLater, $pHot, $pAlways, $pNever, $pMany, $pPlaced, $pRest, $pBatchA, $pBatchB];
-    echo 'fixture ids: labels=' . implode(',', $mine) . ' items=' . implode(',', $products) . " (inside the rolled-back transaction)\n";
+    echo 'fixture ids: labels=' . implode(',', $mine) . ' items=' . implode(',', $products) . " (in this process's copies)\n";
 
     $rows = ItemLabels::forItems(db: $db, itemIds: [$pTicked, $pOver, $pLater, $pHot]);
     $stored = [];
@@ -513,10 +519,7 @@ try {
     // row, as stored.
     $pDated = $product('dated', [], ['new' => '0']);
     $datedOwn = ItemLabels::settingsPosted(newCorner: '', own: [$ownRow('Dated', '2026-12-02 09:00:00', '2026-12-24 18:00:00')]);
-    $db->setQuery(
-        "UPDATE `{$p}alfa_items` SET publish_up = '2026-12-01 10:00:00', publish_down = '2027-01-31 22:00:00', label_settings = " . $db->quote($datedOwn)
-        . " WHERE id = {$pDated}",
-    )->execute();
+    ProcessSeam::update('alfa_items', ['publish_up' => '2026-12-01 10:00:00', 'publish_down' => '2027-01-31 22:00:00', 'label_settings' => $datedOwn], ['id' => $pDated]);
     $app->set('offset', 'Europe/Athens');
     $datedSaved = ItemWriteService::change($pDated)->set('sku', 'LB-' . strtoupper($run) . '-DATED-2')->save();
     $app->set('offset', $offsetKept);
@@ -628,7 +631,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     $restore();
     $app->set('offset', $offsetKept);
 }
@@ -812,6 +815,7 @@ echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row was changed and no table of the shop\'s was reached: the labels and the products were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nitem labels: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail > 0 ? 1 : 0);
