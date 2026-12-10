@@ -17,8 +17,9 @@
  * recorded on the run's "fixture ids:" line (users=...) and given to ShopChanges as a user the run acted as and made,
  * so no change of it is ever taken for a person's. remove() takes one away again; cleanup() takes every one this run
  * made, with its group links, its profile rows (an API token) and the action log rows it wrote, and answers what is
- * still there. cleanup() is queued to run at the end of the process that made the first one, after every other
- * shutdown function, so a run that stops early leaves none behind; a run that is killed prints their ids. On a run of
+ * still there. cleanup() is kept for the end of the process that made the first one (harness ProcessEnd), after
+ * every shutdown function the suite registers, however the process ends but by SIGKILL, so a run that stops early or is
+ * stopped leaves none behind; a run that is killed prints their ids. On a run of
  * its own tables (onRun(): harness IsolatedRun) nothing is queued: the run's drop takes the users and the groups with
  * every other table of the run, the one end there is (queuesOwnEnd()).
  *
@@ -79,6 +80,7 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/BackgroundTables.php';
@@ -547,8 +549,8 @@ final class OwnShop
     }
 
     /**
-     * Queue the cleanup after every other shutdown function, in the process that made the first user only: a child
-     * forked later ends with the same shutdown functions.
+     * Keep the cleanup for the end of the process that made the first user, once: after every shutdown function the
+     * suite registers, however the process ends but by SIGKILL, and only in that process (harness ProcessEnd).
      */
     private static function queue(): void
     {
@@ -557,14 +559,10 @@ final class OwnShop
         }
 
         self::$owner = getmypid();
-        $owner = self::$owner;
-
-        register_shutdown_function(static function () use ($owner): void {
-            register_shutdown_function(static function () use ($owner): void {
-                if (getmypid() === $owner && (self::$users !== [] || self::$groups !== [])) {
-                    self::cleanup(Factory::getContainer()->get('DatabaseDriver'));
-                }
-            });
+        ProcessEnd::last(what: 'the users and groups OwnShop made', work: static function (): void {
+            if (self::$users !== [] || self::$groups !== []) {
+                self::cleanup(Factory::getContainer()->get('DatabaseDriver'));
+            }
         });
     }
 }
