@@ -8,8 +8,8 @@
  * NULL. These arms pin the helper, that no shipped code calls loadAssocList() with a column any more, and the two
  * readings whose column may hold NULL and whose answer the helper changed.
  *
- * Every database arm runs on disposable fixtures of this run's own, written by SQL inside one transaction that is
- * rolled back.
+ * Every database arm runs on disposable fixtures of this run's own, written by SQL in this process's copies of the
+ * tables they go to (tests/harness/ProcessSeam.php), the process sealed around the work.
  *
  *   [KC1] the helper: a NULL value is NULL where loadAssocList() answers the row; every other value, the keys, their
  *         order and a later row of the same key replacing an earlier one are as loadAssocList() gives them; a NULL key
@@ -20,8 +20,10 @@
  *         and the one inside it under it; loadAssocList() read the NULL parent as category 1.
  *   [KC4] ★ the Countries/Regions list: a place without a currency of its own, inside a place whose currency has no
  *         name, shows an empty inherited currency and raises no warning; loadAssocList() showed "Array".
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
+ *   [T1]  ★ no row of the shop's changed and nothing was written outside this process's copies
+ *         (ProcessSeam::untouched()); every table of the schema holds exactly the rows it held, read on a second
+ *         connection, but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the
+ *         run is left.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/keyed-column-suite.php
  *
@@ -56,6 +58,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -182,7 +185,10 @@ check('[KC2] no shipped file calls loadAssocList() with a column: KeyedColumn::r
 
 $result = ['error' => 'not run'];
 $warnings = [];
-$db->transactionStart();
+// The categories with their name tables, the currencies and the places, in this process's copies, sealed: the run's
+// rows are written there alone. The name tables are listed before any copy exists.
+ProcessSeam::engage($db, 'alfa_categories', 'alfa_currencies', 'alfa_places', ...array_keys(ProcessSeam::languageTables($db, 'alfa_categories')));
+ProcessSeam::seal();
 
 try {
     $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
@@ -266,7 +272,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 if (isset($result['error'])) {
@@ -284,6 +290,7 @@ if (isset($result['error'])) {
 }
 
 echo "\nthe tables as they were\n";
+check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

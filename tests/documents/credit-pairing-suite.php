@@ -569,10 +569,9 @@ try {
 
     // ══ the fixture shop: an identity, series, orders ═══════════════════════
     $superId = OwnShop::superUser($db, 'credit-pairing');
-    // The orders' line is a product of the run's own: an unpublished copy of the shop's first product that tracks no
-    // stock, so no storefront lists it and no line of the run reaches a shop product. The shop's product is only read.
-    $shopItemId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
-    $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]) : 0;
+    // The orders' line is a product of the run's own, made from nothing the shop holds: unpublished and tracking no
+    // stock, so no storefront lists it and no line of the run reaches a shop product.
+    $itemId = OwnProduct::make(db: $db, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]);
     // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
     // the status tables, never in one of the shop's.
     $quietStatus = OwnStatuses::make($db, 'credit-pairing quiet');

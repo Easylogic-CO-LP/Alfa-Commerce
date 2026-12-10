@@ -37,12 +37,15 @@
  *         and takes 1 or 0 (the catalogue 1 alone), anything else answering 400; the API's item read states it.
  *   [FE8] ★ the Manufacturers menu item: its display options offer Only featured (a switch, No by default); the
  *         page's options read it, and the page's own model then lists the featured manufacturers alone.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
+ *   [T1]  ★ no row of the shop's changed and nothing was written outside this process's copies, the process sealed
+ *         around the work (ProcessSeam::untouched()); every table of the schema holds exactly the rows it held, read on
+ *         a second connection, but those the shop writes on its own meanwhile (harness BackgroundTables), and no table
+ *         of the run is left.
  *
  * Fixtures: a category of this run's own with three categories inside it, three manufacturers and four products in it,
- * made inside one transaction that is rolled back; the products through the real product model, the others by SQL with
- * their names. The operator is a Super User of the run's own; the refusals are read as a guest.
+ * made in this process's copies of the catalogue (tests/harness/HeldCatalogue.php), sealed; the products through the
+ * real product model, the others by SQL with their names. The operator is a Super User of the run's own, made before
+ * the copies; the refusals are read as a guest.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/featured-suite.php
  *
@@ -91,6 +94,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -245,7 +249,10 @@ $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = gmdate('Y-m-d H:i:s');
 $result = ['error' => 'not run'];
-$db->transactionStart();
+// The catalogue in this process's copies (HeldCatalogue), sealed: the run's records are made there alone, and a
+// statement that would write a table not held is refused and named.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     /** A record's name in every language table of its entity. */
@@ -352,7 +359,7 @@ try {
     $p4 = $saveItem($productData('four', null));
     $products = [$p1, $p2, $p3, $p4];
     echo 'fixture ids: categories=' . implode(',', [$c0, $c1, $c2, $c3]) . ' manufacturers=' . implode(',', [$m1, $m2, $m3])
-        . ' items=' . implode(',', $products) . " (inside the rolled-back transaction)\n";
+        . ' items=' . implode(',', $products) . " (in this process's copies)\n";
     $saved = $flags('#__alfa_items', $products);
 
     $db->setQuery("UPDATE `{$p}alfa_items` SET commerce_changed_at = '2001-01-01 00:00:00.000000' WHERE id IN (" . implode(',', $products) . ')')->execute();
@@ -674,7 +681,7 @@ try {
 } finally {
     Factory::$application = $app;
     $app->getMessageQueue(true);
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     $app->loadIdentity(new User(0));
 }
 
@@ -789,6 +796,7 @@ if (isset($result['error'])) {
 }
 
 echo "\nthe tables as they were\n";
+check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

@@ -37,9 +37,9 @@
  * order lands in a status of the run's own that notifies nobody and issues
  * nothing by itself (OwnStatuses, in this process's copies), and every row is
  * removed on every exit path, including a fatal, through
- * register_shutdown_function. The product is a copy of a shop product made by
- * the harness (OwnProduct) that manages no stock; the shop's product is only
- * read. The census counts every table of the site on a connection of its own
+ * register_shutdown_function. The product is the run's own, made by the
+ * harness (OwnProduct) from nothing the shop holds, managing no stock. The
+ * census counts every table of the site on a connection of its own
  * (BackgroundTables).
  *
  * [V4-issue] drives DocumentIssuer::issue() directly, the one service the
@@ -648,17 +648,9 @@ try {
 
     $check('fixture: a quiet order status exists to place into', $plain > 0, true);
 
-    // The order names a product of the run's own: a copy of the shop's first
-    // published, priced product that manages no stock. The shop's product is
-    // only read.
-    $shopItem = (int) $db->setQuery(
-        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
-           AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id AND pr.usergroup_id = 0)
-         ORDER BY i.id ASC",
-        0,
-        1,
-    )->loadResult();
-    $sellable = $shopItem > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItem, tag: 'aw' . $run) : 0;
+    // The order names a product of the run's own, made from nothing the shop
+    // holds, that manages no stock.
+    $sellable = OwnProduct::make(db: $db, tag: 'aw' . $run);
 
     $check('fixture: a sellable item of the run\'s own exists to put on the order', $sellable > 0, true);
 

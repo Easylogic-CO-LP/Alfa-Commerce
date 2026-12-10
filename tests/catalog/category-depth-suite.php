@@ -12,9 +12,12 @@
  *   CD4  the listing (a category's products with its subcategories) and the router read every level: neither names
  *        a depth.
  *
- * Disposable categories of this run's own inside one transaction that is rolled back; the category cache is cleaned
- * after, so no tree of this run is served later. Every table's row count is compared with the count before the run, on
- * a second connection, but those the shop writes on its own meanwhile (harness BackgroundTables).
+ * Disposable categories of this run's own in this process's copy of the categories table (harness ProcessSeam), the
+ * process sealed while it writes and reads them: a statement that would write a table it holds no copy of is refused
+ * before it runs, so no table of the shop's is written or locked, not for a moment. The category cache is cleaned
+ * after, so no tree of this run is served later. untouched() finds no row of the shop's changed and nothing written
+ * outside the copy, and every table's row count is compared with the count before the run, on a second connection, but
+ * those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/category-depth-suite.php
  *
@@ -40,6 +43,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -96,7 +100,9 @@ $depth = static function (array $tree) use (&$depth): int {
     return $deepest;
 };
 
-$db->transactionStart();
+// The run's categories are rows of this process's copy of the categories table, outside a transaction (ProcessSeam).
+ProcessSeam::engage($db, 'alfa_categories');
+ProcessSeam::seal();
 
 try {
     $chain = [];
@@ -120,7 +126,7 @@ try {
     $check('CD3 ★ three levels asked, three returned', [$depth(CategoryHelper::getCategoryTree($root, 3)), \count(CategoryHelper::getDescendantIds($root, 3))], [3, 3]);
     $check('CD3 ★ the full tree is still every level after a trimmed read', $depth(CategoryHelper::getCategoryTree($root)), 11);
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     CategoryHelper::clearCache();
 }
 
@@ -136,6 +142,7 @@ foreach ($sources as $what => $file) {
     $check('CD4 ' . $what . ' reads every level (no depth named)', array_values(array_filter($calls[1], static fn (string $args): bool => str_contains($args, ','))), []);
 }
 
+$check('no row of the shop\'s changed, and nothing written outside this process\'s copy', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held, the categories among them (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

@@ -65,8 +65,8 @@
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
  *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
  *          order's line 404, an add without its product 400). The run's line carries the whole-line authority and the
- *          payable unit a placed line carries; the add names a product of the run's own, a copy of a shop product
- *          without combinations, that the order model's own Preview prices for the order. A refusal is printed with its
+ *          payable unit a placed line carries; the add names a second product of the run's own, made from nothing the
+ *          shop holds, that the order model's own Preview prices for the order. A refusal is printed with its
  *          sentence
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
  *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
@@ -505,183 +505,147 @@ try {
     // [SP5] An order of the run's own, placed without touching stock: a guest's (the address test@easylogic.gr, its
     // own), one line of a product of the run's own, in an order status of the run's own that does nothing (unpublished,
     // no role, nothing e-mailed, no document, no stock operation, no staff told).
-    // The line's product: a copy of the catalogue presence of the shop's first published, priced product that tracks no
-    // stock (OwnProduct). The shop's product is only read.
-    $shopProduct = (int) $db->setQuery(
-        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-        0,
-        1,
-    )->loadResult();
-    $product = $runItem = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
+    // The line's product: one that tracks no stock, made from nothing the shop holds (OwnProduct).
+    $product = $runItem = OwnProduct::make(db: $db, tag: $run);
 
-    if ($product <= 0) {
-        echo "  note [SP5] the shop has no priced product; the order screen's arms and Send test [SP4] are not run\n";
+    $made = OrderCreator::create(draft: [
+        'id_payment_method' => $ownPayment,
+        'payment_method_type' => 'standard',
+        'id_user' => 0,
+        'customer_is_guest' => 1,
+        'customer_name' => $run . ' guest',
+        'customer_email' => 'test@easylogic.gr',
+        'id_currency' => (int) Currency::getDefault()->getId(),
+        'conversion_rate' => 1.0,
+        'id_order_status' => $quietId,
+        'source' => 'admin',
+        'created_by' => 0,
+        'actor_name' => 'small parity ' . $run,
+        'deduct_stock' => false,
+        // The line states what it charges; OrderCreator gives it the whole-line authority and the unit a piece is
+        // paid, which a change of its quantity is judged by, as the order screen's lines carry them.
+        'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
+    ]);
+    $owned['orders'][] = $runOrders[] = $orderId = (int) $made->orderId;
+    FixtureIds::record('alfa_orders', $orderId);
+    $orderRoute = 'v1/alfa/orders/' . $orderId;
+    $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
+
+    // [SP4] gap 18, the run's status's Send test, for the run's own order.
+    $testRoute = $statusRoute . '/test-email';
+    $offline = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'customer', 'lang' => $previewTag]);
+    $badAddress = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'not an address']);
+    $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
+    $noParts = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
+    check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
+        $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
+    ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
+
+    // [SP5] gap 22, the internal note.
+    $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
+    $otherKey = $ask('PATCH', $orderRoute, ['customer_note' => $run . ' customer']);
+    check('[SP5] ★ gap 22: the internal note written by the order\'s update (200) and read in its answer; an update of another key keeps it', [
+        $noted['status'], $errors($noted), $stored('note'), $attributes($noted)['note'] ?? 'absent', $otherKey['status'], $stored('note'),
+        $attributes($ask('GET', $orderRoute))['note'] ?? 'absent', $stored('customer_note'),
+    ], [200, [], $run . ' internal', $run . ' internal', 200, $run . ' internal', $run . ' internal', $run . ' customer']);
+
+    // [SP6] gap 27, the Status e-mail card's Send again, mail off in the request's process.
+    $resent = $ask('POST', $orderRoute . '/status-email', ['note' => $run . ' to the customer']);
+    $sent = $attributes($resent);
+    $history = $oracle->setQuery("SELECT context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent' ORDER BY id DESC", 0, 1)->loadResult();
+    check('[SP6] ★ gap 27: Send again answers 201 with its task (Location), composed for the order\'s address and refused by the mailer (failed, mail off); the ask and its note on the history', [
+        $resent['status'], (int) ($sent['task_id'] ?? 0) > 0, str_ends_with((string) ($resent['headers']['location'] ?? ''), '/' . (int) ($sent['task_id'] ?? 0)),
+        $sent['state'] ?? 'absent', str_starts_with((string) ($sent['failure'] ?? ''), OrderStatusEmail::MAIL_OFF), $sent['recipient'] ?? 'absent',
+        (json_decode((string) $history, true) ?: [])['note_to_customer'] ?? 'absent', $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_STATUS_EMAIL_RESENT'"),
+    ], [201, true, true, 'failed', true, 'test@easylogic.gr', $run . ' to the customer', 1]);
+
+    $badNote = $ask('POST', $orderRoute . '/status-email', ['note' => ['not' => 'text']]);
+    $noOrder = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/status-email', []);
+    check('[SP6] gap 27 refused: a note that is not text (422 /note, its sentence led by the field once), an order that does not exist (404); nothing more on the history', [
+        $errors($badNote), (string) ($badNote['json']['errors'][0]['title'] ?? ''), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
+    ], [['422 /note'], 'note: send text, or leave it out. Nothing was saved.', 404, 1]);
+
+    // [SP7] gap 26, Send payment link: the order pointed at a published method of the run's own of each payment
+    // plugin the site has enabled, until one whose gateway opens a new payment, if the site has one; the verdict is
+    // the confirmation page's. The plugins are only read.
+    $open = false;
+    $gateways = $db->setQuery("SELECT element FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'alfa-payments' AND enabled = 1 ORDER BY element")->loadColumn() ?: [];
+
+    foreach ($gateways as $gateway) {
+        $gatewayMethod = OwnMethods::payment(['type' => (string) $gateway, 'name' => $run . ' ' . $gateway, 'params' => []]);
+        $db->setQuery("UPDATE `{$p}alfa_orders` SET id_payment_method = {$gatewayMethod}, payment_method_type = " . $db->quote((string) $gateway) . " WHERE id = {$orderId}")->execute();
+
+        if (PayAgain::verdict(orderId: $orderId) === PayAgain::OPEN) {
+            $open = true;
+
+            break;
+        }
+    }
+
+    $link = $ask('POST', $orderRoute . '/payment-link');
+    $linkLogged = static fn (): int => $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_PAYMENT_LINK_SENT'");
+
+    if ($open) {
+        check('[SP7] ★ gap 26: an order its customer may pay again, mail off: refused by the mail-off rule (409, the screen\'s sentence), nothing sent or logged', [
+            $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'), $linkLogged(),
+        ], [['409 '], true, 0]);
     } else {
-        $made = OrderCreator::create(draft: [
-            'id_payment_method' => $ownPayment,
-            'payment_method_type' => 'standard',
-            'id_user' => 0,
-            'customer_is_guest' => 1,
-            'customer_name' => $run . ' guest',
-            'customer_email' => 'test@easylogic.gr',
-            'id_currency' => (int) Currency::getDefault()->getId(),
-            'conversion_rate' => 1.0,
-            'id_order_status' => $quietId,
-            'source' => 'admin',
-            'created_by' => 0,
-            'actor_name' => 'small parity ' . $run,
-            'deduct_stock' => false,
-            // The line states what it charges; OrderCreator gives it the whole-line authority and the unit a piece is
-            // paid, which a change of its quantity is judged by, as the order screen's lines carry them.
-            'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
-        ]);
-        $owned['orders'][] = $runOrders[] = $orderId = (int) $made->orderId;
-        FixtureIds::record('alfa_orders', $orderId);
-        $orderRoute = 'v1/alfa/orders/' . $orderId;
-        $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
+        echo "  note [SP7] no payment plugin the site has enabled opens a new payment; the order may not be paid again\n";
+        check('[SP7] ★ gap 26: an order its customer may not pay again (its gateway): refused 409 with the screen\'s sentence, nothing sent or logged', [
+            $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_GATEWAY'), $linkLogged(),
+        ], [['409 '], true, 0]);
+    }
 
-        // [SP4] gap 18, the run's status's Send test, for the run's own order.
-        $testRoute = $statusRoute . '/test-email';
-        $offline = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'customer', 'lang' => $previewTag]);
-        $badAddress = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'not an address']);
-        $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
-        $noParts = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
-        check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
-            $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
-        ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
+    // [SP8] gap 30, a waiting credit note's Pay in: a document that is not such a note of the order is refused
+    // with the screen's sentence; an order that does not exist 404.
+    $notNote = $ask('POST', $orderRoute . '/documents/' . ((int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`")->loadResult() + 1000000) . '/pay-in');
+    $noOrderPayIn = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/documents/1/pay-in');
+    check('[SP8] ★ gap 30: Pay in of a document that is not a waiting credit note of the order refused (409, the screen\'s sentence); an order that does not exist 404', [
+        $errors($notNote), $refusedWith($notNote, 'COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), $noOrderPayIn['status'],
+    ], [['409 '], true, 404]);
 
-        // [SP5] gap 22, the internal note.
-        $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
-        $otherKey = $ask('PATCH', $orderRoute, ['customer_note' => $run . ' customer']);
-        check('[SP5] ★ gap 22: the internal note written by the order\'s update (200) and read in its answer; an update of another key keeps it', [
-            $noted['status'], $errors($noted), $stored('note'), $attributes($noted)['note'] ?? 'absent', $otherKey['status'], $stored('note'),
-            $attributes($ask('GET', $orderRoute))['note'] ?? 'absent', $stored('customer_note'),
-        ], [200, [], $run . ' internal', $run . ' internal', 200, $run . ' internal', $run . ' internal', $run . ' customer']);
+    // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
+    // The add names a second product of the run's own, made from nothing the shop holds (OwnProduct).
+    $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
+    $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
+    $linesBefore = $lineRows();
+    $addable = OwnProduct::make(db: $db, tag: $run);
 
-        // [SP6] gap 27, the Status e-mail card's Send again, mail off in the request's process.
-        $resent = $ask('POST', $orderRoute . '/status-email', ['note' => $run . ' to the customer']);
-        $sent = $attributes($resent);
-        $history = $oracle->setQuery("SELECT context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent' ORDER BY id DESC", 0, 1)->loadResult();
-        check('[SP6] ★ gap 27: Send again answers 201 with its task (Location), composed for the order\'s address and refused by the mailer (failed, mail off); the ask and its note on the history', [
-            $resent['status'], (int) ($sent['task_id'] ?? 0) > 0, str_ends_with((string) ($resent['headers']['location'] ?? ''), '/' . (int) ($sent['task_id'] ?? 0)),
-            $sent['state'] ?? 'absent', str_starts_with((string) ($sent['failure'] ?? ''), OrderStatusEmail::MAIL_OFF), $sent['recipient'] ?? 'absent',
-            (json_decode((string) $history, true) ?: [])['note_to_customer'] ?? 'absent', $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_STATUS_EMAIL_RESENT'"),
-        ], [201, true, true, 'failed', true, 'test@easylogic.gr', $run . ' to the customer', 1]);
+    $refusal = static fn (array $answer): ?string => $answer['status'] === 200 ? null : $answer['status'] . ' ' . ApiCall::errorTitle($answer);
+    $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
+    check('[SP10] ★ gap 24: Preview of a change answers the columns the save would write and the figures the line would show; nothing written', [
+        $refusal($changePreview), (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
+        $lineRows() === $linesBefore,
+    ], [null, 3, (int) ($line->id ?? 0), true, true]);
 
-        $badNote = $ask('POST', $orderRoute . '/status-email', ['note' => ['not' => 'text']]);
-        $noOrder = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/status-email', []);
-        check('[SP6] gap 27 refused: a note that is not text (422 /note, its sentence led by the field once), an order that does not exist (404); nothing more on the history', [
-            $errors($badNote), (string) ($badNote['json']['errors'][0]['title'] ?? ''), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
-        ], [['422 /note'], 'note: send text, or leave it out. Nothing was saved.', 404, 1]);
+    $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
+    check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
+        $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
+        $keyed($attributes($addPreview), 'line_id'), ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
+    ], [null, 2, $addable, null, true, true]);
 
-        // [SP7] gap 26, Send payment link: the order pointed at a published method of the run's own of each payment
-        // plugin the site has enabled, until one whose gateway opens a new payment, if the site has one; the verdict is
-        // the confirmation page's. The plugins are only read.
-        $open = false;
-        $gateways = $db->setQuery("SELECT element FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'alfa-payments' AND enabled = 1 ORDER BY element")->loadColumn() ?: [];
+    $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
+    $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
+    $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
+    check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
+        $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
+    ], [400, 404, 400, true]);
 
-        foreach ($gateways as $gateway) {
-            $gatewayMethod = OwnMethods::payment(['type' => (string) $gateway, 'name' => $run . ' ' . $gateway, 'params' => []]);
-            $db->setQuery("UPDATE `{$p}alfa_orders` SET id_payment_method = {$gatewayMethod}, payment_method_type = " . $db->quote((string) $gateway) . " WHERE id = {$orderId}")->execute();
+    // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
+    // theirs; this status tells none) with the card's warning; Send payment link is refused.
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET customer_email = '' WHERE id = {$orderId}")->execute();
+    $noAddress = $ask('POST', $orderRoute . '/status-email');
+    $noAddressLink = $ask('POST', $orderRoute . '/payment-link');
+    $noAddressWarnings = array_column((array) ($noAddress['json']['meta']['warnings'] ?? []), 'code');
+    check('[SP6] an order with no customer e-mail address: Send again asked all the same (201, no recipient), with the card\'s warning (no_address)', [
+        $noAddress['status'], $attributes($noAddress)['recipient'] ?? 'absent', $noAddressWarnings,
+        $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
+    ], [201, '', ['no_address'], 2]);
 
-            if (PayAgain::verdict(orderId: $orderId) === PayAgain::OPEN) {
-                $open = true;
-
-                break;
-            }
-        }
-
-        $link = $ask('POST', $orderRoute . '/payment-link');
-        $linkLogged = static fn (): int => $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_PAYMENT_LINK_SENT'");
-
-        if ($open) {
-            check('[SP7] ★ gap 26: an order its customer may pay again, mail off: refused by the mail-off rule (409, the screen\'s sentence), nothing sent or logged', [
-                $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'), $linkLogged(),
-            ], [['409 '], true, 0]);
-        } else {
-            echo "  note [SP7] no payment plugin the site has enabled opens a new payment; the order may not be paid again\n";
-            check('[SP7] ★ gap 26: an order its customer may not pay again (its gateway): refused 409 with the screen\'s sentence, nothing sent or logged', [
-                $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_GATEWAY'), $linkLogged(),
-            ], [['409 '], true, 0]);
-        }
-
-        // [SP8] gap 30, a waiting credit note's Pay in: a document that is not such a note of the order is refused
-        // with the screen's sentence; an order that does not exist 404.
-        $notNote = $ask('POST', $orderRoute . '/documents/' . ((int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`")->loadResult() + 1000000) . '/pay-in');
-        $noOrderPayIn = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/documents/1/pay-in');
-        check('[SP8] ★ gap 30: Pay in of a document that is not a waiting credit note of the order refused (409, the screen\'s sentence); an order that does not exist 404', [
-            $errors($notNote), $refusedWith($notNote, 'COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), $noOrderPayIn['status'],
-        ], [['409 '], true, 404]);
-
-        // [SP10] gap 24, the order line popup's Preview: a dry run of a line's add and of a change of the run's line.
-        // The add names a product of the run's own that the order screen can add as it stands: a copy (OwnProduct) of a
-        // shop product without combinations to choose from, which the order model's own Preview prices for this order
-        // (asked here in the process, a dry run too). The shop's products are only read, and a copy that cannot be
-        // added is removed with the run's other products. A shop with none is judged by the change and the refusals.
-        $line = $db->setQuery("SELECT id, id_combination, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id", 0, 1)->loadObject();
-        $lineRows = static fn (): array => $oracle->setQuery("SELECT id, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadRowList() ?: [];
-        $linesBefore = $lineRows();
-        $screenModel = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
-        $addable = 0;
-
-        foreach ($db->setQuery(
-            "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND COALESCE(i.sku, '') NOT LIKE 'OWNP-%'"
-            . " AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
-            . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id) ORDER BY i.id",
-            0,
-            20,
-        )->loadColumn() ?: [] as $candidate) {
-            try {
-                $copy = OwnProduct::copyOf(db: $db, shopItemId: (int) $candidate, tag: $run);
-                $screenModel->previewOrderItemLine(data: ['id' => 0, 'id_order' => $orderId, 'id_item' => $copy, 'quantity' => 2, 'id_combination' => 0]);
-                $addable = $copy;
-
-                break;
-            } catch (\RuntimeException) {
-                // Not addable as it stands (a required option, no price for this order): the next one.
-            }
-        }
-
-        $refusal = static fn (array $answer): ?string => $answer['status'] === 200 ? null : $answer['status'] . ' ' . ApiCall::errorTitle($answer);
-        $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
-        check('[SP10] ★ gap 24: Preview of a change answers the columns the save would write and the figures the line would show; nothing written', [
-            $refusal($changePreview), (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
-            $lineRows() === $linesBefore,
-        ], [null, 3, (int) ($line->id ?? 0), true, true]);
-
-        if ($addable > 0) {
-            $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
-            check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
-                $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
-                $keyed($attributes($addPreview), 'line_id'), ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
-            ], [null, 2, $addable, null, true, true]);
-        } else {
-            echo "  note [SP10] no published product without combinations is priced for the run's order; the add's Preview is judged by its refusals\n";
-        }
-
-        $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
-        $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
-        $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
-        check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
-            $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
-        ], [400, 404, 400, true]);
-
-        // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
-        // theirs; this status tells none) with the card's warning; Send payment link is refused.
-        $db->setQuery("UPDATE `{$p}alfa_orders` SET customer_email = '' WHERE id = {$orderId}")->execute();
-        $noAddress = $ask('POST', $orderRoute . '/status-email');
-        $noAddressLink = $ask('POST', $orderRoute . '/payment-link');
-        $noAddressWarnings = array_column((array) ($noAddress['json']['meta']['warnings'] ?? []), 'code');
-        check('[SP6] an order with no customer e-mail address: Send again asked all the same (201, no recipient), with the card\'s warning (no_address)', [
-            $noAddress['status'], $attributes($noAddress)['recipient'] ?? 'absent', $noAddressWarnings,
-            $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
-        ], [201, '', ['no_address'], 2]);
-
-        if ($open) {
-            check('[SP7] an order with no customer e-mail address: Send payment link refused (409, the screen\'s sentence)', [
-                $errors($noAddressLink), $refusedWith($noAddressLink, 'COM_ALFA_ORDER_PAYMENT_LINK_NO_ADDRESS'),
-            ], [['409 '], true]);
-        }
+    if ($open) {
+        check('[SP7] an order with no customer e-mail address: Send payment link refused (409, the screen\'s sentence)', [
+            $errors($noAddressLink), $refusedWith($noAddressLink, 'COM_ALFA_ORDER_PAYMENT_LINK_NO_ADDRESS'),
+        ], [['409 '], true]);
     }
 
     // [SP11] The background checks asked for now: each answers 202 with the task it queued or joined. The check reads
@@ -1133,7 +1097,7 @@ check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order', arm: 'SP9'),
+    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order'),
 ], [[], [], [], []]);
 
 // [SP23] System > Global Check-in over the Alfa tables: com_checkin's own model, on this process's copies of every Alfa

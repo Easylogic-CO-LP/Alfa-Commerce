@@ -7,7 +7,7 @@
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
  * it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that process
  * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the
- * run's own: five copies of a shop product without combinations (OwnProduct): one that tracks stock and holds none
+ * run's own: five products made from nothing the shop holds (OwnProduct): one that tracks stock and holds none
  * (stock written by the units at a location of the run's own), one that tracks no stock (its prices and its image
  * written), one in the trash holding stock at the run's location, and two whose stock figures are empty (one tracking
  * stock, one not). The image is fetched by the shop from its own public address (Uri::root(): the configuration's
@@ -352,32 +352,18 @@ $stockprices = static function (string $query) use ($ask): array {
 try {
     $defaultCurrency = (int) Currency::getDefault()->getId();
     $currencyCode = (string) Currency::getDefault()->getCode();
-    // The shop product the copies are made of: the first published, priced one without combinations or options. It
-    // is only read.
-    $shopProduct = (int) $db->setQuery(
-        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1"
-        . " AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
-        . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id)"
-        . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_option_values` o WHERE o.item_id = i.id) ORDER BY i.id",
-        0,
-        1,
-    )->loadResult();
-
-    if ($shopProduct <= 0) {
-        throw new RuntimeException('the shop has no published, priced product without combinations or options to copy');
-    }
-
+    // The products are made from nothing the shop holds (OwnProduct).
     $quiet = ['low_stock_notify' => 0];
     // Tracks stock and holds none: the units write its stock at the run's location.
-    $tracked = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, columns: $quiet + ['manage_stock' => 1]);
+    $tracked = OwnProduct::make(db: $db, tag: $run, columns: $quiet + ['manage_stock' => 1]);
     // Tracks no stock: its prices and its image are written.
-    $priced = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, columns: $quiet);
+    $priced = OwnProduct::make(db: $db, tag: $run, columns: $quiet);
     // Holds stock at a location OwnProduct makes for it, then goes to the trash as the list's Trash puts it there.
-    $trashed = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, stock: 3.0, columns: $quiet);
+    $trashed = OwnProduct::make(db: $db, tag: $run, stock: 3.0, columns: $quiet);
     $db->setQuery("UPDATE `{$p}alfa_items` SET state = -2 WHERE id = {$trashed}")->execute();
     // Figures empty, as a product created with stock 0 holds them: one tracking stock, one not.
-    $emptyTracked = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, columns: $quiet + ['manage_stock' => 1, 'stock' => null, 'available_quantity' => null]);
-    $emptyUntracked = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run, columns: $quiet + ['manage_stock' => 0, 'stock' => null, 'available_quantity' => null]);
+    $emptyTracked = OwnProduct::make(db: $db, tag: $run, columns: $quiet + ['manage_stock' => 1, 'stock' => null, 'available_quantity' => null]);
+    $emptyUntracked = OwnProduct::make(db: $db, tag: $run, columns: $quiet + ['manage_stock' => 0, 'stock' => null, 'available_quantity' => null]);
     $owned['items'] = [$tracked, $priced, $trashed, $emptyTracked, $emptyUntracked];
     $runItems = $owned['items'];
     $location = OwnProduct::location(db: $db, tag: $run);

@@ -39,8 +39,8 @@
  *          (created_by 0) too, as ShopChanges::namesRun() reads a task (SUBJECTS, the records FixtureIds holds):
  *          rowsOf() counts it, with no ids too, and others() prints no line of it; a task about another order, or
  *          about a record of another kind with the run's order's id, is not the run's; planted() proves it with such a
- *          task of no user, which plantedAbout() plants for a suite, about the run's first order, and only when the run
- *          made one (none planted, and a note, when it made none); a kind no task names is refused
+ *          task of no user, which plantedAbout() plants for a suite, about the run's first order; a run that made no
+ *          order fails the check with why, the check never asked; a kind no task names is refused
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -475,16 +475,14 @@ $check('[TC9] ★ a planted row is known by its key, whatever it holds since; by
 
 // ── TC10 ────────────────────────────────────────────────────────────────────
 echo "TC10 a task about a record the run made\n";
-// Before the run made an order (a shop with no product to make one from): plantedAbout() plants nothing, says so, and
-// never asks the check.
+// Before the run made an order: plantedAbout() has nothing to prove the check with, so it answers why, which fails the
+// check, and never asks the check.
 $asked = 0;
-ob_start();
 $noOrder = BackgroundTables::plantedAbout(db: $queue(), left: static function () use (&$asked): array {
     $asked++;
 
     return [];
-}, kind: 'order', arm: 'TC10');
-$noOrderSaid = (string) ob_get_clean();
+}, kind: 'order');
 // The run made order 41 (FixtureIds). Made while it ran, beside the rows of TC8: a single the shop's work queued about
 // order 41 with no user (7), one about another order, 43 (8), and one about a document whose id is 41 (9).
 FixtureIds::record('alfa_orders', 41);
@@ -524,21 +522,21 @@ $plantedAbout = BackgroundTables::plantedAbout(db: $quiet, left: static function
     $seen[] = \count(array_filter($quiet->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => ($row['subject_type'] ?? null) === 'order' && (string) ($row['subject_id'] ?? '') === '41' && (string) ($row['created_by'] ?? '') === '0' && ($row['type'] ?? null) === 'single'));
 
     return BackgroundTables::rowsOf(db: $quiet, prefix: 'ab1_', ids: ['created_by' => [501]]);
-}, kind: 'order', arm: 'TC10');
+}, kind: 'order');
 $refused = '';
 
 try {
-    BackgroundTables::plantedAbout(db: $quiet, left: static fn (): array => [], kind: 'document', arm: 'TC10');
+    BackgroundTables::plantedAbout(db: $quiet, left: static fn (): array => [], kind: 'document');
 } catch (\InvalidArgumentException $e) {
     $refused = $e->getMessage();
 }
 
-$check('[TC10] ★ plantedAbout(): with no order of the run\'s it plants nothing (an id 0 names nothing), says so under the arm and never asks the check; with order 41 it plants a single of no user about it, which the check finds while there and lets go after; a kind no task names a record by is refused', [
-    [$noOrder, $asked, $noOrderSaid],
+$check('[TC10] ★ plantedAbout(): with no order of the run\'s it answers why, which fails the check (an id 0 names nothing), and never asks the check; with order 41 it plants a single of no user about it, which the check finds while there and lets go after; a kind no task names a record by is refused', [
+    [$noOrder, $asked],
     [$plantedAbout, $seen, $quiet->tables['ab1_alfa_tasks']['rows'] === $quietBefore],
     $refused,
 ], [
-    [[], 0, "  note [TC10] the run made no order, so no task can be about one: no single about the run's order is planted\n"],
+    [['#__alfa_tasks' => 'not planted: the run made no order for a task to be about'], 0],
     [[], [1, 0], true],
     'a task names a record by order, not by document',
 ]);

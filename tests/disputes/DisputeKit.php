@@ -108,10 +108,8 @@ final class DisputeKit
     public Currency $currency;
 
     /**
-     * The product the kit's orders are placed with: a product of the run's own (OwnProduct), a copy of the catalogue
-     * presence of the shop's first published, priced product (its names, public price and categories, so the discounts
-     * and methods scoped to them reach the orders the same way), without its variants. The shop's product is only read.
-     * The copy tracks no stock unless the suite asks the kit for stock of its own, received at a location of the run's
+     * The product the kit's orders are placed with: a product of the run's own (OwnProduct), made from nothing the shop
+     * holds. It tracks no stock unless the suite asks the kit for stock of its own, received at a location of the run's
      * own.
      */
     public int $item = 0;
@@ -165,18 +163,12 @@ final class DisputeKit
         // the census itself (OwnShop); the status and the methods live in this process's copies, which it never reads.
         $this->oracle = BackgroundTables::second();
         $this->before = $this->census();
-        $shopItem = (int) $this->db->setQuery(
-            "SELECT i.id FROM `{$this->p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$this->p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-            0,
-            1,
-        )->loadResult();
 
-        if ($shopItem > 0) {
-            try {
-                $this->item = OwnProduct::copyOf(db: $this->db, shopItemId: $shopItem, tag: 'DK' . $this->run, stock: $stock);
-            } catch (\Throwable $e) {
-                echo '  note [0] the product of the run\'s own was not made: ', $e->getMessage(), "\n";
-            }
+        try {
+            // Made from nothing the shop holds (OwnProduct).
+            $this->item = OwnProduct::make(db: $this->db, tag: 'DK' . $this->run, stock: $stock);
+        } catch (\Throwable $e) {
+            echo '  note [0] the product of the run\'s own was not made: ', $e->getMessage(), "\n";
         }
 
         // The run's own status and methods, in this process's copies, outside a transaction and before the first order;

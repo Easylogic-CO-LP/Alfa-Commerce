@@ -13,19 +13,20 @@
  *        description, meta texts and the rest do not.
  *   [F2] what counts, for a discount rule: its row but the badge (places, colours, class, corner), the filter switch,
  *        the legacy text and the housekeeping, and its eight scopes; its names do not.
- *   [F3] ★ on the shop's own records, in this process's own copies of their tables: a description or a badge changed
- *        leaves the facts equal (no rebuild); a name, an alias, a state, a value or a scope row changed makes them
- *        differ (a rebuild).
+ *   [F3] ★ on a manufacturer, a category and a discount rule of the run's own, in this process's own copies of their
+ *        tables: a description or a badge changed leaves the facts equal (no rebuild); a name, an alias, a state, a
+ *        value or a scope row changed makes them differ (a rebuild).
  *   [F4] the manufacturer, category and discount rule saves rebuild only when the facts differ (or the category owes
  *        its products their new days); a new record is rebuilt as before. The lists' quick renames of a manufacturer
  *        or a category rebuild only when the name changed.
- *   [T1] every record touched is as it was, read on a second connection; every table holds exactly the rows it held,
- *        but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left;
- *        no row of the shop's changed (ProcessSeam::untouched()).
+ *   [T1] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its own
+ *        meanwhile (harness BackgroundTables), and no table of the run is left; no row of the shop's changed, and F3
+ *        reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
  * Writes nothing of the shop's. The manufacturer and category tables with their name tables, and the discount rule
  * tables with the price contexts and the index the shop derives from them (harness HeldRules), are this process's own
- * copies (harness ProcessSeam) from F3 on: F3 changes the shop's records there alone, and the copies go when the
+ * copies (harness ProcessSeam) from F3 on: F3 makes its records there and changes them there alone, sealed, so a
+ * statement that would write or lock a table of the shop's is refused before it runs; the copies go when the
  * connection closes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/catalogue-facts-suite.php
@@ -114,76 +115,76 @@ $columns = array_keys($db->getTableColumns('#__alfa_discounts'));
 $priced = array_values(array_diff($columns, CatalogueFacts::NOT_PRICED));
 $check('[F2] the columns that count are the rule\'s price, order, state, dates and new-products rule', $priced, ['id', 'value', 'is_amount', 'behavior', 'state', 'publish_up', 'publish_down', 'ordering', 'apply_before_tax', 'new_products', 'new_days']);
 
-$first = static fn (string $sql): int => (int) $db->setQuery($sql)->loadResult();
 $tag = MultilingualHelper::getDefaultLanguageTag();
 $p = $db->getPrefix();
-$manufacturer = $first("SELECT m.id FROM {$p}alfa_manufacturers m JOIN {$p}alfa_manufacturers_{$tag} l ON l.id_manufacturer = m.id ORDER BY m.id LIMIT 1");
-$category = $first("SELECT c.id FROM {$p}alfa_categories c JOIN {$p}alfa_categories_{$tag} l ON l.id_category = c.id ORDER BY c.id LIMIT 1");
-$discount = $first("SELECT id FROM {$p}alfa_discounts ORDER BY id LIMIT 1");
-
-$snapshot = static fn ($connection): array => [
-    'manufacturer' => $connection->setQuery("SELECT * FROM {$p}alfa_manufacturers_{$tag} WHERE id_manufacturer = {$manufacturer}")->loadAssoc(),
-    'category' => $connection->setQuery("SELECT * FROM {$p}alfa_categories_{$tag} WHERE id_category = {$category}")->loadAssoc(),
-    'discount' => $connection->setQuery("SELECT * FROM {$p}alfa_discounts WHERE id = {$discount}")->loadAssoc(),
-    'scope' => $connection->setQuery("SELECT category_id FROM {$p}alfa_discount_categories WHERE discount_id = {$discount} ORDER BY category_id")->loadColumn(),
-];
-$before = $snapshot($oracle);
 // Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), before the first write.
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $counts = $census();
 
 // ── F3 ──────────────────────────────────────────────────────────────────────
-echo "F3 the shop's own records\n";
+echo "F3 records of the run's own\n";
+
+// The records' tables, this process's copies: the run's records are made there and every change below reaches them
+// alone. The name tables are listed before any copy exists: a listing never shows a copy. The work is sealed.
+$named = [...array_keys(ProcessSeam::languageTables($db, 'alfa_manufacturers')), ...array_keys(ProcessSeam::languageTables($db, 'alfa_categories'))];
+ProcessSeam::engage($db, 'alfa_manufacturers', 'alfa_categories', ...$named);
+HeldRules::engage($db, 'discount');
+ProcessSeam::seal();
 
 try {
-    // The records' tables, this process's copies: every change below reaches them alone. The name tables are listed
-    // before any copy exists: a listing never shows a copy.
-    $named = [...array_keys(ProcessSeam::languageTables($db, 'alfa_manufacturers')), ...array_keys(ProcessSeam::languageTables($db, 'alfa_categories'))];
-    ProcessSeam::engage($db, 'alfa_manufacturers', 'alfa_categories', ...$named);
-    HeldRules::engage($db, 'discount');
+    $suffix = bin2hex(random_bytes(3));
+    $now = gmdate('Y-m-d H:i:s');
+    $name = 'F3 record ' . $suffix;
+    $alias = 'f3-record-' . $suffix;
+    $records = [
+        'manufacturer' => [ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'modified' => $now]), '#__alfa_manufacturers', 'id_manufacturer'],
+        'category' => [ProcessSeam::insert('alfa_categories', ['parent_id' => 0, 'state' => 1, 'modified' => $now]), '#__alfa_categories', 'id_category'],
+    ];
 
-    $run = static function (string $sql) use ($db): void {
-        $db->setQuery($sql)->execute();
-    };
+    foreach ($records as [$id, $table, $key]) {
+        ProcessSeam::link(substr($table, 3) . '_' . $tag, [$key => $id, 'name' => $name, 'alias' => $alias, 'desc' => '']);
+    }
 
-    foreach (['manufacturer' => [$manufacturer, '#__alfa_manufacturers', 'id_manufacturer'], 'category' => [$category, '#__alfa_categories', 'id_category']] as $kind => [$id, $table, $key]) {
-        if ($id <= 0) {
-            echo "  skip  {$kind}: the shop has none with a {$tag} row\n";
+    $discount = ProcessSeam::insert('alfa_discounts', [
+        'value' => 10, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 1, 'state' => 1, 'modified' => $now, 'filterable' => 0,
+        'tag_list_slot' => 'image', 'tag_item_slot' => 'title', 'tag_corner' => 'top-left', 'tag_bg' => '', 'tag_color' => '', 'tag_class' => '',
+    ]);
+    ProcessSeam::link('alfa_discounts_' . $tag, ['id_discount' => $discount, 'name' => $name]);
+    echo "fixture ids: alfa_manufacturers={$records['manufacturer'][0]} alfa_categories={$records['category'][0]} alfa_discounts={$discount} (in this process's copies)\n";
 
-            continue;
-        }
-
-        $lang = $p . substr($table, 3) . '_' . $tag;
+    foreach ($records as $kind => [$id, $table, $key]) {
+        $lang = substr($table, 3) . '_' . $tag;
         $facts = static fn (): array => CatalogueFacts::linked(db: $db, table: $table, languageKey: $key, id: $id);
         $was = $facts();
-        $run("UPDATE {$lang} SET `desc` = CONCAT(COALESCE(`desc`, ''), ' f3') WHERE {$key} = {$id}");
+        ProcessSeam::update($lang, ['desc' => 'f3'], [$key => $id]);
         $check("[F3] ★ a {$kind}'s description changed: the same facts, nothing rebuilt", $facts() === $was, true);
-        $run("UPDATE {$lang} SET `name` = CONCAT(`name`, ' f3') WHERE {$key} = {$id}");
+        ProcessSeam::update($lang, ['name' => $name . ' f3'], [$key => $id]);
         $check("[F3] its name changed: other facts, its products rebuilt", $facts() === $was, false);
         $renamed = $facts();
-        $run("UPDATE {$lang} SET `alias` = CONCAT(`alias`, '-f3') WHERE {$key} = {$id}");
+        ProcessSeam::update($lang, ['alias' => $alias . '-f3'], [$key => $id]);
         $check("[F3] its alias changed: other facts", $facts() === $renamed, false);
         $aliased = $facts();
-        $run("UPDATE {$p}" . substr($table, 3) . " SET `state` = IF(`state` = 1, 0, 1) WHERE id = {$id}");
+        ProcessSeam::update(substr($table, 3), ['state' => 0], ['id' => $id]);
         $check("[F3] its state changed: other facts", $facts() === $aliased, false);
     }
 
-    if ($discount <= 0) {
-        echo "  skip  the rule: the shop has none\n";
-    } else {
-        $facts = static fn (): array => CatalogueFacts::discount(db: $db, id: $discount);
-        $was = $facts();
-        $run("UPDATE {$p}alfa_discounts SET tag_list_slot = CONCAT(tag_list_slot, 'x'), tag_item_slot = CONCAT(tag_item_slot, 'x'), tag_corner = IF(tag_corner = 'top-left', 'top-right', 'top-left'), tag_bg = '#123456', tag_color = '#654321', tag_class = 'f3', filterable = 1 - filterable, modified = NOW() WHERE id = {$discount}");
-        $run("UPDATE {$p}alfa_discounts_{$tag} SET name = CONCAT(name, ' f3') WHERE id_discount = {$discount}");
-        $check('[F3] ★ a rule\'s badge places, colours, class, corner, filter switch and name changed: the same facts, no price rebuilt', $facts() === $was, true);
-        $run("UPDATE {$p}alfa_discounts SET value = value + 1 WHERE id = {$discount}");
-        $check('[F3] its value changed: other facts, its prices rebuilt', $facts() === $was, false);
-        $valued = $facts();
-        $run("INSERT INTO {$p}alfa_discount_categories (discount_id, category_id) VALUES ({$discount}, 2147483646)");
-        $check('[F3] a category added to its scope: other facts', $facts() === $valued, false);
-    }
+    $facts = static fn (): array => CatalogueFacts::discount(db: $db, id: $discount);
+    $was = $facts();
+    ProcessSeam::update('alfa_discounts', [
+        'tag_list_slot' => 'imagex', 'tag_item_slot' => 'titlex', 'tag_corner' => 'top-right', 'tag_bg' => '#123456', 'tag_color' => '#654321', 'tag_class' => 'f3',
+        'filterable' => 1, 'modified' => gmdate('Y-m-d H:i:s', time() + 60),
+    ], ['id' => $discount]);
+    ProcessSeam::update('alfa_discounts_' . $tag, ['name' => $name . ' f3'], ['id_discount' => $discount]);
+    $check('[F3] ★ a rule\'s badge places, colours, class, corner, filter switch and name changed: the same facts, no price rebuilt', $facts() === $was, true);
+    ProcessSeam::update('alfa_discounts', ['value' => 11], ['id' => $discount]);
+    $check('[F3] its value changed: other facts, its prices rebuilt', $facts() === $was, false);
+    $valued = $facts();
+    ProcessSeam::link('alfa_discount_categories', ['discount_id' => $discount, 'category_id' => $records['category'][0]]);
+    $check('[F3] a category added to its scope: other facts', $facts() === $valued, false);
 } catch (Throwable $e) {
     $stopped('F3', $e);
+} finally {
+    ProcessSeam::unseal();
 }
 
 // ── F4 ──────────────────────────────────────────────────────────────────────
@@ -204,11 +205,10 @@ $check('[F4] the manufacturers list\'s quick rename rebuilds only when the name 
 $check('[F4] the categories list\'s quick rename too', str_contains($controller('CategoryController.php'), "if (\$model instanceof CategoryModel && \$factsBefore !== CatalogueFacts::linked(db: \$db, table: self::INLINE_TABLE, languageKey: self::INLINE_PRIMARY_COLUMN, id: \$id)) { \$model->applyRenameSideEffects(categoryId: \$id); }"), true);
 
 echo "census\n";
-$check('[T1] every record touched is as it was (second connection)', $snapshot($oracle), $before);
 $counted = BackgroundTables::judge(before: $counts, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held (' . \count($counts) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-$check('[T1] no shop row was changed: the records were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] no shop row was changed and no table of the shop\'s was reached: the records were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ncatalogue facts: {$pass} passed, {$fail} failed\n";
 

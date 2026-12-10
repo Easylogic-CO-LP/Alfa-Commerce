@@ -190,13 +190,8 @@ $shopCurrency = Currency::getDefault();
 // disposable user of this run, made once the teardown is registered (below).
 $memberId     = 0;
 $memberMade   = 0;
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
-// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
-// only read.
-$shopItemId   = (int) $db->setQuery(
-    "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
-       AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-)->loadResult();
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
+// from nothing the shop holds.
 $itemId       = 0;
 // The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
 $quietStatus  = OwnStatuses::make($db, 'refund-amount quiet');
@@ -417,7 +412,7 @@ if ($memberMade > 0) {
 }
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
-$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'ras' . bin2hex(random_bytes(4))) : 0;
+$itemId = OwnProduct::make(db: $db, tag: 'ras' . bin2hex(random_bytes(4)));
 
 // ═══ fixtures ═══════════════════════════════════════════════════════════════
 

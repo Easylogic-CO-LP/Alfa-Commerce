@@ -13,7 +13,7 @@
  * every shop method unpublished beside them: one serving every category, one serving none, one whose charge carries
  * the run's tax), that tax (OwnTaxes: scoped to a category no product is in, so it reaches no product's price) and two
  * currencies (OwnCurrencies: codes the shop does not use, one published, one not). The rest are committed rows of the
- * run's own: two products (copies of a shop product that tracks no stock, OwnProduct), and for the update arms a
+ * run's own: two products (made from nothing the shop holds, tracking no stock, OwnProduct), and for the update arms a
  * required delivery field, made by POST as small-parity-rest-suite SP24 makes checkout fields; it is published for the
  * arms that need it and removed with its column right after them. Every order is a guest's at test@easylogic.gr,
  * placed in a status of the run's own with "silent": true. Everything committed is removed by id on every exit path,
@@ -464,23 +464,10 @@ try {
     $unpublished = OwnCurrencies::make($db, name: $run . ' money 0', published: false);
     $defaultCurrency = (int) Currency::getDefault()->getId();
 
-    // The lines' products: copies of the shop's first published, priced product that is shipped, has no combination and
-    // no option, tracking no stock (OwnProduct). The shop's product is only read. Each copy is named for the run.
-    $shopProduct = (int) $db->setQuery(
-        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND i.is_virtual = 0"
-        . " AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id)"
-        . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id)"
-        . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_option_values` o WHERE o.item_id = i.id) ORDER BY i.id",
-        0,
-        1,
-    )->loadResult();
-
-    if ($shopProduct <= 0) {
-        throw new RuntimeException('the shop has no published, priced, shipped product without combinations or options to copy');
-    }
-
-    $one = $runItem = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
-    $two = OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run);
+    // The lines' products: shipped, with no combination and no option, tracking no stock, made from nothing the shop
+    // holds (OwnProduct). Each is named for the run.
+    $one = $runItem = OwnProduct::make(db: $db, tag: $run);
+    $two = OwnProduct::make(db: $db, tag: $run);
 
     foreach ([$one => $run . ' product one', $two => $run . ' product two'] as $item => $name) {
         foreach ($itemTexts as $table) {
@@ -1003,7 +990,7 @@ check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turn
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order', arm: 'OC20'),
+    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order'),
 ], [[], [], [], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";

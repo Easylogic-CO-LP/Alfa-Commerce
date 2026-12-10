@@ -21,19 +21,20 @@
  *         drawing the same block.
  *   [SF5] the page sections' stylesheet names what the sections hold now, and its minified copy carries no comment.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed
- *         (ProcessSeam::untouched()).
+ *         writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and the work reached no
+ *         table this process holds no copy of (ProcessSeam::untouched()).
  *
  * A later page's one call to a search engine is proven by tests/search/later-page-engine-suite.php; the discount filter's
  * module side, which needs no database, by tests/modules/filters-suite.php, arm [FS9]; Only featured in the catalogue
  * module's tabs by tests/catalog/featured-suite.php, arm [FE6], and tests/modules/catalog-suite.php, arm [CT11].
  *
  * Fixtures: a category of this run's own with three categories inside it (and one more inside the first), three
- * manufacturers, three products and two discount rules, written by SQL inside one transaction that is rolled back. The
- * discount tables are this process's own copies (harness HeldRules, ProcessSeam), with the price contexts and the index
- * the shop derives from them: the run's rules are written there, and the rule of the shop's the facet reads is taken
- * out of the filters and put back in its copy alone. The operator is a Super User of the run's own; the facet is read
- * as a guest, whose prices the price index holds.
+ * manufacturers, three products and two discount rules, written in this process's own copies of their tables and name
+ * tables (harness ProcessSeam). The discount tables are copies too (harness HeldRules), with the price contexts and the
+ * index the shop derives from them: the run's rules are written there, and the rule of the shop's the facet reads is
+ * taken out of the filters and put back in its copy alone. The work is sealed: a statement that would write or lock a
+ * table of the shop's is refused before it runs, so no shop table is written, not even for a moment. The operator is a
+ * Super User of the run's own; the facet is read as a guest, whose prices the price index holds.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/storefront-suite.php
  *
@@ -219,60 +220,56 @@ $discountFilterBefore = $options->get('discount_filter');
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = gmdate('Y-m-d H:i:s');
 $result = ['error' => 'not run'];
-// The rules, this process's copies: the run's are written there, and a rule of the shop's is changed there alone.
+// Every table the fixtures write, this process's copies from here: the categories, the manufacturers, the products and
+// their name tables, the products' categories; the rules too, where a rule of the shop's is changed there alone, with
+// the price contexts and the index the shop derives from them. The name tables are read before their copies are made.
+$names = [];
+
+foreach (['alfa_categories', 'alfa_manufacturers', 'alfa_items'] as $base) {
+    $names[$base] = ProcessSeam::languageTables($db, $base);
+}
+
+ProcessSeam::engage($db, 'alfa_categories', 'alfa_manufacturers', 'alfa_items', 'alfa_items_categories', ...array_keys(array_merge(...array_values($names))));
 HeldRules::engage($db, 'discount');
-$db->transactionStart();
+ProcessSeam::seal();
 
 try {
     /** A record's name in every language table of its entity. */
-    $nameIn = static function (string $base, string $langKey, int $id, string $name) use ($db, $p): void {
-        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}{$base}\\_%'")->loadColumn() as $table) {
-            if (!preg_match('/^' . preg_quote($p . $base, '/') . '_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
-                continue;
-            }
-
-            $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
-
+    $nameIn = static function (string $base, string $langKey, int $id, string $name) use ($names): void {
+        foreach ($names[$base] as $table => $columns) {
             if (\in_array($langKey, $columns, true) && \in_array('name', $columns, true)) {
-                $row = (object) [$langKey => $id, 'name' => $name];
+                $row = [$langKey => $id, 'name' => $name];
 
                 if (\in_array('alias', $columns, true)) {
-                    $row->alias = 'sf-' . $id . '-' . bin2hex(random_bytes(3));
+                    $row['alias'] = 'sf-' . $id . '-' . bin2hex(random_bytes(3));
                 }
 
-                $db->insertObject($table, $row);
+                ProcessSeam::link($table, $row);
             }
         }
     };
-    $category = static function (string $label, int $parent, int $featured) use ($db, $now, $nameIn, $run): int {
-        $row = (object) ['parent_id' => $parent, 'state' => 1, 'featured' => $featured, 'modified' => $now];
-        $db->insertObject('#__alfa_categories', $row, 'id');
-        $nameIn('alfa_categories', 'id_category', (int) $row->id, 'SF category ' . $label . ' ' . $run);
+    $category = static function (string $label, int $parent, int $featured) use ($now, $nameIn, $run): int {
+        $id = ProcessSeam::insert('alfa_categories', ['parent_id' => $parent, 'state' => 1, 'featured' => $featured, 'modified' => $now]);
+        $nameIn('alfa_categories', 'id_category', $id, 'SF category ' . $label . ' ' . $run);
 
-        return (int) $row->id;
+        return $id;
     };
-    $manufacturer = static function (string $label, int $featured) use ($db, $now, $nameIn, $run): int {
-        $row = (object) ['state' => 1, 'featured' => $featured, 'modified' => $now];
-        $db->insertObject('#__alfa_manufacturers', $row, 'id');
-        $nameIn('alfa_manufacturers', 'id_manufacturer', (int) $row->id, 'SF manufacturer ' . $label . ' ' . $run);
+    $manufacturer = static function (string $label, int $featured) use ($now, $nameIn, $run): int {
+        $id = ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'featured' => $featured, 'modified' => $now]);
+        $nameIn('alfa_manufacturers', 'id_manufacturer', $id, 'SF manufacturer ' . $label . ' ' . $run);
 
-        return (int) $row->id;
+        return $id;
     };
     // Untracked stock, so the product is listed whatever the shop's stock rule.
-    $product = static function (string $label, int $categoryId, int $featured) use ($db, $now, $nameIn, $run): int {
-        $row = (object) ['id_category_default' => $categoryId, 'state' => 1, 'featured' => $featured, 'manage_stock' => 0, 'modified' => $now, 'created' => $now];
-        $db->insertObject('#__alfa_items', $row, 'id');
-        $nameIn('alfa_items', 'id_item', (int) $row->id, 'SF product ' . $label . ' ' . $run);
-        $inCategory = (object) ['item_id' => (int) $row->id, 'category_id' => $categoryId];
-        $db->insertObject('#__alfa_items_categories', $inCategory);
+    $product = static function (string $label, int $categoryId, int $featured) use ($now, $nameIn, $run): int {
+        $id = ProcessSeam::insert('alfa_items', ['id_category_default' => $categoryId, 'state' => 1, 'featured' => $featured, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
+        $nameIn('alfa_items', 'id_item', $id, 'SF product ' . $label . ' ' . $run);
+        ProcessSeam::link('alfa_items_categories', ['item_id' => $id, 'category_id' => $categoryId]);
 
-        return (int) $row->id;
+        return $id;
     };
-    $discount = static function (int $filterable) use ($db, $now): int {
-        $row = (object) ['value' => 10, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 1, 'state' => 1, 'modified' => $now, 'filterable' => $filterable];
-        $db->insertObject('#__alfa_discounts', $row, 'id');
-
-        return (int) $row->id;
+    $discount = static function (int $filterable) use ($now): int {
+        return ProcessSeam::insert('alfa_discounts', ['value' => 10, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 1, 'state' => 1, 'modified' => $now, 'filterable' => $filterable]);
     };
     $c0 = $category('shelf', 0, 0);
     $c1 = $category('one', $c0, 1);
@@ -288,7 +285,7 @@ try {
     $r1 = $discount(1);
     $r2 = $discount(0);
     echo 'fixture ids: categories=' . implode(',', [$c0, $c1, $c2, $c3, $c4]) . ' manufacturers=' . implode(',', [$m1, $m2, $m3])
-        . ' items=' . implode(',', [$p1, $p2, $p3]) . ' rules=' . implode(',', [$r1, $r2]) . " (inside the rolled-back transaction)\n";
+        . ' items=' . implode(',', [$p1, $p2, $p3]) . ' rules=' . implode(',', [$r1, $r2]) . " (in this process's copies)\n";
 
     // [SF3] The discount filter's two switches.
     $filter = ['error' => null];
@@ -399,7 +396,7 @@ try {
 } finally {
     Factory::$application = $app;
     $app->getMessageQueue(true);
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     CategoryHelper::clearCache();
     $app->loadIdentity(new User(0));
 }

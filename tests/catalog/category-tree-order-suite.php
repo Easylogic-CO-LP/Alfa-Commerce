@@ -15,8 +15,12 @@
  *        are only categories under the first; siblings by name.
  *   [C3] each choice keeps the full path of the category ("Fashion / Trousers / Jeans"), its state's mark after it.
  *   [C4] the batch's parent select and the field go through the one walk; the old walk is gone.
+ *   [T1] no row of the shop's changed, and the reads reached no table this process holds no copy of
+ *        (ProcessSeam::untouched()).
  *
- * Reads only.
+ * Writes nothing of the shop's. A tree of the run's own (two top categories, one with two subcategories, one of those
+ * with one of its own, named in every name table) is made in this process's own copies of the categories and their name
+ * tables (harness ProcessSeam), so C2 and C3 always have subcategories to read beside the shop's; the reads are sealed.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/category-tree-order-suite.php
  *
@@ -41,6 +45,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -103,7 +108,35 @@ $given = [$row(1, 0, 'Fashion'), $row(2, 0, 'Shoes'), $row(9, 77, 'Orphan'), $ro
 $check('[C1] each row followed by its subtree, siblings as given, an orphan where it stands, a cycle cut, every row once', $names(AlfaHelper::treeOrder(rows: $given)), ['Fashion', 'Trousers', 'Jeans', 'Tshirts', 'Shoes', 'Boots', 'Orphan', 'Loop A', 'Loop B']);
 $check('[C1] no rows, no rows', AlfaHelper::treeOrder(rows: []), []);
 
-// The shop's own tree: id => parent, and each category's name in the language the fields read.
+// A tree of the run's own beside the shop's, in this process's copies of the categories and their name tables: the name
+// tables are read before their copies are made. The reads are sealed from here.
+$categoryNames = ProcessSeam::languageTables($db, 'alfa_categories');
+ProcessSeam::engage($db, 'alfa_categories', ...array_keys($categoryNames));
+ProcessSeam::seal();
+$ownTag = bin2hex(random_bytes(3));
+$own = static function (string $name, int $parent) use ($categoryNames, $ownTag): int {
+    $id = ProcessSeam::insert('alfa_categories', ['parent_id' => $parent, 'state' => 1, 'modified' => gmdate('Y-m-d H:i:s')]);
+
+    foreach ($categoryNames as $table => $columns) {
+        $row = ['id_category' => $id, 'name' => 'CT ' . $name . ' ' . $ownTag];
+
+        if (\in_array('alias', $columns, true)) {
+            $row['alias'] = 'ct-' . strtolower($name) . '-' . $ownTag;
+        }
+
+        ProcessSeam::link($table, $row);
+    }
+
+    return $id;
+};
+$fashion = $own('Fashion', 0);
+$trousers = $own('Trousers', $fashion);
+$own('Jeans', $trousers);
+$own('Tshirts', $fashion);
+$own('Boots', $own('Shoes', 0));
+echo "fixture ids: alfa_categories from {$fashion} (in this process's copies)\n";
+
+// The tree, the shop's and the run's: id => parent, and each category's name in the language the fields read.
 $query = $db->getQuery(true)->select($db->quoteName(['a.id', 'a.parent_id']))->from($db->quoteName('#__alfa_categories', 'a'));
 MultilingualHelper::addMultilingualJoinToQuery(query: $query, mainAlias: 'a', mainPrimaryColumn: 'id', langTableBase: '#__alfa_categories', langPrimaryColumn: 'id_category', fields: ['name']);
 $parentOf = [];
@@ -114,13 +147,7 @@ foreach ($db->setQuery($query)->loadObjectList() ?: [] as $category) {
     $nameOf[(int) $category->id] = (string) $category->name;
 }
 
-$hasDepth = count(array_filter($parentOf, static fn (int $parent): bool => $parent > 0)) > 0;
-
-if (!$hasDepth) {
-    echo "  skip  C2, C3: the shop has no subcategory, so any order is a tree\n";
-}
-
-/** Whether $ancestor is above $id in the shop's tree. */
+/** Whether $ancestor is above $id in the tree. */
 $isUnder = static function (int $id, int $ancestor) use ($parentOf): bool {
     $seen = [];
 
@@ -135,7 +162,7 @@ $isUnder = static function (int $id, int $ancestor) use ($parentOf): bool {
     return false;
 };
 
-/** The full path of a category, as the shop's tree gives it. */
+/** The full path of a category, as the tree gives it. */
 $pathOf = static function (int $id) use ($parentOf, $nameOf): string {
     $segments = [$nameOf[$id] ?? ''];
     $seen = [$id => true];
@@ -193,10 +220,6 @@ foreach ($fields as $what => [$file, $name, $group, $xpath]) {
     try {
         $list = $choices($file, $name, $group, $xpath);
         $check("[C2] {$what} lists categories", $list !== [], true);
-
-        if (!$hasDepth) {
-            continue;
-        }
 
         $at = [];
 
@@ -271,6 +294,10 @@ $helperSource = (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/co
 $check('[C4] the categories field orders its rows through AlfaHelper::treeOrder()', str_contains($fieldSource, 'AlfaHelper::treeOrder(rows: $categories)'), true);
 $check('[C4] the batch\'s parent select too', str_contains($batchSource, 'AlfaHelper::treeOrder(rows: AlfaHelper::stampTreeRows('), true);
 $check('[C4] the old walk (addHierarchyData) is gone', [str_contains($helperSource, 'function addHierarchyData'), str_contains($batchSource, 'addHierarchyData')], [false, false]);
+
+// The reads are done: the seal ends.
+ProcessSeam::unseal();
+$check('[T1] no shop row was changed and no table of the shop\'s was reached: the run\'s tree was this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ncategory tree order: {$pass} passed, {$fail} failed\n";
 

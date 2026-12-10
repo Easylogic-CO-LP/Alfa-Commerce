@@ -35,7 +35,7 @@
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables).
  *
- * Fixtures: products, variants, a second enabled location of this run's own when the shop has one, their stock
+ * Fixtures: products, variants, enabled locations of this run's own for as many of two as the shop lacks, their stock
  * received through the inventory kernel, all written inside the fixture transaction and rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/variants-owner-suite.php
@@ -123,7 +123,6 @@ $oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
-$skipped = 0;
 
 function check(string $what, $got, $want): void
 {
@@ -138,15 +137,6 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
-
-/** An arm this shop cannot run, said with its reason: never a pass. */
-function skip(string $reason): void
-{
-    global $skipped;
-
-    $skipped++;
-    echo "  SKIP {$reason}\n";
 }
 
 /**
@@ -397,102 +387,93 @@ try {
         ],
         [true, true, true, true]);
 
-    // [VO8] the grid's locked cells, on a shop with two enabled locations at least.
+    // [VO8] the grid's locked cells, at two enabled locations: the shop's, and the run's own (InventoryFixtures, inside the
+    // fixture transaction) for as many as the shop lacks.
+    for ($n = \count(LocationPolicy::enabledIds(db: $db)); $n < 2; $n++) {
+        $fx->location(title: 'VO location ' . ($n + 1), state: 1);
+    }
+
     $enabled = LocationPolicy::enabledIds(db: $db);
-
-    if (\count($enabled) === 1) {
-        $fx->location(title: 'VO second', state: 1);
-        $enabled = LocationPolicy::enabledIds(db: $db);
-    }
-
-    if (\count($enabled) < 2) {
-        skip('VO8: this shop has no enabled stock location');
-    } else {
-        [$locA, $locB] = [(int) $enabled[0], (int) $enabled[1]];
-        $split = $fx->item(columns: []);
-        $sV = $fx->combination(itemId: $split, columns: ['default_on' => 1]);
-        $fx->receive(itemId: $split, combinationId: $sV, quantity: 5.0, locationId: $locA);
-        $fx->receive(itemId: $split, combinationId: $sV, quantity: 3.0, locationId: $locB);
-        $splitCombination = ItemFieldsAdminHelper::getCombination(itemId: $split, combinationId: $sV);
-        $cell = static fn (bool $openEdit): string => (new FileLayout('combinations.quickstock', $layouts))->render([
-            'combination'        => $splitCombination,
-            'itemTracking'       => 1,
-            'unitStock'          => ItemFieldsAdminHelper::combinationStockByLocation(itemId: $split)[$sV] ?? [],
-            'enabledLocationIds' => LocationPolicy::enabledIds(db: $db),
-            'locationTitles'     => [],
-            'base'               => 'jform[combinations][' . $sV . ']',
-            'openEdit'           => $openEdit,
-        ]);
-        $gridCell = $cell(true);
-        $windowCell = $cell(false);
-        // The stock card (G25): each location's line is the link, on the Stock tab at that location; the head and the
-        // total line open nothing.
-        preg_match_all('~data-open-tab="([^"]*)"~', $gridCell, $openedTabs);
-        check('[VO8] ★ stock kept at two locations: each line of the grid\'s stock card opens the Edit window on its Stock tab, at that line\'s location',
-            [
-                $openedTabs[1] === array_fill(0, \count(LocationPolicy::enabledIds(db: $db)), 'combo-logistics'),
-                (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locA . '"~', $gridCell),
-                (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locB . '"~', $gridCell),
-            ],
-            [true, true, true]);
-        check('[VO8] the stock window draws the same summary opening nothing', [str_contains($windowCell, 'data-open-edit'), str_contains($windowCell, 'data-open-location')], [false, false]);
-        $studioBox = (new FileLayout('combinations.locationstock', $layouts))->render([
-            'locationId'   => $locB,
-            'enabled'      => true,
-            'figures'      => ['physical' => 3.0, 'reserved' => 0.0],
-            'name'         => 'jform[combination_inventory_stock]',
-            'baselineName' => 'jform[combination_inventory_stock_baseline]',
-            'reserved'     => false,
-            'label'        => 'B',
-        ]);
-        check('[VO8] ★ the Edit window\'s box at a location is the stock window\'s box under the window\'s own keys, carrying its location',
-            [
-                (bool) preg_match('~name="jform\[combination_inventory_stock\]\[' . $locB . '\]"\s+value="3"~', $studioBox),
-                str_contains($studioBox, 'data-stock-location="' . $locB . '"'),
-                str_contains($studioBox, 'name="jform[combination_inventory_stock_baseline][' . $locB . ']" value="3"'),
-            ],
-            [true, true, true]);
-    }
+    [$locA, $locB] = [(int) $enabled[0], (int) $enabled[1]];
+    $split = $fx->item(columns: []);
+    $sV = $fx->combination(itemId: $split, columns: ['default_on' => 1]);
+    $fx->receive(itemId: $split, combinationId: $sV, quantity: 5.0, locationId: $locA);
+    $fx->receive(itemId: $split, combinationId: $sV, quantity: 3.0, locationId: $locB);
+    $splitCombination = ItemFieldsAdminHelper::getCombination(itemId: $split, combinationId: $sV);
+    $cell = static fn (bool $openEdit): string => (new FileLayout('combinations.quickstock', $layouts))->render([
+        'combination'        => $splitCombination,
+        'itemTracking'       => 1,
+        'unitStock'          => ItemFieldsAdminHelper::combinationStockByLocation(itemId: $split)[$sV] ?? [],
+        'enabledLocationIds' => LocationPolicy::enabledIds(db: $db),
+        'locationTitles'     => [],
+        'base'               => 'jform[combinations][' . $sV . ']',
+        'openEdit'           => $openEdit,
+    ]);
+    $gridCell = $cell(true);
+    $windowCell = $cell(false);
+    // The stock card (G25): each location's line is the link, on the Stock tab at that location; the head and the
+    // total line open nothing.
+    preg_match_all('~data-open-tab="([^"]*)"~', $gridCell, $openedTabs);
+    check('[VO8] ★ stock kept at two locations: each line of the grid\'s stock card opens the Edit window on its Stock tab, at that line\'s location',
+        [
+            $openedTabs[1] === array_fill(0, \count(LocationPolicy::enabledIds(db: $db)), 'combo-logistics'),
+            (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locA . '"~', $gridCell),
+            (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locB . '"~', $gridCell),
+        ],
+        [true, true, true]);
+    check('[VO8] the stock window draws the same summary opening nothing', [str_contains($windowCell, 'data-open-edit'), str_contains($windowCell, 'data-open-location')], [false, false]);
+    $studioBox = (new FileLayout('combinations.locationstock', $layouts))->render([
+        'locationId'   => $locB,
+        'enabled'      => true,
+        'figures'      => ['physical' => 3.0, 'reserved' => 0.0],
+        'name'         => 'jform[combination_inventory_stock]',
+        'baselineName' => 'jform[combination_inventory_stock_baseline]',
+        'reserved'     => false,
+        'label'        => 'B',
+    ]);
+    check('[VO8] ★ the Edit window\'s box at a location is the stock window\'s box under the window\'s own keys, carrying its location',
+        [
+            (bool) preg_match('~name="jform\[combination_inventory_stock\]\[' . $locB . '\]"\s+value="3"~', $studioBox),
+            str_contains($studioBox, 'data-stock-location="' . $locB . '"'),
+            str_contains($studioBox, 'name="jform[combination_inventory_stock_baseline][' . $locB . ']" value="3"'),
+        ],
+        [true, true, true]);
 
     // [VO9] the delete check: one variant holding stock, one at zero.
-    $location = (int) ($enabled[0] ?? 0);
+    $location = (int) $enabled[0];
     $del = $fx->item(columns: []);
     $dHeld = $fx->combination(itemId: $del, columns: ['default_on' => 1, 'ordering' => 1]);
     $dZero = $fx->combination(itemId: $del, columns: ['ordering' => 2]);
 
-    if ($location <= 0) {
-        skip('VO9: this shop has no enabled stock location to hold stock at');
-    } else {
-        $fx->receive(itemId: $del, combinationId: $dHeld, quantity: 2.0, locationId: $location);
-        $answer = ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $del, combinationIds: [$dHeld, $dZero]);
-        $saveRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $del, payload: [], deletedCombinationIds: (string) $dHeld);
-        $sentence = ItemFieldsAdminHelper::combinationDeleteRefusals(itemId: $del, combinationIds: [$dHeld])['variants'][$dHeld] ?? '';
-        check('[VO9] ★ the variant at zero may go; the one holding stock is held back',
-            [$answer['allowed'], $answer['refused']], [[$dZero], true]);
-        check('[VO9] ★ the reason is the item save\'s sentence: one stock record not at zero, nothing reserved',
-            $sentence,
-            Text::sprintf('COM_ALFA_COMBI_DELETE_STOCK_HELD', htmlspecialchars($labelOf($del, $dHeld), ENT_QUOTES, 'UTF-8'), 1, InventoryAvailabilityService::formatQuantity(value: 0.0), 0, 0));
-        check('[VO9] ★ the dialog says why in those words, offers the variant\'s stock and says what to do',
-            [
-                str_contains($answer['html'], $sentence),
-                str_contains($answer['html'], 'data-delete-open-stock="' . $dHeld . '"'),
-                str_contains($answer['html'], 'data-delete-open-stock="' . $dZero . '"'),
-                str_contains($answer['html'], Text::_('COM_ALFA_COMBI_DELETE_REFUSED_WHAT')),
-            ],
-            [true, true, false, true]);
-        check('[VO9] ★ the save keeps the same check as its last guard, word for word', \in_array($sentence, $saveRefusals, true), true);
-        check('[VO9] a check of the variant at zero alone refuses nothing',
-            ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $del, combinationIds: [$dZero]), ['allowed' => [$dZero], 'refused' => false, 'html' => '']);
+    $fx->receive(itemId: $del, combinationId: $dHeld, quantity: 2.0, locationId: $location);
+    $answer = ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $del, combinationIds: [$dHeld, $dZero]);
+    $saveRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $del, payload: [], deletedCombinationIds: (string) $dHeld);
+    $sentence = ItemFieldsAdminHelper::combinationDeleteRefusals(itemId: $del, combinationIds: [$dHeld])['variants'][$dHeld] ?? '';
+    check('[VO9] ★ the variant at zero may go; the one holding stock is held back',
+        [$answer['allowed'], $answer['refused']], [[$dZero], true]);
+    check('[VO9] ★ the reason is the item save\'s sentence: one stock record not at zero, nothing reserved',
+        $sentence,
+        Text::sprintf('COM_ALFA_COMBI_DELETE_STOCK_HELD', htmlspecialchars($labelOf($del, $dHeld), ENT_QUOTES, 'UTF-8'), 1, InventoryAvailabilityService::formatQuantity(value: 0.0), 0, 0));
+    check('[VO9] ★ the dialog says why in those words, offers the variant\'s stock and says what to do',
+        [
+            str_contains($answer['html'], $sentence),
+            str_contains($answer['html'], 'data-delete-open-stock="' . $dHeld . '"'),
+            str_contains($answer['html'], 'data-delete-open-stock="' . $dZero . '"'),
+            str_contains($answer['html'], Text::_('COM_ALFA_COMBI_DELETE_REFUSED_WHAT')),
+        ],
+        [true, true, false, true]);
+    check('[VO9] ★ the save keeps the same check as its last guard, word for word', \in_array($sentence, $saveRefusals, true), true);
+    check('[VO9] a check of the variant at zero alone refuses nothing',
+        ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $del, combinationIds: [$dZero]), ['allowed' => [$dZero], 'refused' => false, 'html' => '']);
 
-        // [VO10] stock the product itself holds.
-        $own = $fx->item(columns: []);
-        $oV = $fx->combination(itemId: $own, columns: ['default_on' => 1]);
-        $fx->rawStockRow(itemId: $own, combinationId: null, locationId: $location, quantity: 4.0);
-        $ownAnswer = ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $own, combinationIds: [$oV]);
-        check('[VO10] ★ stock the product itself holds holds every variant back, and the dialog says so',
-            [$ownAnswer['allowed'], $ownAnswer['refused'], ItemFieldsAdminHelper::combinationDeleteRefusals(itemId: $own, combinationIds: [$oV])['product'] !== []],
-            [[], true, true]);
-    }
+    // [VO10] stock the product itself holds.
+    $own = $fx->item(columns: []);
+    $oV = $fx->combination(itemId: $own, columns: ['default_on' => 1]);
+    $fx->rawStockRow(itemId: $own, combinationId: null, locationId: $location, quantity: 4.0);
+    $ownAnswer = ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $own, combinationIds: [$oV]);
+    check('[VO10] ★ stock the product itself holds holds every variant back, and the dialog says so',
+        [$ownAnswer['allowed'], $ownAnswer['refused'], ItemFieldsAdminHelper::combinationDeleteRefusals(itemId: $own, combinationIds: [$oV])['product'] !== []],
+        [[], true, true]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
@@ -576,6 +557,6 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
-echo "\nvariants owner: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
+echo "\nvariants owner: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

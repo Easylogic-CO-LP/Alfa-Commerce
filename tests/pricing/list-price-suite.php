@@ -69,12 +69,17 @@
  *         every render of them names com_alfa's administrator layouts, none the component's folder as its base path,
  *         and such a layout looks in the template's html/layouts/com_alfa before the component's folder.
  *   [T1] every table of the schema holds exactly the rows it held, read on a second connection,
- *        but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *        but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
+ *        the work reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
  * Fixtures: products of this run's own through the real item model, unpublished and excluded from every discount rule
  * (their own switch), so the shop's running discounts never move a figure; their variants and the variants' price rows
- * written directly; all inside one transaction that is rolled back. The products live in a published category of the
- * shop (read, not written); the run says so and stops when there is none.
+ * written directly; all in this process's own copies of every table the work writes (harness ProcessSeam, with the
+ * rules and the price index the shop derives from the prices, harness HeldRules). The work is sealed: a statement that
+ * would write or lock a table of the shop's is refused before it runs, so no shop table is written, not even for a
+ * moment. The products live in a published category of the shop (read, not written); the run says so and stops when
+ * there is none. The account search's 101 accounts are made in a copy of the accounts alone, after the run's own Super
+ * User is removed ([LU2], [LU3]).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/list-price-suite.php
  *
@@ -121,6 +126,8 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -192,8 +199,8 @@ echo "The products list shows what a visitor pays, and its price window changes 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The language tables the saves write, before the transaction: made here when the installation has not made them yet,
-// so no DDL commits the transaction that is rolled back.
+// The language tables the saves write, before this process's copies of them are made: made here when the installation
+// has not made them yet, so no save below runs DDL, which the seal refuses.
 \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::ensureCombinationLangSchema();
 
 $runSuperUser = OwnShop::superUser($db, 'list-price');
@@ -273,22 +280,17 @@ $product = static function (string $tag, array $rows, array $fields = []) use ($
  * A variant of a product, written directly, with its own price rows ([mode, value, sale, sale type, operation]) and its
  * own discount rules switch (null as the product).
  */
-$variant = static function (int $itemId, int $n, array $rows = [], int $state = 1, ?int $rules = null) use ($db, $p): int {
-    $db->setQuery(
-        "INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, ordering, default_on, manage_stock, discount_rules)"
-        . " VALUES ({$itemId}, " . $db->quote('lp-' . $n) . ", '', {$state}, {$n}, " . ($n === 1 ? 1 : 0) . ', 0, '
-        . ($rules === null ? 'NULL' : (string) $rules) . ')',
-    )->execute();
-    $combinationId = (int) $db->insertid();
+$variant = static function (int $itemId, int $n, array $rows = [], int $state = 1, ?int $rules = null): int {
+    $combinationId = ProcessSeam::insert('alfa_item_combinations', [
+        'item_id' => $itemId, 'signature' => 'lp-' . $n, 'sku' => '', 'state' => $state, 'ordering' => $n, 'default_on' => $n === 1 ? 1 : 0,
+        'manage_stock' => 0, 'discount_rules' => $rules,
+    ]);
 
     foreach ($rows as [$mode, $value, $sale, $saleType, $operation]) {
-        $db->setQuery(
-            "INSERT INTO `{$p}alfa_items_prices` (item_id, combination_id, mode, value, override_value, override_type, operation,"
-            . ' currency_id, country_id, usergroup_id, user_id, state)'
-            . " VALUES ({$itemId}, {$combinationId}, " . $db->quote($mode) . ', ' . $db->quote($value) . ', '
-            . ($sale === null ? 'NULL' : $db->quote($sale)) . ', ' . $db->quote($saleType) . ', '
-            . ($operation === null ? 'NULL' : $db->quote($operation)) . ', 0, 0, 0, 0, 1)',
-        )->execute();
+        ProcessSeam::insert('alfa_items_prices', [
+            'item_id' => $itemId, 'combination_id' => $combinationId, 'mode' => $mode, 'value' => $value, 'override_value' => $sale,
+            'override_type' => $saleType, 'operation' => $operation, 'currency_id' => 0, 'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'state' => 1,
+        ]);
     }
 
     return $combinationId;
@@ -366,7 +368,10 @@ $rowsOf = static function (int $itemId) use ($db, $p): array {
 };
 
 $result = ['error' => 'not run'];
-$db->transactionStart();
+// Every table the products' saves and the price window write, this process's copies from here (HeldCatalogue), the
+// work sealed.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     // [LP1] [LP2] [LP4] products without variants.
@@ -416,7 +421,7 @@ try {
     $pDisc = $product('disc', [$posted('40')]);
     $vDisc = $variant($pDisc, 1, [['price', '30', '25', 'start', null]]);
 
-    echo 'fixture ids: alfa_items=' . implode(',', [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame, $pRangeSale, $pDisc]) . " (inside the rolled-back transaction)\n";
+    echo 'fixture ids: alfa_items=' . implode(',', [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame, $pRangeSale, $pDisc]) . " (in this process's copies)\n";
 
     $page = ItemListPrices::forItems(itemIds: [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame]);
     $plan = ItemListPrices::plan(itemIds: [$pOne, $pSale, $pNone, $pVar, $pPart, $pTwenty, $pTwentyOne, $pSame]);
@@ -612,7 +617,7 @@ try {
     ];
 
     // [LW11] another user holds the product: the window is read only and the save is refused.
-    $db->setQuery("UPDATE `{$p}alfa_items` SET checked_out = " . ($super + 100000) . ", checked_out_time = UTC_TIMESTAMP() WHERE id = {$pVar}")->execute();
+    ProcessSeam::update('alfa_items', ['checked_out' => $super + 100000, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $pVar]);
     $held = PriceWindow::open(itemId: $pVar, userId: $super);
     $rowsBefore = $rowsOf($pVar);
     $heldSave = $saveWindow($pVar, [
@@ -697,41 +702,18 @@ try {
         ],
     ];
 
-    // [LU2] [LU3] the search: by name, username or e-mail, a page at most, nothing for a term shorter than two letters.
-    $operatorUsername = (string) $db->setQuery("SELECT username FROM `{$p}users` WHERE id = {$super}")->loadResult();
-    $found = AccountSearch::search(term: $operatorUsername);
-    $prefix = 'lp-disposable-' . $run . '-';
-
-    for ($n = 1; $n <= AccountSearch::PAGE + 1; $n++) {
-        $db->setQuery(
-            "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
-            . ' VALUES (' . $db->quote('LP disposable ' . $run . ' ' . $n) . ', ' . $db->quote($prefix . $n) . ', ' . $db->quote($prefix . $n . '@example.invalid')
-            . ", '', 1, UTC_TIMESTAMP(), '{}', '', '', '')",
-        )->execute();
-    }
-
-    $page = AccountSearch::search(term: $prefix);
-    $result['users']['search'] = [
-        'operator' => \in_array((string) $super, array_column($found, 'value'), true),
-        'shape' => array_keys($found[0] ?? []),
-        'short' => AccountSearch::search(term: substr($operatorUsername, 0, 1)),
-        'page' => \count($page),
-        'ordered' => ($page[0]['text'] ?? '') === 'LP disposable ' . $run . ' 1 (' . $prefix . '1)',
-    ];
-
     // [LQ1] [LQ2] [LQ3] a product sold from 3 pieces, with a price for 1 or 2 and a lower one from 3: priced at 3, as the
     // shop's cards price it; and a variant of such a product, in the window's list.
     $tier = static fn (string $value, string $from, string $to): array => ['quantity_start' => $from, 'quantity_end' => $to] + $posted($value);
     $pTier = $product('tier', [$tier('10', '1', '2'), $tier('8', '3', '')], ['quantity_min' => '3']);
     $pTierVariant = $product('tiervariant', [$posted('10')], ['quantity_min' => '3']);
-    $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state, ordering, default_on, manage_stock) VALUES ({$pTierVariant}, 'lp-tier', '', 1, 1, 1, 0)")->execute();
-    $vTier = (int) $db->insertid();
+    $vTier = ProcessSeam::insert('alfa_item_combinations', ['item_id' => $pTierVariant, 'signature' => 'lp-tier', 'sku' => '', 'state' => 1, 'ordering' => 1, 'default_on' => 1, 'manage_stock' => 0]);
 
-    foreach ([['20', '1', '2'], ['18', '3', 'NULL']] as [$value, $from, $to]) {
-        $db->setQuery(
-            "INSERT INTO `{$p}alfa_items_prices` (item_id, combination_id, mode, value, override_type, currency_id, country_id, usergroup_id, user_id, quantity_start, quantity_end, state)"
-            . " VALUES ({$pTierVariant}, {$vTier}, 'price', {$value}, 'start', 0, 0, 0, 0, {$from}, {$to}, 1)",
-        )->execute();
+    foreach ([['20', 1, 2], ['18', 3, null]] as [$value, $from, $to]) {
+        ProcessSeam::insert('alfa_items_prices', [
+            'item_id' => $pTierVariant, 'combination_id' => $vTier, 'mode' => 'price', 'value' => $value, 'override_type' => 'start', 'currency_id' => 0,
+            'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'quantity_start' => $from, 'quantity_end' => $to, 'state' => 1,
+        ]);
     }
 
     PriceDataLoader::forgetLoaded();
@@ -789,8 +771,42 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()];
 } finally {
-    $db->transactionRollback();
     $app->setUserState(PriceWindow::KEPT_POST, null);
+    ProcessSeam::unseal();
+}
+
+// [LU2] [LU3] The account search, by name, username or e-mail, a page at most, nothing for a term shorter than two
+// letters: over this process's copy of the accounts, with the run's page and one more of accounts made in it alone. The
+// run's Super User, a row of the shop's, is removed first (OwnShop), as the copy would keep it from its removal.
+$searched = ['error' => 'not run'];
+OwnShop::remove(db: $db, userId: $super);
+
+try {
+    ProcessSeam::engage($db, 'users');
+    ProcessSeam::seal();
+    $prefix = 'lp-disposable-' . $run . '-';
+    $accounts = [];
+
+    for ($n = 1; $n <= AccountSearch::PAGE + 1; $n++) {
+        $accounts[$n] = ProcessSeam::insert('users', [
+            'name' => 'LP disposable ' . $run . ' ' . $n, 'username' => $prefix . $n, 'email' => $prefix . $n . '@example.invalid', 'password' => '',
+            'block' => 1, 'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'activation' => '', 'otpKey' => '', 'otep' => '',
+        ]);
+    }
+
+    $found = AccountSearch::search(term: $prefix . '1');
+    $page = AccountSearch::search(term: $prefix);
+    $searched = [
+        'found' => \in_array((string) $accounts[1], array_column($found, 'value'), true),
+        'shape' => array_keys($found[0] ?? []),
+        'short' => AccountSearch::search(term: substr($prefix, 0, 1)),
+        'page' => \count($page),
+        'ordered' => ($page[0]['text'] ?? '') === 'LP disposable ' . $run . ' 1 (' . $prefix . '1)',
+    ];
+} catch (\Throwable $e) {
+    $searched = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()];
+} finally {
+    ProcessSeam::unseal();
 }
 
 if (isset($result['error'])) {
@@ -892,9 +908,6 @@ if (isset($result['error'])) {
         [$result['users']['held'], $result['users']['new']], [['0', (string) $super], ['0']]);
     check('[LU1] the User is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token',
         $result['users']['searchable'], ['remote-search' => '', 'term-key' => 'like', 'min-term-length' => '2', 'url' => true]);
-    check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
-        [$result['users']['search']['operator'], $result['users']['search']['shape'], $result['users']['search']['short']], [true, ['value', 'text'], []]);
-    check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$result['users']['search']['page'], $result['users']['search']['ordered']], [AccountSearch::PAGE, true]);
 
     echo "\nthe opening quantity\n";
     check('[LQ1] ★ a product sold from 3 pieces is priced at 3, as the shop\'s cards price it: the price from 3, not the price of one',
@@ -918,6 +931,16 @@ if (isset($result['error'])) {
             str_contains($result['bound']['text'], Text::_('COM_ALFA_ITEMS_PRICE_NOT_SHOWN')) && !str_contains($result['bound']['text'], '<a '),
         ],
         [true, true, true]);
+}
+
+echo "\nthe account search\n";
+
+if (isset($searched['error'])) {
+    check('[LU2] the run\'s accounts and the search', $searched, []);
+} else {
+    check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
+        [$searched['found'], $searched['shape'], $searched['short']], [true, ['value', 'text'], []]);
+    check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$searched['page'], $searched['ordered']], [AccountSearch::PAGE, true]);
 }
 
 echo "\nthe sources\n";
@@ -1003,6 +1026,7 @@ check('[LA4] the list prices its page under the bound and says once, above the l
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row was changed and no table of the shop\'s was reached: the products, their prices, the price index and the accounts were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nlist price: {$pass} passed, {$fail} failed\n";
 

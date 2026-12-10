@@ -14,12 +14,16 @@
  *   [OL3] ★ Pay now and the order's page of the same order name its language, and the order's e-mail builds Pay now
  *         from the order's row, its language with it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables); no row of the shop's changed, and the work reached no table this
+ *         process holds no copy of (ProcessSeam::untouched()).
  *
- * Fixtures: a disposable guest order of this run's own (OrderCreator, no lines, customer test@easylogic.gr) and one
- * download entitlement of it written as a row, both inside one transaction that is rolled back; the link's token is
- * rotated inside it too. Nothing is sent, served or committed. With one published language, the arms of another
- * language say so and judge the default's.
+ * Fixtures: a disposable guest order of this run's own (OrderCreator, no lines, customer test@easylogic.gr) in a quiet
+ * order status of the run's own (harness OwnStatuses), and one download entitlement of it written as a row; the link's
+ * token is rotated too. The orders, their activity and their downloads are this process's own copies (harness
+ * ProcessSeam), with the queue, the bells, the deliveries and the facts the order owes, and the work is sealed: a
+ * statement that would write or lock a table of the shop's is refused before it runs. Nothing is sent, served or
+ * written in the shop's tables, not even for a moment. With one published language, the arms of another language say
+ * so and judge the default's.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-links-language-suite.php
  *
@@ -44,7 +48,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PaymentToken;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
@@ -58,7 +61,8 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -124,30 +128,31 @@ if ($otherTag === '') {
 /** The route of a site address, absolute, as the e-mails carry it. */
 $route = static fn (string $url): string => Route::link(client: 'site', url: $url, xhtml: false, absolute: true);
 
-// The run's order, for the census: the transaction rolls it back with the tasks it owed.
-$runOrders = [];
-$db->transactionStart();
+// The run's order goes into a quiet status of the run's own, and every table the work writes is this process's copy:
+// the orders, their activity and their downloads here, the queue, the bells, the deliveries and the facts by engage().
+$quiet = OwnStatuses::make($db, 'order links ' . bin2hex(random_bytes(3)));
+ProcessSeam::engage($db, 'alfa_orders', 'alfa_order_activity_log', 'alfa_order_downloads');
+ProcessSeam::seal();
 
 try {
     $order = OrderCreator::create(draft: [
         'id_user' => 0, 'customer_name' => 'Order links suite', 'customer_email' => 'test@easylogic.gr', 'customer_is_guest' => 1,
-        'id_order_status' => (int) OrderStatusHelper::getInitialId(), 'id_address_delivery' => 0, 'id_address_invoice' => 0,
+        'id_order_status' => $quiet, 'id_address_delivery' => 0, 'id_address_invoice' => 0,
         'id_language' => (int) ($languages[$orderTag] ?? 0),
         'source' => 'admin', 'created_by' => 0, 'actor_name' => 'Order links suite', 'allow_empty' => true, 'lines' => [],
     ], manageTransaction: false);
-    $orderId = $runOrders[] = (int) $order->orderId;
+    $orderId = (int) $order->orderId;
     $row = $db->setQuery("SELECT id, id_user, secure_key, id_language FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadObject();
     $key = (string) ($row->secure_key ?? '');
     check('fixture: a guest order of this run, with its key, in the order\'s language', [$orderId > 0, $key !== '', (int) ($row->id_language ?? 0)], [true, true, (int) ($languages[$orderTag] ?? 0)]);
 
     // One download entitlement of the order, available: a row as the grant writes one.
     $hash = hash('sha256', 'order links suite ' . bin2hex(random_bytes(16)));
-    $entitlement = (object) [
+    ProcessSeam::insert('alfa_order_downloads', [
         'id_order' => $orderId, 'id_order_item' => 0, 'token_prefix' => substr($hash, 0, 8), 'token_hash' => $hash,
         'display_filename' => 'Order links suite.pdf', 'storage_key' => hash('sha256', 'order links suite object'),
         'status' => Entitlements::STATUS_AVAILABLE, 'granted_at' => gmdate('Y-m-d H:i:s'),
-    ];
-    $db->insertObject('#__alfa_order_downloads', $entitlement, 'id');
+    ]);
 
     /** The order's download link, its token and the address it routes, in a language. */
     $download = static function () use ($orderId, $key): array {
@@ -172,13 +177,13 @@ try {
 
     // [OL2]
     echo "\nan order with no language, or one that is gone\n";
-    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_language = 0 WHERE id = {$orderId}")->execute();
+    ProcessSeam::update('alfa_orders', ['id_language' => 0], ['id' => $orderId]);
     $none = $download();
-    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_language = {$goneId} WHERE id = {$orderId}")->execute();
+    ProcessSeam::update('alfa_orders', ['id_language' => $goneId], ['id' => $orderId]);
     $gone = $download();
     check('[OL2] ★ an order that names no language links its downloads in the site\'s default language', $none['url'], $route($addressIn($none['token'], $defaultTag)));
     check('[OL2] ★ and so does one whose language is gone', $gone['url'], $route($addressIn($gone['token'], $defaultTag)));
-    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_language = " . (int) ($languages[$orderTag] ?? 0) . " WHERE id = {$orderId}")->execute();
+    ProcessSeam::update('alfa_orders', ['id_language' => (int) ($languages[$orderTag] ?? 0)], ['id' => $orderId]);
 
     // [OL3]
     echo "\nPay now and the order's page\n";
@@ -196,7 +201,7 @@ try {
 } catch (\Throwable $e) {
     check('[OL0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 // [T1]
@@ -204,7 +209,7 @@ echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no task of the run\'s order is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
+check('[T1] no shop row changed and no table of the shop\'s was reached: the order, its status, its download and what it owed were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\norder links language: {$pass} passed, {$fail} failed\n";
 

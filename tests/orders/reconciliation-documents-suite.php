@@ -21,8 +21,10 @@
  *        links to its correction, which says why none is issued.
  *
  * Read only: the facts are figured from rows held in memory (ReconciliationFacts::fromRows(), which issues no query)
- * and the panel is drawn for a stand in of the order screen. Nothing is written; the shop's first currency and its
- * document types are read.
+ * and the panel is drawn for a stand in of the order screen. Nothing of the shop's is written: the amounts are in a
+ * currency of the run's own, in this process's copy of the currencies (harness OwnCurrencies), and the shop's document
+ * types are read; when the shop's invoice type does not draw on the sales pool, it does in this process's copy of the
+ * document types. The last arm reads that no row of the shop's changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/reconciliation-documents-suite.php
  *
@@ -47,6 +49,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCurrencies.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
@@ -92,10 +95,22 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
 };
 
-$currencyId = (int) $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_currencies') . ' ORDER BY ' . $db->quoteName('id') . ' LIMIT 1')->loadResult();
+$currencyId = OwnCurrencies::make($db, name: 'reconciliation-documents ' . bin2hex(random_bytes(3)));
 
-if ($currencyId <= 0 || DocumentHelper::poolOf(DocumentHelper::TYPE_INVOICE) !== DocumentHelper::POOL_SALES) {
-    echo "  the shop has no currency, or no invoice type drawing on the sales pool; nothing run\n";
+// The arms read the invoice type as drawing on the sales pool. When the shop's does not, it does in this process's copy
+// of the document types (ProcessSeam), set before the type registry is first read, as it keeps what it read.
+$invoicePool = $db->setQuery(
+    'SELECT ' . $db->quoteName('quantity_pool') . ' FROM ' . $db->quoteName('#__alfa_document_types') . ' WHERE ' . $db->quoteName('alias') . ' = ' . $db->quote(DocumentHelper::TYPE_INVOICE),
+)->loadResult();
+
+if ($invoicePool !== null && (string) $invoicePool !== DocumentHelper::POOL_SALES) {
+    ProcessSeam::engage($db, 'alfa_document_types');
+    ProcessSeam::update('alfa_document_types', ['quantity_pool' => DocumentHelper::POOL_SALES], ['alias' => DocumentHelper::TYPE_INVOICE]);
+    echo "  note the shop's invoice type draws on the " . $invoicePool . " pool: the sales pool in this process's copy\n";
+}
+
+if (DocumentHelper::poolOf(DocumentHelper::TYPE_INVOICE) !== DocumentHelper::POOL_SALES) {
+    echo "  the site has no core.invoice document type, which the installer seeds and a core type cannot be deleted: an installation that did not finish; nothing run\n";
     exit(1);
 }
 
@@ -237,6 +252,8 @@ $check('[P3] a mismatched invoice links to its Void & Replace', str_contains($ht
 $check('[P3] in its own words', str_contains($html, Text::sprintf('COM_ALFA_RECON_REPLACE_FROM', 'INV-0007')), true);
 $html = $draw($rated, [7 => ['correct' => 'correctionModal-7']]);
 $check('[P3] without Void & Replace on the page it links to its correction', str_contains($html, 'href="#correctionModal-7"'), true);
+
+$check('[T1] no shop row was changed: the run\'s currency was this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

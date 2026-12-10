@@ -361,7 +361,7 @@ check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $db, left: $runLeft, kind: 'order', arm: 'AD9'),
+    BackgroundTables::plantedAbout(db: $db, left: $runLeft, kind: 'order'),
 ], [[], [], []]);
 
 echo "\naccount deletion: {$pass} passed, {$fail} failed\n";

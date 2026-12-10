@@ -19,10 +19,13 @@
  *   [SR5] an empty reference, a number no shipment holds, and a carrier with no element answer null.
  *   [SR6] the reader is offered to extensions as read only, and the plugin base's class documentation shows it with the
  *         booking lock.
- *   [T1]  every table holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection; no row of the shop's changed, and
+ *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
- * Fixtures: shipments of this run's own carriers on an order id above every order, written inside a transaction that is
- * rolled back; nothing is committed.
+ * Fixtures: shipments of this run's own carriers on an order id above every order, in this process's own copy of the
+ * shipments table (harness ProcessSeam), the work sealed: a statement that would write or lock a table of the shop's
+ * is refused before it runs. The shop's tables are never written, not even for a moment; the copy goes when the
+ * connection closes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/shipment-reference-suite.php
  *
@@ -55,7 +58,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -103,10 +106,6 @@ echo "A carrier finds its own shipment by the reference its message names\n", st
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
-// When the run began: a parcel the ledger commits owes the shop's reconciliation check a delayed run that no id of the
-// run names. The run's parcels are written by SQL inside a transaction that is rolled back, so they owe none; the
-// teardown withdraws those owed since then all the same, and the census proves none is left (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 $run = bin2hex(random_bytes(3));
 $mine = 'srmine' . $run;
 $theirs = 'srtheirs' . $run;
@@ -132,22 +131,19 @@ $carrier = static fn (string $element): object => new class (['name' => $element
     }
 };
 
-$db->transactionStart();
+// The shipments table, this process's own copy from here (with the runner's tables, engage()), and the work sealed.
+ProcessSeam::engage($db, 'alfa_order_shipments');
+ProcessSeam::seal();
 
 try {
     $orderId = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders`")->loadResult();
 
-    /** A shipment of a carrier, by SQL, as a booking records it. */
-    $parcel = static function (string $element, string $tracking) use ($db, $orderId): int {
-        $row = (object) [
-            'id_order' => $orderId, 'id_shipment_method' => 0, 'shipment_method_name' => 'Shipment reference suite',
-            'shipment_method_type' => $element, 'id_currency' => 0, 'tracking_number' => $tracking,
-            'added' => gmdate('Y-m-d H:i:s'), 'status' => 'pending',
-        ];
-        $db->insertObject('#__alfa_order_shipments', $row, 'id');
-
-        return (int) $row->id;
-    };
+    /** A shipment of a carrier, in the copy, as a booking records it. */
+    $parcel = static fn (string $element, string $tracking): int => ProcessSeam::insert('alfa_order_shipments', [
+        'id_order' => $orderId, 'id_shipment_method' => 0, 'shipment_method_name' => 'Shipment reference suite',
+        'shipment_method_type' => $element, 'id_currency' => 0, 'tracking_number' => $tracking,
+        'added' => gmdate('Y-m-d H:i:s'), 'status' => 'pending',
+    ]);
 
     $upper = $parcel($mine, $number);
     $lower = $parcel($mine, strtolower($number));
@@ -185,9 +181,7 @@ try {
         $me->find(''), $me->find($number . '-NONE'), ShipmentLedger::byReference(reference: $number, element: ''),
     ], [null, null, null]);
 } finally {
-    $db->transactionRollback();
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    ProcessSeam::unseal();
 }
 
 // [SR6] The plugin base's documentation is the file's header, above its namespace, where plugin authors read it: the
@@ -203,7 +197,7 @@ check('[SR6] the reader is protected, marked READ ONLY for extensions and answer
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('[T1] no shop row changed and no table of the shop\'s was reached: the shipments were this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\nshipment reference: {$pass} passed, {$fail} failed\n";
 

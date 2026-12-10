@@ -21,14 +21,16 @@
  *         with a name and no address get one made from the name; a category's stored address is unchanged; a
  *         category whose name gives the stored one's address gets it with -2; a category without a name stays
  *         without; a second run gives none and changes nothing.
- *   [T1]  every table holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
+ *   [T1]  ★ no row of the shop's changed and nothing was written outside this process's copies
+ *         (ProcessSeam::untouched()); every table holds exactly the rows it held, read on a second connection, but
+ *         those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
  *
- * Fixtures: a product section, two variants and a field value of this run's own, with their language rows, and four
- * categories and a manufacturer of the run's own in the default language, written by SQL inside one transaction that
- * is rolled back; the backfill is run over exactly those rows (its offset and limit over each table, as the Tools
- * runner chunks it), the update's addresses over the whole catalogue, in the same transaction. The run needs a second published content language with the three
- * tables' language tables; it says so and stops otherwise.
+ * Fixtures: a product (OwnProduct::make()) and an item field of this run's own, the product's two sections, two
+ * variants and a field value of the field, with their language rows, and four categories and a manufacturer of the
+ * run's own in the default language, all in this process's copies of the catalogue (tests/harness/HeldCatalogue.php),
+ * the process sealed around the work; the backfill is run over exactly those rows (its offset and limit over each
+ * table, as the Tools runner chunks it), the update's addresses over the whole catalogue, in the same copies. The run
+ * needs a second published content language with the three tables' language tables; it says so and stops otherwise.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/translation-backfill-suite.php
  *
@@ -62,6 +64,8 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -150,8 +154,6 @@ if ($other === '') {
 }
 
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
-$itemId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id", 0, 1)->loadResult();
-$fieldId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_item_fields` ORDER BY id", 0, 1)->loadResult();
 
 /** Run the backfill over the rows of a table from the first id given on, as one chunk of the Tools runner runs it. */
 $backfill = static function (string $table, int $fromId) use ($db, $schema): array {
@@ -182,9 +184,17 @@ $row = static function (string $table, string $pk, string $tag, int $id) use ($d
 echo "fixture languages: default {$default}, other {$other}; run {$run}\n";
 
 $result = ['error' => 'not run'];
-$db->transactionStart();
+// The catalogue in this process's copies (HeldCatalogue), sealed: the run's rows are written there alone, the update's
+// addresses too, and a statement that would write a table not held is refused and named.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
+    // The product and the item field the sections, the variants and the value belong to, of the run's own.
+    $itemId = OwnProduct::make($db, 'tb-' . $run);
+    $db->setQuery("INSERT INTO `{$p}alfa_item_fields` (type, state) VALUES ('choice', 1)")->execute();
+    $fieldId = (int) $db->insertid();
+
     // The sections: one in the default language only, one in both.
     // Two sections of the product's own (they replace no page section), as the product's Sections tab writes them.
     $sectionsTable = $db->replacePrefix(ItemSections::TABLE);
@@ -211,7 +221,7 @@ try {
     $fValue = (int) $db->insertid();
     $db->setQuery('INSERT INTO ' . $db->quoteName($db->replacePrefix('#__alfa_item_field_values_' . $default)) . " (id_item_field_value, name, alias) VALUES ({$fValue}, " . $db->quote('TB value ' . $run) . ', ' . $db->quote('tb-value-' . $run) . ')')->execute();
 
-    echo "fixture ids: sections={$sOnly},{$sBoth} variants={$vDefault},{$vOther} value={$fValue} (inside the rolled-back transaction)\n";
+    echo "fixture ids: field={$fieldId} sections={$sOnly},{$sBoth} variants={$vDefault},{$vOther} value={$fValue} (in this process's copies)\n";
 
     $ran = [
         'sections' => $backfill(ItemSections::TABLE, $sOnly),
@@ -258,7 +268,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 if (isset($result['error'])) {
@@ -291,6 +301,7 @@ if (isset($result['error'])) {
     ]);
 }
 
+check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

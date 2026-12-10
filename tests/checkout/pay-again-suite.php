@@ -53,7 +53,7 @@
  *         or in any page process.
  *
  * What it writes, all of it the run's own and removed on every way the run ends (its end, a failure, SIGTERM, SIGINT):
- * a product copied from the shop's first priced product (harness OwnProduct, it moves no stock), one guest order of one line (test@easylogic.gr, placed without
+ * a product made from nothing the shop holds (harness OwnProduct, it moves no stock), one guest order of one line (test@easylogic.gr, placed without
  * stock) with its failed payment, and the order's own columns changed for an arm (its customer account, its gateway of
  * record) and put back. The two stand-in gateways, their #__extensions rows, the run's payment and shipping methods
  * and its order status (unpublished, nothing e-mailed, no stock operation) live in this process's copies of those
@@ -661,19 +661,8 @@ try {
         echo "  note the site serves one language: the order's language is the site's default\n";
     }
 
-    // The line's product: a copy of the shop's first published, priced product that tracks no stock (OwnProduct).
-    $shopProduct = (int) $db->setQuery(
-        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-        0,
-        1,
-    )->loadResult();
-    $product = $shopProduct > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopProduct, tag: $run) : 0;
-
-    if ($product <= 0) {
-        check('[PA0] fixtures: the shop has a published, priced product to copy', $shopProduct, 'a product');
-
-        throw new RuntimeException('no product to copy');
-    }
+    // The line's product: a product of the run's own that tracks no stock, made from nothing the shop holds (OwnProduct).
+    $product = OwnProduct::make(db: $db, tag: $run);
 
     // The order of the run's own: a guest's, one line of 25 owed, placed without stock, on the run's method.
     $made = OrderCreator::create(draft: [

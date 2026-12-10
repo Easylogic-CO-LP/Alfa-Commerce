@@ -9,9 +9,11 @@
  * product's categories winning), else for the shop's days. NewProducts says it for the New label, the New arrivals
  * filter, the discount rules that leave new products out and the price index's periods, from the product's row alone.
  *
- * Every database arm runs on disposable fixtures of this run's own: categories by SQL with their names, products
- * through the real product model, the categories' changes through the real category model, inside one transaction that
- * is rolled back; the shop's days are set on the component's params in this process and put back.
+ * Every database arm runs on disposable fixtures of this run's own: categories with their names, products through the
+ * real product model, the categories' changes through the real category model, all in this process's own copies of
+ * every table they write (harness ProcessSeam); the shop's days are set on the component's params in this process and
+ * put back. The work is sealed: a statement that would write or lock a table of the shop's is refused before it runs,
+ * so no shop table is written, not even for a moment.
  *
  *   [NU1] the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state the three columns alike (the
  *         product's new_until after new_label and category_new_days after it, the category's new_days after featured),
@@ -39,7 +41,8 @@
  *   [NU9] ★ the REST API: the item reads new_until (UTC, null for none) and a write of null empties it; a date with Z is
  *         that moment; the category reads new_days (null as its parent).
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables).
+ *         writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and the work reached no
+ *         table this process holds no copy of (ProcessSeam::untouched()).
  *
  * Fixtures: categories and products of this run's own, named with the run's suffix. The operator is the first active
  * Super User.
@@ -88,6 +91,8 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -273,27 +278,27 @@ $zone = (string) $app->getIdentity()->getParam('timezone', $app->get('offset'));
 Labels::forget();
 
 $result = ['error' => 'not run'];
-$db->transactionStart();
+// Every table the categories' and the products' saves write, this process's copies from here (HeldCatalogue), and the
+// discount tables the run's two rules are written in (HeldRules); the categories' name tables, read before their
+// copies are made. The work is sealed.
+$categoryNames = ProcessSeam::languageTables($db, 'alfa_categories');
+HeldCatalogue::engage($db);
+HeldRules::engage($db, 'discount');
+ProcessSeam::seal();
 
 try {
-    // The run's categories, by SQL with their names: Phones (120 days) with Apple inside it (as its parent) and Cases
+    // The run's categories, with their names: Phones (120 days) with Apple inside it (as its parent) and Cases
     // inside Apple (as its parent); Clothes (14); Plain (as the shop); Parts (0).
-    $nameIn = static function (int $id, string $name, string $alias) use ($db, $p): void {
-        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_categories\\_%'")->loadColumn() as $table) {
-            if (!preg_match('/^' . preg_quote($p, '/') . 'alfa_categories_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
-                continue;
-            }
-
-            $langRow = (object) ['id_category' => $id, 'name' => $name, 'alias' => $alias . '-' . substr($table, -5)];
-            $db->insertObject($table, $langRow);
+    $nameIn = static function (int $id, string $name, string $alias) use ($categoryNames): void {
+        foreach (array_keys($categoryNames) as $table) {
+            ProcessSeam::link($table, ['id_category' => $id, 'name' => $name, 'alias' => $alias . '-' . substr($table, -5)]);
         }
     };
-    $category = static function (string $label, int $parent, ?int $days) use ($db, $now, $nameIn, $run): int {
-        $row = (object) ['parent_id' => $parent, 'state' => 1, 'modified' => $now, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}', CategoryNewDays::COLUMN => $days];
-        $db->insertObject('#__alfa_categories', $row, 'id');
-        $nameIn((int) $row->id, 'NU ' . $label . ' ' . $run, 'nu-' . strtolower($label) . '-' . $run);
+    $category = static function (string $label, int $parent, ?int $days) use ($now, $nameIn, $run): int {
+        $id = ProcessSeam::insert('alfa_categories', ['parent_id' => $parent, 'state' => 1, 'modified' => $now, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}', CategoryNewDays::COLUMN => $days]);
+        $nameIn($id, 'NU ' . $label . ' ' . $run, 'nu-' . strtolower($label) . '-' . $run);
 
-        return (int) $row->id;
+        return $id;
     };
     $cPhones = $category('Phones', 0, 120);
     $cApple = $category('Apple', $cPhones, null);
@@ -339,8 +344,8 @@ try {
         ] + $named('NU disposable ' . $tag . ' ' . $run, 'nu-disposable-' . $tag . '-' . $run);
     };
     $product = static fn (string $tag, array $categories, array $more = []): int => $saveItem($productData($tag, $categories, $more));
-    $madeAgo = static function (int $id, int $days) use ($db, $p, $shift, $day): void {
-        $db->setQuery("UPDATE `{$p}alfa_items` SET created = " . $db->quote($shift(-$days * $day)) . ", publish_up = NULL WHERE id = {$id}")->execute();
+    $madeAgo = static function (int $id, int $days) use ($shift, $day): void {
+        ProcessSeam::update('alfa_items', ['created' => $shift(-$days * $day), 'publish_up' => null], ['id' => $id]);
     };
 
     // Every product's date is set to the run's clock or before it (a save stamps the moment it runs, a second or more
@@ -375,7 +380,7 @@ try {
     $ownSoonStored = (string) $db->setQuery("SELECT new_until FROM `{$p}alfa_items` WHERE id = {$pOwnSoon}")->loadResult();
     $products = ['apple' => $pApple, 'plain-old' => $pPlainOld, 'plain-new' => $pPlainNew, 'both' => $pBoth, 'cases' => $pCases, 'parts' => $pParts,
         'own-gone' => $pOwnGone, 'own-soon' => $pOwnSoon, 'always' => $pAlways, 'never' => $pNever, 'clothes' => $pClothes];
-    echo 'fixture ids: categories=' . implode(',', $mine) . ' items=' . implode(',', $products) . " (inside the rolled-back transaction)\n";
+    echo 'fixture ids: categories=' . implode(',', $mine) . ' items=' . implode(',', $products) . " (in this process's copies)\n";
     $list = implode(',', $products);
 
     // [NU4] What each save wrote.
@@ -499,13 +504,8 @@ try {
     $leftOut = ['shop' => $reachedBy(1, 0), 'own14' => $reachedBy(2, 14), 'own300' => $reachedBy(2, 300)];
 
     // [NU8] The price index's periods, while a published rule leaves new products out by the shop's days and one by
-    // 14 days of its own (rows of this run, rolled back), and the products a save of Counted from owes.
-    $rule = static function (int $newProducts, int $newDays) use ($db, $now): int {
-        $row = (object) ['value' => '10', 'behavior' => 0, 'apply_before_tax' => 0, 'modified' => $now, 'state' => 1, 'new_products' => $newProducts, 'new_days' => $newDays];
-        $db->insertObject('#__alfa_discounts', $row, 'id');
-
-        return (int) $row->id;
-    };
+    // 14 days of its own (rows of this run, in this process's copy), and the products a save of Counted from owes.
+    $rule = static fn (int $newProducts, int $newDays): int => ProcessSeam::insert('alfa_discounts', ['value' => '10', 'behavior' => 0, 'apply_before_tax' => 0, 'modified' => $now, 'state' => 1, 'new_products' => $newProducts, 'new_days' => $newDays]);
     // The shop's own published rules on days of their own add their edges and their days beside the run's: read first,
     // and expected.
     $otherOwnDays = array_map('intval', $db->setQuery("SELECT DISTINCT new_days FROM `{$p}alfa_discounts` WHERE state = 1 AND new_products = 2")->loadColumn() ?: []);
@@ -527,7 +527,7 @@ try {
         'always: no new edge' => array_values(array_filter($edges[$pAlways] ?? [], static fn (string $edge): bool => \in_array($edge, [$plus($createdOf($pAlways), 30), $plus($createdOf($pAlways), 14)], true))),
     ];
     $owedBy = static function (array $before, array $after) use ($db, $p, $list, $products): array {
-        $db->setQuery("UPDATE `{$p}alfa_items` SET projection_dirty_at = NULL WHERE id IN ({$list})")->execute();
+        ProcessSeam::update('alfa_items', ['projection_dirty_at' => null], ['id' => array_values($products)]);
         PriceIndexSyncService::followNewProductSettings(before: $before, after: $after);
         $marked = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_items` WHERE id IN ({$list}) AND projection_dirty_at IS NOT NULL")->loadColumn() ?: []);
 
@@ -538,12 +538,12 @@ try {
         'from' => $owedBy($shop(30, NewProducts::FROM_CREATED), $shop(30, NewProducts::FROM_PUBLISHED)),
         'days' => $owedBy($shop(30, NewProducts::FROM_CREATED), $shop(45, NewProducts::FROM_CREATED)),
     ];
-    $db->setQuery("UPDATE `{$p}alfa_items` SET projection_dirty_at = NULL WHERE id IN ({$list})")->execute();
+    ProcessSeam::update('alfa_items', ['projection_dirty_at' => null], ['id' => array_values($products)]);
     // The two rules go before the categories' saves rebuild the products: only this run's ids, each a positive one.
     $rules = array_values(array_filter($rules, static fn (int $id): bool => $id > 0));
 
     if ($rules !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_discounts` WHERE id IN (" . implode(',', $rules) . ')')->execute();
+        ProcessSeam::delete('alfa_discounts', ['id' => $rules]);
     }
 
     // [NU6] The categories' saves, through the category model: Clothes to 90 days, Apple moved to the top (it follows
@@ -592,7 +592,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     $restore();
 }
 
@@ -722,6 +722,7 @@ echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row was changed and no table of the shop\'s was reached: the categories, the products and the rules were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nnew until: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail > 0 ? 1 : 0);

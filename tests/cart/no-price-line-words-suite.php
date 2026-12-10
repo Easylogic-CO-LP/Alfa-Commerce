@@ -13,12 +13,15 @@
  *
  *   [N1] the cart's own line (CartHydrator), the custom price write (NamedCartEditor) and the item window's quote (its
  *        page and its endpoint) all ask CartTakeover::mayPriceCustomCart().
- *   [N2] ★ inside a transaction that is rolled back: on an administrator-created cart a Super User may enter one; on a
- *        customer's cart, taken over or not, nobody may; on a cart that does not exist, nobody may.
+ *   [N2] ★ on carts of the run's own in this process's copy of the carts (harness ProcessSeam), the process sealed: a
+ *        statement that would write a table it holds no copy of is refused before it runs. On an administrator-created
+ *        cart a Super User may enter one; on a customer's cart, taken over or not, nobody may; on a cart that does not
+ *        exist, nobody may.
  *   [N3] ★ the quote says the custom price sentence where one may be entered, the no-price-for-this-customer sentence
  *        elsewhere, and the two differ.
  *   [N4] the new sentence is in the administrator's language file.
- *   [T1] no cart is left behind: every table holds exactly the rows it held, read on a second connection, but those
+ *   [T1] no row of the shop's changed and nothing written outside the copy (untouched()); no cart is left behind: every
+ *        table holds exactly the rows it held, read on a second connection, but those
  *        the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/no-price-line-words-suite.php
@@ -46,6 +49,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -121,7 +125,9 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $before = $census();
 $superUser = OwnShop::superUser($db, 'no-price-line-words');
 $currency = (int) $db->setQuery("SELECT id FROM {$p}alfa_currencies ORDER BY id LIMIT 1")->loadResult();
-$db->transactionStart();
+// The run's carts are rows of this process's copy of the carts, outside a transaction (ProcessSeam).
+ProcessSeam::engage($db, 'alfa_cart');
+ProcessSeam::seal();
 
 try {
     $cart = static function (string $source) use ($db, $p, $currency): int {
@@ -147,7 +153,7 @@ try {
     $fail++;
     echo '  FAIL  [N2] stopped: ' . $e::class . ': ' . $e->getMessage() . "\n";
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 // ── N3, N4 ──────────────────────────────────────────────────────────────────
@@ -162,6 +168,7 @@ $english = (array) (@parse_ini_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_a
 $check('[N4] the new sentence is in the administrator\'s language file', $english['COM_ALFA_CART_LINE_NO_PRICE_FOR_CUSTOMER'] ?? null, 'This product has no price for this customer, so it cannot be bought until a price row of the product covers them. Delete the line, or add such a price row to the product.');
 
 echo "census\n";
+$check('[T1] no row of the shop\'s changed, and nothing written outside this process\'s copy', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] no cart is left behind: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
