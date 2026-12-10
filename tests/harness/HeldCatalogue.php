@@ -1,8 +1,8 @@
 <?php
 
 /**
- * The shop's catalogue, held in this process's own copies: what a save of a product, a category or a manufacturer
- * writes.
+ * The shop's catalogue, held in this process's own copies: every table a save of a product, a category or a
+ * manufacturer can write or lock.
  *
  * WHY THIS EXISTS. A suite that saves catalogue records through the product's own models (a product with its names,
  * prices and links, a category, a manufacturer, the star of a list) made them inside a transaction it rolled back
@@ -12,12 +12,19 @@
  * WHAT IT DOES. engage() holds, in this process's copies (tests/harness/ProcessSeam.php), every table of the catalogue
  * the site lists, by family (FAMILIES): the products and every table named after them (their names in each language,
  * prices, links, variants, options, field values, labels, sections, downloads, the price index), the categories, the
- * manufacturers and the labels with theirs, the media and the shop's search tables; beside them Joomla's action log
- * (BESIDE), which a model's save writes. Holding the prices holds what the shop derives from them too
+ * manufacturers and the labels with theirs, the media, the shop's search tables, and the inventory's tables, which a
+ * product's stock figures and the switch of its stock tracking write; beside them (BESIDE) Joomla's action log, which a
+ * model's save writes, the SKU index (alfa_skus), which a product's or a variant's SKU writes (SkuIndex::keep()), and
+ * the shipping methods, which a product that names some reads under a shared lock (ItemShipments). A suite whose
+ * product names methods of the run's own makes them with OwnMethods, which holds their names and scopes too, before
+ * the seal and in either order with this kit. Holding the prices holds what the shop derives from them too
  * (ProcessSeam::DERIVATIONS): the group sets, the price contexts and the index, whole. The product's own queries read
  * and write the copies, every other process reads the shop's tables, which are never written. A suite seals its work
  * after it (ProcessSeam::seal()), so a table a save reaches that the kit does not hold is refused and named the first
  * time it is reached.
+ *
+ * A delete reaches further (the rules that name the record, the order lines a product was sold in, read under a lock):
+ * that is not what this kit holds.
  *
  * WHO CALLS IT. A suite, once its container exists and its run's Super User is made, before its first record, outside a
  * transaction:
@@ -51,10 +58,15 @@ final class HeldCatalogue
      *
      * @var list<string>
      */
-    public const FAMILIES = ['alfa_items', 'alfa_item_', 'alfa_categories', 'alfa_manufacturers', 'alfa_labels', 'alfa_media', 'alfa_search_'];
+    public const FAMILIES = ['alfa_items', 'alfa_item_', 'alfa_categories', 'alfa_manufacturers', 'alfa_labels', 'alfa_media', 'alfa_search_', 'alfa_inventory_'];
 
-    /** @var list<string> What a model's save writes beside the catalogue, without the prefix: Joomla's action log. */
-    public const BESIDE = ['action_logs'];
+    /**
+     * What a save writes or locks beside the catalogue, without the prefix: Joomla's action log, the SKU index and the
+     * shipping methods a product names.
+     *
+     * @var list<string>
+     */
+    public const BESIDE = ['action_logs', 'alfa_skus', 'alfa_shipments'];
 
     /**
      * Hold every table of the catalogue the site lists, and what a save writes beside it, in this process's copies.

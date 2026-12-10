@@ -5,14 +5,18 @@
  * tests/harness/HeldCatalogue.php holds the catalogue's tables, and what a model's save writes beside them, in this
  * process's copies (ProcessSeam): suites saved products, categories and manufacturers inside a transaction rolled back
  * after, and the shop's own tables held the run's rows and their locks while it ran.
- *   [HC1] ★ from a site's listing it holds every table of a family (the products and every table named after them, the
- *         variants, options and field values, the categories, the manufacturers and the labels with theirs, the media,
- *         the search tables) and Joomla's action log, of the site's prefix alone, and nothing else
- *   [HC2] ★ every catalogue table the product's code names is of a family, and holding the catalogue holds what the
- *         shop derives from its prices: the group sets, the price contexts and the index
+ *   [HC1] ★ from a site's listing it holds every table of a family (the products and every table named after them,
+ *         the variants, options and field values, the categories, the manufacturers and the labels with theirs, the
+ *         media, the search tables, the inventory's tables) and beside them Joomla's action log, the SKU index and the
+ *         shipping methods, of the site's prefix alone, and nothing else
+ *   [HC2] ★ every catalogue table the product's code names is of a family; the SKU index SkuIndex writes, the shipping
+ *         methods ItemShipments locks and every table the inventory's code names are held; holding the catalogue holds
+ *         what the shop derives from its prices: the group sets, the price contexts and the index
  *   [HC3] ★ on a site, sealed: a product saved through the item screen's model with a price, a category and a
- *         manufacturer of the run's own, then featured from the list, runs; untouched() counts nothing, every table of
- *         the shop holds the rows it held, and the shop's products table never holds the run's product
+ *         manufacturer of the run's own and the run's own shipping method (OwnMethods), then featured from the list,
+ *         then saved again with another SKU and its stock tracking switched on with an opening figure, runs; the SKU
+ *         index, the product's methods and its stock read back from the copies; untouched() counts nothing, every
+ *         table of the shop holds the rows it held, and the shop's products table never holds the run's product
  *
  * HC1 and HC2 read the code and a listing; HC3 runs only on a site (the installed copy) and SKIPs in the repository.
  *
@@ -69,6 +73,7 @@ require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/HeldCatalogue.php';
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 require_once \dirname(__DIR__) . '/harness/MailOff.php';
+require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Factory;
@@ -100,18 +105,22 @@ $listing = [
     'jos_alfa_items_price_index', 'jos_alfa_item_combinations', 'jos_alfa_item_combinations_en_gb', 'jos_alfa_item_option_values',
     'jos_alfa_item_field_values', 'jos_alfa_item_labels', 'jos_alfa_categories', 'jos_alfa_categories_en_gb', 'jos_alfa_categories_users',
     'jos_alfa_manufacturers', 'jos_alfa_manufacturers_el_gr', 'jos_alfa_labels', 'jos_alfa_labels_en_gb', 'jos_alfa_media',
-    'jos_alfa_search_words', 'jos_action_logs',
-    // Not the catalogue's: another record that begins alike, the orders, the rules, the customers' details, Joomla's.
+    'jos_alfa_search_words', 'jos_alfa_inventory_stock', 'jos_alfa_inventory_movements', 'jos_action_logs', 'jos_alfa_skus',
+    'jos_alfa_shipments',
+    // Not the catalogue's: another record that begins alike, the orders, the rules, the customers' details, Joomla's, the
+    // methods' names and scopes (OwnMethods holds them for the methods of the run's own).
     'jos_alfa_itemsx', 'jos_alfa_categoriesx', 'jos_alfa_order_items', 'jos_alfa_discounts', 'jos_alfa_tax_items', 'jos_alfa_user_info',
-    'jos_users', 'jos_action_logs_users', 'jos_alfa_mediax',
+    'jos_users', 'jos_action_logs_users', 'jos_alfa_mediax', 'jos_alfa_inventoryx', 'jos_alfa_skusx', 'jos_alfa_shipments_en_gb',
+    'jos_alfa_shipment_taxes', 'jos_alfa_shipment_categories',
     // Another site's tables in the same database.
     'abc_alfa_items', 'abc_action_logs',
 ];
-$check('[HC1] ★ every table of a family and Joomla\'s action log, of the site\'s prefix alone, sorted; nothing else', HeldCatalogue::tables(listed: $listing, prefix: 'jos_'), [
-    'action_logs', 'alfa_categories', 'alfa_categories_en_gb', 'alfa_categories_users', 'alfa_item_combinations', 'alfa_item_combinations_en_gb',
-    'alfa_item_field_values', 'alfa_item_labels', 'alfa_item_option_values', 'alfa_items', 'alfa_items_categories', 'alfa_items_el_gr',
-    'alfa_items_en_gb', 'alfa_items_price_index', 'alfa_items_prices', 'alfa_labels', 'alfa_labels_en_gb', 'alfa_manufacturers',
-    'alfa_manufacturers_el_gr', 'alfa_media', 'alfa_search_words',
+$check('[HC1] ★ every table of a family, Joomla\'s action log, the SKU index and the shipping methods, of the site\'s prefix alone, sorted; nothing else', HeldCatalogue::tables(listed: $listing, prefix: 'jos_'), [
+    'action_logs', 'alfa_categories', 'alfa_categories_en_gb', 'alfa_categories_users', 'alfa_inventory_movements', 'alfa_inventory_stock',
+    'alfa_item_combinations', 'alfa_item_combinations_en_gb', 'alfa_item_field_values', 'alfa_item_labels', 'alfa_item_option_values',
+    'alfa_items', 'alfa_items_categories', 'alfa_items_el_gr', 'alfa_items_en_gb', 'alfa_items_price_index', 'alfa_items_prices',
+    'alfa_labels', 'alfa_labels_en_gb', 'alfa_manufacturers', 'alfa_manufacturers_el_gr', 'alfa_media', 'alfa_search_words',
+    'alfa_shipments', 'alfa_skus',
 ]);
 
 // ── HC2 ─────────────────────────────────────────────────────────────────────
@@ -144,6 +153,26 @@ foreach ($sources as $source) {
 ksort($named);
 $named = array_keys($named);
 $check('[HC2] ★ every catalogue table the product\'s code names is held (' . \count($named) . ' named)', array_values(array_diff($named, HeldCatalogue::tables(listed: array_map(static fn (string $t): string => 'jos_' . $t, $named), prefix: 'jos_'))), []);
+// What a product save reaches beyond the catalogue's own names: the SKU index SkuIndex writes, the shipping methods
+// ItemShipments reads under a shared lock, and every table the inventory's code names, which a stock figure and the
+// switch of stock tracking write.
+$beyond = ['alfa_skus' => [], 'alfa_shipments' => [], 'alfa_inventory_' => []];
+$reaching = [$sources[0] . '/Service/Catalog/SkuIndex.php', $sources[0] . '/Service/Catalog/ItemShipments.php', ...(glob($sources[0] . '/Service/Inventory/*.php') ?: [])];
+
+foreach ($reaching as $file) {
+    preg_match_all("/'#__(alfa_skus|alfa_shipments|alfa_inventory_[a-z_]+)'/", (string) file_get_contents($file), $found);
+
+    foreach ($found[1] as $table) {
+        $beyond[str_starts_with($table, 'alfa_inventory_') ? 'alfa_inventory_' : $table][$table] = true;
+    }
+}
+
+$beyond = array_map(static fn (array $tables): array => array_keys($tables), $beyond);
+$reached = array_merge(...array_values($beyond));
+$check('[HC2] ★ the SKU index, the shipping methods and every inventory table a product save reaches are held (' . \count($beyond['alfa_inventory_']) . ' inventory tables named)', [
+    array_map(static fn (array $tables): bool => $tables !== [], $beyond),
+    array_values(array_diff($reached, HeldCatalogue::tables(listed: array_map(static fn (string $t): string => 'jos_' . $t, $reached), prefix: 'jos_'))),
+], [['alfa_skus' => true, 'alfa_shipments' => true, 'alfa_inventory_' => true], []]);
 $check('[HC2] holding the catalogue holds the group sets, the price contexts and the index with it', array_values(array_diff(
     ['alfa_price_group_sets', 'alfa_price_contexts', 'alfa_items_price_index', 'alfa_items_price_index_discounts'],
     ProcessSeam::copies(HeldCatalogue::tables(listed: ['jos_alfa_items', 'jos_alfa_items_prices'], prefix: 'jos_')),
@@ -180,6 +209,12 @@ if (!$installed) {
     $app->loadIdentity(new User($operatorId));
     $held = HeldCatalogue::engage($db);
     $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
+    // The run's own shipping method, in the copies (OwnMethods holds the methods' names and scopes with them).
+    [, $carrier] = OwnMethods::engage(
+        $db,
+        payment: ['type' => 'standard', 'name' => 'HC payment ' . $run, 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+        shipment: ['type' => 'standard', 'name' => 'HC carrier ' . $run, 'params' => OwnMethods::charging('5.00')],
+    );
     $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
     $done = ['error' => 'not run'];
     ProcessSeam::seal();
@@ -206,17 +241,36 @@ if (!$installed) {
         };
         $category = $record('alfa_categories', 'id_category', ['parent_id' => 0, 'state' => 1, 'modified' => $now]);
         $manufacturer = $record('alfa_manufacturers', 'id_manufacturer', ['state' => 1, 'modified' => $now]);
-        $itemModel = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
         $itemController = $factory->createController('Item', 'Administrator', [], $app, $app->getInput());
         $hook = new \ReflectionMethod($itemController, 'preSaveHook');
+
+        /** A product saved as the item screen saves it: the form's validation, the controller's hook, the model's save. */
+        $save = static function (array $data) use ($app, $factory, $itemController, $hook): array {
+            $itemModel = $factory->createModel('Item', 'Administrator', ['ignore_request' => true]);
+            $app->getInput()->post->set('jform', $data);
+            $form = $itemModel->getForm($data, false);
+            $valid = $form ? $itemModel->validate($form, $data) : false;
+            $valid = $valid === false ? false : $hook->invoke($itemController, $itemModel, $valid);
+            $saved = $valid !== false && $itemModel->save($valid);
+
+            // What the save said beside its result: a stock refusal is a warning of a saved product.
+            foreach ($app->getMessageQueue(true) as $message) {
+                if (\in_array($message['type'] ?? '', ['error', 'warning'], true)) {
+                    echo '  note [HC3] the save said: ' . strip_tags((string) $message['message']) . "\n";
+                }
+            }
+
+            return [$saved ? 'saved' : 'refused: ' . implode(' ', array_map('strval', $itemModel->getErrors())), (int) $itemModel->getState('item.id')];
+        };
+        $price = [
+            'id' => 0, 'value' => '10.00000000', 'override_value' => '', 'override_type' => 'start', 'price_status' => '1',
+            'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'currency_id' => 0, 'quantity_start' => '', 'quantity_end' => '',
+            'publish_up' => '', 'publish_down' => '',
+        ];
         $data = [
-            'id' => 0, 'state' => 1, 'featured' => '0', 'sku' => 'HC-' . strtoupper($run), 'id_category_default' => $category,
+            'id' => 0, 'state' => 1, 'featured' => '0', 'sku' => 'HC-' . strtoupper($run) . '-A', 'id_category_default' => $category,
             'categories' => [$category], 'manufacturers' => [$manufacturer], 'manage_stock' => '0',
-            'prices' => [[
-                'id' => 0, 'value' => '10.00000000', 'override_value' => '', 'override_type' => 'start', 'price_status' => '1',
-                'country_id' => 0, 'usergroup_id' => 0, 'user_id' => 0, 'currency_id' => 0, 'quantity_start' => '', 'quantity_end' => '',
-                'publish_up' => '', 'publish_down' => '',
-            ]],
+            'shipments_scope' => 'only', 'shipments' => [$carrier], 'prices' => [$price],
         ];
 
         foreach ($tags as $langTag) {
@@ -225,19 +279,27 @@ if (!$installed) {
             $data['alias_' . $key] = 'hc-product-' . $run . '-' . $key;
         }
 
-        // Saved as the item screen saves it: the form's validation, the controller's hook, the model's save.
-        $app->getInput()->post->set('jform', $data);
-        $form = $itemModel->getForm($data, false);
-        $valid = $form ? $itemModel->validate($form, $data) : false;
-        $valid = $valid === false ? false : $hook->invoke($itemController, $itemModel, $valid);
-        $saved = $valid !== false && $itemModel->save($valid);
-        $itemId = (int) $itemModel->getState('item.id');
+        $skus = static fn (int $itemId): array => $db->setQuery("SELECT sku FROM `{$p}alfa_skus` WHERE item_id = {$itemId} ORDER BY sku")->loadColumn() ?: [];
+
+        // The product, untracked, with the run's carrier: the SKU index written, the carrier read under its lock.
+        [$saved, $itemId] = $save($data);
+        $created = $skus($itemId);
         $featured = $itemId > 0 && $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->featured(pks: [$itemId], value: 1);
+
+        // Saved again: another SKU, and its stock tracked from an opening figure of 3 at the default location.
+        $priceId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$itemId} ORDER BY id", 0, 1)->loadResult();
+        [$changed] = $save(['id' => $itemId, 'featured' => '1', 'sku' => 'HC-' . strtoupper($run) . '-B', 'manage_stock' => '1', 'stock' => '3', 'prices' => [['id' => $priceId] + $price]] + $data);
         $done = [
-            'saved' => $saved ? 'saved' : 'refused: ' . implode(' ', array_map('strval', $itemModel->getErrors())),
+            'saved' => [$saved, $changed],
             'featured' => $featured,
             'flag' => (int) $db->setQuery("SELECT featured FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadResult(),
             'priced' => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_prices` WHERE item_id = {$itemId}")->loadResult(),
+            'skus' => [$created, $skus($itemId)],
+            'carriers' => array_map('intval', $db->setQuery("SELECT shipment_id FROM `{$p}alfa_items_shipments` WHERE item_id = {$itemId} AND combination_id = 0")->loadColumn() ?: []),
+            'stock' => [
+                (int) $db->setQuery("SELECT manage_stock FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadResult(),
+                (float) $db->setQuery("SELECT COALESCE(SUM(quantity), 0) FROM `{$p}alfa_inventory_stock` WHERE item_id = {$itemId}")->loadResult(),
+            ],
             'shop' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadResult(),
         ];
     } catch (\Throwable $e) {
@@ -247,9 +309,21 @@ if (!$installed) {
     }
 
     echo 'held: ' . \count($held) . " tables of the catalogue\n";
-    $check('[HC3] ★ sealed, the product saved through the item screen\'s model with its price, a category and a manufacturer of the run\'s own, then featured from the list: each runs, in the copies alone', $done, [
-        'saved' => 'saved', 'featured' => true, 'flag' => 1, 'priced' => 1, 'shop' => 0,
+    $code = 'HC-' . strtoupper($run);
+    $check('[HC3] ★ sealed, the product saved through the item screen\'s model with its price, a category, a manufacturer and a carrier of the run\'s own, featured from the list, then saved again with another SKU and its stock tracked from an opening figure: each runs, in the copies alone', $done, [
+        'saved' => ['saved', 'saved'], 'featured' => true, 'flag' => 1, 'priced' => 1,
+        // The SKU index: the first SKU written, then replaced by the second (SkuIndex::keep(), alfa_skus held).
+        'skus' => [[$code . '-A'], [$code . '-B']],
+        // The run's carrier, named under its shared lock (ItemShipments, alfa_shipments held by OwnMethods and the kit).
+        'carriers' => [$carrier],
+        // Tracking switched on, the opening figure at the default location (the inventory's tables held).
+        'stock' => [1, 3.0],
+        'shop' => 0,
     ]);
+    // A table the kit does not hold is refused under the seal and named here: dropping the SKU index or the inventory's
+    // family from the kit turns this check red (a refused stock switch still saves the product, with a warning); the
+    // shipping methods are held by OwnMethods as well, so their lock is proven here and their place in the kit by HC1
+    // and HC2.
     $check('[HC3] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
     $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
     BackgroundTables::say(judged: $counted, arm: 'HC3');
