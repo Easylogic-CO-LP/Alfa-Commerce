@@ -7,18 +7,23 @@
  * tab reads them and acted on as Outgoing notifications acts on them.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. The webhooks are the
- * run's copy of the shop's (harness/ProcessSeam.php), with the deliveries, the task queue and the bells the seam holds
- * empty, and read back: every request holds the run's copies, says what it wrote there, and the suite holds it for
- * itself and the next request (ProcessSeam::readBack(), carry()). The run's webhook, made, changed and deleted over
- * REST, lives in those copies only: the shop's runner never sees it, the shop's changes are never written for it, and
- * the shop's webhooks are never touched. A save over REST checks its address resolves to public addresses, so the
- * webhook the saves make and change is at https://example.com, a name reserved for examples (RFC 2606), and nothing but
- * that lookup leaves the server: no save, no secret and no state change sends anything, the test's arm moves the
- * address to a loopback one first, which the address guard refuses before anything leaves, and the arms that save it
- * check that the copies hold no delivery and no delivery job for it. A save at a .invalid address is refused. Its
- * deliveries are rows of the run's own in the copies, about orders and a product past the highest ids. What the API's
- * saves wrote to Joomla's action log is removed on every exit path.
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun, word zwhrest), started before anything reads
+ * the database: every table an order reaches under the run's prefix, the configuration with the shop's rows, the
+ * webhooks, their deliveries, the queue and the bells empty; Joomla's other tables empty; the runner's gates shut, so no
+ * request ticks it. Every request's process adopts the run (ApiCallWorker), so the run's webhook, made, changed and
+ * deleted over REST, is a row of the run's that every request and the suite read alike: the shop's runner never sees
+ * it, the shop's changes are never written for it, and the shop's webhooks are never touched. The run's drop takes
+ * every row the suite and its requests wrote (the webhook, its deliveries, the run's user and its token, the action
+ * log's lines), the one end there is.
+ *
+ * NOTHING LEAVES. A save over REST checks its address resolves to public addresses, so the webhook the saves make and
+ * change is at https://example.com, a name reserved for examples (RFC 2606), and nothing but that lookup leaves the
+ * server: no save, no secret and no state change sends anything, the test's arm moves the address to a loopback one
+ * first, which the address guard refuses before anything leaves, and the arms that save it check that the run holds no
+ * delivery and no delivery job for it. A save at a .invalid address is refused. Its deliveries are rows of the run's
+ * own, about orders and a product past the highest ids.
  *
  *   [WH1] ★ a POST makes a webhook: 201, Location; the answer carries its signing secret (64 hexadecimal digits), the
  *         one the shop keeps sealed; its status and topics as sent, its changes per request the form's default; one at
@@ -44,11 +49,10 @@
  *   [WH11] ★ the API routes page lists every route with the permission it asks: Webhooks: View, Create, Edit, Delete,
  *          Change State for the list's Enable and Pause, and Use Maintenance Tools for the deliveries' actions
  *   [WH12] ★ a DELETE removes the webhook with every change it was owed: 204; asked again, 404
- *   [WH13] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, read on a second connection, no table of the run is left, and no shop row changed
- *          (ProcessSeam::untouched()); no line of the run's user is left in the action log and no job it queued in the
- *          queue, which the count leaves out; a line of the run's user and a job it queued, each left behind for a
- *          moment, turn it red
+ *   [WH13] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
+ *          connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
+ *          the files they held; no statement of the run, in any of its processes, named a table outside its prefix
+ *          (IsolatedRun::refused())
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/webhooks-rest-suite.php
  *
@@ -73,11 +77,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressRefused;
@@ -99,6 +101,13 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zwhrest', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -112,6 +121,7 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
+// The census's own connection; the shop's tables are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -134,49 +144,20 @@ function check(string $what, $got, $want): void
 
 echo "The shop's webhooks over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 $run = 'WH' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-// The run's own Super User is made before the seam holds anything: it is a row of the shop's users, removed by close().
+// The run's own Super User and its token, rows of the run.
 $api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
-
-// The webhooks are this process's copy, read back from every request (the header).
-ProcessSeam::engage($db, 'alfa_outbound_consumers');
-ProcessSeam::readBack('alfa_outbound_consumers');
-
-// What the API's saves of the run's webhooks wrote to Joomla's action log as the run's user, removed on every exit
-// path; the webhooks themselves, their deliveries, notices and delivery jobs live in the run's copies.
-/** @var array{webhooks: list<int>, user: int} $owned */
-$owned = ['webhooks' => [], 'user' => $api->userId];
-$teardown = static function () use (&$owned, $db, $p, $since): void {
-    $ids = array_values(array_filter(array_map('intval', $owned['webhooks']), static fn (int $id): bool => $id > 0));
-
-    if ($ids === []) {
-        return;
-    }
-
-    $db->setQuery(
-        "DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $ids) . ') AND user_id = ' . (int) $owned['user']
-        . ' AND log_date >= ' . $db->quote($since),
-    )->execute();
-    $owned['webhooks'] = [];
-};
-register_shutdown_function($teardown);
 
 $logs = [];
 
-/** One request as a REST client sends it, its PHP problems kept, what it wrote to the webhooks, their deliveries, the bells and the queue held for the suite and the next request. */
+/** One request as a REST client sends it, its PHP problems kept. */
 $ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
-
-    foreach (['alfa_outbound_consumers', 'alfa_outbound_deliveries', 'alfa_notifications', 'alfa_tasks'] as $table) {
-        ProcessSeam::carry($answer['runner'], $table);
-    }
 
     return $answer;
 };
@@ -190,7 +171,7 @@ $refusedAt = static fn (array $answer, string $sentence): array => [
 ];
 $row = static fn (int $id): array => (array) ($db->setQuery('SELECT * FROM ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
 $delivery = static fn (int $id): array => (array) ($db->setQuery('SELECT * FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE id = ' . $id)->loadAssoc() ?: []);
-// What the run's copies owe a webhook: its deliveries and the job that would send them.
+// What the run owes a webhook: its deliveries and the job that would send them.
 $owedTo = static fn (int $id): array => [
     (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE consumer_id = ' . $id)->loadResult(),
     (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(OutboundDeliveryJob::NAME . ':' . $id))->loadResult(),
@@ -218,10 +199,6 @@ try {
     $made = $ask('POST', 'v1/alfa/webhooks', ['name' => $run . ' hook', 'url' => $address, 'topics' => [OutboundTopics::ORDER_STATUS, OutboundTopics::STOCK], 'state' => 0]);
     $id = (int) ($made['json']['data']['id'] ?? 0);
 
-    if ($id > 0) {
-        $owned['webhooks'][] = $id;
-    }
-
     $first = (string) ($attributes($made)['secret'] ?? '');
     $stored = $row($id);
     check('[WH1] ★ a POST makes the webhook: 201 and its address in Location', [$made['status'], $error($made), $id > 0,
@@ -232,7 +209,10 @@ try {
     check('[WH1] its status and topics as sent (in the shop\'s order), its changes per request the form\'s default', [
         $attr($made, 'state'), $attr($made, 'topics'), $attr($made, 'batch_size'), $attr($made, 'has_secret'), (string) ($stored['kind'] ?? ''),
     ], [0, [OutboundTopics::STOCK, OutboundTopics::ORDER_STATUS], 100, true, OutboundConsumers::KIND_WEBHOOK]);
-    check('[WH1] the webhook is the run\'s copy\'s alone, and its save owes it no delivery and no delivery job', [$id > ProcessSeam::base(), $owedTo($id)], [true, [0, 0]]);
+    check('[WH1] the webhook is the run\'s alone, none of the shop\'s by its name, and its save owes it no delivery and no delivery job', [
+        $row($id) !== [], (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($sitePrefix . 'alfa_outbound_consumers') . ' WHERE name = ' . $oracle->quote($run . ' hook'))->loadResult(),
+        $owedTo($id),
+    ], [true, 0, [0, 0]]);
 
     // [WH2]
     $read = $ask('GET', 'v1/alfa/webhooks/' . $id);
@@ -301,7 +281,7 @@ try {
 
     // A stored address the guard refuses: New secret is refused, the shop's data standing in the way (no address was
     // sent), and Send test stops before anything leaves.
-    ProcessSeam::update('alfa_outbound_consumers', ['url' => 'https://127.0.0.1/alfa-suite'], ['id' => $id]);
+    $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . " SET url = 'https://127.0.0.1/alfa-suite' WHERE id = " . $id)->execute();
     $refusedStored = $ask('POST', 'v1/alfa/webhooks/' . $id . '/secret', ['rotation' => 'now']);
     check('[WH6] ★ New secret of a webhook whose stored address the guard refuses: 409 naming the address; the secret kept, nothing owed it', [
         $refusedAt($refusedStored, $addressRefused), (string) ($row($id)['secret'] ?? '') === $sealed, $owedTo($id),
@@ -314,17 +294,22 @@ try {
         $tested['status'], $test['ok'] ?? null, ($test['result'] ?? '') !== '' && ($test['result'] ?? '') !== OutboundAddressRefused::NOT_PUBLIC,
         (string) ($row($id)['last_result'] ?? ''), (int) ($row($id)['last_ok'] ?? -1), $attr($tested, 'last_ok'), $owedTo($id),
     ], [200, false, true, OutboundAddressRefused::NOT_PUBLIC, 0, false, [0, 0]]);
-    ProcessSeam::update('alfa_outbound_consumers', ['url' => $address], ['id' => $id]);
+    $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . ' SET url = ' . $db->quote($address) . ' WHERE id = ' . $id)->execute();
 
     // [WH8] The run's deliveries: orders and a product past the highest ids.
     $order = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_orders'))->loadResult() + 5001;
     $product = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_items'))->loadResult() + 5001;
-    // Written through the seam, so every request holds them; UTC moments read from the server, as the shop writes them.
+    // Rows of the run's, which every request reads; UTC moments read from the server, as the shop writes them.
     $at = static fn (string $offset = ''): string => (string) $db->setQuery('SELECT UTC_TIMESTAMP(6)' . $offset)->loadResult();
-    $write = static fn (string $topic, int $subject, string $state, array $more): int => ProcessSeam::insert('alfa_outbound_deliveries', [
-        'consumer_id' => $id, 'topic' => $topic, 'subject_id' => $subject, 'unit_id' => 0, 'payload' => $topic === OutboundTopics::ORDER_STATUS ? '1:2' : '',
-        'state' => $state, 'created' => $at(),
-    ] + $more);
+    $write = static function (string $topic, int $subject, string $state, array $more) use ($db, $id, $at): int {
+        $row = (object) ([
+            'consumer_id' => $id, 'topic' => $topic, 'subject_id' => $subject, 'unit_id' => 0, 'payload' => $topic === OutboundTopics::ORDER_STATUS ? '1:2' : '',
+            'state' => $state, 'created' => $at(),
+        ] + $more);
+        $db->insertObject(OutboundFeed::DELIVERIES, $row, 'id');
+
+        return (int) $row->id;
+    };
     $given = $write(OutboundTopics::ORDER_STATUS, $order, OutboundDelivery::STATE_DEAD, ['attempts' => 7, 'last_error' => 'HTTP 500', 'dead_at' => $at()]);
     $waiting = $write(OutboundTopics::ORDER_STATUS, $order + 1, OutboundDelivery::STATE_PENDING, ['attempts' => 2, 'next_attempt_at' => $at(' + INTERVAL 1 HOUR'), 'last_error' => 'HTTP 503']);
     $sent = $write(OutboundTopics::ORDER_CREATED, $order + 2, OutboundDelivery::STATE_SENT, ['sent_at' => $at(), 'sent_json' => '{"id":1,"topic":"order.created"}']);
@@ -368,7 +353,7 @@ try {
     $retried = $ask('POST', 'v1/alfa/webhooks/' . $id . '/deliveries/retry');
     check('[WH10] Retry puts the changes given up back in the queue and says how many', [$retried['status'], $retried['json']['meta']['retry']['back'] ?? null,
         $retried['json']['meta']['retry']['more'] ?? null, $delivery($stock)['state'] ?? null], [200, 1, false, OutboundDelivery::STATE_PENDING]);
-    ProcessSeam::update('alfa_outbound_deliveries', ['state' => OutboundDelivery::STATE_DEAD, 'pending' => null, 'dead_at' => $at()], ['id' => $stock]);
+    $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET state = ' . $db->quote(OutboundDelivery::STATE_DEAD) . ', pending = NULL, dead_at = ' . $db->quote($at()) . ' WHERE id = ' . $stock)->execute();
     $discarded = $ask('POST', 'v1/alfa/webhooks/' . $id . '/deliveries/discard');
     check('[WH10] Discard leaves them unsent and says how many', [$discarded['status'], $discarded['json']['meta']['discard']['discarded'] ?? null, $delivery($stock)['state'] ?? null],
         [200, 1, OutboundDelivery::STATE_DISCARDED]);
@@ -412,28 +397,14 @@ try {
     check('[WH12] asked again, 404', [$ask('DELETE', 'v1/alfa/webhooks/' . $id)['status'], $ask('GET', 'v1/alfa/webhooks/' . $id)['status']], [404, 404]);
 } catch (\Throwable $e) {
     check('[WH0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
 }
 
 // [WH13]
 check('[WH13] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'WH13');
-check('[WH13] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[WH13] no shop row changed and none of the run\'s reached the shop: its webhook, its deliveries, their jobs and notices lived in the run\'s copies', ProcessSeam::untouched(), []);
-// What the run's requests wrote as its user in the tables the count leaves out: its lines in Joomla's action log, which
-// the teardown and ApiCall::close() remove, and a job it queued, which its copies hold.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
-check('[WH13] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued in the shop\'s queue', $runLeft(), []);
-check('[WH13] a row of each kind the run\'s rows give rise to, left behind, turns this check red: a line of the run\'s user in the action log, a job the run\'s user queued', [
-    BackgroundTables::planted(db: $oracle, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $oracle, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], []]);
+check('[WH13] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own under the shop\'s prefix), and no table was made there' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[WH13] no statement of the run, in any of its processes, named a table outside its prefix (IsolatedRun::refused())', IsolatedRun::refused(), []);
 
 echo "\nwebhooks rest: {$pass} passed, {$fail} failed\n";
 
