@@ -1008,11 +1008,12 @@ if (!$installed) {
     $inShop = static fn (): int => (int) $census->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $census->quote($key . '-%'),
     )->loadResult();
-    // The run's own Super User is made before the seam holds anything: it is a row of the shop's users, removed by close().
-    $api = ApiCall::open($db, (string) $app->get('secret'));
+    $api = null;
 
     try {
         ProcessSeam::engage($db);
+        // The run's own Super User and its token, in the seam's copies (OwnShop), which each request's process adopts.
+        $api = ApiCall::open($db, (string) $app->get('secret'));
 
         // [PS1]
         echo "PS1 a REST request holds the suite's copies, and the suite reads what it wrote\n";
@@ -1134,10 +1135,10 @@ if (!$installed) {
     } catch (\Throwable $e) {
         $check('[PS0] the run reached its arms', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     } finally {
-        $api->close();
+        $api?->close();
     }
 
-    // [PS5] After the run's own Super User is gone: its group link is a row of the shop's map, removed by close().
+    // [PS5] The memberships of the copy of the group map, the run's own Super User's among them (OwnShop made it there).
     echo "PS5 a membership taken away in a copy leaves the shop's group sets and price contexts\n";
     $shopSets = static fn (): array => [
         array_map('intval', $census->setQuery("SELECT id FROM `{$p}alfa_price_group_sets` ORDER BY id")->loadColumn() ?: []),
