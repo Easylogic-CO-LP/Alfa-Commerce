@@ -121,14 +121,14 @@ $tables = [
 ];
 // A second connection: the census reads what is committed, each table by BackgroundTables::rows().
 $oracle = BackgroundTables::second();
-$census = static function () use ($oracle, $tables, $p): array {
+$census = static function () use ($oracle, $tables): array {
     // Of the task queue, the repair's own jobs: the queue holds the runner's other work too.
     $counts = ['the repair\'s jobs' => (int) $oracle->setQuery(
         'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE ' . $oracle->quoteName('handler') . ' = ' . $oracle->quote(StockRepairJob::NAME),
     )->loadResult()];
 
     foreach ($tables as $table) {
-        $counts[$table] = BackgroundTables::rows(db: $oracle, table: $table, prefix: $p);
+        $counts[$table] = BackgroundTables::rows(db: $oracle, table: $table);
     }
 
     return $counts;

@@ -7,13 +7,13 @@
  * checklist one a few minutes later. Those jobs are the shop's, scoped to the whole shop: no id of the run names them,
  * so a census of the run's own rows never sees one, and a run left one waiting in the queue after the suite had ended.
  *
- * A suite that commits such writes notes when it began (since()) and, at its teardown, withdraws the delayed runs it
- * owed since then that have not started (withdraw()); its census then expects none of its own left (left()). A delayed
- * run is the run's only when the row names the run, as ShopChanges::namesRun() reads a row and OwnShop::remove() takes
- * the queue's: queued by a user the run made or acted as (created_by), or about a record the run made (subject_type
- * and subject_id). Any other delayed run owed while the run ran is the shop's (a person's save, the shop's work): it is
- * printed as an ENV line and never withdrawn. A run owed before the suite began, joined by its writes, is the shop's
- * and is left as it is, and so is one that has started.
+ * A suite that commits such writesnotes when it began (since()) and, at its teardown, withdraws the delayed runs it
+ * owed since then that have not started (withdraw()); its census then expects none of its own left (left()). A
+ * delayed run is the run's only when the row names the run, as ShopChanges::namesRun() reads a row: queued by a user
+ * the run made or acted as (created_by), or about a record the run made (subject_type and subject_id). Any other
+ * delayed run owed while the run ran is the shop's (a person's save, the shop's work): it is printed as an ENV line
+ * and never withdrawn. A run owed before the suite began, joined by its writes, is the shop's and is left as it is,
+ * and so is one that has started.
  *
  * A suite whose queue is the seam's copy (ProcessSeam, engaged by OwnStatuses::make() or a kit) says so (seam: true):
  * withdraw() then refuses while this process holds no copy of the queue, so a run that stopped before the seam was

@@ -12,9 +12,10 @@
  * WHAT IT DOES. Each id the run records is printed at once, on a line of its
  * own that begins "fixture ids: " and names its table: "fixture ids:
  * alfa_orders=705768". When the run ends it prints ONE line with everything it
- * recorded: "fixture ids: alfa_orders=705768,705769; users=58144". A run killed
- * part way has printed every id it had recorded up to then; a run that ends
- * prints the whole list on its last such line. Only positive ids are recorded.
+ * recorded: "fixture ids: alfa_orders=705768,705769; users=58144", after every
+ * shutdown function, also when one exits or throws and on SIGTERM (harness
+ * ProcessEnd). A run killed part way has printed every id it had recorded up to
+ * then; a run that ends prints the whole list on its last such line. Only positive ids are recorded.
  *
  * WHO CALLS IT. A suite, where it records an id it created:
  *
@@ -35,6 +36,8 @@
 PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
+
+require_once __DIR__ . '/ProcessEnd.php';
 
 final class FixtureIds
 {
@@ -113,13 +116,11 @@ final class FixtureIds
         }
 
         if (self::$owner === null) {
+            // The closing line, at this process's end however it ends but by SIGKILL, only in this process (harness
+            // ProcessEnd).
             self::$owner = getmypid();
-            $owner = self::$owner;
-
-            register_shutdown_function(static function () use ($owner): void {
-                if (getmypid() === $owner) {
-                    fwrite(self::$stderr ? STDERR : STDOUT, self::line() . "\n");
-                }
+            ProcessEnd::last(what: 'the closing line of the fixture ids', work: static function (): void {
+                fwrite(self::$stderr ? STDERR : STDOUT, self::line() . "\n");
             });
         }
 

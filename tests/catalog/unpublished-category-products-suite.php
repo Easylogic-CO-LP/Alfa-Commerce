@@ -159,7 +159,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "Products of an unpublished category\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 /** The request of an article's page: a page of the site that is no product's. */

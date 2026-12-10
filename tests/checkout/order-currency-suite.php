@@ -94,6 +94,9 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+// The session this run starts leaves a row in the session table: the process's own, removed when it ends.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
@@ -177,13 +180,6 @@ $p  = $db->getPrefix();
 // A second connection: the shop's real tables, never this process's copies.
 $oracle = BackgroundTables::second();
 
-// How deep in a transaction the connection is: a run that dies inside a ledger
-// write must not have its teardown rolled back with it.
-$transactionDepth = (static function () use ($db): \Closure {
-    $property = new \ReflectionProperty(\Joomla\Database\DatabaseDriver::class, 'transactionDepth');
-
-    return static fn (): int => (int) $property->getValue($db);
-})();
 
 $pass = 0;
 $fail = 0;
@@ -237,67 +233,20 @@ echo "Every order names its currency, and nothing answers for one that does not\
 // ── census: every table of the site, on the second connection, which never counts this process's copies ─────────────
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run, in the
+// copy of the queue; [OCZ] reads the shop's queue for one the run owed since then (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
 
 $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 $tag = strtolower($run);
 
-// ── teardown, registered before the first fixture row ───────────────────────
-// What the run writes is this process's copies and goes with the connection. The teardown rolls back what a failure
-// left open, ends the seal, and removes the customer's account and the run's session row from the shop's tables.
+// What the run writes is this process's copies (harness HeldOrders, OwnCurrencies, OwnShop) and goes with the
+// connection; the run's session row is CliSessionRow's. Nothing of the shop's is written, so nothing is torn down.
 $owned = [
     'orders' => [], 'currencies' => [], 'series' => [], 'types' => [],
     'items' => [], 'prices' => [], 'documents' => [],
 ];
 $seriesCodes = ['OCS' . $run, 'OCC' . $run];
-$torn = false;
-
-$teardown = static function () use ($since, &$db, &$p, &$torn, $transactionDepth): void {
-    if ($torn) {
-        return;
-    }
-
-    try {
-        for ($guard = 0; $guard < 8 && $transactionDepth() > 0; $guard++) {
-            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), ", rolling it back\n";
-            $db->transactionRollback(true);
-        }
-    } catch (\Throwable $e) {
-        echo '  teardown: rollback: ', $e->getMessage(), "\n";
-    }
-
-    ProcessSeam::unseal();
-
-    $exec = static function (string $sql) use ($db): void {
-        try {
-            $db->setQuery($sql)->execute();
-        } catch (\Throwable $e) {
-            echo '  teardown: ', $e->getMessage(), "\n";
-        }
-    };
-
-    // The run's own session row: a refused write queues its message, which
-    // starts the command-line session and records it.
-    try {
-        $session = Factory::getApplication()->getSession();
-
-        if ($session->isStarted()) {
-            $exec("DELETE FROM `{$p}session` WHERE session_id = " . $db->quote((string) $session->getId()));
-        }
-    } catch (\Throwable $e) {
-        echo '  teardown: session: ', $e->getMessage(), "\n";
-    }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started, in the
-    // copy of the queue.
-    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
-
-    $torn = true;
-};
-
-register_shutdown_function($teardown);
 
 // The orders, their documents, the wallet and the catalogue they reach, in this process's copies, and the currencies
 // beside them (OwnCurrencies): the run makes a currency of its own and switches it off and on again.
@@ -2588,7 +2537,7 @@ try {
     $f3    = $paidFigures();
 
     // The fixture's own order row goes; its payment row stays for the
-    // reading and is removed by the teardown, by its order id.
+    // reading, in the copies, which go with the connection.
     $oPaid = $paidOrder('paido', 15.0);
     $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $oPaid)->execute();
     $f4    = $paidFigures();
@@ -2947,16 +2896,15 @@ try {
 }
 
 // ═══ [OCZ] nothing left behind, and [OC9] the whole table again ═════════════
-echo "\nTeardown\n";
+echo "\nThe end of the seal\n";
 
 $orders = array_values(array_unique(array_map('intval', $owned['orders'])));
-$sessionId = $app->getSession()->isStarted() ? (string) $app->getSession()->getId() : '';
-$teardown();
+ProcessSeam::unseal();
 
 $left = static fn (string $sql): int => (int) $oracle->setQuery($sql)->loadResult();
 $in   = implode(',', $orders !== [] ? $orders : [0]);
 
-$check('[OCZ] no row of the run is in the shop\'s tables, read on the second connection after the teardown: its orders and everything under them, its documents, wallet rows, product and prices, currency, document types and series were this process\'s copies, and its customer\'s account and session row are removed',
+$check('[OCZ] no row of the run is in the shop\'s tables, read on the second connection after the seal ends: its orders and everything under them, its documents, wallet rows, product and prices, currency, document types and series and its customer\'s account were this process\'s copies',
     [
         'orders'    => $left("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id IN ({$in})"),
         'children'  => $left("SELECT (SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order IN ({$in}))
@@ -2972,15 +2920,14 @@ $check('[OCZ] no row of the run is in the shop\'s tables, read on the second con
                                    + (SELECT COUNT(*) FROM `{$p}alfa_currencies` WHERE name = 'Order currency {$run}')"),
         'documents' => $left("SELECT (SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias LIKE 'ordercur.sales.{$tag}%')
                                    + (SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE code IN ('OCS{$run}', 'OCC{$run}'))"),
-        'session'   => $sessionId === '' ? 0 : $left("SELECT COUNT(*) FROM `{$p}session` WHERE session_id = " . $oracle->quote($sessionId)),
     ],
-    ['orders' => 0, 'children' => 0, 'marker' => 0, 'customer' => 0, 'catalogue' => 0, 'documents' => 0, 'session' => 0]);
+    ['orders' => 0, 'children' => 0, 'marker' => 0, 'customer' => 0, 'catalogue' => 0, 'documents' => 0]);
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[OCZ] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'OCZ');
 $check('[OCZ] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-$check('[OCZ] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('[OCZ] no delayed run of the shop\'s checks that the run\'s writes owed is in the shop\'s queue (second connection)', DelayedRuns::left(db: $oracle, since: $since), []);
 $check('[OCZ] no shop row was changed, and nothing written outside this process\'s copies: the run\'s orders, documents, wallet, currency and its two statuses lived in this process only', ProcessSeam::untouched(), []);
 
 $check('[OC9] ★ no order is without a currency: the whole table as this process reads it, the shop\'s orders and the run\'s own, read before the run\'s first fixture and again after its last, holds no order whose currency is empty or names no currency row but those the run made so on purpose, and the second read judges orders',

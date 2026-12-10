@@ -66,7 +66,7 @@
  *   [RW1] the product's price row says the sale replaces the rules it names, or which rules apply now; prices.js keeps
  *         that sentence live.
  *   [T1]  nothing of the run is in the shop's tables, by the ids it knows: a row of its products, rules or tax found on
- *         a second connection is a failure, removed and named; no row of them is in a table the shop writes on its
+ *         a second connection is a failure, named; no row of them is in a table the shop writes on its
  *         own meanwhile (harness BackgroundTables); and every other table holds exactly the rows it held, and no
  *         table of the run is left; no row of the shop's changed (ProcessSeam::untouched()).
  *
@@ -188,7 +188,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "The price check finds what the catalogue's prices say wrong\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $like = str_replace('_', '\\_', $p);
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
@@ -817,16 +817,15 @@ foreach (array_keys($moved) as $table) {
     $found = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}` WHERE " . implode(' OR ', $where))->loadResult();
 
     if ($found > 0) {
-        $oracle->setQuery("DELETE FROM `{$table}` WHERE " . implode(' OR ', $where))->execute();
         $outlived[$table] = $found;
     }
 }
 
-$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
+$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is named, never removed: the shop\'s tables are not written)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's ids whether their count moved or not.
 $check('[T1] no row of the run\'s products, rules or taxes is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds), []);
 
-// Every other table as it was, counted again once what left the copies is removed.
+// Every other table as it was.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

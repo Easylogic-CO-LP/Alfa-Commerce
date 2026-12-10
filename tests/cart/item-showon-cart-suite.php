@@ -118,7 +118,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "A product's field that its visibility rule hides is no part of the cart line\n", str_repeat('=', 76), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();

@@ -27,13 +27,24 @@
  * and the table that would hold the feature's own work did not move; anything else of it is judged by its count.
  *
  * census() reads every table of the site but its sessions, row counts only, on the connection given (a second one, so
- * it reads what is committed); judge() compares two censuses this way. A table is counted by rows(), which leaves out
- * the rows of the users and the groups the run made itself (OwnShop): its own by construction, taken away when the run
- * ends, so a census taken before the user was made and one taken after it agree. A suite that counts a list of its own tables
- * counts each by rows() too.
+ * it reads what is committed); judge() compares two censuses this way. A table is counted by rows(), every row of it:
+ * the users and the groups the run makes itself (OwnShop) are the run's tables' or its copies', never a row a census
+ * reads. A suite that counts a list of its own tables counts each by rows() too.
  *
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
+ *
+ * ANOTHER WRITER'S ROWS. People work on a shop while a suite runs: the owner adds a value to a field in the admin, and
+ * the values' table and its name tables gain a row each. A move is judged by the one rule of whose change a row is
+ * (ProcessSeam::attribution(), by which untouched() and ShopChanges judge a row), not by its count alone. With each
+ * table's count the census keeps its highest key, read in the same statement (KEYS: a key of one integer column).
+ * Where this process's own writes do not reach the shop's tables (it holds the seam's copies, ProcessSeam::base(), or
+ * it is on a run of its own tables, IsolatedRun::site()), a table that only gained rows, all of them above the highest
+ * key it held, has them read on the census's connection: a row the run planted (wasPlanted()) or one that names the
+ * run (an id of its range, a record it made, a user it acted as) counts, named with why in the arm's label; when no
+ * row does, the move is another writer's, an ENV line (say()), and is not counted. Every other move counts by its
+ * count: rows gone (nothing is left on them to name anyone), rows added below that key, a table without such a key,
+ * more rows than READ, or a process whose own writes reach the shop's tables.
  *
  * THE MEDIA FILES. The census also lists the files of the site's media folders, the ones the shop's media code works in
  * (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), and of its
@@ -156,6 +167,19 @@ final class BackgroundTables
      *      tab, its time; a folder's path ends in / with 0 and 0.
      */
     private static array $listings = [];
+
+    /**
+     * The census's entry for the tables' highest keys: no table's name has a space. Its value stands for what this
+     * process keeps of that census ($keys): the connection it read on and, for each table whose key is one integer
+     * column, the column and its highest value then (null when the table held no row).
+     */
+    public const KEYS = 'row keys';
+
+    /** The most rows a table may gain for judge() to read them one by one (the header, ANOTHER WRITER'S ROWS). */
+    private const READ = 200;
+
+    /** @var list<array{db: DatabaseInterface, keys: array<string, array{0: string, 1: int|null}>}> By the census entry KEYS holds. */
+    private static array $keys = [];
 
     /** The census folder of this process: the listings' files, removed at its end (folder()). */
     private static ?string $folder = null;
@@ -401,19 +425,127 @@ final class BackgroundTables
     }
 
     /**
-     * A table's rows as a census counts them: all of them but those of the users and the groups this run made and has
-     * not removed, in the tables they have rows in ({@see OwnShop::TABLES}, {@see OwnShop::GROUP_TABLES},
-     * OwnShop::notOwn()). Without OwnShop loaded, or with no such user or group, every row.
+     * A table's rows as a census counts them: every row.
      *
      * @param DatabaseInterface $db The connection to read on.
      * @param string $table The table's name, with the site's prefix or #__.
-     * @param string $prefix The site's table prefix.
      */
-    public static function rows(DatabaseInterface $db, string $table, string $prefix): int
+    public static function rows(DatabaseInterface $db, string $table): int
     {
-        $notOwn = class_exists('OwnShop', false) ? OwnShop::notOwn(db: $db, table: self::bare(table: $table, prefix: $prefix)) : '';
+        return self::counted(db: $db, table: $table)[0];
+    }
 
-        return (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ($notOwn === '' ? '' : ' WHERE ' . $notOwn))->loadResult();
+    /**
+     * A table's rows as rows() counts them and, given its key column, the highest key among them, in one statement.
+     *
+     * @param DatabaseInterface $db The connection to read on.
+     * @param string $table The table's name, with the site's prefix or #__.
+     * @param string|null $key Its key column, when it is one integer column.
+     *
+     * @return array{0: int, 1: int|null} The count, and the highest key (null without a key, or when no row is there).
+     */
+    private static function counted(DatabaseInterface $db, string $table, ?string $key = null): array
+    {
+        $from = ' FROM ' . $db->quoteName($table);
+
+        if ($key === null) {
+            return [(int) $db->setQuery('SELECT COUNT(*)' . $from)->loadResult(), null];
+        }
+
+        $row = $db->setQuery('SELECT COUNT(*), MAX(' . $db->quoteName($key) . ')' . $from)->loadRow() ?: [0, null];
+
+        return [(int) $row[0], $row[1] === null ? null : (int) $row[1]];
+    }
+
+    /**
+     * The tables of the prefix whose key is one integer column, with that column: those whose added rows a judge can
+     * read (KEYS).
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     *
+     * @return array<string, string> Table, with the prefix => its key column.
+     */
+    private static function keyed(DatabaseInterface $db, string $prefix): array
+    {
+        $keyed = [];
+        $rows = $db->setQuery(
+            'SELECT s.TABLE_NAME AS name, MIN(s.COLUMN_NAME) AS keyColumn FROM information_schema.STATISTICS s'
+            . ' JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = s.TABLE_SCHEMA AND c.TABLE_NAME = s.TABLE_NAME AND c.COLUMN_NAME = s.COLUMN_NAME'
+            . ' WHERE s.TABLE_SCHEMA = DATABASE() AND s.INDEX_NAME = ' . $db->quote('PRIMARY') . ' AND s.TABLE_NAME LIKE ' . $db->quote(self::like(prefix: $prefix))
+            . " GROUP BY s.TABLE_NAME HAVING COUNT(*) = 1 AND MAX(c.DATA_TYPE IN ('tinyint', 'smallint', 'mediumint', 'int', 'bigint')) = 1",
+        )->loadAssocList() ?: [];
+
+        foreach ($rows as $row) {
+            if (isset($row['name'], $row['keyColumn'])) {
+                $keyed[(string) $row['name']] = (string) $row['keyColumn'];
+            }
+        }
+
+        return $keyed;
+    }
+
+    /**
+     * Whether this process's own writes do not reach the shop's tables: it holds the seam's copies
+     * (ProcessSeam::base()) or it is on a run of its own tables (IsolatedRun::site()). Only there are the rows a table
+     * gained read as another writer's when none of them names the run.
+     */
+    private static function outOfReach(): bool
+    {
+        return ProcessSeam::base() > 0 || (class_exists('IsolatedRun', false) && IsolatedRun::site() !== null);
+    }
+
+    /**
+     * The rows a table gained while the run ran, judged by the one rule of whose change a row is (the header, ANOTHER
+     * WRITER'S ROWS).
+     *
+     * @param DatabaseInterface $db The connection the second census read on.
+     * @param string $table The table, with the prefix.
+     * @param string $prefix The site's table prefix.
+     * @param int $gained How many rows it gained.
+     * @param string $key Its key column.
+     * @param int|null $above Its highest key in the first census; null when it held no row.
+     * @param int $upTo Its highest key in the second census.
+     *
+     * @return array{0: bool, 1: string} True with what the ENV line says when every row is another writer's; false with
+     *         why the move counts otherwise ('' when its rows were not read).
+     */
+    private static function added(DatabaseInterface $db, string $table, string $prefix, int $gained, string $key, ?int $above, int $upTo): array
+    {
+        if (!self::outOfReach()) {
+            return [false, ''];
+        }
+
+        if ($gained > self::READ) {
+            return [false, 'more rows than are read one by one'];
+        }
+
+        $bare = self::bare(table: $table, prefix: $prefix);
+        $column = $db->quoteName($key);
+        $where = [...($above === null ? [] : [$column . ' > ' . $above]), $column . ' <= ' . $upTo];
+        $rows = $db->setQuery(
+            'SELECT * FROM ' . $db->quoteName($table) . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY ' . $column . ' LIMIT ' . ($gained + 1),
+        )->loadAssocList() ?: [];
+
+        if (\count($rows) !== $gained) {
+            return [false, 'rows gone too, or added below its highest key: not read one by one'];
+        }
+
+        $keys = [];
+
+        foreach ($rows as $row) {
+            $id = (string) ($row[$key] ?? '');
+            $why = self::wasPlanted(table: $bare, keys: [$key], key: $id) ? 'planted by the run' : ProcessSeam::attribution($row);
+
+            if ($why !== null) {
+                return [false, $key . ' ' . $id . ': ' . $why];
+            }
+
+            $keys[] = $id;
+        }
+
+        return [true, $key . ' ' . implode(', ', $keys) . ' added while the run ran, by another writer: nothing on '
+            . (\count($keys) === 1 ? 'it' : 'them') . ' names the run'];
     }
 
     /**
@@ -430,11 +562,24 @@ final class BackgroundTables
     {
         $out = [];
         $tables = self::tables(db: $db, prefix: $prefix);
+        $keyed = self::keyed(db: $db, prefix: $prefix);
+        $keys = [];
 
         foreach ($tables as $table) {
-            if (!str_contains($table, 'session')) {
-                $out[$table] = self::rows(db: $db, table: $table, prefix: $prefix);
+            if (str_contains($table, 'session')) {
+                continue;
             }
+
+            [$out[$table], $highest] = self::counted(db: $db, table: $table, key: $keyed[$table] ?? null);
+
+            if (isset($keyed[$table])) {
+                $keys[$table] = [$keyed[$table], $highest];
+            }
+        }
+
+        if ($keys !== []) {
+            self::$keys[] = ['db' => $db, 'keys' => $keys];
+            $out[self::KEYS] = array_key_last(self::$keys);
         }
 
         if (\in_array($prefix . 'extensions', $tables, true)) {
@@ -505,7 +650,18 @@ final class BackgroundTables
      */
     private static function tables(DatabaseInterface $db, string $prefix): array
     {
-        return array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: []);
+        return array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(self::like(prefix: $prefix)))->loadColumn() ?: []);
+    }
+
+    /**
+     * A LIKE pattern of every name that starts with the prefix, the prefix's own underscores and percent signs matched
+     * as themselves.
+     *
+     * @param string $prefix The prefix.
+     */
+    private static function like(string $prefix): string
+    {
+        return str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%';
     }
 
     /**
@@ -670,9 +826,9 @@ final class BackgroundTables
     /**
      * The census folder of this process, made on its first listing in the system's temporary folder and removed with
      * its files when the process that made it ends, after every shutdown function the suite and the helpers queue
-     * (ProcessEnd::last()), so a census a suite takes in its own end still has its folder (a process forked from it
+     * (ProcessEnd::folder()), so a census a suite takes in its own end still has its folder (a process forked from it
      * leaves it). A census folder older than a day is one a killed process left (no suite runs a day): it is removed
-     * first.
+     * first, by ProcessEnd::removeTree(), the one way a suite's process removes a folder.
      */
     private static function folder(): string
     {
@@ -680,17 +836,9 @@ final class BackgroundTables
             return self::$folder;
         }
 
-        $removeFolder = static function (string $folder): void {
-            foreach (glob($folder . '/*') ?: [] as $file) {
-                @unlink($file);
-            }
-
-            @rmdir($folder);
-        };
-
         foreach (glob(sys_get_temp_dir() . '/alfa-census-*', \GLOB_ONLYDIR) ?: [] as $left) {
             if ((int) @filemtime($left) < time() - 86400) {
-                $removeFolder($left);
+                ProcessEnd::removeTree($left);
             }
         }
 
@@ -700,7 +848,7 @@ final class BackgroundTables
             throw new \RuntimeException('BackgroundTables: the census folder ' . $folder . ' cannot be made');
         }
 
-        ProcessEnd::last('the census folder (' . $folder . ')', static fn () => $removeFolder($folder));
+        ProcessEnd::folder($folder);
 
         return self::$folder = $folder;
     }
@@ -815,14 +963,18 @@ final class BackgroundTables
      * 'moved' by its path from the site's root, with its size before and after (null when gone); a file or folder
      * only the second listing has is in 'left' by its path, a folder's ending in /; each is named in 'which'.
      *
+     * A table that only gained rows is read row by row where the header says (ANOTHER WRITER'S ROWS, KEYS): when no
+     * row names the run its move is in 'environment', not in 'moved'; when one does, 'which' says which and why.
+     *
      * @param array<string, int> $before The census before the run, by table.
      * @param array<string, int> $after The census after it.
      * @param string $prefix The site's table prefix.
      *
-     * @return array{moved: array<string, array{0: int, 1: int|null}>, left: list<string>, firstUse: list<string>, busy: string, which: string}
+     * @return array{moved: array<string, array{0: int, 1: int|null}>, left: list<string>, firstUse: list<string>,
+     *     environment: list<string>, busy: string, which: string}
      *         moved: table => [rows before, rows after or null when gone], and the media files' path => [size before,
      *         size after or null when gone]; left: the tables only the second census has, and the files' and folders'
-     *         paths only the second listing has;
+     *         paths only the second listing has; environment: each table another writer added rows to, a line;
      *         which: the moved and left tables named by #__ with their counts, never a row, after ': ', for the end of
      *         the arm's label, so a run that keeps only the labels of its failures still says which ('' when none).
      */
@@ -830,11 +982,15 @@ final class BackgroundTables
     {
         $moved = [];
         $firstUse = [];
+        $environment = [];
+        $why = [];
         $named = static fn (string $table): string => '#__' . self::bare(table: $table, prefix: $prefix);
         [$filesMoved, $filesLeft, $filesSaid] = isset($before[self::FILES], $after[self::FILES]) && $before[self::FILES] !== $after[self::FILES]
             ? self::files(before: $before[self::FILES], after: $after[self::FILES])
             : [[], [], []];
-        unset($before[self::FILES], $after[self::FILES]);
+        $keysBefore = self::$keys[$before[self::KEYS] ?? -1]['keys'] ?? [];
+        $read = self::$keys[$after[self::KEYS] ?? -1] ?? null;
+        unset($before[self::FILES], $after[self::FILES], $before[self::KEYS], $after[self::KEYS]);
 
         foreach ($before as $table => $count) {
             $table = (string) $table;
@@ -854,12 +1010,27 @@ final class BackgroundTables
                 continue;
             }
 
+            [$column, $highest] = $keysBefore[$table] ?? ['', null];
+            [$columnNow, $highestNow] = $read['keys'][$table] ?? ['', null];
+
+            if ($read !== null && $now !== null && $now > $count && $column !== '' && $column === $columnNow && $highestNow !== null) {
+                [$others, $said] = self::added(db: $read['db'], table: $table, prefix: $prefix, gained: $now - $count, key: $column, above: $highest, upTo: $highestNow);
+
+                if ($others) {
+                    $environment[] = $named($table) . ' from ' . $count . ' to ' . $now . ': ' . $said;
+
+                    continue;
+                }
+
+                $why[$table] = $said === '' ? '' : ' (' . $said . ')';
+            }
+
             $moved[$table] = [$count, $now];
         }
 
         $left = array_values(array_diff(array_keys($after), array_keys($before)));
         $which = implode('; ', [
-            ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone'), array_keys($moved), $moved),
+            ...array_map(static fn (string $table, array $counts): string => $named($table) . ' from ' . $counts[0] . ' to ' . ($counts[1] ?? 'gone') . ($why[$table] ?? ''), array_keys($moved), $moved),
             ...array_map(static fn (string $table): string => $named($table) . ' left', $left),
             ...$filesSaid,
         ]);
@@ -868,6 +1039,7 @@ final class BackgroundTables
             'moved' => $moved + $filesMoved,
             'left' => [...$left, ...$filesLeft],
             'firstUse' => $firstUse,
+            'environment' => $environment,
             'busy' => self::movedLine(before: $before, after: $after, prefix: $prefix),
             'which' => $which === '' ? '' : ': ' . $which,
         ];
@@ -875,17 +1047,18 @@ final class BackgroundTables
 
     /**
      * What a judged census says besides its count, under the arm that judged it: each first-use registration of
-     * Joomla's and each row of the queue no id of the run's names (others()) as an environment line (ENV, which a run
-     * reads as the site's, not the suite's), and the tables the shop wrote meanwhile as a note.
+     * Joomla's, each table another writer added rows to and each row of the queue no id of the run's names (others())
+     * as an environment line (ENV, which a run reads as the site's, not the suite's), and the tables the shop wrote
+     * meanwhile as a note.
      *
-     * @param array{firstUse?: list<string>, busy?: string} $judged What judge() answered; [] for a suite that judges
-     *                                                      no census of its own.
+     * @param array{firstUse?: list<string>, environment?: list<string>, busy?: string} $judged What judge() answered;
+     *        [] for a suite that judges no census of its own.
      * @param string $arm The arm's tag, without brackets ('T1').
      * @param list<string> $others What others() answered.
      */
     public static function say(array $judged, string $arm, array $others = []): void
     {
-        foreach ([...$judged['firstUse'] ?? [], ...$others] as $line) {
+        foreach ([...$judged['firstUse'] ?? [], ...$judged['environment'] ?? [], ...$others] as $line) {
             echo "  ENV   [{$arm}] {$line}\n";
         }
 

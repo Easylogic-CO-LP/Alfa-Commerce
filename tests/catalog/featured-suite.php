@@ -158,7 +158,7 @@ function thrown(callable $call): string
 
 echo "A product, a category or a manufacturer is featured, and every place that asks for the featured ones reads it\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();

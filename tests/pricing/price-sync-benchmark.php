@@ -9,7 +9,9 @@
 
 /**
  * The cost of the price index writer on this install: PriceIndexSyncService::syncItems() timed for 1, 50, 200 and
- * 1000 published products of the shop, each run inside one transaction that is rolled back, so no stored price, no
+ * 1000 published products of the shop, in this process's copies of the catalogue (harness HeldCatalogue), the work
+ * sealed (ProcessSeam::seal(): a write of any other table is refused), each run inside one transaction on the copies
+ * that is rolled back, so every run starts from the same rows and no stored price, no
  * stock figure and no index row is changed. Run from the site docroot:
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-sync-benchmark.php
@@ -24,7 +26,10 @@
  * The writer is measured whole: its work policy (PriceIndexWorkPolicy), which a request is judged by, is given a budget
  * no run reaches, so every run is written now; the policy's own numbers come from these measures.
  *
- *   [B1]  the index, the contexts and the rebuild marks hold exactly the rows they held, read on a second connection.
+ *   [B1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile and those another writer added (harness BackgroundTables), and no table of the
+ *         run is left; no row of the shop's changed and nothing was written outside this process's copies
+ *         (ProcessSeam::untouched()).
  */
 
 PHP_SAPI === 'cli' or exit;
@@ -45,11 +50,12 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -74,19 +80,12 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -96,17 +95,14 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "The price index writer's cost on this install\n", str_repeat('=', 70), "\n";
 
-/** The rows that must not move: the index, the contexts and the rebuild marks, on the second connection. */
-$census = static fn (): array => [
-    'index rows' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_price_index`")->loadResult(),
-    'contexts' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_price_contexts`")->loadResult(),
-    'marked items' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE projection_dirty_at IS NOT NULL")->loadResult(),
-];
+/** Every table's row count, on the second connection (harness BackgroundTables). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
+$indexRows = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_price_index`")->loadResult();
 
 /** The sellable units of some products, as the writer counts them (PriceIndexSyncService::unitsSql()). */
 $unitsOf = static function (array $itemIds) use ($db, $p): int {
@@ -128,8 +124,12 @@ $allUnits = (int) $db->setQuery(
     . " WHERE oc.state = 1 AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` own WHERE own.combination_id = oc.id AND own.item_id = oc.item_id AND own.state = 1)) u",
 )->loadResult();
 
-printf("the shop: %d published products, %d sellable units, %d live pricing contexts (%d waiting), %d index rows\n\n", $published, $allUnits, $contexts, $waiting, $before['index rows']);
+printf("the shop: %d published products, %d sellable units, %d live pricing contexts (%d waiting), %d index rows\n\n", $published, $allUnits, $contexts, $waiting, $indexRows);
 printf("  %6s  %8s  %6s  %9s  %10s  %10s  %9s  %9s  %s\n", 'asked', 'handled', 'units', 'rows', 'ms', 'ms/product', 'ms/unit', 'ms/row', 'left to background');
+
+// The catalogue, this process's copies from here, the work sealed.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 foreach ([1, 50, 200, 1000] as $asked) {
     $ids = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_items` WHERE state = 1 ORDER BY id", 0, $asked)->loadColumn() ?: []);
@@ -184,17 +184,13 @@ foreach ([1, 50, 200, 1000] as $asked) {
     }
 }
 
+ProcessSeam::unseal();
 echo "\n";
-$after = $census();
-$moved = [];
-
-foreach ($before as $what => $count) {
-    if (($after[$what] ?? null) !== $count) {
-        $moved[$what] = [$count, $after[$what] ?? null];
-    }
-}
-
-check('[B1] the index, the contexts and the rebuild marks hold exactly the rows they held (read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'B1');
+$check('[B1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'],
+    [$counted['moved'], $counted['left']], [[], []]);
+$check('[B1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nprice sync benchmark: {$pass} passed, {$fail} failed\n";
 

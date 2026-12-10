@@ -262,9 +262,8 @@
  * and issues no document: through the order's own transition, made silent, and
  * through the admin status change, there into a status that also notifies
  * nobody. It stages one issued document row for a fixture order. These roll
- * back with the arm too; the staged document row is also recorded by id and
- * removed with its line before the teardown, and again at shutdown, should it
- * ever outlive its arm.
+ * back with the arm too, in this process's copies, which go with the
+ * connection.
  * E20 states a document's stock effect to the inventory service the way the
  * document bridge states it, under a document id no row carries: no document is
  * issued. E21 takes fixture orders out of the trash and moves them through the
@@ -274,8 +273,7 @@
  * arm's transaction is open, and returns to it with the rollback. E25 stages
  * issued delivery-note rows for fixture orders, drains their stock effects
  * through the outbox and voids two of them through the document issuer, all
- * inside the arm's transaction; the staged rows are recorded by id and removed
- * before the teardown should they outlive it, as E19's are. E27, E29 and E30
+ * inside the arm's transaction, in the copies, as E19's are. E27, E29 and E30
  * stage and drain delivery-note rows the same way, without a void; E29 and E30
  * take their fixture orders out of the trash while the arm's transaction is
  * open, and E30 states a return to the inventory service under a source id no
@@ -285,8 +283,9 @@
  * obligation), in the copies; the closing residue check reads the shop's own
  * tables on a second connection, after every transaction closed. The closing
  * census counts every table of the site on a second connection, before the
- * first fixture and after the teardown (BackgroundTables), and proves the run
- * left no row.
+ * first fixture and after the seal ends (BackgroundTables), and proves the run
+ * left no row; no document or notice of the run is in the shop's tables, read
+ * there too.
  *
  * Run from the site root as the site user.
  *
@@ -416,12 +415,12 @@ $skipped = static function (string $reason) use (&$skip): void {
 echo "A stock effect the inventory service refuses is said to be refused\n", str_repeat('=', 74), "\n";
 
 // ── census: every table's row count before the first fixture, on the second connection, which never counts this
-// process's copies or the rows of the run's own users (BackgroundTables) ──
+// process's copies (BackgroundTables) ──
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $censusBefore = $census();
 
-// ── fixtures, teardown registered by the helper before any write ────────────
+// ── fixtures, in this process's copies from the first row (harness InventoryFixtures) ──
 $token = bin2hex(random_bytes(4));
 $fx = new InventoryFixtures(db: $db, token: $token);
 
@@ -454,59 +453,12 @@ $fx->begin();
 $superId = $fx->operator();
 $app->loadIdentity(new User($superId));
 
-// The run's context: its operation rows carry the run's correlation, so the
-// helper's teardown owns them; a Super User as the operator (a line resolution
-// requires it).
+// The run's context: its operation rows carry the run's correlation, so they are
+// the run's; a Super User as the operator (a line resolution requires it).
 $ctx = $fx->operatorContext();
 
 /** @var string[] Notification keys this run raised on purpose; hard-cleared in [T]. */
 $raisedKeys = [];
-
-/** @var array<int, int> Document rows this run staged raw and has not removed yet (document id => the fixture order it names). */
-$stagedDocuments = [];
-
-/**
- * Remove the document rows this run staged raw, with their lines, by id. Each
- * is written inside its arm's transaction and goes with it, so a row is found
- * here only when that transaction was ended underneath; the helper's teardown
- * leaves an order in place while a document names it. A row is this run's
- * while it names the order it was staged for and carries the run's marker in
- * its note.
- *
- * @return int How many document rows were removed.
- */
-$dropStagedDocuments = static function () use (&$stagedDocuments, $db, $p, $token): int {
-    $removed = 0;
-
-    foreach ($stagedDocuments as $documentId => $orderId) {
-        $own = "id = {$documentId} AND id_order = {$orderId} AND note LIKE "
-            . $db->quote(text: InventoryFixtures::MARKER . ' ' . $token . ' %');
-
-        $db->setQuery(
-            query: "DELETE FROM `{$p}alfa_document_items` WHERE id_document IN (SELECT id FROM `{$p}alfa_documents` WHERE {$own})",
-        )->execute();
-        $db->setQuery(query: "DELETE FROM `{$p}alfa_documents` WHERE {$own}")->execute();
-        $removed += (int) $db->getAffectedRows();
-
-        unset($stagedDocuments[$documentId]);
-    }
-
-    return $removed;
-};
-
-// A run that ends before [T] removes them at shutdown, after the helper's own
-// teardown, which is then repeated for the order a document row held back.
-// Last, it withdraws the delayed runs the run's committed writes owed.
-register_shutdown_function(static function () use ($dropStagedDocuments, $fx): void {
-    try {
-        if ($dropStagedDocuments() > 0) {
-            $fx->teardown();
-        }
-    } catch (\Throwable $e) {
-        fwrite(stream: \STDERR, data: 'effect refusal: a staged document row could not be removed at shutdown: ' . $e->getMessage() . "\n");
-    }
-
-});
 
 // ── what the outbox and the kernel logged, read back from their category ────
 $logged = [];
@@ -3230,7 +3182,6 @@ try {
         ];
         $db->insertObject(table: '#__alfa_documents', object: $document, key: 'id');
         $documentId = (int) $document->id;
-        $stagedDocuments[$documentId] = $orderId;
         $documentLine = (object) [
             'id_document'    => $documentId,
             'line_type'      => DocumentHelper::LINE_ITEM,
@@ -4935,7 +4886,7 @@ $repointLine = static function (int $orderId, int $lineId, int $combinationId) u
  *
  * @return int The document id.
  */
-$owedNote = static function (string $docType, int $orderId, int $lineId, int $itemId, ?int $combinationId, int $quantity, int $bound, string $arm) use ($db, $token, $transactionOpen, &$stagedDocuments): int {
+$owedNote = static function (string $docType, int $orderId, int $lineId, int $itemId, ?int $combinationId, int $quantity, int $bound, string $arm) use ($db, $token, $transactionOpen): int {
     if (!$transactionOpen()) {
         throw new \LogicException(message: 'the arm\'s transaction is no longer open, so no document row is staged');
     }
@@ -4950,7 +4901,6 @@ $owedNote = static function (string $docType, int $orderId, int $lineId, int $it
     ];
     $db->insertObject(table: '#__alfa_documents', object: $document, key: 'id');
     $documentId = (int) $document->id;
-    $stagedDocuments[$documentId] = $orderId;
     $documentLine = (object) [
         'id_document'    => $documentId,
         'line_type'      => DocumentHelper::LINE_ITEM,
@@ -6139,21 +6089,18 @@ try {
 
     $check('[T-seal] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
-    // A document row staged raw goes first, by id: the helper's teardown leaves
-    // an order in place while a document names it. Nothing is found here once
-    // the staging arm rolled back.
-    $dropStagedDocuments();
     $fx->teardown();
 
     $check('[T-residue] nothing of this run is left (read after every transaction closed)', $fx->residue(), []);
 
-    $runMarker = $db->quote(text: InventoryFixtures::MARKER . ' ' . $token . ' %');
-    $check(label: '[T-documents] no document row or document line carrying this run\'s marker is left', got: [
-        (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE note LIKE {$runMarker}"),
-        (int) $scalar(sql: "SELECT COUNT(*) FROM `{$p}alfa_document_items` WHERE name LIKE {$runMarker}"),
-    ], want: [0, 0]);
-    // The notices the run raised are this process's copy of the bells (ProcessSeam), read on the census's connection.
+    // The documents and the notices the run wrote are this process's copies (ProcessSeam), which go with the
+    // connection: the shop's tables are read on the census's connection.
     $bells = BackgroundTables::second();
+    $runMarker = $bells->quote(InventoryFixtures::MARKER . ' ' . $token . ' %');
+    $check(label: '[T-documents] no document row or document line carrying this run\'s marker is in the shop\'s tables', got: [
+        (int) $bells->setQuery("SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE note LIKE {$runMarker}")->loadResult(),
+        (int) $bells->setQuery("SELECT COUNT(*) FROM `{$p}alfa_document_items` WHERE name LIKE {$runMarker}")->loadResult(),
+    ], want: [0, 0]);
     $check('[T-notices] none of the notices this run raised is in the shop\'s bells',
         $raisedKeys === [] ? 0 : (int) $bells->setQuery(
             "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("

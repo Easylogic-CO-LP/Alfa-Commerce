@@ -355,7 +355,7 @@ $superId = OwnShop::superUser($db, 'historical-identity');
 ProcessSeam::unseal();
 
 // ── census: every table's row count before the first fixture, on the second connection, which never counts this
-// process's copies or the rows of the run's own users (BackgroundTables) ──
+// process's copies (BackgroundTables) ──
 $oracle       = BackgroundTables::second();
 $census       = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $censusBefore = $census();

@@ -165,7 +165,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "A product's fields and details in a text\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 /**

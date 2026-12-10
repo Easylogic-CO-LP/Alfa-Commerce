@@ -125,7 +125,7 @@ function skip(string $reason): void
 
 echo "A record is saved only with a type that is an installed plugin of its group\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
