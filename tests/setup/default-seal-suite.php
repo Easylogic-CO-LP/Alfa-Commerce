@@ -24,6 +24,11 @@
  *   [DS7] ★ where the site's driver ran statements before the watch came (Joomla made it before the first class its
  *         own loaders do not know), the record says so first: how many, and the first statement it saw
  *   [DS8] ★ a run's own tables are not the seal's: on a run (IsolatedRun) a write to the run's table runs
+ *   [DS10] ★ every connection the process opens to the site's database comes in by one way and is watched as Joomla's
+ *         own (DefaultSeal::watched(), DefaultSeal::mysqli()): on a second connection and on one of PHP's own a write
+ *         and a locking read of a table of the shop's are refused, a read runs; a temporary table is its connection's
+ *         own, and another connection's statement on that name is refused (build 88: rows planted in the shop's tables
+ *         on a second connection, which nothing saw)
  *
  * The statements change no row: each names a row no table holds, or WHERE 1 = 0; the temporary table and the session's
  * copy are the process's own. The seam's copies (DS4) and the run (DS8) are made and dropped in the process, their
@@ -129,6 +134,43 @@ if (isset($options['child'])) {
                 return str_starts_with($e->getMessage(), 'a statement the default seal refused, before it ran') ? 'refused' : 'failed: ' . $e->getMessage();
             }
         })();
+    } elseif ($onSite && isset($options['door'])) {
+        // [DS10] Connections of the process's own, through the one way in: a Joomla driver and one of PHP's own.
+        $config = \Joomla\CMS\Factory::getContainer()->get('config');
+        $p = $db->getPrefix();
+        $second = DefaultSeal::watched((new \Joomla\Database\DatabaseFactory())->getDriver((string) $config->get('dbtype'), [
+            'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'), 'database' => $config->get('db'), 'prefix' => $p,
+        ]));
+        $on = static function (object $connection, string $sql): string {
+            try {
+                $connection instanceof \mysqli ? $connection->query($sql) : $connection->setQuery($sql)->execute();
+
+                return 'ran';
+            } catch (\Throwable $e) {
+                return str_starts_with($e->getMessage(), 'a statement the default seal refused, before it ran') ? 'refused' : 'failed: ' . $e->getMessage();
+            }
+        };
+        $temporary = '`' . $p . 'zdefaultseal_' . bin2hex(random_bytes(4)) . '`';
+        $said['door'] = [
+            'second write' => $on($second, 'UPDATE `#__users` SET `name` = `name` WHERE 1 = 0'),
+            'second lock' => $on($second, 'SELECT `id` FROM `#__users` WHERE 1 = 0 FOR UPDATE'),
+            'second read' => $on($second, 'SELECT COUNT(*) FROM `#__users`'),
+            'temporary' => $on($db, 'CREATE TEMPORARY TABLE ' . $temporary . ' (`id` INT NOT NULL)'),
+            'its own' => $on($db, 'INSERT INTO ' . $temporary . ' (`id`) VALUES (1)'),
+            'from another' => $on($second, 'INSERT INTO ' . $temporary . ' (`id`) VALUES (2)'),
+        ];
+        $on($db, 'DROP TEMPORARY TABLE IF EXISTS ' . $temporary);
+
+        try {
+            $raw = DefaultSeal::mysqli(host: (string) $config->get('host'), user: (string) $config->get('user'), password: (string) $config->get('password'), database: (string) $config->get('db'), prefix: $p);
+            $said['door'] += [
+                'raw write' => $on($raw, 'UPDATE `' . $p . 'users` SET `name` = `name` WHERE 1 = 0'),
+                'raw read' => $on($raw, 'SELECT COUNT(*) FROM `' . $p . 'users`'),
+            ];
+            $raw->close();
+        } catch (\Throwable $e) {
+            $said['door']['raw'] = 'no connection of PHP\'s own: ' . $e::class;
+        }
     } elseif ($onSite && isset($options['seam'])) {
         // [DS4] The seam's copies, its seal, and its seal ended.
         require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
@@ -174,7 +216,7 @@ if (isset($options['child'])) {
     if (class_exists('DefaultSeal', false)) {
         // The site's prefix, as the watch takes a driver of the site's alone.
         $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
-        DefaultSeal::watch($debugged);
+        DefaultSeal::watched($debugged);
         $watch = $debugged->getMonitor();
         $said['debug'] = [$watch instanceof DefaultSealWatch, $watch instanceof DefaultSealWatch ? $watch->inner : 'no watch'];
     }
@@ -291,6 +333,20 @@ if (!$onSite) {
     echo "  skip [DS8]: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
     $check('[DS8] ★ on a run, a write to the run\'s own table runs', \is_array($runSaid) ? ($runSaid['run'] ?? null) : $runSaid, 'ran');
+}
+
+// ── DS10 ────────────────────────────────────────────────────────────────────
+echo "DS10 every connection of the process's own to the site's database\n";
+$doorSaid = $onSite ? $first(SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'door=1'], cwd: $root, timeout: 300)['output']) : null;
+
+if (!$onSite) {
+    $skip++;
+    echo "  skip [DS10]: no site's MySQL here (its configuration.php), run the installed copy\n";
+} else {
+    $check('[DS10] ★ through the one way in: on a second connection and on one of PHP\'s own a write and a locking read of the shop\'s refused, a read runs; a temporary table is its connection\'s own, refused to another', \is_array($doorSaid) ? ($doorSaid['door'] ?? null) : $doorSaid, [
+        'second write' => 'refused', 'second lock' => 'refused', 'second read' => 'ran', 'temporary' => 'ran', 'its own' => 'ran', 'from another' => 'refused',
+        'raw write' => 'refused', 'raw read' => 'ran',
+    ]);
 }
 
 // ── DS5 ─────────────────────────────────────────────────────────────────────

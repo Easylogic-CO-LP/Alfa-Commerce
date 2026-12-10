@@ -1,7 +1,7 @@
 <?php
 
 /**
- * TEST ONLY: the watch DefaultSeal puts on a driver of the site's MySQL (tests/harness/DefaultSeal.php): the seal's
+ * TEST ONLY: the watch DefaultSeal puts on a driver of MySQL (tests/harness/DefaultSeal.php): the seal's
  * step before each statement, then the monitor the driver had.
  *
  * @package    Alfa Commerce
@@ -33,7 +33,7 @@ final class DefaultSealWatch implements QueryMonitorInterface
      */
     public function startQuery(string $sql, ?array $boundParams = null): void
     {
-        DefaultSeal::statement(db: $this->db, sql: $sql);
+        DefaultSeal::statement(connection: $this->db, sql: $sql);
         $this->inner?->startQuery($sql, $boundParams);
     }
 
