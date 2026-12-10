@@ -303,13 +303,8 @@ $superId      = OwnShop::superUser($db, 'refund-reversal-chargeback');
 $memberId     = OwnShop::customer($db, 'refund-reversal-chargeback member');
 $walletId     = OwnShop::customer($db, 'refund-reversal-chargeback wallet');
 $super  = new User($superId);
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
-// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
-// only read.
-$shopItemId = (int) $db->setQuery(
-    "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
-       AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-)->loadResult();
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
+// from nothing the shop holds.
 $itemId = 0;
 
 // Two quiet statuses of the run's own (OwnStatuses): nothing notifies, issues, grants or requires payment.
@@ -456,7 +451,7 @@ register_shutdown_function($teardown);
 $owned['users'][] = $memberId;
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
-$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rrc' . bin2hex(random_bytes(4))) : 0;
+$itemId = OwnProduct::make(db: $db, tag: 'rrc' . bin2hex(random_bytes(4)));
 
 $fixturesReady = $memberId > 0 && $superId > 0 && $itemId > 0 && $statusQA > 0 && $statusQB > 0
     && $statusQA !== $statusQB && $methodPlain > 0 && $foreignCurrencyId > 0;

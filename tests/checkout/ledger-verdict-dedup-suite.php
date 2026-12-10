@@ -196,13 +196,8 @@ $before = $census();
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
-// The order's line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
-// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
-// only read. The order is a guest's, so no customer account of the shop is named.
-$shopItemId   = (int) $db->setQuery(
-    "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
-       AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-)->loadResult();
+// The order's line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
+// from nothing the shop holds. The order is a guest's, so no customer account of the shop is named.
 $itemId       = 0;
 // The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies of
 // the status tables, never the shop's.
@@ -299,7 +294,7 @@ $teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$
 register_shutdown_function($teardown);
 
 // The product of the run's own that the fixture order names: it sells and moves no stock (no stock of its own).
-$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'lvd' . bin2hex(random_bytes(4))) : 0;
+$itemId = OwnProduct::make(db: $db, tag: 'lvd' . bin2hex(random_bytes(4)));
 
 $fixturesReady = $itemId > 0 && $quietStatus > 0 && $methodId > 0;
 

@@ -250,13 +250,8 @@ $blockedOutcome = \defined(PaymentLedger::class . '::OUTCOME_BLOCKED') ? \consta
 // ── fixtures ───────────────────────────────────────────────────────────────
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered): a copy of
-// the catalogue presence of the shop's first published, priced product that tracks no stock. The shop's product is
-// only read.
-$shopItemId = (int) $db->setQuery(
-    "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1
-       AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id) ORDER BY i.id",
-)->loadResult();
+// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
+// from nothing the shop holds.
 $itemId = 0;
 // The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
 $quietStatus = OwnStatuses::make($db, 'refund-block quiet');
@@ -370,7 +365,7 @@ $memberMade = (int) ($member->id ?? 0);
 $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
-$itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'rbl' . bin2hex(random_bytes(4))) : 0;
+$itemId = OwnProduct::make(db: $db, tag: 'rbl' . bin2hex(random_bytes(4)));
 
 $makeOrder = static function (string $tag, int $userId) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
