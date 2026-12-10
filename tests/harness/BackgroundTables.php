@@ -833,9 +833,9 @@ final class BackgroundTables
     /**
      * The census folder of this process, made on its first listing in the system's temporary folder and removed with
      * its files when the process that made it ends, after every shutdown function the suite and the helpers queue
-     * (ProcessEnd::last()), so a census a suite takes in its own end still has its folder (a process forked from it
+     * (ProcessEnd::folder()), so a census a suite takes in its own end still has its folder (a process forked from it
      * leaves it). A census folder older than a day is one a killed process left (no suite runs a day): it is removed
-     * first.
+     * first, by ProcessEnd::removeTree(), the one way a suite's process removes a folder.
      */
     private static function folder(): string
     {
@@ -843,17 +843,9 @@ final class BackgroundTables
             return self::$folder;
         }
 
-        $removeFolder = static function (string $folder): void {
-            foreach (glob($folder . '/*') ?: [] as $file) {
-                @unlink($file);
-            }
-
-            @rmdir($folder);
-        };
-
         foreach (glob(sys_get_temp_dir() . '/alfa-census-*', \GLOB_ONLYDIR) ?: [] as $left) {
             if ((int) @filemtime($left) < time() - 86400) {
-                $removeFolder($left);
+                ProcessEnd::removeTree($left);
             }
         }
 
@@ -863,7 +855,7 @@ final class BackgroundTables
             throw new \RuntimeException('BackgroundTables: the census folder ' . $folder . ' cannot be made');
         }
 
-        ProcessEnd::last('the census folder (' . $folder . ')', static fn () => $removeFolder($folder));
+        ProcessEnd::folder($folder);
 
         return self::$folder = $folder;
     }
