@@ -4454,10 +4454,11 @@ try {
 
     $check(label: '[E22] restoring both: the order whose status holds reservations stays in the trash and is taken off the selection; the order in a deducting status is restored', got: [
         $restored,
-        $selected,
+        // The model takes a refused order off the selection by its key, as Joomla's publish does: the ids left.
+        implode(',', $selected),
         $stateOf(orderId: $waiting['order_id']),
         $stateOf(orderId: $shipping['order_id']),
-    ], want: [true, [$shipping['order_id']], -2, 1]);
+    ], want: [true, (string) $shipping['order_id'], -2, 1]);
     $check(label: '[E22] one warning names the order left in the trash and carries the sentence, the unit\'s name escaped exactly once', got: [
         $warnings,
         substr_count(haystack: $warnings[0] ?? '', needle: 'E22 &lt;i&gt;kept&lt;/i&gt; &amp; co'),
