@@ -20,7 +20,10 @@
  *   [PR6] ★ asked again while it waits, a stored result's job is joined and nothing runs again; asked once it has
  *         started, it is marked to run once more from the start (a probe job of the price check's handler, on a scope
  *         of its own, never the shop's own job).
- *   [T1]  every table holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its own
+ *         (harness BackgroundTables), and no table of the run is left; no job of the run's plugin and no probe of the
+ *         price check's handler on the run's scope is in the queue, which the count leaves out; a job of each, left
+ *         behind for a moment, turns that read red.
  *
  * Fixtures: the declarations of a plugin of this run's own (an owner no installed plugin has) and its jobs, written
  * inside a transaction that is rolled back; nothing runs and nothing is committed.
@@ -54,7 +57,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\WorkDeclarations;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -80,10 +82,7 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -105,20 +104,8 @@ function check(string $what, $got, $want): void
 
 echo "A plugin's job asked again: joined while it waits, run once more once it has started\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = strtolower(bin2hex(random_bytes(3)));
@@ -209,24 +196,23 @@ try {
     $db->transactionRollback();
 }
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', [$moved, (int) $oracle->setQuery(
-    'SELECT COUNT(*) FROM ' . $oracle->quoteName(Tasks::TABLE) . ' WHERE owner = ' . $oracle->quote($owner),
-)->loadResult()], [[], 0]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+// The queue, which the count leaves out: the run's plugin's jobs by their owner, and the probe of the price check's
+// handler by its scope of the run's own.
+$queued = static fn (): array => array_filter([$p . 'alfa_tasks' => (int) $oracle->setQuery(
+    'SELECT COUNT(*) FROM ' . $oracle->quoteName(Tasks::TABLE) . ' WHERE owner = ' . $oracle->quote($owner)
+    . ' OR scope_key = ' . $oracle->quote(PriceAuditJob::NAME . ':rerunprobe' . $run),
+)->loadResult()]);
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left' . $counted['which']
+    . ', and no job of the run\'s plugin or its probe is in the queue, which the count leaves out', [$counted['moved'], $counted['left'], $queued()], [[], [], []]);
+check('[T1] a job of each kind the run writes, left behind for a moment, turns the queue\'s read red: one of the run\'s plugin, the probe', [
+    BackgroundTables::planted(db: $oracle, left: $queued, rows: ['#__alfa_tasks' => ['type' => 'job', 'handler' => 'stock.check', 'state' => 'done', 'owner' => $owner,
+        'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]]),
+    BackgroundTables::planted(db: $oracle, left: $queued, rows: ['#__alfa_tasks' => ['type' => 'job', 'handler' => PriceAuditJob::NAME, 'state' => 'done', 'owner' => 'com_alfa',
+        'scope_key' => PriceAuditJob::NAME . ':rerunprobe' . $run, 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'),
+        'updated_at' => gmdate('Y-m-d H:i:s')]]),
+], [[], []]);
 
 echo "\nplugin job rerun: {$pass} passed, {$fail} failed\n";
 

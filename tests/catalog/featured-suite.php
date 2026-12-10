@@ -38,7 +38,7 @@
  *   [FE8] ★ the Manufacturers menu item: its display options offer Only featured (a switch, No by default); the
  *         page's options read it, and the page's own model then lists the featured manufacturers alone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
  *
  * Fixtures: a category of this run's own with three categories inside it, three manufacturers and four products in it,
  * made inside one transaction that is rolled back; the products through the real product model, the others by SQL with
@@ -83,7 +83,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Input\Input;
 use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
@@ -131,10 +130,7 @@ if ($installedTemplates !== []) {
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -168,20 +164,8 @@ function thrown(callable $call): string
 
 echo "A product, a category or a manufacturer is featured, and every place that asks for the featured ones reads it\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'featured');
 $before = $census();
@@ -805,22 +789,9 @@ if (isset($result['error'])) {
 }
 
 echo "\nthe tables as they were\n";
-$after = $census();
-$moved = [];
-
-foreach ($after as $table => $count) {
-    if (($before[$table] ?? null) !== $count && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $moved[$table] = [$before[$table] ?? null, $count];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nfeatured: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

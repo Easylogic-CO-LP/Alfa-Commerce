@@ -19,7 +19,8 @@
  *   [F4] the manufacturer, category and discount rule saves rebuild only when the facts differ (or the category owes
  *        its products their new days); a new record is rebuilt as before. The lists' quick renames of a manufacturer
  *        or a category rebuild only when the name changed.
- *   [T1] every record touched is as it was, read on a second connection.
+ *   [T1] every record touched is as it was, read on a second connection; every table holds exactly the rows it held,
+ *        but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
  *
  * Writes only inside a transaction that is rolled back.
  *
@@ -46,6 +47,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
@@ -53,7 +55,6 @@ use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 CliSessionRow::watch();
@@ -72,10 +73,7 @@ $app->loadIdentity(new User(0));
 
 $db = $container->get('DatabaseDriver');
 $config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $db->getPrefix(),
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -125,6 +123,9 @@ $snapshot = static fn ($connection): array => [
     'scope' => $connection->setQuery("SELECT category_id FROM {$p}alfa_discount_categories WHERE discount_id = {$discount} ORDER BY category_id")->loadColumn(),
 ];
 $before = $snapshot($oracle);
+// Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), before the first write.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$counts = $census();
 
 // ── F3 ──────────────────────────────────────────────────────────────────────
 echo "F3 the shop's own records\n";
@@ -196,6 +197,9 @@ $check('[F4] the categories list\'s quick rename too', str_contains($controller(
 
 echo "census\n";
 $check('[T1] every record touched is as it was (second connection)', $snapshot($oracle), $before);
+$counted = BackgroundTables::judge(before: $counts, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table holds exactly the rows it held (' . \count($counts) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\ncatalogue facts: {$pass} passed, {$fail} failed\n";
 

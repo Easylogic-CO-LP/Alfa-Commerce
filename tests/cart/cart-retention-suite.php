@@ -13,9 +13,9 @@
  *   CR4  ★ the count of expired carts is the carts a walk with no bound finds;
  *   CR5  the Carts screen's Purge queues the job (no request deletes carts), and the bound of 200 a request is gone.
  *
- * Disposable carts of this run's own, past and inside their windows, inside one transaction that is rolled back; a
- * census of the cart tables and of the retention's jobs is taken before and after on a second connection (the rest of
- * the task queue is the runner's other work, written meanwhile: harness BackgroundTables).
+ * Disposable carts of this run's own, past and inside their windows, inside one transaction that is rolled back; every
+ * table's row count and the retention's jobs are counted before and after on a second connection, but the tables the
+ * shop writes on its own meanwhile (the rest of the task queue is the runner's other work: harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/cart-retention-suite.php
  *
@@ -40,6 +40,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
@@ -52,7 +53,6 @@ use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -88,26 +88,13 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 $config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $p,
-]);
-// The cart tables, and of the task queue the retention's own jobs: the queue holds the runner's other work too.
-$reached = [
-    '#__alfa_cart' => 'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_cart'),
-    '#__alfa_cart_items' => 'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_cart_items'),
-    'the retention\'s jobs' => 'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE handler = ' . $oracle->quote(CartRetentionJob::NAME),
-];
-$census = static function () use ($oracle, $reached): array {
-    $counts = [];
-
-    foreach ($reached as $what => $sql) {
-        $counts[$what] = (int) $oracle->setQuery($sql)->loadResult();
-    }
-
-    return $counts;
-};
+$oracle = BackgroundTables::second();
+// Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), and of the task queue,
+// which the count leaves out as it holds the runner's other work too, the retention's own jobs.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$retentionJobs = static fn (): int => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_tasks') . ' WHERE handler = ' . $oracle->quote(CartRetentionJob::NAME))->loadResult();
 $before = $census();
+$jobsBefore = $retentionJobs();
 
 /** A disposable cart, quiet since that many days ago. */
 $cart = static function (int $daysQuiet) use ($db, $p): int {
@@ -185,7 +172,10 @@ $check('CR5 the Background screen reads the job\'s report', str_contains($staff,
 unset($staff, $controller);
 
 echo "census\n";
-$check('every table counted is as it was (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the queue holds as many of the retention\'s jobs' . $counted['which'],
+    [$counted['moved'], $counted['left'], $retentionJobs()], [[], [], $jobsBefore]);
 
 echo "\ncart retention: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
