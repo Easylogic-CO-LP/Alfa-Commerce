@@ -398,7 +398,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
     }
 
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 
     $torn = true;
 };
