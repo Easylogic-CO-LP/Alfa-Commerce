@@ -6,9 +6,10 @@
  * The component's wrapper is <div id="alfa-app" class="alfa-app ...">: the id names the component's page once, the
  * class is the shared scope, carried by every module that draws the shop's parts. This suite puts two catalogue
  * modules (one with two tabs, one with one), two cart modules and two search modules on every page of the site, in a
- * position the template draws, opens a product's page as a visitor who is not logged in, and reads what the visitor
- * gets: the whole page, drawn by the site's own application, router, template and modules, in a process of its own.
- * The six modules are this run's own and are deleted when it ends, whatever the outcome; nothing else is written.
+ * position the template draws, opens the page of a product of the run's own as a visitor who is not logged in, and reads
+ * what the visitor gets: the whole page, drawn by the site's own application, router, template and modules, in a
+ * process of its own. The six modules are this run's own, real rows made before the seal and deleted when the run
+ * ends, whatever the outcome; nothing else of the shop's is written.
  *
  *   [AP1] ★ the page carries the id alfa-app exactly once: the component's wrapper, with the class alfa-app and the
  *         product page's view.
@@ -19,14 +20,17 @@
  *         names an id the page has.
  *   [AP5] the page answered 200 and logged no PHP error.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables), and no table of the run is left: this run's six modules are gone.
+ *         own meanwhile (harness BackgroundTables), and no table of the run is left: this run's six modules are gone;
+ *         no row of the shop's changed and nothing was written outside this process's copies
+ *         (ProcessSeam::untouched()).
  *
  * The position: --position=<name>, else the position of the site's published cart module, else the position most
- * modules shown on every page use. The product: the one a visitor reaches from the site's menu. The menu's link to the
- * shop's products list (published, public, in the site's default language or in all) is opened; when that list shows
- * categories only, the first category is opened, as a visitor clicks into it, up to three levels; the first product
- * card's link is the product page. With no such menu link, the component's products list is opened instead. Every
- * redirect is followed as a browser follows it, up to five: the language's prefix, the address the router writes.
+ * modules shown on every page use. The product: one of the run's own, published, public, in a published category of
+ * the run's own (harness OwnCatalogue), named in every language, in this process's copies of the catalogue's tables
+ * (harness ProcessSeam), the work sealed after it: a statement that would reach a table no copy holds is refused and
+ * named. The page process adopts the copies (ProcessSeam::adopt()), so the site draws the run's product, and no shop
+ * product is read for it. Its page is opened at the component's address; every redirect is followed as a browser
+ * follows it, up to five: the language's prefix, the address the router writes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/modules/alfa-app-page-live-suite.php [--position=<name>]
  *
@@ -72,6 +76,7 @@ if (($argv[1] ?? '') === '--page') {
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
     CliSessionRow::watch();
 
     error_reporting(E_ALL);
@@ -86,6 +91,8 @@ if (($argv[1] ?? '') === '--page') {
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     $container->get('config')->set('live_site', (string) $site);
+    // The suite's copies, the run's product in them, before the application reads anything.
+    ProcessSeam::adopt($container->get('DatabaseDriver'));
 
     $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
     \Joomla\CMS\Factory::$application = $app;
@@ -138,6 +145,8 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 CliSessionRow::watch();
 
 use Joomla\CMS\Factory;
@@ -316,64 +325,6 @@ if ($position === '') {
     exit(2);
 }
 
-// The product: the one a visitor reaches from the site's menu. The menu's link to the shop's products list, public, in
-// the site's default language or in all, the home page's first.
-$languages = json_decode((string) $db->setQuery(
-    $db->getQuery(true)
-        ->select($db->quoteName('params'))
-        ->from($db->quoteName('#__extensions'))
-        ->where([$db->quoteName('type') . ' = ' . $db->quote('component'), $db->quoteName('element') . ' = ' . $db->quote('com_languages')]),
-)->loadResult(), true);
-$menu = (int) $db->setQuery(
-    $db->getQuery(true)
-        ->select($db->quoteName('id'))
-        ->from($db->quoteName('#__menu'))
-        ->where([
-            $db->quoteName('client_id') . ' = 0',
-            $db->quoteName('published') . ' = 1',
-            $db->quoteName('access') . ' = 1',
-            $db->quoteName('type') . ' = ' . $db->quote('component'),
-            '(' . $db->quoteName('link') . ' = ' . $db->quote('index.php?option=com_alfa&view=items') . ' OR ' . $db->quoteName('link') . ' LIKE ' . $db->quote('index.php?option=com_alfa&view=items&%') . ')',
-        ])
-        ->whereIn($db->quoteName('language'), [(string) ($languages['site'] ?? 'en-GB'), '*'], ParameterType::STRING)
-        ->order([$db->quoteName('home') . ' DESC', $db->quoteName('lft')]),
-    0,
-    1,
-)->loadResult();
-
-// The list, then into its first category while it shows categories only, as a visitor clicks; the first card's link.
-$address = $menu > 0 ? 'index.php?Itemid=' . $menu : 'index.php?option=com_alfa&view=items';
-$product = '';
-$read = [];
-
-for ($depth = 0; $depth <= 3 && $address !== ''; $depth++) {
-    $list = page($site, $address);
-    $read[] = $address . ' (' . ($list === null ? 'no answer' : $list['status']) . ')';
-    $address = '';
-
-    if ($list === null) {
-        break;
-    }
-
-    $x = document_of($list['body']);
-    $card = $x->query('//article[' . $class('list-item') . '][@data-item-id]')->item(0);
-
-    if ($card instanceof DOMNode) {
-        $link = $x->query('.//*[' . $class('item-title') . ']//a[@href]', $card)->item(0) ?? $x->query('.//a[@href]', $card)->item(0);
-        $product = $link instanceof DOMElement ? target_of($site, $link->getAttribute('href')) : '';
-
-        break;
-    }
-
-    $category = $x->query('//a[' . $class('category-item') . '][@href]')->item(0);
-    $address = $category instanceof DOMElement ? target_of($site, $category->getAttribute('href')) : '';
-}
-
-if ($product === '') {
-    fwrite(STDERR, 'The products list shows a visitor no product: the suite has no product page to read. Read: ' . implode(', then ', $read) . ".\n");
-    exit(2);
-}
-
 // Every table's row count, on a connection of the census's own, before the run's first row: a table the shop writes on
 // its own is left out (BackgroundTables).
 $oracle = BackgroundTables::second();
@@ -402,7 +353,11 @@ $remove = static function () use (&$ids, $db): void {
     $ids = [];
 };
 
-register_shutdown_function($remove);
+// At shutdown the seal is lifted first: the six modules are real rows, which the seal refuses to remove.
+register_shutdown_function(static function () use ($remove): void {
+    ProcessSeam::unseal();
+    $remove();
+});
 
 try {
     foreach ($modules as $name => [$module, $params]) {
@@ -431,13 +386,34 @@ try {
         )->execute();
     }
 
-    // The product's page at the card's address, with this run's mark in its query, so a page cache serves no copy
-    // drawn before the six modules were there.
-    $answer = page($site, $product . (str_contains($product, '?') ? '&' : '?') . 'alfaapp=' . $run);
+    // The run's product, in this process's copies of the catalogue: a published category of the run's own and the
+    // product in it, named in every language (the name tables are listed before their copies are made). The page
+    // process adopts them. The work is sealed from here.
+    $now = gmdate('Y-m-d H:i:s');
+    $itemNames = ProcessSeam::languageTables($db, 'alfa_items');
+    $shelf = OwnCatalogue::category($db, name: 'alfa-app page shelf ' . $run);
+    ProcessSeam::engage($db, 'alfa_items', 'alfa_items_categories', ...array_keys($itemNames));
+    $product = ProcessSeam::insert('alfa_items', ['id_category_default' => $shelf, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
+
+    foreach ($itemNames as $table => $columns) {
+        ProcessSeam::link($table, ['id_item' => $product, 'name' => 'alfa-app page product ' . $run] + (\in_array('alias', $columns, true) ? ['alias' => 'alfa-app-page-product-' . $run] : []));
+    }
+
+    ProcessSeam::link('alfa_items_categories', ['item_id' => $product, 'category_id' => $shelf]);
+    echo "fixture ids: alfa_categories={$shelf} alfa_items={$product} (in this process's copies)\n";
+    ProcessSeam::seal();
+
+    // The product's page, with this run's mark in its query, so a page cache serves no copy drawn before the six
+    // modules were there.
+    $answer = page($site, 'index.php?option=com_alfa&view=item&id=' . $product . '&alfaapp=' . $run);
 } finally {
     $shown = $ids;
+    // The six modules are real rows: the seal is lifted before they are removed.
+    ProcessSeam::unseal();
     $remove();
 }
+
+$touched = ProcessSeam::untouched();
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $db->getPrefix());
 $left = (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__modules'))->where($db->quoteName('title') . ' LIKE ' . $db->quote('alfa-app suite ' . $run . '%')))->loadResult();
@@ -516,6 +492,7 @@ if ($answer === null) {
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; this run\'s six modules gone',
     [$counted['moved'], $counted['left'], $left], [[], [], 0]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $touched, []);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 
