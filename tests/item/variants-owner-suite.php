@@ -33,10 +33,13 @@
  *         delete and the bulk delete and shows the answer in the administrator's own popup (Alfa.alert), never a
  *         native confirm.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables).
+ *         writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed and nothing was written
+ *         outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: products, variants, enabled locations of this run's own for as many of two as the shop lacks, their stock
- * received through the inventory kernel, all written inside the fixture transaction and rolled back.
+ * received through the inventory kernel, all written in this process's copies of the catalogue and the orders
+ * (InventoryFixtures::begin()), the work sealed: a statement that would reach a table no copy holds is refused and
+ * counted. Nothing is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/variants-owner-suite.php
  *
@@ -387,8 +390,8 @@ try {
         ],
         [true, true, true, true]);
 
-    // [VO8] the grid's locked cells, at two enabled locations: the shop's, and the run's own (InventoryFixtures, inside the
-    // fixture transaction) for as many as the shop lacks.
+    // [VO8] the grid's locked cells, at two enabled locations: the shop's, and the run's own (InventoryFixtures, in the
+    // copies) for as many as the shop lacks.
     for ($n = \count(LocationPolicy::enabledIds(db: $db)); $n < 2; $n++) {
         $fx->location(title: 'VO location ' . ($n + 1), state: 1);
     }
@@ -479,7 +482,13 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+
+    try {
+        $fx->end();
+        $reached = '';
+    } catch (\RuntimeException $e) {
+        $reached = $e->getMessage();
+    }
 }
 
 // The sources.
@@ -556,6 +565,7 @@ check('[VO11] ★ the grid asks it from the delete and the bulk delete and answe
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo "\nvariants owner: {$pass} passed, {$fail} failed\n";
 

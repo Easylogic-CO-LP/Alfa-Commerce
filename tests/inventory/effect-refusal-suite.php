@@ -249,8 +249,14 @@
  *       obligation stays owed; the next drain applies the same effect again and
  *       brings nothing more back (one restore of 1 under the note), and settles.
  *
- * Isolation: arms that need no committed state run inside the fixture helper's
- * transaction (the inventory service nests in it as savepoints) and roll back.
+ * Isolation: the catalogue, the orders and the rules are this process's own
+ * copies from the first arm to [T], and the work is sealed
+ * (InventoryFixtures::begin()): a statement that would reach a table no copy
+ * holds is refused before it runs and counted, and at [T] the fixture's end()
+ * reads whether any row of the shop's changed. Arms that need no committed
+ * state run inside a transaction of their own over the copies alone (the
+ * inventory service nests in it as savepoints, a notice's writes wait in its
+ * journal) and roll back, so the next arm finds the copies as they were.
  * E14, E17, E18 and E19 place orders through the order service, E17, E18 and
  * E19 save their lines through the order model, E16 and E19 delete through it,
  * all inside that transaction, so none of it survives the arm. E19 also moves
@@ -278,11 +284,11 @@
  * row carries. E31 stages one issued credit-note row and drains it twice the
  * same way, the first drain's convergence failed by a query monitor.
  * E4 and E5 commit a trashed fixture order (and E5 a never-claimable refused
- * obligation); the helper's teardown removes them with their activity records
- * and notices, and the closing residue check reads what is left after every
- * transaction closed. The closing census counts every table of the site on a
- * second connection, before the first fixture and after the teardown
- * (BackgroundTables), and proves the run left no row.
+ * obligation), in the copies; the closing residue check reads the shop's own
+ * tables on a second connection, after every transaction closed. The closing
+ * census counts every table of the site on a second connection, before the
+ * first fixture and after the teardown (BackgroundTables), and proves the run
+ * left no row.
  *
  * Run from the site root as the site user.
  *
@@ -431,7 +437,7 @@ $fx = new InventoryFixtures(db: $db, token: $token, superUserId: $superId);
 // issues nothing and notifies nobody (OwnStatuses), so a move that cannot be made silent sends no mail either. Every
 // status of the shop is unpublished, so whatever picks the first published status of a claim (the order service) finds
 // the run's. Both are written in this process's own copies of the status tables (tests/harness/ProcessSeam.php), which
-// the server drops with the connection; the shop's tables are never written, and [T-shop] proves it.
+// the server drops with the connection; the shop's tables are never written, and [T-seal] proves it.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 OwnStatuses::alone($db);
 $reserving = OwnStatuses::make($db, 'Reserved ' . $token, ['stock_operation' => 1]);
@@ -449,6 +455,9 @@ $check('fixture: the run\'s three statuses claim a reservation, a deduction and 
 // allocation, whatever allocation providers the shop has enabled.
 $withheldProviders = InventoryFixtures::allocationProviders(active: false);
 echo '  NOTE allocation providers taken out of this process: ', $withheldProviders === [] ? 'none enabled' : implode(', ', $withheldProviders), "\n";
+
+// The catalogue, the orders and the rules in this process's copies, the work sealed from here to [T].
+$fx->begin();
 
 // The run's context: its operation rows carry the run's correlation, so the
 // helper's teardown owns them; a Super User as the operator (a line resolution
@@ -644,14 +653,34 @@ $armFailed = static function (string $arm, \Throwable $e) use (&$fail): void {
     $fail++;
     echo "  FAIL [{$arm}] threw " . \get_class($e) . ': ' . $e->getMessage() . "\n";
 };
-$armClose = static function () use ($fx): void {
-    if ($fx->inTransaction()) {
-        try {
-            $fx->rollback();
-        } catch (\Throwable $e) {
-            echo "  NOTE the arm's fixture transaction could not be rolled back: {$e->getMessage()}\n";
-        }
+// An arm's transaction, over this process's copies alone: the kernel nests in it as savepoints, a notice's writes
+// wait in its journal, and its rollback takes the arm's rows out of the copies before the next arm runs.
+$armDepth = \Closure::bind(function (): int {
+    return (int) $this->transactionDepth;
+}, $db, DatabaseDriver::class);
+$armOpen = static function () use ($db, $armDepth): void {
+    if ($armDepth() > 0) {
+        throw new \LogicException('an arm opens its transaction while another is open');
     }
+
+    $db->transactionStart();
+};
+$armClose = static function () use ($db, $armDepth): void {
+    if ($armDepth() === 0) {
+        return;
+    }
+
+    try {
+        $db->transactionRollback();
+    } catch (\Throwable $e) {
+        echo "  NOTE the arm's transaction over the copies could not be rolled back: {$e->getMessage()}\n";
+    }
+
+    // A full ROLLBACK leaves no transaction, whatever depth the driver counted; what the arm journaled goes with it.
+    \Closure::bind(function (): void {
+        $this->transactionDepth = 0;
+    }, $db, DatabaseDriver::class)();
+    PostCommit::drop(db: $db);
 };
 
 /**
@@ -1149,7 +1178,7 @@ try {
 echo "\n[E2] a refused obligation is never claimed by a drain and is re-opened when re-stated\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     $item = $fx->item(columns: []);
     $order = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1]]);
@@ -1199,7 +1228,7 @@ try {
     if ($restoreType === null) {
         $skipped('[E3] no document type restores stock on this site');
     } else {
-        $fx->begin();
+        $armOpen();
 
         $sold = $stageSoldLine();
         $draft = [[
@@ -1397,7 +1426,7 @@ try {
 echo "\n[E6] cancelling an order whose line names a deleted combination settles its effect as refused\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     $sold = $stageSoldLine();
     $retireSoldUnit($sold);
@@ -1493,7 +1522,7 @@ try {
 echo "\n[E6b] a refused document effect raises the document's notice with the refused text\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // A document id no document holds, so the notice belongs to this run alone.
     $ghost = 900000 + (int) $scalar("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`");
@@ -1539,7 +1568,7 @@ try {
 echo "\n[E6c] a document whose own drain refused its effect, or met stock other claims reserve, keeps the notice that drain raised; only another retryable failure is sent to the Background screen\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // Every notice of a document shares the document's key, so a deferral
     // raised after the drain's own notice replaces its text with the retry text.
@@ -1645,7 +1674,7 @@ try {
 echo "\n[E7] a line sold on the product itself before it had combinations is deducted there, not refused\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [0.0], placedTracked: true);
     $lineId = $legacy['line_ids'][0];
@@ -1687,7 +1716,7 @@ try {
 echo "\n[E7b] a line with no placement record and no stock history of its own is fulfilled with no deduction\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // The line exists as a line placed before placements were recorded:
     // no record, no reservation and no deduction of its own.
@@ -1736,7 +1765,7 @@ try {
 echo "\n[E8] in a reserving status nothing is reserved on the product itself, nothing is refused, and its current line is reserved\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // The legacy shape with a second line on the product's current
     // combination: the product's own records received 5 before it had
@@ -1782,7 +1811,7 @@ try {
 echo "\n[E9] cancelling an order whose line was deducted on the product itself brings the units back there\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     $legacy = $fx->legacyParentShape(receive: 5.0, lines: [2], deducted: [2.0], placedTracked: true);
     $lineId = $legacy['line_ids'][0];
@@ -1824,7 +1853,7 @@ try {
 echo "\n[E10] resolving a refused line queues its effect again, and the next drain applies it on the bound combination\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     $item = $fx->item(columns: []);
     $gone = $fx->combination(itemId: $item, columns: []);
@@ -1926,7 +1955,7 @@ try {
         str_contains($refusal->getMessage(), $sentences[0]),
     ], [4, [], false]);
 
-    $fx->begin();
+    $armOpen();
 
     $item = $fx->item(columns: []);
     $gone = $fx->combination(itemId: $item, columns: []);
@@ -1960,7 +1989,7 @@ try {
 echo "\n[E13] the service's not_current refusal stays retryable and the next drain applies it; with a gone line it is refused\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // A product with a current combination holding 3, an archived combination
     // kept for order history, and a line sold as a combination whose row is gone.
@@ -2102,7 +2131,7 @@ try {
         'InventoryBridge::reserveOrder(',
     ]), true);
 
-    $fx->begin();
+    $armOpen();
 
     // One product that tracks stock and holds 5, one that tracks nothing.
     $tracked = $fx->item(columns: []);
@@ -2184,7 +2213,7 @@ try {
 echo "\n[E15] in a reserving status, a line placed while its unit tracked nothing is not reserved once the unit tracks stock\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // Sold while the product tracked nothing; by the time its order moves
     // to a reserving status the product tracks stock and holds 5.
@@ -2261,7 +2290,7 @@ try {
         $methodCode(path: $bridgeFile, method: 'forgetPlacement'),
     ], want: [false, false, null]);
 
-    $fx->begin();
+    $armOpen();
 
     // A product that tracks nothing, and orders in a cancellation status:
     // the models' own reconciliation of what remains has nothing to move.
@@ -2521,7 +2550,7 @@ try {
         'InventoryBridge::syncOrderLines(',
     ]), want: true);
 
-    $fx->begin();
+    $armOpen();
 
     // A tracked product with two current combinations holding 5 each, and an
     // order of this run in a reserving status.
@@ -2627,7 +2656,7 @@ try {
 echo "\n[E18] a new line, a larger quantity or a moved line is refused on an identity kept only for order history or gone, and writes nothing; the line's own checks come first; a larger quantity keeps the stock tracking the line was placed with\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // The editor's refusal of a claim on an identity kept only for order
     // history, naming it, and of one on an identity that no longer exists.
@@ -2987,7 +3016,7 @@ $stageHeldStock = static function (float $onHand, int $held) use ($fx, $k, $ctx,
 echo "\n[E19a] a status change into a deducting status takes no stock another order reserves: the movement stays owed and the operator reads why\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // 5 on hand, 3 of them reserved by another order. This order's line was
@@ -3148,7 +3177,7 @@ try {
 echo "\n[E19c] the admin status change shows that refusal to the operator once, escaped once\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // The same shape: 5 on hand, 3 reserved by another order, and a cancelled
@@ -3216,7 +3245,7 @@ try {
     if ($deductType === null) {
         $skipped(reason: '[E19d] no document type deducts stock on this site');
     } else {
-        $fx->begin();
+        $armOpen();
         $pinPolicy();
 
         // 5 on hand with 3 reserved by another order, and a product nothing
@@ -3388,7 +3417,7 @@ try {
 echo "\n[E19e] in a deducting status the order-line editor refuses a larger quantity and a new line that would take reserved stock, and the removal of a line while the order still owes one that would, and writes nothing\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // An order of this run in a deducting status sells 1 of a plain product
@@ -3534,7 +3563,7 @@ try {
 echo "\n[E19f] control: an order whose lines are all reserved is fulfilled as before\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // 5 on hand, all of them reserved: 3 by this order's own line, 2 by
@@ -3814,7 +3843,7 @@ $liveOrder = static function (int $orderId) use ($db, $p, $fx, $transactionOpen)
 echo "\n[E19h] the admin status change names a stock movement that failed and stays owed, its words escaped once\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
@@ -3908,7 +3937,7 @@ try {
 echo "\n[E19i] the admin status change names a stock movement refused for good, its words escaped once\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
@@ -3988,7 +4017,7 @@ try {
 echo "\n[E19j] the admin status change names a drain that failed after the status committed, its words escaped once\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // A tracked combination holding 5, and a cancelled order of this run for 2 of it.
@@ -4082,7 +4111,7 @@ try {
 echo "\n[E20] a status commit deducts the order's own share of each line: what a delivery note already has out is not taken again, whichever of the two moved first\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     /** A plain tracked product holding 10 and a one-line order of this run for $quantity of it. */
@@ -4281,7 +4310,7 @@ $refusedMoves = static function (int $orderId) use ($db, $p): array {
 echo "\n[E21] an order line placed as a stock claim never waits for its stock without a reservation: a status that holds reservations refuses the order before it is saved\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     /**
@@ -4483,7 +4512,7 @@ try {
 echo "\n[E21b] the admin save asked for a status that holds reservations, which the order cannot enter, says why with the unit's label escaped once\n";
 
 try {
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     // A tracked combination whose label carries markup holds 5; a live order of
@@ -4550,7 +4579,7 @@ try {
 echo "\n[E22] an order trashed in a status that holds reservations is asked the same before it comes back from the trash\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // Two orders of this run, in the trash as every fixture order is made:
     // one in a status that holds reservations, one in a deducting status,
@@ -4934,7 +4963,7 @@ try {
 echo "\n[E24] among the outstanding obligations a drain takes those never tried first, and among the failed ones the least recently tried first\n";
 
 try {
-    $fx->begin();
+    $armOpen();
 
     // Three failed obligations of this run and one not tried yet. The failed
     // ones were last tried in the reverse of their ids: the highest id longest
@@ -5122,7 +5151,7 @@ try {
     if ($noteType === null) {
         $skipped(reason: '[E25] no document type deducts stock on this site');
     } else {
-        $fx->begin();
+        $armOpen();
         $pinPolicy();
 
         /** On hand of one variant at the default location, where these fixtures stock. */
@@ -5505,7 +5534,7 @@ echo "\n[E27] once an order's stock claim has applied in a deducting status, no 
 try {
     $noteType = $deductingType();
 
-    $fx->begin();
+    $armOpen();
     $pinPolicy();
 
     if ($noteType === null) {
@@ -5857,7 +5886,7 @@ try {
     if ($noteType === null) {
         $skipped(reason: '[E29] no document type deducts stock on this site');
     } else {
-        $fx->begin();
+        $armOpen();
         $pinPolicy();
 
         // (a) A line of 2: the order put the note's 2 back on A, so they are not out any
@@ -5981,7 +6010,7 @@ try {
     if ($noteType === null) {
         $skipped(reason: '[E30] no document type deducts stock on this site');
     } else {
-        $fx->begin();
+        $armOpen();
         $pinPolicy();
 
         // (a) The route of E29 for a line of 4 left on A: the 2 the order put back on A
@@ -6164,7 +6193,7 @@ try {
     if ($creditType === null) {
         $skipped(reason: '[E31] no document type restores stock on this site');
     } else {
-        $fx->begin();
+        $armOpen();
         $pinPolicy();
 
         // 5 received, an order line of 3 shipped: 2 on hand, 3 out.
@@ -6241,6 +6270,16 @@ try {
 echo "\n[T] teardown\n";
 
 try {
+    // The seal ends, and what the run did to the shop is read in the fixture's one place.
+    try {
+        $fx->end();
+        $reached = '';
+    } catch (\RuntimeException $e) {
+        $reached = $e->getMessage();
+    }
+
+    $check('[T-seal] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
+
     // A document row staged raw goes first, by id: the helper's teardown leaves
     // an order in place while a document names it. Nothing is found here once
     // the staging arm rolled back.
@@ -6261,7 +6300,6 @@ try {
             "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
             . implode(',', array_map([$bells, 'quote'], $raisedKeys)) . ')',
         )->loadResult(), 0);
-    $check('[T-shop] no shop row was changed: the run\'s statuses, and the shop\'s unpublished, lived in this process only', ProcessSeam::untouched(), []);
     $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
     BackgroundTables::say(judged: $counted, arm: 'T-census');
     $check('[T-census] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

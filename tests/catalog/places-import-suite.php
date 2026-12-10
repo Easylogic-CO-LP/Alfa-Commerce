@@ -661,7 +661,7 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+    $fx->end();
     PlaceTree::forget();
 
     // The suite's lists, removed from the temporary directory.

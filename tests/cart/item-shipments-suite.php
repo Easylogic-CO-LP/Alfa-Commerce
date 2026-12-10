@@ -775,7 +775,7 @@ try {
         $forgetMethodSet();
     }
 } finally {
-    $fx->rollback();
+    $fx->end();
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
     DelayedRuns::withdraw(db: $db, since: $since);
 }

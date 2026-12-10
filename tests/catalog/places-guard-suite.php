@@ -400,7 +400,7 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+    $fx->end();
 }
 
 // [PG9] the keys of the place columns, where they are made.

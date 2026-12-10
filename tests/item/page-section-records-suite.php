@@ -347,7 +347,7 @@ try {
         $withTail([$longStem], $longStem, 250), $withTail(['photo-thumb'], 'photo', 250), $withTail([str_repeat('a', 244) . '-thumb'], $longStem, 250),
     ], [str_repeat('a', 244) . '-thumb', 'photo-thumb-2', str_repeat('a', 242) . '-thumb-2']);
 } finally {
-    $fx->rollback();
+    $fx->end();
     PageSectionRecords::forget();
 }
 
