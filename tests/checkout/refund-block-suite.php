@@ -251,8 +251,7 @@ $agreed = 'the payment provider has reported refunds of payment #%1$d that the b
 // gave none; the exact amount, or the provider's figure and currency as stated when there is none.
 $listOf = static fn (array $refunds): string => implode('; ', array_map(static fn (array $refund): string => ($refund['id'] ?? '[' . $refund['reportId'] . ']') . ' (' . ($refund['amount']?->format() ?? $refund['providerAmount'] . ' ' . $refund['providerCurrency']) . ', ' . $refund['reportedOn'] . ')', $refunds));
 
-$hasRefusal = method_exists(PaymentLedger::class, 'refundStartRefusal');
-$refusalOf = static fn (int $orderId): ?string => $hasRefusal ? PaymentLedger::refundStartRefusal(orderId: $orderId) : 'refundStartRefusal() does not exist';
+$refusalOf = static fn (int $orderId): ?string => PaymentLedger::refundStartRefusal(orderId: $orderId);
 $blockedOutcome = \defined(PaymentLedger::class . '::OUTCOME_BLOCKED') ? \constant(PaymentLedger::class . '::OUTCOME_BLOCKED') : 'OUTCOME_BLOCKED does not exist';
 
 // ── fixtures ───────────────────────────────────────────────────────────────
@@ -530,10 +529,10 @@ $payNoteIn = static function () use ($db, $orderWallet, $shopCurrency, $memberMa
 // ═══ [RB1] the contract ══════════════════════════════════════════════════════
 echo "[RB1] the agreed contract\n";
 
-$answer = method_exists(PaymentsPlugin::class, 'unbookedProviderRefunds') ? new \ReflectionMethod(PaymentsPlugin::class, 'unbookedProviderRefunds') : null;
+$answer = new \ReflectionMethod(PaymentsPlugin::class, 'unbookedProviderRefunds');
 $check(
     '[RB1] PaymentsPlugin::unbookedProviderRefunds(int $paymentId): array exists in core: public, not static, one int parameter named paymentId with no default, answering an array',
-    $answer === null ? null : [
+    [
         $answer->getDeclaringClass()->getName(), $answer->isPublic(), $answer->isStatic(), $answer->getNumberOfParameters(),
         $answer->getParameters()[0]->getName(), (string) $answer->getParameters()[0]->getType(), $answer->getParameters()[0]->isDefaultValueAvailable(),
         (string) $answer->getReturnType(),
@@ -553,8 +552,8 @@ $check(
 $check(
     '[RB1] the refusal is core\'s: PaymentLedger::refundStartRefusal(int $orderId): ?string, PaymentsPlugin::refundStartRefusal() for gateways, and the outcome blocked on the ledger and the plugin base alike',
     [
-        $hasRefusal,
-        method_exists(PaymentsPlugin::class, 'refundStartRefusal'),
+        (new \ReflectionMethod(PaymentLedger::class, 'refundStartRefusal'))->isStatic(),
+        (new \ReflectionMethod(PaymentsPlugin::class, 'refundStartRefusal'))->isProtected(),
         $blockedOutcome,
         \defined(PaymentsPlugin::class . '::OUTCOME_BLOCKED') ? \constant(PaymentsPlugin::class . '::OUTCOME_BLOCKED') : null,
     ],
@@ -588,9 +587,7 @@ echo "\n[RB2] an action declares that it starts a refund\n";
 $plain = new PluginAction(['id' => 'x', 'label' => 'x']);
 $check(
     '[RB2] PluginAction::startsRefund(): false until declared, true after, from the constructor too, and carried by toArray()',
-    method_exists(PluginAction::class, 'startsRefund')
-        ? [$plain->starts_refund, (clone $plain)->startsRefund()->starts_refund, (new PluginAction(['id' => 'y', 'label' => 'y', 'starts_refund' => true]))->starts_refund, array_key_exists('starts_refund', $plain->toArray())]
-        : null,
+    [$plain->starts_refund, (clone $plain)->startsRefund()->starts_refund, (new PluginAction(['id' => 'y', 'label' => 'y', 'starts_refund' => true]))->starts_refund, array_key_exists('starts_refund', $plain->toArray())],
     [false, true, true, true],
 );
 

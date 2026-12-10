@@ -134,7 +134,6 @@ $observer = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
 /**
  * @param string $what What is being asserted.
@@ -758,6 +757,6 @@ BackgroundTables::say(judged: $counted, arm: 'T-clean');
 $check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 $check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
-echo "\ndoc type alias width: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+echo "\ndoc type alias width: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);

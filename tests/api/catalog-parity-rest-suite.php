@@ -688,7 +688,7 @@ try {
 }
 
 // [CP14]
-$check('[CP14] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+$check('[CP14] no PHP warning or error in any request', array_values(array_filter(array_merge(...($logs ?: [[]])))), []);
 $check('[CP14] the run\'s checkout field made no column in the customers\' table: the batch moves it between groups only', array_values(array_filter(
     array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []),
     static fn (string $column): bool => str_contains(strtolower($column), strtolower($run)),
