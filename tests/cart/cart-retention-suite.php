@@ -13,9 +13,13 @@
  *   CR4  ★ the count of expired carts is the carts a walk with no bound finds;
  *   CR5  the Carts screen's Purge queues the job (no request deletes carts), and the bound of 200 a request is gone.
  *
- * Disposable carts of this run's own, past and inside their windows, inside one transaction that is rolled back; every
- * table's row count and the retention's jobs are counted before and after on a second connection, but the tables the
- * shop writes on its own meanwhile (the rest of the task queue is the runner's other work: harness BackgroundTables).
+ * Disposable carts of this run's own, past and inside their windows, in this process's copies of the cart tables
+ * (harness ProcessSeam), which hold the shop's carts too: the run deletes expired carts of the shop's only there. The
+ * process is sealed while the job runs: a statement that would write a table it holds no copy of is refused before it
+ * runs, so no table of the shop's is written or locked, not for a moment. untouched() finds no row of the shop's
+ * changed and nothing written outside the copies; every table's row count and the retention's jobs are counted before
+ * and after on a second connection, but the tables the shop writes on its own meanwhile (the rest of the task queue is
+ * the runner's other work: harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/cart-retention-suite.php
  *
@@ -41,6 +45,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRetention;
@@ -117,7 +122,10 @@ $check('CR1 ★ the handler is core\'s, under its name, declared', [Runner::hand
 $check('CR1 ★ light, once a day, after the correctness work, labelled', [$policy?->weight, $policy?->everyMinutes, $policy?->priority, $policy?->label], [JobPolicy::LIGHT, 1440, 1, 'COM_ALFA_TASKS_HANDLER_CART_RETENTION']);
 $check('CR1 the windows are the existing ones', (new CartRetention())->windows(), ['empty' => CartRetention::EMPTY_RETENTION_DAYS, 'lines' => CartRetention::LINES_RETENTION_DAYS, 'floor' => CartRetention::MINIMUM_RETENTION_DAYS]);
 
-$db->transactionStart();
+// The carts, their lines, their lines' choices and their codes, in this process's copies, outside a transaction: the
+// job's purge deletes from each (ProcessSeam).
+ProcessSeam::engage($db, 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons');
+ProcessSeam::seal();
 
 try {
     // ── CR2, CR3, CR4 ─────────────────────────────────────────────────────────
@@ -160,7 +168,7 @@ try {
     $report = CartRetentionJob::reportOf(row: ['result' => (string) $chunk->result]);
     $check('CR2 the Background screen words it', Text::sprintf('COM_ALFA_TASKS_CART_RETENTION_REPORT', $report['purged'], $report['skipped'], $report['examined'], CartRetention::EMPTY_RETENTION_DAYS, CartRetention::LINES_RETENTION_DAYS) !== 'COM_ALFA_TASKS_CART_RETENTION_REPORT', true);
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 // ── CR5 ──────────────────────────────────────────────────────────────────────
@@ -172,6 +180,7 @@ $check('CR5 the Background screen reads the job\'s report', str_contains($staff,
 unset($staff, $controller);
 
 echo "census\n";
+$check('no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the queue holds as many of the retention\'s jobs' . $counted['which'],
