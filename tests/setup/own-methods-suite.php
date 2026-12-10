@@ -17,13 +17,16 @@
  *   [OM3] ★ the taxes a shipping method's charge carries, as the shipping tax reader reads them (ShippingTaxResolver):
  *         the one it names, a row in the copy and none in the shop's table; a method that names none carries none
  *   [OM4] a method the kit cannot write is refused before anything is written: a key it does not take, taxes for a
- *         payment method, a category or a tax that is not an id
+ *         payment method, a category, a tax or a customer group that is not an id
  *   [OM5] no shop row changed and none of the run's reached the shop (ProcessSeam::untouched())
  *   [OM6] ★ every table the payment and the shipping method's models write on a save or a delete (their scopes, rules
  *         and lists, setAssocsToDb() and the delete's pivots) is one the kit holds, and so are the tables their names
  *         are saved for
+ *   [OM7] ★ a shipping method named on the product page and open to one customer group: its row says so, its customer
+ *         groups' scope holds that group alone, every other scope its 0 row; a method that names neither is not on
+ *         the product page
  *
- * OM6 reads the code; OM1 to OM5 run only on a site (the installed copy) and SKIP in the repository.
+ * OM6 reads the code; OM1 to OM5 and OM7 run only on a site (the installed copy) and SKIP in the repository.
  *
  *   php tests/setup/own-methods-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/own-methods-suite.php
@@ -131,7 +134,7 @@ $check('[OM6] ★ every table the method models\' saves and deletes write is hel
     [true, [], ['alfa_payments', 'alfa_shipments'], []]);
 
 if (!$installed) {
-    echo "  SKIP [OM1] to [OM5] write methods in a site's copies: run the installed copy\n";
+    echo "  SKIP [OM1] to [OM5] and [OM7] write methods in a site's copies: run the installed copy\n";
     echo "\nown methods: {$pass} passed, {$fail} failed\n";
 
     exit($fail === 0 ? 0 : 1);
@@ -213,12 +216,28 @@ $refusal = static function (callable $write) use ($methods): string {
         return $methods() === $before ? 'refused' : 'refused after a row was written';
     }
 };
-$check('[OM4] refused before anything is written: a key it does not take, taxes for a payment method, a category or a tax that is not an id', [
+$check('[OM4] refused before anything is written: a key it does not take, taxes for a payment method, a category, a tax or a customer group that is not an id', [
     $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'shipping_tax_mode' => 'proportional'])),
     $refusal(static fn () => OwnMethods::payment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'taxes' => [1]])),
     $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'categories' => [0]])),
     $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'taxes' => ['1']])),
-], ['refused', 'refused', 'refused', 'refused']);
+    $refusal(static fn () => OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' x', 'params' => [], 'usergroups' => [0]])),
+], ['refused', 'refused', 'refused', 'refused', 'refused']);
+
+// [OM7]
+$group = (int) $db->setQuery("SELECT COALESCE(MIN(id), 0) FROM `{$p}usergroups` WHERE id > 1")->loadResult();
+$shown = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' shown to one group', 'params' => [], 'show_on_product' => 1, 'usergroups' => [$group]]);
+$methodOf = static function (int $method) use ($db, $p): array {
+    $scope = static fn (string $pivot, string $column): array => array_map('intval', $db->setQuery("SELECT {$column} FROM `{$p}alfa_shipment_{$pivot}` WHERE shipment_id = {$method} ORDER BY {$column}")->loadColumn() ?: []);
+
+    return [
+        (int) $db->setQuery("SELECT show_on_product FROM `{$p}alfa_shipments` WHERE id = {$method}")->loadResult(),
+        $scope('usergroups', 'usergroup_id'), $scope('categories', 'category_id'), $scope('manufacturers', 'manufacturer_id'), $scope('users', 'user_id'), $scope('places', 'place_id'),
+    ];
+};
+$check('[OM7] ★ named on the product page and open to one customer group: its row says so, the groups\' scope holds that group alone, every other scope its 0 row; the run\'s first method is not on the product page', [
+    $methodOf($shown), $methodOf($shipment)[0],
+], [[1, [$group], [0], [0], [0], [0]], 0]);
 
 // [OM5]
 $check('[OM5] no shop row changed and none of the run\'s reached the shop', ProcessSeam::untouched(), []);
