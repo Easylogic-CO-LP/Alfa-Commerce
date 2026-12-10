@@ -285,11 +285,11 @@ final class DisputeKit
         // ids; then every inventory table, by its checksum, as it was before the product was made.
         $this->check('[census] the kit\'s own product is gone, and every inventory table reads as it did before the run', [OwnProduct::cleanup(db: $this->db), OwnProduct::asFound()], [[], []]);
         $counted = BackgroundTables::judge(before: $this->before, after: $this->census(), prefix: $this->shop);
-        $this->check('[census] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+        $this->check('[census] every table ' . ($this->shop !== $this->p ? 'of the shop, read on the shop\'s prefix (' . $this->shop . '), ' : '') . 'holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
         BackgroundTables::say(judged: $counted, arm: 'census');
 
         if (IsolatedRun::site() !== null) {
-            $this->check('[census] no statement of the run named a table of the shop\'s, in any of its processes', IsolatedRun::refused(), []);
+            $this->check('[census] no statement of the run named a table of the shop\'s, in any of its processes (IsolatedRun::refused() is empty)', IsolatedRun::refused(), []);
         }
 
         $this->check($this->held
