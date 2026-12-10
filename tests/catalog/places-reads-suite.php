@@ -33,10 +33,11 @@
  *   [PR11] ★ a place's default currency is its own, else the nearest place above it that has one, at any depth; the
  *         list shows a place without its own with the one it takes, marked so.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables); no row of the shop's changed (ProcessSeam::untouched()).
  *
  * Fixtures: places of this run's own with the codes ISO keeps for users (QX, QY), named in every content language,
- * written inside the fixture transaction and rolled back. No place of the shop is changed.
+ * written inside the fixture transaction and rolled back. No place of the shop is changed. [PR11]'s two currencies are
+ * the run's own, in this process's copy of the currencies (harness OwnCurrencies), made before the transaction opens.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-reads-suite.php
  *
@@ -75,6 +76,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCurrencies.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -184,6 +186,8 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $runSuperUser = OwnShop::superUser($db, 'places-reads');
 $before = $census();
 $run = bin2hex(random_bytes(3));
+// [PR11]'s currencies, the run's own in this process's copy: made outside a transaction, so before the fixtures' one.
+$currencies = [OwnCurrencies::make($db, name: 'places-reads first ' . $run), OwnCurrencies::make($db, name: 'places-reads second ' . $run)];
 $fx = new InventoryFixtures(db: $db, token: 'PR' . $run, superUserId: $runSuperUser);
 $fx->begin();
 
@@ -378,36 +382,29 @@ try {
         [isset($townParents[(string) $qx]), str_contains($townParents[(string) $qxa] ?? '', (string) $qxName), isset($townParents[(string) $town])],
         [true, true, false]);
 
-    // [PR11] the default currency down the chain.
-    $currencies = array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__alfa_currencies') . ' ORDER BY id', 0, 2)->loadColumn() ?: []);
+    // [PR11] the default currency down the chain, over the run's two currencies.
+    [$first, $second] = $currencies;
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = ' . $first . ' WHERE id = ' . $qx)->execute();
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = ' . $second . ' WHERE id = ' . $qxb)->execute();
+    PlaceTree::forget();
+    check('[PR11] ★ a place without a currency of its own takes the nearest place above it that has one, at any depth; one of its own keeps it',
+        [PlaceTree::currencyOf(placeId: $qx), PlaceTree::currencyOf(placeId: $qxa), PlaceTree::currencyOf(placeId: $town), PlaceTree::currencyOf(placeId: $qxb)],
+        [$first, $first, $first, $second]);
+    $currencyModel = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Places', 'Administrator', ['ignore_request' => true]);
+    $currencyModel->setState('filter.country', $qx);
+    $currencyModel->setState('list.limit', 0);
+    $shown = [];
 
-    if ($currencies === []) {
-        echo "  note [PR11] the shop has no currency: the currency readings are not taken\n";
-    } else {
-        $first = $currencies[0];
-        $second = $currencies[1] ?? $first;
-        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = ' . $first . ' WHERE id = ' . $qx)->execute();
-        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = ' . $second . ' WHERE id = ' . $qxb)->execute();
-        PlaceTree::forget();
-        check('[PR11] ★ a place without a currency of its own takes the nearest place above it that has one, at any depth; one of its own keeps it',
-            [PlaceTree::currencyOf(placeId: $qx), PlaceTree::currencyOf(placeId: $qxa), PlaceTree::currencyOf(placeId: $town), PlaceTree::currencyOf(placeId: $qxb)],
-            [$first, $first, $first, $second]);
-        $currencyModel = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Places', 'Administrator', ['ignore_request' => true]);
-        $currencyModel->setState('filter.country', $qx);
-        $currencyModel->setState('list.limit', 0);
-        $shown = [];
-
-        foreach ($currencyModel->getItems() ?: [] as $item) {
-            $shown[(int) $item->id] = [(string) ($item->currency_name ?? ''), (string) ($item->currency_inherited ?? '')];
-        }
-
-        $firstName = (string) $db->setQuery('SELECT name FROM ' . $db->quoteName('#__alfa_currencies') . ' WHERE id = ' . $first)->loadResult();
-        check('[PR11] ★ the list shows a place without its own currency with the one it takes, and one of its own with its own alone',
-            [$shown[$qxa] ?? null, $shown[$town] ?? null, ($shown[$qxb][1] ?? 'x') === ''],
-            [['', $firstName], ['', $firstName], true]);
-        $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = 0 WHERE id IN (' . $qx . ', ' . $qxb . ')')->execute();
-        PlaceTree::forget();
+    foreach ($currencyModel->getItems() ?: [] as $item) {
+        $shown[(int) $item->id] = [(string) ($item->currency_name ?? ''), (string) ($item->currency_inherited ?? '')];
     }
+
+    $firstName = (string) $db->setQuery('SELECT name FROM ' . $db->quoteName('#__alfa_currencies') . ' WHERE id = ' . $first)->loadResult();
+    check('[PR11] ★ the list shows a place without its own currency with the one it takes, and one of its own with its own alone',
+        [$shown[$qxa] ?? null, $shown[$town] ?? null, ($shown[$qxb][1] ?? 'x') === ''],
+        [['', $firstName], ['', $firstName], true]);
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_places') . ' SET currency_id = 0 WHERE id IN (' . $qx . ', ' . $qxb . ')')->execute();
+    PlaceTree::forget();
 
     $values = array_map(static fn ($option): string => (string) (\is_object($option) ? $option->value : $option['value']), $picked);
     $texts = [];
@@ -492,6 +489,7 @@ try {
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row was changed: the run\'s currencies were this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\nplaces reads: {$pass} passed, {$fail} failed\n";
 
