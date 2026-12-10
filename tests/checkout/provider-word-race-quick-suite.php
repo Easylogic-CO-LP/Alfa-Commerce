@@ -27,9 +27,9 @@
  * numbers the run's copies give (ProcessSeam::untouched(), X3), never row by row, for the shop raises bells of its own
  * there while the run runs, a job's notice naming no person. The teardown removes them on exit and,
  * where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), the
- * orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite removes every
- * order of its marker, with what hangs off it, before it counts anything. Never run two copies of this suite at once on
- * one site. The suite censuses itself, row by row (harness/ShopChanges.php): a row another person adds or removes while
+ * orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite names every
+ * order of its marker it finds as an ENV line and removes none, for a row is removed only by the ids of the run that
+ * made it. Never run two copies of this suite at once on one site. The suite censuses itself, row by row (harness/ShopChanges.php): a row another person adds or removes while
  * it runs is printed as an ENV line naming the user and the time, a row of its own left behind is a failure. Its orders
  * are paid with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
  * harness/OwnStatuses.php, in this process's copies of their tables, which the workers adopt), and the staff words act
@@ -403,18 +403,13 @@ if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal'))
     }
 }
 
-// What an earlier run of this suite left when it was stopped without its teardown (SIGKILL, a host restart): every
-// order of this suite's marker and what hangs off it, removed before this run counts anything (an address only when
-// no other order uses it).
+// What an earlier run of this suite left when it was stopped without its teardown (SIGKILL, a host restart): the orders
+// of this suite's marker, named as the environment and never removed here, for a row is removed only by the ids of the
+// run that made it. This run's orders carry its own run in the marker, so none of them is read as one of these.
 $leftOrders = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_orders` WHERE customer_email LIKE " . $db->quote(RACE_MARKER . '%@invalid'))->loadColumn() ?: []);
 
 if ($leftOrders !== []) {
-    $usedElsewhere = array_flip(array_map('intval', $db->setQuery(
-        "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id NOT IN (" . implode(',', $leftOrders) . ")
-         UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id NOT IN (" . implode(',', $leftOrders) . ')',
-    )->loadColumn() ?: []));
-    $swept = $purge($leftOrders, static fn (int $id): bool => !isset($usedElsewhere[$id]));
-    echo '  note  swept ', \count($leftOrders), ' orders of marker ', RACE_MARKER, '...@invalid an earlier stopped run left', $swept ? '' : ' (a statement failed)', "\n";
+    echo '  ENV   ', \count($leftOrders), ' orders of marker ', RACE_MARKER, '...@invalid an earlier stopped run left, not removed: ', implode(', ', $leftOrders), "\n";
 }
 
 // The tables the run writes, read row by row (harness ShopChanges): a row another person adds or removes while the run
