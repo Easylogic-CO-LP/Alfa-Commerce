@@ -14229,7 +14229,7 @@ final class PaymentLedger
      *
      * @param int $orderId The order.
      *
-     * @return array{refunds: array<int, list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, reserved: array<int, list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, unread: array<int, string>, rows: array<int, list<array{id: int, amount: Money, status: string, reference: string, added: string, unreconciled: array{provider: string, amount: string, currency: string, at: string, staff: bool, held: bool, resurfaced: bool, words: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}|null}>>}
+     * @return array{refunds: array<int, list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>>, reserved: array<int, list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>>, unread: array<int, string>, rows: array<int, list<array{id: int, amount: Money, status: string, reference: string, added: string, unreconciled: array{provider: string, amount: string, currency: string, at: string, staff: bool, held: bool, resurfaced: bool, words: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}|null}>>}
      *
      * @since  2.1.0
      */
@@ -14872,7 +14872,7 @@ final class PaymentLedger
      *
      * @param int $paymentId The payment.
      *
-     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null}
+     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null}
      *
      * @since  2.1.0
      */
@@ -14946,7 +14946,7 @@ final class PaymentLedger
      *
      * @param object $payment The payment row (id, id_order, payment_method_type).
      *
-     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null, booked: array<string, array{entry: array, row: int}>}
+     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null, booked: array<string, array{entry: array, row: int}>}
      *
      * @throws LogicException When this plugin's unbookedProviderRefunds() is already being asked.
      *

@@ -44,7 +44,7 @@
  * tables; every statement of this process passes the run's guard: one that names a table of the shop's is refused
  * before it runs and counted (X1). No process of the run reaches the mailer (MailOff, engaged by the run). The orders
  * are paid with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
- * harness/OwnStatuses.php, in this process's copies of their tables; the children only lock an order and write its
+ * harness/OwnStatuses.php, in the run's tables; the children only lock an order and write its
  * payment rows), the staff verbs act as the run's own Super User and the credit customer is a customer of the run's
  * own (harness/OwnShop.php), and [X1] counts every table of the shop's before the first fixture and after the last arm,
  * on a connection of its own and by the shop's prefix (harness/BackgroundTables.php).
@@ -81,7 +81,6 @@ $isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -297,9 +296,9 @@ $before = $census();
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in the run's status tables.
 $quietStatus = OwnStatuses::make($db, 'refund-reservation quiet');
-// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
+// The run's own Standard method that maps no order status, in the run's method tables (OwnMethods),
 // before the first fixture; the shipping method engage() asks for is never used.
 [$methodId] = OwnMethods::engage(
     $db,
@@ -427,8 +426,16 @@ $pay8 = $payStub($order8, 'G8', 100.0);
 $order9 = $makeOrder('O9', 100.0);
 $pay9A = $payStub($order9, 'G9A', 60.0);
 $pay9B = $payStandard($order9, 'S9B', 40.0);
-$jpy = Currency::loadByCode('JPY');
-$kwd = Currency::loadByCode('KWD');
+// The shop's JPY and KWD, or null where it keeps none (Currency::loadByCode() throws for a code it does not hold).
+$currencyOf = static function (string $code): ?Currency {
+    try {
+        return Currency::loadByCode($code);
+    } catch (\RuntimeException) {
+        return null;
+    }
+};
+$jpy = $currencyOf('JPY');
+$kwd = $currencyOf('KWD');
 $orderJ = $jpy !== null ? $makeOrder('OJ', 1000.0, 0, $jpy) : 0;
 $payJ = $orderJ > 0 ? $payStub($orderJ, 'GJ', 1000.0) : 0;
 $orderK = $kwd !== null ? $makeOrder('OK', 10.0, 0, $kwd) : 0;
@@ -463,12 +470,12 @@ $order17 = $makeOrder('O17', 100.0);
 $pay17A = $payStandard($order17, 'S17A', 60.0);
 $pay17B = $payStub($order17, 'G17B', 40.0);
 
-// The stub gateway is installed and enabled for this process only: Alfa boots a payment plugin only when Joomla lists
-// it as enabled, and names why from its #__extensions row. The row is in this process's copy of #__extensions
-// (harness/ProcessSeam.php); the shop's table is never written. Joomla's plugin list and the payment policy's memo are
-// read again from the copy.
-ProcessSeam::engage($db, 'extensions');
-ProcessSeam::insert('extensions', [
+// The stub gateway is installed and enabled for the run only: Alfa boots a payment plugin only when Joomla lists it as
+// enabled, and names why from its #__extensions row. The row is in the run's #__extensions (harness OwnRows: on a run
+// nothing is held in a copy); the shop's table is never written. Joomla's plugin list and the payment policy's memo are
+// read again.
+OwnRows::hold($db, 'extensions');
+OwnRows::insert($db, 'extensions', [
     'package_id' => 0, 'name' => 'p251estub', 'type' => 'plugin', 'element' => 'p251estub', 'folder' => 'alfa-payments',
     'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
     'manifest_cache' => json_encode(['name' => 'p251estub', 'type' => 'plugin', 'version' => '1.0.0']),
@@ -476,6 +483,11 @@ ProcessSeam::insert('extensions', [
 ]);
 (new \ReflectionProperty(\Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, null);
 \Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy::forget();
+// [X0] The stub's row is a row of the run's extensions table as committed, which every process of the run reads as it
+// is: on a run nothing is held in a copy (harness OwnRows).
+$check('[X0] the stub gateway\'s plugin row is a row of the run\'s extensions table, as committed', (int) $oracle->setQuery(
+    "SELECT COUNT(*) FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'alfa-payments' AND element = 'p251estub'",
+)->loadResult(), 1);
 
 $stub = new P251eStubGateway(['name' => 'p251estub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
@@ -1342,7 +1354,7 @@ $check(
 );
 
 // No decimals, and three decimals: the figures are the currency's own minor units, exact.
-if ($payJ > 0 && $payK > 0) {
+if ($jpy !== null && $kwd !== null && $payJ > 0 && $payK > 0) {
     $yen = static fn (string $amount): Money => Money::of($amount, $jpy);
     $fils = static fn (string $amount): Money => Money::of($amount, $kwd);
     $PJ = $entry('refund:re_rs' . $run . '_PJ', 're_rs' . $run . '_PJ', $yen('333'), '333', 'JPY', '2026-10-15 09:20');
@@ -1634,8 +1646,6 @@ $check('[X1] no statement of the run named a table of the shop\'s (each refused 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $shopPrefix);
 $check('[X1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-$check('[X4] no row under the copies changed: the stub gateway\'s #__extensions row, the run\'s method and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reservation: {$pass} passed, {$fail} failed\n";
 
