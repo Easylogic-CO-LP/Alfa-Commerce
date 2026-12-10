@@ -1160,7 +1160,9 @@ final class InstallCompare
 
     /**
      * Run one suite from the site's root and keep what decides it: its exit code, its last line and the labels of its
-     * failures, cleaned of the site's secrets. It runs and is read as every suite run is ({@see SuiteRun}).
+     * failures, and beside each failure what it got and wanted (the got and want lines the suite printed under it, so a
+     * report says why without another run), cleaned of the site's secrets. It runs and is read as every suite run is
+     * ({@see SuiteRun}).
      *
      * @param string $root The site's root.
      * @param string $suite The suite, relative to the tests folder.
@@ -1196,11 +1198,29 @@ final class InstallCompare
             }
         }
 
+        $lines = preg_split('~\r\n|\r|\n~', $run['output']) ?: [];
+        $why = [];
+
+        foreach ($lines as $at => $line) {
+            if (preg_match('~^\s*FAIL\s+~', $line) !== 1) {
+                continue;
+            }
+
+            $said = [];
+
+            for ($next = $at + 1; isset($lines[$next]) && \count($said) < 2 && preg_match('~^\s*(got|want)\s~', $lines[$next]) === 1; $next++) {
+                $said[] = mb_substr($scrub(trim($lines[$next])), 0, 600);
+            }
+
+            $why[] = $said;
+        }
+
         return [
             'state' => $run['timedOut'] ? 'timed out' : 'run',
             'code' => $run['code'],
             'last' => mb_substr($scrub($verdict['last']), 0, 200),
             'fails' => array_map(static fn (string $label): string => mb_substr($scrub($label), 0, 200), $verdict['fails']),
+            'why' => $why,
         ];
     }
 
@@ -1735,7 +1755,12 @@ final class InstallCompare
                 continue;
             }
 
-            $describe = static fn (array $result): array => array_merge(['exit ' . $result['code'] . ', ' . $result['last']], array_map(static fn (string $label): string => 'FAIL ' . $label, (array) $result['fails']));
+            // Each failure with what it got and wanted, when the suite said it.
+            $describe = static fn (array $result): array => array_merge(['exit ' . $result['code'] . ', ' . $result['last']], ...array_map(
+                static fn (string $label, int $at): array => ['FAIL ' . $label, ...array_map(static fn (string $line): string => '  ' . $line, (array) ($result['why'][$at] ?? []))],
+                array_values((array) $result['fails']),
+                array_keys(array_values((array) $result['fails'])),
+            ));
 
             if ([$a['code'], $a['last'], $a['fails']] !== [$b['code'], $b['last'], $b['fails']]) {
                 $add('behaviour', 'fail', $suite . ': a different result', array_merge(

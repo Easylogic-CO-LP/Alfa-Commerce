@@ -55,10 +55,13 @@
  *     remembers of the table (Access, PluginHelper, ...) is dropped by the suite
  *     exactly as it was after its own UPDATE. A child, which booted before it
  *     held the copies, drops it all once it has adopted them.
- *   - When it makes a copy it reads every row of the real table on a connection
- *     of its own; untouched() reads them again and judges every row that is
- *     missing or changed, and names any real row that carries an id of this
- *     run's range. The run never writes a real table it holds a copy of, but
+ *   - When it makes a copy it keeps the real table's rows as they are, each
+ *     row's key and a checksum of each column, in the database (RowSums: no row
+ *     passes through PHP, so the run's memory does not grow with the shop's
+ *     rows); untouched() compares them in SQL with the real rows, judges every
+ *     row that is missing or changed, and names any real row that carries an id
+ *     of this run's range. A process that adopts the copies keeps none: its
+ *     parent judges the real rows. The run never writes a real table it holds a copy of, but
  *     the shop (its runner, its crons, its visitors), the people working on it
  *     and a process of the run that did not adopt the copies do. A table the
  *     shop writes on its own (BackgroundTables: its queue, its bells, its
@@ -117,6 +120,13 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * Joomla's registries filled on the first use of a feature
+ * (BackgroundTables::FIRST_USE, the one list of them: Smart Search's content
+ * types) are held with the first copy too, whole: a sealed save fires the
+ * content event, Smart Search loads its finder plugins and each registers its
+ * content type where none is; on a site where nothing did before, that
+ * registration is written in the copy, never refused by the seal and never in
+ * the shop's table.
  * The runner's tables are the tables read back by default: a suite names any
  * other table it holds whose rows its processes write and it reads
  * (readBack(): the webhooks a REST request makes, changes or deletes), and
@@ -243,6 +253,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/BackgroundTables.php';
 require_once __DIR__ . '/CliSessionRow.php';
+require_once __DIR__ . '/RowSums.php';
 require_once __DIR__ . '/ShopChanges.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
@@ -336,10 +347,13 @@ final class ProcessSeam
     /** @var array[] Every write, in order, as a child replays it. */
     private static array $writes = [];
 
-    /** @var array<string, array> Per table copied: its key columns and a digest of each column of every real row when the copy was made. */
+    /** @var array<string, array{0: list<string>, 1: RowSums|null}> Per table copied: its key columns and its real rows as they were when the copy was made (none for a table judged by the run's id range alone). */
     private static array $snapshots = [];
 
-    /** @var array{0: string, 1: array<int, true>}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
+    /** @var bool Whether this process adopted its parent's copies (adopt()): it keeps no real rows, its parent judges them. */
+    private static bool $adopted = false;
+
+    /** @var array{0: string, 1: int}|null The window untouched() judges a change in: opened with the first copy (ShopChanges::window()). */
     private static ?array $window = null;
 
     /** @var array<string, true> The tables held beside the runner's whose writes a process answers (readBack()). */
@@ -474,8 +488,9 @@ final class ProcessSeam
     }
 
     /**
-     * The tables engage() holds for the tables a suite names: the runner's, the ones named, and every table a
-     * derivation writes from one of them (DERIVATIONS), until nothing more is added.
+     * The tables engage() holds for the tables a suite names: the runner's, Joomla's first-use registries
+     * (BackgroundTables::FIRST_USE), the ones named, and every table a derivation writes from one of them (DERIVATIONS),
+     * until nothing more is added.
      *
      * @param list<string> $tables Table names without the prefix, or with #__.
      *
@@ -485,7 +500,7 @@ final class ProcessSeam
      */
     public static function copies(array $tables): array
     {
-        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...$tables])));
+        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(BackgroundTables::FIRST_USE), ...$tables])));
 
         do {
             $held = \count($all);
@@ -605,6 +620,7 @@ final class ProcessSeam
         (new \JNamespacePsr4Map())->load();
 
         self::$base = (int) $spec['base'];
+        self::$adopted = true;
         $rebuild = false;
 
         foreach ($spec['writes'] as $write) {
@@ -1060,16 +1076,15 @@ final class ProcessSeam
             $differences[] = 'this process\'s statements are no longer watched: a monitor set over the seam\'s was not handed back, so the shop\'s foreign keys may not have held in its copies';
         }
 
-        [$since, $known] = self::$window ?? ['', []];
+        [$since, $known] = self::$window ?? ['', 0];
         $prefix = self::real()->getPrefix();
 
-        foreach (self::$snapshots as $table => [$keys, $rows]) {
-            if (!self::rangeOnly($table, $prefix)) {
-                $read = self::rowsOn(self::real(), $table, $keys);
+        foreach (self::$snapshots as $table => [$keys, $sums]) {
+            if ($sums !== null) {
                 $renumbered = 0;
 
-                foreach ($rows as $key => $digests) {
-                    if (!isset($read[$key])) {
+                foreach ($sums->differences(db: self::real(), table: '#__' . $table) as ['kind' => $kind, 'key' => $key, 'row' => $row, 'columns' => $columns]) {
+                    if ($kind === 'gone') {
                         $stock = self::stock($table, 'removed');
 
                         if (BackgroundTables::wasPlanted(table: $table, keys: $keys, key: (string) $key)) {
@@ -1088,12 +1103,6 @@ final class ProcessSeam
                         continue;
                     }
 
-                    $columns = array_keys(array_diff_assoc(self::columnDigests($read[$key]), $digests));
-
-                    if ($columns === []) {
-                        continue;
-                    }
-
                     if (array_diff($columns, ['lft', 'rgt']) === []) {
                         $renumbered++;
 
@@ -1101,7 +1110,7 @@ final class ProcessSeam
                     }
 
                     $what = $table . ' ' . $key . ': ' . implode(', ', $columns) . ' changed in the shop';
-                    $why = self::attribution($read[$key]);
+                    $why = self::attribution($row);
 
                     if ($why !== null) {
                         $differences[] = $what . ' by the run (' . $why . ')';
@@ -1109,7 +1118,7 @@ final class ProcessSeam
                         continue;
                     }
 
-                    $author = ShopChanges::authorOf(row: $read[$key], since: $since, known: $known);
+                    $author = ShopChanges::authorOf(row: $row, since: $since, known: $known);
                     $named = \is_array($author) ? 'by ' . ShopChanges::userName(self::real(), $author[0]) . ' at ' . $author[1] . ' UTC' : null;
                     $stock = self::stock($table, 'changed', $columns);
 
@@ -1743,12 +1752,17 @@ final class ProcessSeam
             )->execute();
         }
 
-        if ($snapshot) {
+        if ($snapshot && !self::$adopted) {
             self::$window ??= ShopChanges::window(self::real());
             $keys = self::keys($table);
-            // A table judged by this run's id range only (untouched()): its rows are not read.
-            self::$snapshots[$table] = [$keys, self::rangeOnly($table, self::real()->getPrefix())
-                ? [] : array_map(self::columnDigests(...), self::rowsOn(self::real(), $table, $keys))];
+            // A table judged by this run's id range only (untouched()): its rows are not kept. Every other is kept by
+            // its key and a checksum of each column, in the database (RowSums).
+            self::$snapshots[$table] = [$keys, self::rangeOnly($table, self::real()->getPrefix()) ? null : RowSums::take(
+                db: self::real(),
+                from: '#__' . $table,
+                keys: $keys,
+                columns: array_column(self::real()->setQuery('SHOW COLUMNS FROM ' . self::real()->quoteName('#__' . $table))->loadAssocList() ?: [], 'Field'),
+            )];
         }
     }
 
@@ -1818,8 +1832,8 @@ final class ProcessSeam
     }
 
     /**
-     * Every row of a table on a connection, by its key ('12', or '3/7' for a key of two columns): the real rows on the
-     * seam's own connection, the copy's on this process's.
+     * Every row of a copy this process holds of a table read back (its runner's tables, and the ones the suite named),
+     * by its key ('12', or '3/7' for a key of two columns). The real tables are never read this way (RowSums).
      *
      * @return array<string, array<string, mixed>>
      *
@@ -1834,21 +1848,6 @@ final class ProcessSeam
         }
 
         return $rows;
-    }
-
-    /**
-     * A digest of each column of a row, so a change names the columns it changed (a row Joomla only renumbered in its
-     * tree changed lft and rgt alone).
-     *
-     * @param array<string, mixed> $row
-     *
-     * @return array<string, string> By column.
-     *
-     * @since  2.3.0
-     */
-    private static function columnDigests(array $row): array
-    {
-        return array_map(static fn (mixed $value): string => hash('xxh64', serialize($value)), $row);
     }
 
     /**

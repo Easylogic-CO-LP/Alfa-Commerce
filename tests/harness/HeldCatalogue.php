@@ -12,7 +12,8 @@
  * WHAT IT DOES. engage() holds, in this process's copies (tests/harness/ProcessSeam.php), every table of the catalogue
  * the site lists, by family (FAMILIES): the products and every table named after them (their names in each language,
  * prices, links, variants, options, field values, labels, sections, downloads, the price index), the categories, the
- * manufacturers and the labels with theirs, the media, the shop's search tables, and the inventory's tables, which a
+ * manufacturers and the labels with theirs, the media, the page sections with their languages and the categories they
+ * show in, the shop's search tables, and the inventory's tables, which a
  * product's stock figures and the switch of its stock tracking write; beside them (BESIDE) Joomla's action log, which a
  * model's save writes, the SKU index (alfa_skus), which a product's or a variant's SKU writes (SkuIndex::keep()), and
  * the shipping methods, which a product that names some reads under a shared lock (ItemShipments); and the tables of
@@ -62,7 +63,7 @@ final class HeldCatalogue
      *
      * @var list<string>
      */
-    public const FAMILIES = ['alfa_items', 'alfa_item_', 'alfa_categories', 'alfa_manufacturers', 'alfa_labels', 'alfa_media', 'alfa_search_', 'alfa_inventory_'];
+    public const FAMILIES = ['alfa_items', 'alfa_item_', 'alfa_categories', 'alfa_manufacturers', 'alfa_labels', 'alfa_media', 'alfa_page_', 'alfa_search_', 'alfa_inventory_'];
 
     /**
      * What a save writes or locks beside the catalogue, without the prefix: Joomla's action log, the SKU index and the

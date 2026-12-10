@@ -96,8 +96,18 @@
  *          categories' cache the product keeps, made before the seam, is made again there; the group reaches none of
  *          the site's cache folders, and the process's folder is gone once it has ended
  *
+ * Joomla's registries filled on the first use of a feature (BackgroundTables::FIRST_USE) are held with the runner's
+ * tables, whole. Build 85, on the clean site: a sealed save fired the content event, Smart Search registered its content
+ * types in finder_types, which no copy held, and the seal refused the insert (scope-guard, item-labels,
+ * field-placement, page-section-records, featured).
+ *   [PS17] ★ a sealed process on a site where no finder plugin registered its content type (the registry's copy
+ *          emptied, as on a site laid fresh): the content event a save fires registers them, and one type of the run's
+ *          own, in the copy; nothing is refused, the shop's registry holds what it held, and untouched() counts
+ *          nothing; the same process with the registry taken out of its copies (the seam as it was) is refused the
+ *          run's own type, and untouched() counts it, naming the table
+ *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15 and PS16 run only on a site (the installed copy), where the seam has
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16 and PS17 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -315,6 +325,60 @@ if (($options['child'] ?? '') === 'session') {
     }
 
     ProcessSeam::unseal();
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS17]'s process: sealed, on a site where no finder plugin registered its content type (its copy of the registry
+// emptied, as on a site laid fresh), it fires the content event a save fires and registers one type of the run's own,
+// as a finder plugin of a new kind would; with hold=0 the registry is first taken out of its copies, as the seam was
+// before it held Joomla's first-use registries. It answers what each did, what its copy holds, whether the shop's
+// registry holds what it held (its checksum, on the census connection) and what untouched() counted.
+if (($options['child'] ?? '') === 'firstuse') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $registry = $p . 'finder_types';
+    $sum = static fn (): string => (string) json_encode($census->setQuery(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', id, title, mime))), 0) FROM " . $census->quoteName($registry),
+    )->loadRow());
+    $before = $sum();
+    $hold = ($options['hold'] ?? '1') === '1';
+    ProcessSeam::engage($db);
+
+    if ($hold) {
+        $db->setQuery('DELETE FROM ' . $db->quoteName($registry))->execute();
+    } else {
+        $db->setQuery('DROP TEMPORARY TABLE ' . $db->quoteName($registry))->execute();
+        $tables = new \ReflectionProperty(ProcessSeam::class, 'tables');
+        $tables->setValue(null, array_diff_key((array) $tables->getValue(), ['finder_types' => true]));
+    }
+
+    $title = 'Alfa process seam ' . bin2hex(random_bytes(3));
+    $refusal = 'a statement the seal refused, before it ran: it reaches ' . $registry . ',';
+    $said = ['event' => 'ran', 'own' => 'ran'];
+    ProcessSeam::seal();
+
+    try {
+        \Joomla\CMS\Plugin\PluginHelper::importPlugin('content', 'finder', true, $app->getDispatcher());
+        $app->getDispatcher()->dispatch('onContentAfterSave', new \Joomla\CMS\Event\Model\AfterSaveEvent('onContentAfterSave', [
+            'context' => 'com_alfa.item', 'subject' => new \stdClass(), 'isNew' => true, 'data' => [],
+        ]));
+    } catch (\Throwable $e) {
+        $said['event'] = str_starts_with($e->getMessage(), $refusal) ? 'refused' : 'failed: ' . $e->getMessage();
+    }
+
+    try {
+        \Joomla\Component\Finder\Administrator\Indexer\Helper::addContentType($title, '');
+    } catch (\Throwable $e) {
+        $said['own'] = str_starts_with($e->getMessage(), $refusal) ? 'refused' : 'failed: ' . $e->getMessage();
+    }
+
+    ProcessSeam::unseal();
+    $said['copy'] = $hold ? (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($registry) . ' WHERE title = ' . $db->quote($title))->loadResult() : null;
+    $said['shop'] = $before === $sum();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
@@ -553,13 +617,13 @@ foreach ($derivation['reads'] as $read) {
     }
 }
 
-$runnerTables = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE];
+$runnerTables = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...array_keys(BackgroundTables::FIRST_USE)];
 $plain = ProcessSeam::copies(['alfa_orders', '#__alfa_orders']);
 sort($plain);
 $want = [...$runnerTables, 'alfa_orders'];
 sort($want);
 $check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
-$check('[PS4] a table it does not read brings none: the runner\'s tables and the one named, once', $plain, $want);
+$check('[PS4] a table it does not read brings none: the runner\'s tables, Joomla\'s first-use registries and the one named, once', $plain, $want);
 
 // ── PS10 ────────────────────────────────────────────────────────────────────
 echo "PS10 the product's connections of its own\n";
@@ -754,6 +818,7 @@ if (!$installed) {
     echo "  SKIP [PS14] a sealed process and the shop's tables need a site: run the installed copy\n";
     echo "  SKIP [PS15] a sealed process's session needs a site: run the installed copy\n";
     echo "  SKIP [PS16] a sealed process's cache needs a site: run the installed copy\n";
+    echo "  SKIP [PS17] a sealed process and Joomla's first-use registry need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1129,6 +1194,32 @@ if (!$installed) {
         $answer['categories'] ?? null, $answer['kept'] ?? null, $answer['answers'] ?? null, $answer['ran'] ?? null,
         $reached, isset($answer['folder']) && $answer['folder'] !== '' && !file_exists((string) $answer['folder']), $answer['counted'] ?? null,
     ], [[true, true], [true, true, 'file', true], ['ps16', 'ps16'], 1, [], true, []]);
+
+    // [PS17] In processes of their own, so what their untouched() counts never reaches this run's.
+    echo "PS17 Joomla's first-use registry is held with the runner's tables\n";
+    $firstUse = [];
+
+    foreach (['1', '0'] as $hold) {
+        $process = proc_open([PHP_BINARY, __FILE__, 'child=firstuse', 'hold=' . $hold], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $said = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+        $firstUse[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    }
+
+    $naming = static fn (array $answer): int => \count(array_filter(
+        array_map('strval', (array) ($answer['counted'] ?? [])),
+        static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'finder_types,'),
+    ));
+    $check('[PS17] ★ held: the content event a save fires and a type of the run\'s own register in the copy, nothing refused, the shop\'s registry as it was, nothing counted', [
+        $firstUse['1']['event'] ?? $firstUse['1'], $firstUse['1']['own'] ?? null, $firstUse['1']['copy'] ?? null, $firstUse['1']['shop'] ?? null, $firstUse['1']['counted'] ?? null,
+    ], ['ran', 'ran', 1, true, []]);
+    $check('[PS17] ★ taken out of the copies, as the seam was: the run\'s own type is refused before it runs, the shop\'s registry as it was, and untouched() counts it, naming the table', [
+        $firstUse['0']['own'] ?? $firstUse['0'], $firstUse['0']['shop'] ?? null, $naming($firstUse['0']) >= 1,
+    ], ['refused', true, true]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

@@ -8,15 +8,16 @@
  * tables too, and the suite went red for a change it did not make. Taking every change as the run's makes the result
  * depend on who else was working; taking any change as somebody else's would let the run's own leak hide.
  *
- * WHAT IT DOES. start() reads each named table on a connection of its own (the real tables, never a copy of
- * ProcessSeam's): per row its id and a checksum of the columns named, or of every column. failures() reads them again
- * and judges every row that was added, removed or changed, by the kind of change:
+ * WHAT IT DOES. start() keeps each named table's rows on a connection of its own (the real tables, never a copy of
+ * ProcessSeam's): per row its id and a checksum of each column named, or of every column, in the database (RowSums: no
+ * row passes through PHP, so the run's memory does not grow with the shop's rows). failures() compares them in SQL with
+ * the rows as they are then, and judges every row that was added, removed or changed, by the kind of change:
  *
  *   - A SHOP PRODUCT'S STOCK counts whoever it names (ProcessSeam::STOCK and stock(): a product's or a variant's stock
  *     columns, a stock record, a reservation): tests never consume the shop's stock. The line says what changed, and
- *     who is named on it at what time, or that no one is, between the window's opening and the end of the run. For a
- *     table whose stock is some of its columns, start() also keeps their own checksum, so a change of its other
- *     columns is judged as any other change.
+ *     who is named on it at what time, or that no one is, between the window's opening and the end of the run. A
+ *     changed row of a table whose stock is some of its columns names the columns that changed, so a change of its
+ *     other columns is judged as any other change.
  *   - A CHANGED ROW is the run's when it names the run, by the one rule ProcessSeam::untouched() counts a change by
  *     (ProcessSeam::attribution()): an id of the run's range, a record of the run (a product, variant, location, order
  *     or user the run made, as FixtureIds and OwnProduct recorded them; a task by the record it is about, its
@@ -59,6 +60,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/RowSums.php';
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
@@ -89,29 +91,25 @@ final class ShopChanges
     /** @var array<int, true> Users the run acted as, said by the base (OwnShop, ApiCall) or by a suite. */
     private static array $actors = [];
 
-    /** @var array<string, array<int|string, int>> Per table: id => checksum, before the run. */
-    private array $before;
+    /** @var array<string, RowSums|null> Per table: its rows before the run, kept in the database; null when the table was not there. */
+    private array $before = [];
 
     /** @var array<string, list<string>|null> Per table: the columns compared, null for all. */
     private array $columns = [];
-
-    /** @var array<string, array<int|string, int>> Per table whose stock is some of its columns: id => their checksum, before the run. */
-    private array $stockBefore = [];
 
     /** @var array{failures: list<string>, environment: list<string>}|null The verdict, read once. */
     private ?array $verdict = null;
 
     /**
      * @param string $since The run's window opened at this UTC time ('Y-m-d H:i:s', the server's clock).
-     * @param bool $rows Compare which rows are there only, not their content.
-     * @param array<int, true> $known Every user id there was when the window opened.
+     * @param int $known The highest user id there was when the window opened.
      */
-    private function __construct(private readonly string $since, private readonly bool $rows, private readonly array $known)
+    private function __construct(private readonly string $since, private readonly int $known)
     {
     }
 
     /**
-     * Read the tables as they are now, on a connection of this helper's own.
+     * Keep the tables' rows as they are now, on a connection of this helper's own.
      *
      * @param array<int|string, string|list<string>> $tables 'alfa_orders', or 'alfa_items' => ['stock', 'available_quantity'].
      * @param bool $rows Compare which rows are there (added, removed) without their content.
@@ -122,15 +120,19 @@ final class ShopChanges
 
         try {
             [$since, $known] = self::window($db);
-            $changes = new self($since, $rows, $known);
+            $changes = new self($since, $known);
 
             foreach ($tables as $key => $value) {
                 [$table, $columns] = \is_string($key) ? [$key, array_values((array) $value)] : [(string) $value, null];
                 $changes->columns[$table] = $columns;
+                $name = $db->replacePrefix('#__' . $table);
+                $changes->before[$table] = $db->setQuery('SHOW TABLES LIKE ' . $db->quote($name))->loadResult() === null ? null : RowSums::take(
+                    db: $db,
+                    from: $name,
+                    keys: ['id'],
+                    columns: $rows ? [] : ($columns ?? array_column($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($name))->loadAssocList() ?: [], 'Field')),
+                );
             }
-
-            $changes->before = $changes->read($db);
-            $changes->stockBefore = $changes->stockSums($db);
         } finally {
             $db->disconnect();
         }
@@ -140,15 +142,16 @@ final class ShopChanges
 
     /**
      * The run's window as it opens now, read on the connection given (one that reads the real tables): the server's UTC
-     * time, and every user id there is, so a user made while the run ran is never taken for a person.
+     * time, and the highest user id there is, so a user made while the run ran, whose id is higher, is never taken for
+     * a person.
      *
-     * @return array{0: string, 1: array<int, true>}
+     * @return array{0: string, 1: int}
      */
     public static function window(DatabaseInterface $db): array
     {
         return [
             (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult(),
-            array_fill_keys(array_map('intval', $db->setQuery('SELECT id FROM ' . $db->quoteName('#__users'))->loadColumn() ?: []), true),
+            (int) $db->setQuery('SELECT COALESCE(MAX(' . $db->quoteName('id') . '), 0) FROM ' . $db->quoteName('#__users'))->loadResult(),
         ];
     }
 
@@ -203,31 +206,25 @@ final class ShopChanges
         $db = self::connection();
 
         try {
-            $now = $this->read($db);
-            $stockNow = $this->stockSums($db);
-            // Per group (a product, or one row): its rows, each [table, id, kind, row or null, the stock columns that moved].
+            // Per group (a product, or one row): its rows, each [table, id, kind, row or null, the columns that changed].
             $groups = [];
+            $verdict = ['failures' => [], 'environment' => []];
 
-            foreach ($this->columns as $table => $columns) {
-                $was = $this->before[$table] ?? [];
-                $is = $now[$table] ?? [];
-                $added = array_keys(array_diff_key($is, $was));
-                $removed = array_keys(array_diff_key($was, $is));
-                $changed = $this->rows ? [] : array_keys(array_diff_assoc(array_intersect_key($is, $was), $was));
-                $read = $this->load($db, $table, array_merge($added, $changed));
-
-                foreach ([['added', $added], ['changed', $changed], ['removed', $removed]] as [$kind, $ids]) {
-                    foreach ($ids as $id) {
-                        $row = $read[(string) $id] ?? null;
-                        $item = $table === 'alfa_items' ? (int) $id : (int) ($row['item_id'] ?? $row['id_item'] ?? 0);
-                        $moved = isset($this->stockBefore[$table]) && ($stockNow[$table][$id] ?? null) !== ($this->stockBefore[$table][$id] ?? null)
-                            ? (array) ProcessSeam::STOCK[$table] : [];
-                        $groups[$item > 0 ? 'product ' . $item : $table . ' row ' . $id][] = [$table, $id, $kind, $row, $moved];
+            foreach ($this->before as $table => $sums) {
+                if ($sums === null) {
+                    if ($db->setQuery('SHOW TABLES LIKE ' . $db->quote($db->replacePrefix('#__' . $table)))->loadResult() !== null) {
+                        $verdict['failures'][] = $table . ': made while the run ran, so none of its rows is judged';
                     }
+
+                    continue;
+                }
+
+                foreach ($sums->differences(db: $db, table: '#__' . $table, added: true) as ['kind' => $kind, 'key' => $id, 'row' => $row, 'columns' => $columns]) {
+                    $kind = $kind === 'gone' ? 'removed' : $kind;
+                    $item = $table === 'alfa_items' ? (int) $id : (int) ($row['item_id'] ?? $row['id_item'] ?? 0);
+                    $groups[$item > 0 ? 'product ' . $item : $table . ' row ' . $id][] = [$table, $id, $kind, $row, $columns];
                 }
             }
-
-            $verdict = ['failures' => [], 'environment' => []];
 
             foreach ($groups as $name => $rows) {
                 [$counted, $why, $person] = $this->verdict($rows);
@@ -262,7 +259,7 @@ final class ShopChanges
      * Every other group is another writer's: the person named on it when one is, null when none is.
      *
      * @param list<array{0: string, 1: int|string, 2: string, 3: array<string, mixed>|null, 4?: list<string>}> $rows Each
-     *        [table, id, kind, the row as it is now or null, the stock columns of a changed row that moved].
+     *        [table, id, kind, the row as it is now or null, the columns of a changed row that changed].
      *
      * @return array{0: bool, 1: string, 2: array{0: int, 1: string}|null}
      */
@@ -319,11 +316,11 @@ final class ShopChanges
      *
      * @param array<string, mixed> $row The row as it is now.
      * @param string $since The run's window opened at this UTC time (window()).
-     * @param array<int, true> $known Every user id there was when the window opened (window()).
+     * @param int $known The highest user id there was when the window opened (window()).
      *
      * @return array{0: int, 1: string}|false|null
      */
-    public static function authorOf(array $row, string $since, array $known): array|false|null
+    public static function authorOf(array $row, string $since, int $known): array|false|null
     {
         $actors = self::actors();
 
@@ -344,7 +341,7 @@ final class ShopChanges
             $user = (int) $row[$column];
 
             // The command line (0), a user the run acted as or made, or one made while the run ran.
-            if ($user <= 0 || isset($actors[$user]) || !isset($known[$user])) {
+            if ($user <= 0 || isset($actors[$user]) || $user > $known) {
                 return false;
             }
 
@@ -420,92 +417,6 @@ final class ShopChanges
         }
 
         return $actors;
-    }
-
-    /**
-     * Per table, per row: its id and the checksum of the columns compared.
-     *
-     * @return array<string, array<int|string, int>>
-     */
-    private function read(DatabaseInterface $db): array
-    {
-        $out = [];
-
-        foreach ($this->columns as $table => $columns) {
-            $name = $db->replacePrefix('#__' . $table);
-
-            if ($db->setQuery('SHOW TABLES LIKE ' . $db->quote($name))->loadResult() === null) {
-                $out[$table] = [];
-
-                continue;
-            }
-
-            $sum = '0';
-
-            if (!$this->rows) {
-                $columns ??= array_column($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($name))->loadAssocList() ?: [], 'Field');
-                $sum = 'CRC32(JSON_ARRAY(' . implode(', ', array_map([$db, 'quoteName'], $columns)) . '))';
-            }
-
-            $out[$table] = array_map('intval', array_column(
-                $db->setQuery('SELECT ' . $db->quoteName('id') . ' AS row_id, ' . $sum . ' AS row_sum FROM ' . $db->quoteName($name))->loadAssocList() ?: [],
-                'row_sum',
-                'row_id',
-            ));
-        }
-
-        return $out;
-    }
-
-    /**
-     * Per table compared whose stock is some of its columns (ProcessSeam::STOCK), when content is compared: its rows'
-     * checksums of those columns alone, so a changed row tells whether its stock moved.
-     *
-     * @return array<string, array<int|string, int>>
-     */
-    private function stockSums(DatabaseInterface $db): array
-    {
-        $out = [];
-
-        foreach (array_keys($this->columns) as $table) {
-            $stock = ProcessSeam::STOCK[$table] ?? null;
-            $name = $db->replacePrefix('#__' . $table);
-
-            if ($this->rows || $stock === null || $db->setQuery('SHOW TABLES LIKE ' . $db->quote($name))->loadResult() === null) {
-                continue;
-            }
-
-            $out[$table] = array_map('intval', array_column(
-                $db->setQuery('SELECT ' . $db->quoteName('id') . ' AS row_id, CRC32(JSON_ARRAY(' . implode(', ', array_map([$db, 'quoteName'], $stock))
-                    . ')) AS row_sum FROM ' . $db->quoteName($name))->loadAssocList() ?: [],
-                'row_sum',
-                'row_id',
-            ));
-        }
-
-        return $out;
-    }
-
-    /**
-     * The rows of a table by their ids, keyed by id.
-     *
-     * @param list<int|string> $ids
-     *
-     * @return array<string, array<string, mixed>>
-     */
-    private function load(DatabaseInterface $db, string $table, array $ids): array
-    {
-        $out = [];
-
-        foreach (array_chunk($ids, 500) as $chunk) {
-            $in = implode(',', array_map(static fn ($id): string => $db->quote((string) $id), $chunk));
-
-            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName('id') . ' IN (' . $in . ')')->loadAssocList() ?: [] as $row) {
-                $out[(string) $row['id']] = $row;
-            }
-        }
-
-        return $out;
     }
 
     /** ' (sku ...)' for a group that is a product, read now; '' otherwise or when it is gone. */

@@ -504,14 +504,16 @@ $u = $base;
 $c = $base;
 $c['suites']['setup/b-suite.php'] = ['state' => 'run', 'code' => 1, 'last' => 'b: 2 passed, 1 failed', 'fails' => ['[B1] the same red']];
 $u['suites']['setup/b-suite.php'] = $c['suites']['setup/b-suite.php'];
-$u['suites']['setup/a-suite.php'] = ['state' => 'run', 'code' => 1, 'last' => 'a: 2 passed, 1 failed', 'fails' => ['[A2] a red only after the update']];
+$u['suites']['setup/a-suite.php'] = ['state' => 'run', 'code' => 1, 'last' => 'a: 2 passed, 1 failed', 'fails' => ['[A2] a red only after the update'], 'why' => [['got  [false]', 'want [true]']]];
 $c['suites']['setup/c-suite.php'] = ['state' => 'run', 'code' => 0, 'last' => 'c: 1 passed, 0 failed', 'fails' => []];
 $u['suites']['setup/c-suite.php'] = ['state' => 'absent'];
-$check('[IC3] ★ the behaviour: a result that differs fails with both results, one that fails alike is a note, one not on a site is a note of the environment', $lines(InstallCompare::judge(clean: $c, updated: $u), 'behaviour', true), [
+$check('[IC3] ★ the behaviour: a result that differs fails with both results, each failure with what it got and wanted, one that fails alike is a note, one not on a site is a note of the environment', $lines(InstallCompare::judge(clean: $c, updated: $u), 'behaviour', true), [
     'fail setup/a-suite.php: a different result',
     '    clean:   exit 0, a: 3 passed, 0 failed',
     '    updated: exit 1, a: 2 passed, 1 failed',
     '    updated: FAIL [A2] a red only after the update',
+    '    updated:   got  [false]',
+    '    updated:   want [true]',
     'note setup/b-suite.php: fails alike on both sites, a failure of the code and not of the install or the update',
     '    exit 1, b: 2 passed, 1 failed',
     '    FAIL [B1] the same red',
@@ -556,6 +558,7 @@ $suiteRoot = $laid[0];
 $write($suiteRoot, 'administrator/components/com_alfa/tests/ic/leak-suite.php', "<?php\n"
     . "echo \"  ok    [L1] one\\n\";\n"
     . "echo \"  FAIL  [L2] the schema {$secrets['db']} of {$secrets['user']} with {$secrets['password']} at 127.0.0.1 holds icx_alfa_items under \" . getcwd() . \"/images\\n\";\n"
+    . "echo \"    got  [false, \\\"in {$secrets['db']}\\\"]\\n    want [true, \\\"\\\"]\\n\";\n"
     . "echo \"  FAIL  [L3] \u{2605} a label with a star and Greek, υπάρχει\\n\";\n"
     . "echo \"leak: 1 passed, 2 failed\\n\";\necho \"fixture ids: 7\\n\";\nexit(1);\n");
 $scrub = InstallCompare::scrubber(secrets: [$secrets['password'], $secrets['user'], $secrets['db'], '127.0.0.1:1', '127.0.0.1'], prefix: 'icx_', root: (string) realpath($suiteRoot));
@@ -563,7 +566,7 @@ $check('[IC4] ★ the run keeps the exit code, the count line and the failures\'
     InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/leak-suite.php', php: PHP_BINARY, scrub: $scrub),
     InstallCompare::runSuite(root: (string) realpath($suiteRoot), suite: 'ic/none-suite.php', php: PHP_BINARY, scrub: $scrub),
 ], [
-    ['state' => 'run', 'code' => 1, 'last' => 'leak: 1 passed, 2 failed', 'fails' => ['[L2] the schema [hidden] of [hidden] with [hidden] at [hidden] holds #__alfa_items under <site>/images', "[L3] \u{2605} a label with a star and Greek, υπάρχει"]],
+    ['state' => 'run', 'code' => 1, 'last' => 'leak: 1 passed, 2 failed', 'fails' => ['[L2] the schema [hidden] of [hidden] with [hidden] at [hidden] holds #__alfa_items under <site>/images', "[L3] \u{2605} a label with a star and Greek, υπάρχει"], 'why' => [['got  [false, "in [hidden]"]', 'want [true, ""]'], []]],
     ['state' => 'absent'],
 ]);
 
@@ -579,7 +582,7 @@ $check('[IC4] ★ a suite that ends skipped naming the site\'s own reason refuse
 ], [
     ['state' => 'not laid fresh', 'said' => 'skipped: the run\'s rows under <site> would show; this site was not laid fresh for the run: the relay marks such a site with tmp/alfa-disposable-site, and this site has no such file'],
     'run',
-    ['state' => 'run', 'code' => 2, 'last' => 'skipped: no network', 'fails' => []],
+    ['state' => 'run', 'code' => 2, 'last' => 'skipped: no network', 'fails' => [], 'why' => []],
 ]);
 
 // IC5
