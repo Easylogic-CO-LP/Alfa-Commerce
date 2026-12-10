@@ -111,8 +111,9 @@
  *          A list's padlock is clickable by the same rule (AlfaHelper::canCheckin()), never for a user without Edit.
  *          ★ System > Global Check-in covers Alfa Commerce: every Alfa table with both checked_out and
  *          checked_out_time, one row of each locked by another user, is listed by com_checkin's model and released
- *          by it (in a transaction rolled back); every list with a Check-in is on such a table. A table with a lock
- *          column but not both is named (com_checkin passes it over)
+ *          by it, in this process's copies of those tables (ProcessSeam), made last, once the teardown and the census
+ *          are done: no lock of the shop's is set or released; every list with a Check-in is on such a table. A table
+ *          with a lock column but not both is named (com_checkin passes it over)
  *   [SP24] ★ two checkout fields named alike, the name ending in a number (Field <run> 2026), made by POST: the first
  *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
  *          columns are in the customers' table. ★ A field whose column name is left empty takes it from its name, cut
@@ -969,73 +970,6 @@ try {
         AlfaHelper::canCheckin(section: 'orderstatuses', holder: $otherUser, user: $apiUser), AlfaHelper::canCheckin(section: 'orderstatuses', holder: 0, user: new User()),
     ], [true, false]);
 
-    // System > Global Check-in over the Alfa tables: com_checkin's own model, in a transaction rolled back, so no lock
-    // of the shop's is released.
-    $lockTables = [];
-
-    foreach ($db->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "alfa\\_%'")->loadColumn() ?: [] as $table) {
-        $lockColumns = array_values(array_filter(array_keys($db->getTableColumns($table, false)), static fn (string $column): bool => preg_match('/check(ed)?_?(out|in)/i', $column) === 1));
-
-        if ($lockColumns !== []) {
-            $lockTables[$table] = $lockColumns;
-        }
-    }
-
-    $globalCheckin = array_keys(array_filter($lockTables, static fn (array $columns): bool => \in_array('checked_out', $columns, true) && \in_array('checked_out_time', $columns, true)));
-    $passedOver = array_diff_key($lockTables, array_flip($globalCheckin));
-    $mvc = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-    $listTables = [];
-
-    foreach (glob(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/*Model.php') ?: [] as $file) {
-        $class = 'Alfa\\Component\\Alfa\\Administrator\\Model\\' . basename($file, '.php');
-
-        if (is_subclass_of($class, AlfaAdminModel::class) && $class::hasCheckin()) {
-            $listTables[basename($file, 'Model.php')] = $db->replacePrefix($mvc->createModel(basename($file, 'Model.php'), 'Administrator', ['ignore_request' => true])->getTable()->getTableName());
-        }
-    }
-
-    ksort($listTables);
-    $listed = [];
-    $stillLocked = [];
-    $releasedCount = -1;
-    $lockedRows = [];
-    $db->transactionStart();
-
-    try {
-        foreach ($globalCheckin as $table) {
-            $db->setQuery('UPDATE ' . $db->quoteName($table) . " SET checked_out = {$otherUser}, checked_out_time = UTC_TIMESTAMP() LIMIT 1")->execute();
-
-            if ($db->getAffectedRows() > 0) {
-                $lockedRows[] = $table;
-            }
-        }
-
-        $checkinModel = Factory::getApplication()->bootComponent('com_checkin')->getMVCFactory()->createModel('Checkin', 'Administrator', ['ignore_request' => true]);
-        $checkinModel->setState('filter.search', '');
-        $checkinModel->setState('list.ordering', 'table');
-        $checkinModel->setState('list.direction', 'asc');
-        $checkinModel->setState('list.start', 0);
-        $checkinModel->setState('list.limit', 0);
-        $listed = array_values(array_intersect($lockedRows, array_keys((array) $checkinModel->getItems())));
-        $releasedCount = (int) $checkinModel->checkin($lockedRows);
-
-        foreach ($lockedRows as $table) {
-            if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . " WHERE checked_out = {$otherUser}")->loadResult() > 0) {
-                $stillLocked[] = $table;
-            }
-        }
-    } finally {
-        $db->transactionRollback();
-    }
-
-    check('[SP23] ★ Global Check-in covers Alfa Commerce: every Alfa table with checked_out and checked_out_time, a row of it locked by another user, is listed by com_checkin and released by it', [
-        $lockedRows !== [], $listed === $lockedRows, $releasedCount >= \count($lockedRows), $stillLocked,
-    ], [true, true, true, []]);
-    check('[SP23] ★ every list with a Check-in is on a table Global Check-in covers', array_diff($listTables, $globalCheckin), []);
-    echo '  note [SP23] Alfa tables with a lock column, ' . \count($lockTables) . ': ' . \count($globalCheckin) . ' covered by Global Check-in, '
-        . \count($lockedRows) . ' with a row to lock; passed over (a column missing or named otherwise): '
-        . ($passedOver === [] ? 'none' : implode('; ', array_map(static fn (string $table, array $columns): string => $table . ' (' . implode(', ', $columns) . ')', array_keys($passedOver), $passedOver))) . "\n";
-
     // Every list with a Check-in has its route, and no other resource has one.
     $checkinLists = [
         'cartrules' => 'cartrules', 'categories' => 'categories', 'currencies' => 'currencies', 'discounts' => 'discounts',
@@ -1203,6 +1137,83 @@ check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'subject_type' => 'order', 'subject_id' => (int) (FixtureIds::of('alfa_orders')[0] ?? 0)]]),
 ], [[], [], [], []]);
+
+// [SP23] System > Global Check-in over the Alfa tables: com_checkin's own model, on this process's copies of every Alfa
+// table it covers (ProcessSeam), so no lock of the shop's is set or released. Run last: the teardown has removed the
+// run's rows from the real tables and the census has read them, and no request of the run reads these copies.
+$globalCheckin = [];
+$listTables = [];
+$lockedRows = [];
+$listed = [];
+$stillLocked = [];
+$releasedCount = -1;
+$unheld = [];
+
+try {
+    $lockTables = [];
+
+    foreach ($db->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "alfa\\_%'")->loadColumn() ?: [] as $table) {
+        $lockColumns = array_values(array_filter(array_keys($db->getTableColumns($table, false)), static fn (string $column): bool => preg_match('/check(ed)?_?(out|in)/i', $column) === 1));
+
+        if ($lockColumns !== []) {
+            $lockTables[$table] = $lockColumns;
+        }
+    }
+
+    $globalCheckin = array_keys(array_filter($lockTables, static fn (array $columns): bool => \in_array('checked_out', $columns, true) && \in_array('checked_out_time', $columns, true)));
+    $passedOver = array_diff_key($lockTables, array_flip($globalCheckin));
+    $mvc = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
+
+    foreach (glob(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/*Model.php') ?: [] as $file) {
+        $class = 'Alfa\\Component\\Alfa\\Administrator\\Model\\' . basename($file, '.php');
+
+        if (is_subclass_of($class, AlfaAdminModel::class) && $class::hasCheckin()) {
+            $listTables[basename($file, 'Model.php')] = $db->replacePrefix($mvc->createModel(basename($file, 'Model.php'), 'Administrator', ['ignore_request' => true])->getTable()->getTableName());
+        }
+    }
+
+    ksort($listTables);
+    // The tables are listed before any copy exists: a listing never shows a copy.
+    $bare = array_map(static fn (string $table): string => substr($table, \strlen($p)), $globalCheckin);
+    ProcessSeam::engage($db, ...$bare);
+    $unheld = array_values(array_filter($bare, static fn (string $table): bool => !ProcessSeam::holds($table)));
+    $otherUser = (int) $api->userId + 1000000;
+
+    foreach ($unheld === [] ? $globalCheckin : [] as $table) {
+        $db->setQuery('UPDATE ' . $db->quoteName($table) . " SET checked_out = {$otherUser}, checked_out_time = UTC_TIMESTAMP() LIMIT 1")->execute();
+
+        if ($db->getAffectedRows() > 0) {
+            $lockedRows[] = $table;
+        }
+    }
+
+    $checkinModel = Factory::getApplication()->bootComponent('com_checkin')->getMVCFactory()->createModel('Checkin', 'Administrator', ['ignore_request' => true]);
+    $checkinModel->setState('filter.search', '');
+    $checkinModel->setState('list.ordering', 'table');
+    $checkinModel->setState('list.direction', 'asc');
+    $checkinModel->setState('list.start', 0);
+    $checkinModel->setState('list.limit', 0);
+    $listed = array_values(array_intersect($lockedRows, array_keys((array) $checkinModel->getItems())));
+    $releasedCount = $lockedRows === [] ? -1 : (int) $checkinModel->checkin($lockedRows);
+
+    foreach ($lockedRows as $table) {
+        if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . " WHERE checked_out = {$otherUser}")->loadResult() > 0) {
+            $stillLocked[] = $table;
+        }
+    }
+
+    echo '  note [SP23] Alfa tables with a lock column, ' . \count($lockTables) . ': ' . \count($globalCheckin) . ' covered by Global Check-in, '
+        . \count($lockedRows) . ' with a row to lock; passed over (a column missing or named otherwise): '
+        . ($passedOver === [] ? 'none' : implode('; ', array_map(static fn (string $table, array $columns): string => $table . ' (' . implode(', ', $columns) . ')', array_keys($passedOver), $passedOver))) . "\n";
+} catch (\Throwable $e) {
+    check('[SP23] Global Check-in ran in this process\'s copies', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+}
+
+check('[SP23] ★ Global Check-in covers Alfa Commerce: every Alfa table with checked_out and checked_out_time, a row of it locked by another user in this process\'s copy, is listed by com_checkin and released by it', [
+    $unheld, $lockedRows !== [], $listed === $lockedRows, $releasedCount >= \count($lockedRows), $stillLocked,
+], [[], true, true, true, []]);
+check('[SP23] ★ every list with a Check-in is on a table Global Check-in covers', array_diff($listTables, $globalCheckin), []);
+check('[SP23] no shop row changed: the locks were set and released in this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 
