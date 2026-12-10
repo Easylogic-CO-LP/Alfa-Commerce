@@ -10,7 +10,8 @@
  * prints each suite's record under its line, not counted.
  *
  *   [DS1] ★ a process SuiteRun starts records what the seal would refuse, each once: Joomla's row of a session in
- *         #__session as a session row, a write and a SELECT that locks rows of a table of the site's as writes, with
+ *         #__session as a session row, a write as a write, a SELECT that locks rows of a table of the site's and a
+ *         write into a table of its own that reads one as locked reads, with
  *         the table and the statement's first 160 characters; a SELECT, a temporary table of its own and a name inside
  *         a string record nothing
  *   [DS2] ★ the record refuses nothing: every statement ran; SuiteStart attaches it at the first class Joomla's own
@@ -113,6 +114,7 @@ if (isset($options['child'])) {
             'lock' => 'SELECT `id` FROM `#__users` WHERE 1 = 0 FOR UPDATE',
             'temporary' => 'CREATE TEMPORARY TABLE `#__zdefaultseal_' . $run . '` (`id` INT NOT NULL)',
             'own' => 'INSERT INTO `#__zdefaultseal_' . $run . '` (`id`) VALUES (1)',
+        'read' => 'INSERT INTO `#__zdefaultseal_' . $run . '` (`id`) SELECT `id` FROM `#__users` WHERE 1 = 0',
             'dropped' => 'DROP TEMPORARY TABLE `#__zdefaultseal_' . $run . '`',
             'again' => "UPDATE `#__users` SET `name` = `name` WHERE `name` = '#__session' AND 1 = 0",
         ];
@@ -142,7 +144,8 @@ if (isset($options['child'])) {
         exit(0);
     }
 
-    $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => 'x_', 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
+    // The site's prefix, as the watch takes a driver of the site's alone (build 88: a prefix of its own, not watched).
+    $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
     DefaultSeal::watch($debugged);
     $before = $debugged->getMonitor();
     $said['debug'] = [
@@ -202,18 +205,21 @@ if (!$onSite) {
     $skip += 2;
     echo "  skip [DS1], [DS2] the statements: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
-    $kinds = array_map(static fn (string $line): string => strstr($line, '): ', true) . ')', $run['sealed']);
+    // How many statements came before the watch is the site's (Joomla's own on connecting, then the arm's one): said, not
+    // counted here (build 88: 2 on the demo).
+    $kinds = array_map(static fn (string $line): string => (string) preg_replace('/^record began late after \d+ statements?/', 'record began late after N statements', strstr($line, '): ', true) . ')'), $run['sealed']);
     $check('[DS1] ★ the session row, the write and the lock, each once, by kind, table and process; nothing else; [DS7] first, where the watch came late, how many statements it could not see', $kinds, [
-        'record began late after 1 statement (1 process: ' . $script . ')',
+        'record began late after N statements (1 process: ' . $script . ')',
         'session row #__session (1 process: ' . $script . ')',
         'write #__users (1 process: ' . $script . ')',
-        'write #__users (1 process: ' . $script . ')',
+        'locked read #__users (1 process: ' . $script . ')',
+        'locked read #__users (1 process: ' . $script . ')',
     ]);
     $check('[DS1] ★ each with the statement\'s first 160 characters, the site\'s prefix in it; [DS7] the first statement the watch saw', array_map(
-        static fn (string $line): bool => preg_match('/\): (SELECT 1$|DELETE FROM `\w+session`|UPDATE `\w+users` SET|SELECT `id` FROM `\w+users` WHERE 1 = 0 FOR UPDATE)/', $line) === 1,
+        static fn (string $line): bool => preg_match('/\): (SELECT 1$|DELETE FROM `\w+session`|UPDATE `\w+users` SET|SELECT `id` FROM `\w+users` WHERE 1 = 0 FOR UPDATE|INSERT INTO `\w+zdefaultseal_\w+` \(`id`\) SELECT)/', $line) === 1,
         $run['sealed'],
-    ), [true, true, true, true]);
-    $check('[DS2] ★ the record refused nothing: every statement ran', $said['ran'] ?? null, ['select', 'session', 'write', 'lock', 'temporary', 'own', 'dropped', 'again']);
+    ), [true, true, true, true, true]);
+    $check('[DS2] ★ the record refused nothing: every statement ran', $said['ran'] ?? null, ['select', 'session', 'write', 'lock', 'temporary', 'own', 'read', 'dropped', 'again']);
 }
 
 // ── DS3 ─────────────────────────────────────────────────────────────────────

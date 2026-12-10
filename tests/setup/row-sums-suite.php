@@ -76,9 +76,12 @@ $db = $container->get('DatabaseDriver');
 
 // [RW4]'s process: it keeps the rows of the table it is given and answers the name of the table it kept them in, and
 // whether that table stands, then ends.
+// It keeps them on a connection of its own, as every take of the harness does (RowSums reads the tables it keeps outside
+// the process's work; build 88: taken on the process's own driver, the default seal's record read it as the process's).
 if (isset($options['child'])) {
-    $sums = RowSums::take(db: $db, from: (string) $options['child'], keys: ['id'], columns: ['qty']);
-    echo json_encode(['kept' => $sums->name, 'stands' => $db->setQuery('SHOW TABLES LIKE ' . $db->quote($sums->name))->loadResult() !== null]), "\n";
+    $own = BackgroundTables::second();
+    $sums = RowSums::take(db: $own, from: (string) $options['child'], keys: ['id'], columns: ['qty']);
+    echo json_encode(['kept' => $sums->name, 'stands' => $own->setQuery('SHOW TABLES LIKE ' . $own->quote($sums->name))->loadResult() !== null]), "\n";
     exit(0);
 }
 

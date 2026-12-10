@@ -21,6 +21,9 @@
  *         container stands, which a loader after it defines, is found, and MailOff is engaged
  *   [MO6] ★ a process whose Joomla\CMS\Factory is a suite's stand-in, and one whose container holds no Joomla
  *         configuration, run to their end under SuiteStart: MailOff is not engaged there, and one line says so, once
+ *   [MO8] ★ a process that loads Joomla's classes through Composer's loader alone, Joomla's libraries not booted (no
+ *         JLoader), on a site with a configuration.php, runs to its end under SuiteStart: MailOff is not engaged there,
+ *         and one line says so (build 88: savings-percent stopped, "Class JLoader not found")
  *   [MO7] ★ a process on a site whose configuration Joomla's own service loads from configuration.php (JConfig the
  *         first class asked for once the container stands) reads it under SuiteStart, and MailOff is engaged at the
  *         next class (build 87: own-product OP2's process stopped there, the configuration class not found)
@@ -107,6 +110,19 @@ if (isset($options['next'])) {
     \Joomla\CMS\Factory::$container = $container;
     $found = class_exists('MailOffSuiteNextProbe');
     echo json_encode(['found' => $found, 'engaged' => $container->get(\Joomla\CMS\Mail\MailerFactoryInterface::class) instanceof \MailOffMailers]) . "\n";
+    exit(0);
+}
+
+// ── [MO8]: Joomla's classes through Composer's loader alone, on a site with a configuration.php ─────────────────────
+if (isset($options['composer'])) {
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $options['composer'] . '/administrator');
+    require $options['composer'] . '/administrator/includes/defines.php';
+    require JPATH_LIBRARIES . '/vendor/autoload.php';
+    \Joomla\CMS\Factory::getContainer();
+    // A class asked for after it, as the suite's first class of the component is.
+    class_exists('MailOffSuiteNoSuchClassFive');
+    echo json_encode(['ran' => true, 'engaged' => class_exists('MailOff', false)]) . "\n";
     exit(0);
 }
 
@@ -355,6 +371,15 @@ $onSite = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 's
 $check('[MO7] ★ the configuration Joomla\'s service loads is read under SuiteStart, and MailOff is engaged at the next class', [$onSite['code'], $first($onSite['output'])], [
     0, ['read' => 'mail-off-suite-site', 'engaged' => true],
 ]);
+
+// ── MO8 ─────────────────────────────────────────────────────────────────────
+echo "MO8 Joomla's classes through Composer's loader alone\n";
+$unbooted = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'composer=' . $site], cwd: $root, timeout: 60);
+$check('[MO8] ★ runs to its end under SuiteStart, MailOff not engaged, one line saying why', [
+    $unbooted['code'],
+    json_decode((string) (array_values(array_filter(explode("\n", trim($unbooted['output'])), static fn (string $line): bool => str_starts_with($line, '{')))[0] ?? ''), true),
+    array_values(array_filter(explode("\n", trim($unbooted['output'])), static fn (string $line): bool => str_starts_with($line, 'MailOff was not engaged'))),
+], [0, ['ran' => true, 'engaged' => false], ['MailOff was not engaged in this process: Joomla\'s libraries are not booted (no JLoader), so it has no Joomla mailer to stop.']]);
 
 echo "\nmail off: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
