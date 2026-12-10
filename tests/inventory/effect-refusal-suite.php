@@ -71,11 +71,9 @@
  *   E15 in a reserving status, a line placed when its unit tracked nothing is
  *       not reserved after the unit starts tracking stock (no reservation, no
  *       reserve operation), while a line placed tracked is;
- *   E16 an order line's placement record goes with the line, removed by the
- *       database whoever deletes it: deleting an order line removes its record,
- *       deleting an order removes the records of all its lines, other lines and
- *       orders keep theirs, a record for a line that does not exist is refused,
- *       and neither the order model nor the order bridge removes one itself;
+ *   E16 runs on tables of its own, with their keys: an order line's placement
+ *       record goes with the line by the database's foreign key, which this
+ *       process's copies do not carry (inventory/line-placement-keys-suite.php);
  *   E17 the order-line editor judges a new stock claim after the line's own
  *       checks and before anything is written, judges it again as the last
  *       statement before its commit (there on the identity as last committed,
@@ -258,7 +256,7 @@
  * inventory service nests in it as savepoints, a notice's writes wait in its
  * journal) and roll back, so the next arm finds the copies as they were.
  * E14, E17, E18 and E19 place orders through the order service, E17, E18 and
- * E19 save their lines through the order model, E16 and E19 delete through it,
+ * E19 save their lines through the order model, E19 deletes through it,
  * all inside that transaction, so none of it survives the arm. E19 also moves
  * fixture orders into a status that requires no payment, grants no download
  * and issues no document: through the order's own transition, made silent, and
@@ -913,14 +911,6 @@ $placement = static function (int $lineId) use ($db, $p): ?array {
     )->loadObject();
 
     return $row === null ? null : [(int) $row->order_id, (int) $row->item_id, (int) $row->combination_id, (int) $row->tracked];
-};
-
-/** How many placement records the given order lines have. */
-$placementCount = static function (array $lineIds) use ($scalar, $p): int {
-    return $lineIds === [] ? 0 : (int) $scalar(
-        "SELECT COUNT(*) FROM `{$p}alfa_inventory_line_provenance` WHERE order_item_id IN ("
-        . implode(',', array_map('intval', $lineIds)) . ')',
-    );
 };
 
 /** How many operations of one command an order's stock claim wrote. */
@@ -2269,112 +2259,6 @@ try {
     ], [[$controlOrder['order_id'], $control, 0, 1], 1, 1.0, 1]);
 } catch (\Throwable $e) {
     $armFailed('E15', $e);
-} finally {
-    $armClose();
-}
-
-// =============================================================================
-// [E16] An order line's placement record goes with the line, by the database
-// =============================================================================
-echo "\n[E16] deleting an order line or an order removes the placement records with the lines; the database refuses a record for a line that does not exist\n";
-
-try {
-    $orderModelFile = JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php';
-    $bridgeFile = JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/InventoryBridge.php';
-
-    // No code removes a record: the foreign key on its order line does, so a
-    // line deleted by any path takes its record with it.
-    $check(label: '[E16] neither the order model nor the order bridge names a placement removal (comments stripped)', got: [
-        str_contains(haystack: $squash(code: SourceFile::code(path: $orderModelFile)), needle: 'forgetPlacement'),
-        str_contains(haystack: $squash(code: SourceFile::code(path: $bridgeFile)), needle: 'forgetPlacement'),
-        $methodCode(path: $bridgeFile, method: 'forgetPlacement'),
-    ], want: [false, false, null]);
-
-    $armOpen();
-
-    // A product that tracks nothing, and orders in a cancellation status:
-    // the models' own reconciliation of what remains has nothing to move.
-    // Each order names the shop's currency, as a placed order does: the
-    // order model edits no order that names none.
-    $item = $fx->item(columns: ['manage_stock' => 0]);
-    $edited = $fx->order(lines: [
-        ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
-        ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
-    ]);
-    $removed = $fx->order(lines: [
-        ['item_id' => $item, 'combination_id' => null, 'quantity' => 1],
-        ['item_id' => $item, 'combination_id' => null, 'quantity' => 2],
-    ]);
-    $bystander = $fx->order(lines: [['item_id' => $item, 'combination_id' => null, 'quantity' => 1]]);
-
-    foreach ([$edited['order_id'], $removed['order_id'], $bystander['order_id']] as $orderId) {
-        $db->setQuery(
-            "UPDATE `{$p}alfa_orders` SET id_order_status = {$cancelling}"
-            . " WHERE id = {$orderId} AND customer_email = " . $db->quote($fx->customerEmail()),
-        )->execute();
-        $stateCurrency(orderId: $orderId);
-    }
-
-    [$goneLine, $keptLine] = $edited['line_ids'];
-    $bystanderLine = $bystander['line_ids'][0];
-
-    $check('[E16] precondition: every line of the three orders has its placement record',
-        $placementCount([...$edited['line_ids'], ...$removed['line_ids'], $bystanderLine]), 5);
-
-    $orderModel = static fn () => $app->bootComponent('com_alfa')->getMVCFactory()
-        ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-    $app->getMessageQueue(true);
-    $lineDeleted = (bool) $orderModel()->deleteOrderItem(id: $goneLine, orderId: $edited['order_id']);
-    $app->getMessageQueue(true);
-
-    $check('[E16] deleteOrderItem removes the line and its placement record; the order\'s other line and the other orders keep theirs', [
-        $lineDeleted,
-        (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id = {$goneLine}"),
-        $placement($goneLine),
-        $placement($keptLine),
-        $placementCount([...$removed['line_ids'], $bystanderLine]),
-    ], [true, 0, null, [$edited['order_id'], $item, 0, 0], 3]);
-
-    // A record naming the line just deleted: the database refuses it, and the
-    // failed statement leaves the arm's transaction usable.
-    $orphanRow = (object) [
-        'order_item_id'  => $goneLine,
-        'order_id'       => $edited['order_id'],
-        'item_id'        => $item,
-        'combination_id' => 0,
-        'tracked'        => 0,
-        'created'        => Factory::getDate(time: 'now', tzOffset: 'UTC')->toSql(),
-        'created_by'     => 0,
-    ];
-    $orphanRefusal = null;
-
-    try {
-        $db->insertObject(table: '#__alfa_inventory_line_provenance', object: $orphanRow, key: 'id');
-    } catch (\Throwable $orphanError) {
-        $orphanRefusal = $orphanError;
-    }
-
-    $check(label: '[E16] a placement record for an order line that no longer exists is refused by the database\'s foreign key, and none is written', got: [
-        $orphanRefusal !== null
-            && ((int) $orphanRefusal->getCode() === 1452 || stripos(haystack: $orphanRefusal->getMessage(), needle: 'foreign key') !== false),
-        $placement(lineId: $goneLine),
-    ], want: [true, null]);
-
-    $pks = [$removed['order_id']];
-    $orderDeleted = (bool) $orderModel()->delete($pks);
-    $app->getMessageQueue(true);
-
-    $check('[E16] OrderModel::delete removes the order and the placement records of all its lines; the other orders keep theirs', [
-        $orderDeleted,
-        (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$removed['order_id']}"),
-        (int) $scalar("SELECT COUNT(*) FROM `{$p}alfa_inventory_line_provenance` WHERE order_id = {$removed['order_id']}"),
-        $placementCount($removed['line_ids']),
-        $placement($keptLine),
-        $placement($bystanderLine),
-    ], [true, 0, 0, 0, [$edited['order_id'], $item, 0, 0], [$bystander['order_id'], $item, 0, 0]]);
-} catch (\Throwable $e) {
-    $armFailed('E16', $e);
 } finally {
     $armClose();
 }
