@@ -42,15 +42,19 @@
  * cumulative cap, the quantity guard, a real credit note, and the remaining
  * quantity before and after it.
  *
- * NOTHING HERE TOUCHES THE SHOP. The document types, the two series, the order,
- * the product the order names and the documents are all this suite's own, the
- * order lands in a status of the run's own that notifies nobody and issues
- * nothing by itself (OwnStatuses, in this process's copies), and every row is
- * removed on every exit path, including a fatal, through
- * register_shutdown_function. The product is the run's own, made by the
- * harness (OwnProduct) from nothing the shop holds, managing no stock. The
- * census counts every table of the site on a connection of its own
- * (BackgroundTables).
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the shop's document types among them),
+ * the accounts, the addresses and the orders empty; Joomla's other tables
+ * empty. A statement that names a table outside the run's prefix is refused
+ * and counted. The document types, the two series, the order, its address,
+ * the product (OwnProduct, managing no stock) and the documents are all the
+ * run's own, written to the run's tables; the order lands in a status of the
+ * run's own that notifies nobody and issues nothing by itself (OwnStatuses, in
+ * this process's copies of the run's status tables). The run's drop takes
+ * every row, the one end there is. Every table of the shop's is counted on a
+ * connection of the census's own, by the shop's prefix (BackgroundTables).
  *
  * [C8*]/[C9*] drive DocumentIssuer::issue() directly, the one service the
  * order screen, auto-issue and the RMA workflow all call. issue() asks the one
@@ -92,23 +96,27 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zcreditpool', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -135,18 +143,12 @@ $p  = $db->getPrefix();
 
 // THE OBSERVER RUNS ON ITS OWN CONNECTION. What a row actually holds, and what
 // is committed, are read independently of the connection the writes went
-// through — never from the objects the services handed back.
-$observer = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+// through, never from the objects the services handed back
+// (BackgroundTables::second(): by the configuration's prefix, the run's).
+$observer = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
 /**
  * @param string $what What is being asserted.
@@ -197,161 +199,15 @@ $badIndependent     = 'creditmatrix.bad_independent';
 $badIndependentFl   = 'creditmatrix.bad_independent_fluent';
 $badFamily          = 'creditmatrix.bad_family';
 
-// The aux translation tables of the registry, discovered rather than assumed: no
-// fixture declares a `name`, so saveTranslations() never runs; the teardown
-// sweeps them all the same.
-$auxTables = $db->setQuery(
-    'SELECT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()'
-    . ' AND TABLE_NAME LIKE ' . $db->quote($p . 'alfa_document_types%')
-    . ' AND COLUMN_NAME = ' . $db->quote('id_document_type'),
-)->loadColumn() ?: [];
-
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table of the site, on the other connection, which never counts this
-// process's copies, so "cleanup proven" is proven here rather than assumed.
-$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $p);
+// Every table of the shop's and its files, on the other connection, by the
+// shop's own prefix: the run writes none of them.
+$census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $sitePrefix);
 
 $before = $census();
 
-// ── teardown, registered BEFORE the first fixture row ───────────────────────
-// Registration, series creation and issuance all COMMIT, so there is no
-// transaction to roll back: the rows have to be removed by id. Registered as a
-// shutdown function so a fatal anywhere below still cleans up, and called
-// explicitly at the end so the closing census sees a clean table.
-$created = ['types' => [], 'series' => [], 'documents' => [], 'orders' => [], 'userinfo' => []];
+// The series codes carry this run's random suffix.
 $seriesCodes = ['CPM' . strtoupper($run), 'CPC' . strtoupper($run)];
-$torn = false;
-
-$teardown = static function () use (&$db, &$p, &$created, &$provider, &$seriesCodes, &$auxTables, &$torn): void {
-    if ($torn) {
-        return;
-    }
-
-    // $torn is raised at the very END of this closure, never at the top. Every
-    // statement below is id-scoped and idempotent, so a sweep that dies half-way
-    // — a lock timeout on a database other builders are writing to, a dropped
-    // connection — has to be RETRIED in full by the shutdown re-entry, not
-    // skipped by a flag that was set before the first DELETE ran.
-    $failed = false;
-
-    /**
-     * One id-scoped, idempotent group. A group that dies is reported and the rest
-     * still run, so an unreachable table cannot strand every other fixture row.
-     *
-     * @param callable $group The DELETEs to attempt.
-     */
-    $sweep = static function (callable $group) use (&$failed): void {
-        try {
-            $group();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note [T-sweep] a teardown group did not complete: ', $e->getMessage(), "\n";
-        }
-    };
-
-    // EVERY document of the fixture order, not only the ids this run captured: a
-    // mutation that stops a refusal from refusing issues a document the suite
-    // never meant to exist, and it still has to be swept.
-    $sweep(static function () use ($db, $p, &$created): void {
-        foreach ($created['orders'] as $orderId) {
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order = " . (int) $orderId)->loadColumn() ?: [] as $docId) {
-                $created['documents'][] = (int) $docId;
-            }
-        }
-    });
-
-    foreach (array_unique(array_map('intval', $created['documents'])) as $docId) {
-        if ($docId <= 0) {
-            continue;
-        }
-
-        $sweep(static function () use ($db, $p, $docId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . $docId)->execute();
-        });
-    }
-
-    foreach ($created['orders'] as $orderId) {
-        $sweep(static function () use ($db, $p, $orderId): void {
-            $orderId = (int) $orderId;
-            $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
-            // Belt and braces: the draft asks for no stock claim and no fixture
-            // type owes a stock effect, so the order should never journal a
-            // stock command; a leak fails the whole gate run.
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
-        });
-    }
-
-    // The run's product, once the order that named it is gone.
-    $sweep(static function () use ($db): void {
-        $left = OwnProduct::cleanup(db: $db);
-
-        if ($left !== []) {
-            throw new RuntimeException('the run\'s product left rows behind: ' . json_encode($left));
-        }
-    });
-
-    foreach ($created['userinfo'] as $addressId) {
-        $sweep(static function () use ($db, $p, $addressId): void {
-            $addressId = (int) $addressId;
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_user_info` WHERE id = " . $addressId
-                . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o
-                     WHERE o.id_address_delivery = " . $addressId . ' OR o.id_address_invoice = ' . $addressId . ')',
-            )->execute();
-        });
-    }
-
-    foreach ($created['series'] as $seriesId) {
-        $sweep(static function () use ($db, $p, $seriesId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId)->execute();
-        });
-    }
-
-    // The codes carry this run's random suffix, so they cannot name a merchant's
-    // series — this covers a crash between the insert and the id being captured.
-    $sweep(static function () use ($db, $p, $seriesCodes): void {
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_document_series` WHERE code IN ("
-            . implode(',', array_map(static fn (string $code): string => $db->quote($code), $seriesCodes)) . ')',
-        )->execute();
-    });
-
-    // The aux translation rows first: they point at the type ids, so they go
-    // before the rows they hang off.
-    foreach (array_unique(array_map('intval', $created['types'])) as $typeId) {
-        if ($typeId <= 0) {
-            continue;
-        }
-
-        foreach ($auxTables as $auxTable) {
-            $sweep(static function () use ($db, $auxTable, $typeId): void {
-                $db->setQuery('DELETE FROM `' . $auxTable . '` WHERE id_document_type = ' . $typeId)->execute();
-            });
-        }
-
-        $sweep(static function () use ($db, $p, $typeId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id = " . $typeId)->execute();
-        });
-    }
-
-    // Provider-scoped, not id-scoped, and deliberately so: a registry that
-    // CLAMPED an illegal pool to a legal one instead of refusing it inserts a row
-    // this suite never saw the id of. Sweeping by the provider element this suite
-    // invented removes it without ever being able to reach a row anybody else owns.
-    $sweep(static function () use ($db, $p, $provider): void {
-        $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE provider = " . $db->quote($provider))->execute();
-    });
-
-    // Only a sweep that ran to the end may stop the shutdown re-entry from
-    // trying again; every DELETE above is idempotent, so a repeat costs nothing.
-    $torn = !$failed;
-};
-
-register_shutdown_function($teardown);
 
 try {
     // ══ 1. EVERY REGISTRATION FIRST, BEFORE ANY DocumentHelper CALL ════════
@@ -389,14 +245,11 @@ try {
      * @param string   $alias   The alias being authored.
      * @param callable $attempt The registration call.
      */
-    $author = static function (string $alias, callable $attempt) use (&$outcome, &$created): void {
+    $author = static function (string $alias, callable $attempt) use (&$outcome): void {
         try {
-            $row = $attempt();
+            $attempt();
             $outcome[$alias] = ['class' => '', 'message' => ''];
 
-            if (\is_object($row) && (int) ($row->id ?? 0) > 0) {
-                $created['types'][] = (int) $row->id;
-            }
         } catch (\Throwable $e) {
             $outcome[$alias] = ['class' => $e::class, 'message' => $e->getMessage()];
         }
@@ -543,7 +396,6 @@ try {
             'email'   => 'creditpool.' . $run . '@example.test',
         ];
         $db->insertObject('#__alfa_user_info', $address, 'id');
-        $created['userinfo'][] = (int) $address->id;
 
         $order = OrderCreator::create(draft: [
             'id_user'             => 0,
@@ -571,7 +423,6 @@ try {
         ]);
 
         $orderId = (int) $order->orderId;
-        $created['orders'][] = $orderId;
         $orderItemId = (int) $db->setQuery(
             "SELECT id FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId . ' ORDER BY id ASC',
             0,
@@ -585,7 +436,7 @@ try {
     // Two series of this suite's own, inserted directly. is_default is NEVER 1:
     // it demotes every sibling row of the same type, which is merchant
     // configuration. The code is 11 characters and the column is varchar(20).
-    $makeSeries = static function (string $docType, string $code) use ($db, $run, &$created): int {
+    $makeSeries = static function (string $docType, string $code) use ($db, $run): int {
         $series = (object) [
             'doc_type'     => $docType,
             'code'         => $code,
@@ -603,7 +454,6 @@ try {
             'modified_by'  => 0,
         ];
         $db->insertObject('#__alfa_document_series', $series, 'id');
-        $created['series'][] = (int) $series->id;
 
         return (int) $series->id;
     };
@@ -893,7 +743,6 @@ try {
                 'created_by' => 0,
                 'lines'      => [$itemLine(2.0)],
             ], actor: $issuer);
-            $created['documents'][] = (int) $invoice->id;
         } catch (\Throwable $e) {
             $invoiceError = $e->getMessage();
         }
@@ -935,13 +784,10 @@ try {
      *
      * @return array{0: string, 1: bool}
      */
-    $issueRefusal = static function (array $draft, string $contains) use (&$created, $issuer): array {
+    $issueRefusal = static function (array $draft, string $contains) use ($issuer): array {
         try {
-            $document = DocumentIssuer::issue($draft, actor: $issuer);
+            DocumentIssuer::issue($draft, actor: $issuer);
 
-            if ((int) ($document->id ?? 0) > 0) {
-                $created['documents'][] = (int) $document->id;
-            }
         } catch (\Throwable $e) {
             return [$e::class, str_contains($e->getMessage(), $contains)];
         }
@@ -1012,7 +858,6 @@ try {
     if ($orderId > 0 && $orderItemId > 0) {
         try {
             $credit = DocumentIssuer::issue($creditDraft([$itemLine(2.0)], $invoiceId), actor: $issuer);
-            $created['documents'][] = (int) $credit->id;
         } catch (\Throwable $e) {
             $creditError = $e->getMessage();
         }
@@ -1044,21 +889,19 @@ try {
         \in_array($aliasCredit, DocumentHelper::creditTypes(), true), true);
 } catch (\Throwable $e) {
     // A throw that reaches here is a red result, not a crash: the tally still
-    // prints, the teardown below still runs, and the exit code is still 1.
+    // prints, the census below still runs, and the exit code is still 1.
     $fail++;
     echo "  FAIL the suite threw before it finished\n";
     echo '    got  ', $e::class, ': ', $e->getMessage(), "\n";
     echo "    want no exception\n";
-} finally {
-    $teardown();
-
-    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-    $check('[T-clean] the suite destroyed nothing that was there before it and left nothing of its own behind: every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    BackgroundTables::say(judged: $counted, arm: 'T-clean');
-    $check('[T-clean] no shop row changed: the run\'s order status was this process\'s copy alone', ProcessSeam::untouched(), []);
-    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $created['orders']), []);
 }
 
-echo "\ndoctype credit pool matrix: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[T-clean] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'T-clean');
+$check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
+
+echo "\ndoctype credit pool matrix: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);
