@@ -25,19 +25,16 @@
  * copies too, and a statement that would reach a table no copy holds is
  * refused before it runs and counted. No transaction is opened: the
  * kernel's own transactions, and the work that runs after their commit, run
- * as they do in the shop. end() lifts the seal, removes the addresses made
- * for the work (address()) and reads, in this one place for every suite,
+ * as they do in the shop. end() lifts the seal and reads, in this one place
+ * for every suite,
  * whether the run changed a row of the shop's or wrote outside its copies
  * (ProcessSeam::untouched()): it throws, naming each, when it did. Nothing is
  * rolled back; the copies, with the run's rows, go with the connection.
  *
  * LIFETIME. The copies, with every fixture row, go with the connection, and a
  * run's tables with the run (harness IsolatedRun, OwnShop::onRun()): nothing
- * of the fixtures is swept. What touches the outside is the seal, which end()
- * or teardown() lifts, and the run's addresses (ADDRESSES), the one kind of
- * real row the helper makes: once it made one off a run, teardown() is kept
- * for the process's end, however it ends but by SIGKILL, and only in the
- * process that built the helper (harness ProcessEnd; queuesOwnEnd()).
+ * of the fixtures is swept, and no row of the shop's is ever made (an
+ * address neither: ADDRESSES). What end() or teardown() lifts is the seal.
  * residue() reports what is left of the run in the shop's tables (read on a
  * second connection once the copies are held) and is read after every
  * transaction has closed.
@@ -73,10 +70,12 @@
  * the suite makes before its first fixture; never in one of the shop's.
  *
  * ADDRESSES. A customer's address (alfa_user_info) is a table no copy can
- * hold (ProcessSeam::OWN_CONNECTIONS): address() makes one of the run's own
- * as a real row, before begin(), for the run's orders to name; the seal
- * refuses one made after. end() and teardown() remove them, and the process's
- * end when neither ran (LIFETIME).
+ * hold (ProcessSeam::OWN_CONNECTIONS), so address() makes one only where the
+ * table is the run's: on a run of its own tables (harness IsolatedRun), or on
+ * a site laid fresh for the run (harness DisposableSite), before begin(), for
+ * the run's orders to name; the seal refuses one made after. Anywhere else it
+ * refuses before any statement, naming the suite: a real row of the shop's
+ * would be made. The run's drop, or the disposable site, is its end.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -109,10 +108,10 @@ use Joomla\Database\DatabaseInterface;
 
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/OwnShop.php';
+require_once __DIR__ . '/DisposableSite.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/HeldOrders.php';
 require_once __DIR__ . '/HeldRules.php';
-require_once __DIR__ . '/ProcessEnd.php';
 
 final class InventoryFixtures
 {
@@ -247,12 +246,6 @@ final class InventoryFixtures
 
     /** Whether this process holds the copies begin() made: every fixture row after it is a row of the copies. */
     private bool $held = false;
-
-    /** @var list<int> The run's addresses (address()), real rows of the shop's, removed by end() or teardown(). */
-    private array $addresses = [];
-
-    /** Whether the removal of the run's addresses is kept for the process's end (address(), queuesOwnEnd()). */
-    private bool $endKept = false;
 
     /** @var array<int, string> Items this helper inserted: id => sku. */
     private array $items = [];
@@ -419,19 +412,6 @@ final class InventoryFixtures
     }
 
     /**
-     * Whether the helper keeps a work for the end of the process that built it: the removal of the run's addresses,
-     * real rows of the shop's, once it made one off a run (address()). Nothing else of it outlives the copies.
-     *
-     * @return bool True when it is kept.
-     *
-     * @since  2.3.0
-     */
-    public function queuesOwnEnd(): bool
-    {
-        return $this->endKept;
-    }
-
-    /**
      * A fresh marker for a row a suite creates through production code (an
      * item saved through ItemModel::save takes it as its sku, a location
      * saved through LocationModel as its title), so adopt() accepts the row
@@ -574,8 +554,8 @@ final class InventoryFixtures
     }
 
     /**
-     * End the sealed work: the seal is lifted, the run's addresses are removed, and what the run did to the shop is
-     * read, in this one place for every suite. The copies keep the run's rows until the process ends; nothing is
+     * End the sealed work: the seal is lifted, and what the run did to the shop is read, in this one place for every
+     * suite. The copies keep the run's rows until the process ends; nothing is
      * rolled back.
      *
      * @return void
@@ -594,7 +574,6 @@ final class InventoryFixtures
 
         $this->begun = false;
         ProcessSeam::unseal();
-        $this->removeAddresses();
         $touched = ProcessSeam::untouched();
 
         if ($touched !== []) {
@@ -613,14 +592,15 @@ final class InventoryFixtures
     }
 
     /**
-     * A customer's address of the run's own, a real row of the shop's (the header, ADDRESSES), made before begin() for
-     * the run's orders to name (id_address_delivery, id_address_invoice).
+     * A customer's address of the run's own, made before begin() for the run's orders to name (id_address_delivery,
+     * id_address_invoice), only where the address table is the run's (the header, ADDRESSES).
      *
      * @param array<string, mixed> $columns The address's columns.
      *
      * @return int The address's id.
      *
-     * @throws \LogicException While the work is sealed: the seal refuses the table.
+     * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run and a site laid
+     *                         fresh for the run, before any statement: it would be a real row of the shop's.
      *
      * @since  2.3.0
      */
@@ -630,18 +610,19 @@ final class InventoryFixtures
             throw new \LogicException('InventoryFixtures: an address is made before begin(); no copy holds alfa_user_info, and the seal refuses it.');
         }
 
+        if (!OwnShop::onRun()) {
+            $database = class_exists('JConfig', false) ? (string) (new \JConfig())->db : '';
+            $fresh = $database === '' ? 'no site configuration names a database' : DisposableSite::refusal(root: JPATH_ROOT, database: $database, prefix: $this->db->getPrefix());
+
+            if ($fresh !== null) {
+                $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
+
+                throw new \LogicException('InventoryFixtures: ' . $suite . ' would make an address in the shop\'s own alfa_user_info, which no copy can hold. An address is made on a run of the suite\'s own tables (IsolatedRun) or on a site laid fresh for the run (DisposableSite), never in the shop\'s: ' . $fresh);
+            }
+        }
+
         $row = (object) $columns;
         $this->db->insertObject('#__alfa_user_info', $row, 'id');
-        $this->addresses[] = (int) $row->id;
-
-        // A real row of the shop's: removed by end() or teardown(), else when this process ends, however it ends
-        // but by SIGKILL (harness ProcessEnd). On a run it is the run's table, dropped with it.
-        if (!$this->endKept && !OwnShop::onRun()) {
-            $this->endKept = true;
-            ProcessEnd::last(what: 'the addresses InventoryFixtures made', work: function (): void {
-                $this->teardown();
-            });
-        }
 
         return (int) $row->id;
     }
@@ -2531,11 +2512,10 @@ final class InventoryFixtures
     // =========================================================================
 
     /**
-     * End what the helper did to the outside of its copies: the seal, when end() did not lift it, and the run's
-     * addresses (address()), the one kind of real row of the shop's it makes. Every fixture row is a row of the copies
-     * (the header, THE COPIES AND THE SEAL), which go with the connection, or of a run's tables, which the run drops:
-     * nothing of them is swept. Idempotent; kept for the process's end once an address is made, and a no-op in any
-     * process other than the one that built the helper (a forked worker's exit leaves the parent's alone).
+     * Lift the seal, when end() did not. Every fixture row is a row of the copies (the header, THE COPIES AND THE
+     * SEAL), which go with the connection, or of a run's tables, which the run drops, and an address is the run's
+     * (ADDRESSES): nothing is swept. Idempotent; a no-op in any process other than the one that built the helper (a
+     * forked worker's exit leaves the parent's alone).
      *
      * @return void
      *
@@ -2551,8 +2531,6 @@ final class InventoryFixtures
             $this->begun = false;
             ProcessSeam::unseal();
         }
-
-        $this->removeAddresses();
     }
 
     /**
@@ -2563,8 +2541,7 @@ final class InventoryFixtures
      * scope and name rows (and the carts and orders still holding a fixture
      * coupon), archived combinations also under "#__alfa_item_combinations
      * (archived)", plus "excluded <table>" for recorded ids whose row no
-     * longer carries this run's marker, and the run's addresses not yet
-     * removed. Once begin() made the copies, the shop's own tables are read on a
+     * longer carries this run's marker. Once begin() made the copies, the shop's own tables are read on a
      * second connection: the copies hold the run's rows, and they never reach
      * the shop. Empty when clean.
      *
@@ -2599,10 +2576,6 @@ final class InventoryFixtures
 
         foreach ($owned['excluded'] as $table => $ids) {
             $found['excluded ' . $table] = $ids;
-        }
-
-        if ($this->addresses !== []) {
-            $found['#__alfa_user_info'] = $this->addresses;
         }
 
         return $found;
@@ -4069,23 +4042,6 @@ final class InventoryFixtures
         }
 
         return $this->defaultCategory;
-    }
-
-    /**
-     * Remove the run's addresses (address()) from the shop's table.
-     *
-     * @return void
-     *
-     * @since  2.3.0
-     */
-    private function removeAddresses(): void
-    {
-        if ($this->addresses !== []) {
-            $this->db->setQuery(
-                'DELETE FROM ' . $this->db->quoteName('#__alfa_user_info') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . implode(',', $this->addresses) . ')',
-            )->execute();
-            $this->addresses = [];
-        }
     }
 
     /**

@@ -9,19 +9,19 @@
  *   IS2 ★ begin() and hold() are refused inside a transaction; nothing is held and nothing sealed when they are.
  *   IS3 ★ off a run the constructor holds the copies before any row is written, so no fixture row is ever one of the
  *       shop's own tables: nothing is left to sweep.
- *   IS4 ★ an address of the run's own is a real row, made before begin() and recorded; while sealed it is refused and
- *       nothing is written.
- *   IS5 ★ end() is refused without begin(); it lifts the seal, removes the run's addresses and throws, naming each,
- *       when ProcessSeam::untouched() counted anything; when it counted nothing it returns.
- *   IS6 ★ teardown() ends the seal and removes the addresses, and sweeps nothing; the first address off a run keeps
- *       it for the process's end (ProcessEnd), once.
+ *   IS4 ★ an address is made only where the address table is the run's: off a run and off a site laid fresh for the
+ *       run it is refused before any statement, naming the suite, and nothing is written; on a run it is made before
+ *       begin(); while sealed it is refused and nothing is written.
+ *   IS5 ★ end() is refused without begin(); it lifts the seal and throws, naming each, when ProcessSeam::untouched()
+ *       counted anything; when it counted nothing it returns.
+ *   IS6 ★ teardown() lifts the seal and writes nothing, and nothing is kept for the process's end.
  *   IS7 ★ a live fixture (a published category, an enabled location, a claimable obligation, an order out of the
  *       trash) is a row of the copies or of a run's tables: nothing refuses it for the shop's sake.
  *   IS8   the fixture has no rollback(), commit() or inTransaction(), and no suite calls them on one.
  *
- * The fixture is made without its constructor, on SQLite in memory, which holds the one real table it writes
- * (alfa_user_info); the seam's state is set and read through reflection and put back after each arm. No site's
- * database is reached.
+ * The fixture is made without its constructor, on SQLite in memory, which holds the address table (alfa_user_info);
+ * the seam's state, and the run's for IS4 (harness IsolatedRun), are set and read through reflection and put back
+ * after each arm. No site's database is reached.
  *
  *   php tests/setup/inventory-fixtures-seal-suite.php joomla=<docroot>     (from the repository)
  *
@@ -60,6 +60,7 @@ $admin = is_dir($component . '/administrator/src') ? $component . '/administrato
 
 require_once \dirname(__DIR__) . '/harness/InventoryFixtures.php';
 require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Sqlite\SqliteDriver;
@@ -192,12 +193,29 @@ $check('IS3 ★ no fixture row is the shop\'s, so nothing sweeps one', [
 
 // ── IS4 ─────────────────────────────────────────────────────────────────────
 echo "IS4 the run's addresses\n";
+/** The run this process is on, as IsolatedRun keeps it: set for an arm and put back. */
+$onRun = static function (?array $run): void {
+    (new \ReflectionProperty(IsolatedRun::class, 'run'))->setValue(null, $run);
+};
 $fx = $fixture($db);
-$id = $fx->address(['id_user' => 0, 'name' => 'IS address']);
-$check('IS4 ★ made before begin() as a real row, and recorded', [$id > 0, $addresses($db), $state($fx, 'addresses')], [true, 1, [$id]]);
-$state($fx, 'begun', true);
-$check('IS4 ★ refused while sealed', $thrown(static fn () => $fx->address(['id_user' => 0, 'name' => 'IS sealed']), 'before begin()'), [\LogicException::class, true]);
-$check('IS4 ★ and nothing is written', [$addresses($db), $state($fx, 'addresses')], [1, [$id]]);
+$watch = new \Joomla\Database\Monitor\DebugMonitor();
+$db->setMonitor($watch);
+$refused = $thrown(static fn () => $fx->address(['id_user' => 0, 'name' => 'IS off a run']), 'inventory-fixtures-seal-suite.php would make an address in the shop\'s own alfa_user_info');
+$db->setMonitor(null);
+$statements = $watch->getLogs();
+$check('IS4 ★ off a run and off a site laid fresh for the run: refused before any statement, naming the suite, nothing written',
+    [$refused, $statements, $addresses($db)], [[\LogicException::class, true], [], 0]);
+$onRun(['site' => 'x_', 'prefix' => 'zseal123456_']);
+
+try {
+    $id = $fx->address(['id_user' => 0, 'name' => 'IS address']);
+    $check('IS4 ★ on a run it is made, before begin(), a row of the run\'s table', [$id > 0, $addresses($db)], [true, 1]);
+    $state($fx, 'begun', true);
+    $check('IS4 ★ refused while sealed', $thrown(static fn () => $fx->address(['id_user' => 0, 'name' => 'IS sealed']), 'before begin()'), [\LogicException::class, true]);
+    $check('IS4 ★ and nothing is written', $addresses($db), 1);
+} finally {
+    $onRun(null);
+}
 
 // ── IS5 ─────────────────────────────────────────────────────────────────────
 echo "IS5 end()\n";
@@ -207,7 +225,7 @@ $seam('real', $database());
 $seam('refused', [$refusal]);
 $seam('sealed', true);
 $said = $thrown(static fn () => $fx->end(), $refusal);
-$check('IS5 ★ it lifts the seal and removes the run\'s addresses', [$fx->begun(), $seam('sealed'), $addresses($db), $state($fx, 'addresses')], [false, false, 0, []]);
+$check('IS5 ★ it lifts the seal', [$fx->begun(), $seam('sealed')], [false, false]);
 $check('IS5 ★ and throws, naming what untouched() counted', $said, [\RuntimeException::class, true]);
 $seam('refused', []);
 $fx = $fixture($db);
@@ -218,16 +236,13 @@ $check('IS5 ★ with nothing counted it returns', $thrown(static fn () => $fx->e
 // ── IS6 ─────────────────────────────────────────────────────────────────────
 echo "IS6 the teardown\n";
 $fx = $fixture($db);
-$kept = [$fx->queuesOwnEnd(), ProcessEnd::pending()];
-$fx->address(['id_user' => 0, 'name' => 'IS teardown']);
-$fx->address(['id_user' => 0, 'name' => 'IS teardown, a second']);
-$check('IS6 ★ the first address off a run keeps the teardown for the process\'s end, once', [$kept[0], $fx->queuesOwnEnd(), ProcessEnd::pending() - $kept[1]], [false, true, 1]);
 $state($fx, 'held', true);
 $state($fx, 'begun', true);
 $seam('sealed', true);
+$pending = ProcessEnd::pending();
 $fx->teardown();
-$check('IS6 ★ it ends the seal and removes the addresses', [$fx->begun(), $seam('sealed'), $addresses($db), $state($fx, 'addresses')], [false, false, 0, []]);
-$check('IS6 ★ and sweeps nothing: its one write is the addresses\' removal', [preg_match_all('/DELETE|insertObject|->execute\(/', $code('teardown')), str_contains($code('teardown'), '$this->removeAddresses()')], [0, true]);
+$check('IS6 ★ it lifts the seal', [$fx->begun(), $seam('sealed')], [false, false]);
+$check('IS6 ★ and writes nothing, nor keeps anything for the process\'s end', [preg_match_all('/DELETE|insertObject|->execute\(|setQuery\(/', $code('teardown')), ProcessEnd::pending() - $pending, str_contains($source, 'ProcessEnd::')], [0, 0, false]);
 
 // ── IS7 ─────────────────────────────────────────────────────────────────────
 echo "IS7 a live fixture\n";
