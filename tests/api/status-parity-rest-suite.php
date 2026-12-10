@@ -7,21 +7,21 @@
  * where a PATCH asks Edit.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another
- * process reads only what is committed, so the label and the unpublished category of the run's own, made over REST, are
- * committed, and removed by id on every exit path through the API's own delete, from the trash, with what the shop
- * derives from them: their names in each language go with them; what the runner owes for a save (the catalogue's
- * rebuild, the setup checklist's run) stays in the run's copies of its tables (below); the lines the API's writes left
- * in Joomla's action log go with the run's user. Neither has products, so no search words and no price index row name
- * them. The webhooks are the run's copy of the shop's (harness/ProcessSeam.php), with the runner's tables the seam
- * holds, and read back: every request holds the run's copies, says what it wrote there, and the suite holds it for
- * itself and the next request (ProcessSeam::readBack(), carry()). The run's webhook, made paused over REST, lives in
- * those copies only. Its save checks its address resolves to public addresses, so it is at https://example.com, a name
- * reserved for examples (RFC 2606): nothing but that lookup leaves the server, and the arm checks the copies owe it no
- * delivery and no delivery job; a save at a .invalid address is refused. No order and no checkout field of the shop is
- * changed: an order's routes are asked of one that does not exist, and a checkout field's chip is asked of a system
- * field of the run's own, in the run's copy of the checkout fields, held and read back as the webhooks are; the copy's
- * e-mail field gives the run's field its role there, a role being one field's.
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A label and an
+ * unpublished category of the run's own are made over REST; a webhook of the run's own, made paused over REST, whose
+ * save checks its address resolves to public addresses, so it is at https://example.com, a name reserved for examples
+ * (RFC 2606): nothing but that lookup leaves the server, and the arm checks the run owes it no delivery and no delivery
+ * job; a save at a .invalid address is refused. A consumer that is not a webhook is a plugin's of the run's own. An
+ * order's routes are asked of one that does not exist, and a checkout field's chip is asked of a system field of the
+ * run's own, the run's e-mail field giving it its role, a role being one field's.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun, word zsprest), started before anything reads
+ * the database: every table an order reaches under the run's prefix, the configuration with the shop's rows (the
+ * labels, the categories, the checkout fields among it), the webhooks, their deliveries, the queue and the bells empty;
+ * Joomla's other tables empty; the runner's gates shut. Every request's process adopts the run (ApiCallWorker), so what
+ * one request writes the suite and the next request read alike. The run's drop takes every row the suite and its
+ * requests wrote, the one end there is; no order, checkout field, label, category or webhook of the shop's is read or
+ * written.
  *
  *   [SP1] ★ the routes: every list with a Change status (read from its toolbar) has POST v1/alfa/<resource>/state, the
  *         states it takes the ones the list's buttons set (its model's listStates()), asking the permission the list
@@ -35,17 +35,18 @@
  *   [SP3] ★ Feature and Unfeature of the run's category: meta.featured, the flag stored; a value but 1 or 0 422 at
  *         /featured; a list without Feature has no route (404)
  *   [SP4] ★ a webhook's Enable and Pause; Archive refused (its list sets 1 and 0); a consumer that is not a webhook (a
- *         plugin's, when the shop has one) refused at its pointer and kept as it was; one at a .invalid address is not
- *         made (422 at /url, naming the address); no delivery is owed the run's
+ *         plugin's of the run's own) refused at its pointer and kept as it was; one at a .invalid address is not made
+ *         (422 at /url, naming the address); no delivery is owed the run's
  *   [SP5] ★ an order's state: a PATCH refused, naming the list's route; the route refuses a state the Orders list does not
  *         set (0) and an order that does not exist
- *   [SP6] ★ a checkout field's chip: a system field of the run's own, in the run's copy, asked below what its role
- *         needs, stored at that level (as it was),
+ *   [SP6] ★ a checkout field's chip: a system field of the run's own, asked below what its role needs, stored at that
+ *         level (as it was),
  *         the field answered with meta.visibility and the list's sentence; refused at their pointers: a section and a
  *         level the chips do not offer, a level sent as text; a field that does not exist 404
- *   [SP9] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *         held, counted on a second connection, no shop row changed (ProcessSeam::untouched()), and Joomla's action log
- *         holds no line of the run's user
+ *   [SP9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
+ *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
+ *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
+ *         (IsolatedRun::refused())
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/status-parity-rest-suite.php
  *
@@ -70,11 +71,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -91,7 +90,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -99,6 +97,13 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsprest', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -113,12 +118,8 @@ $app->createExtensionNamespaceMap();
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
 $db = $container->get('DatabaseDriver');
-$p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// The census's own connection; the shop's tables are counted on it by the shop's prefix, the run's read by #__.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -140,75 +141,24 @@ function check(string $what, $got, $want): void
 
 echo "Every list's Change status over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-// The run's own Super User is made before the seam holds anything: it is a row of the shop's users, removed by close().
+// The run's own Super User and its token, rows of the run.
 $api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
-// The webhooks are this process's copy, read back from every request (the header).
-ProcessSeam::engage($db, 'alfa_outbound_consumers', 'alfa_form_fields');
-ProcessSeam::readBack('alfa_outbound_consumers', 'alfa_form_fields');
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 $logs = [];
 
-/** One request as a REST client sends it, its PHP problems kept, what it wrote to the webhooks, their deliveries, the bells and the queue held for the suite and the next request. */
+/** One request as a REST client sends it, its PHP problems kept. */
 $ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
 
-    foreach (['alfa_outbound_consumers', 'alfa_form_fields', 'alfa_outbound_deliveries', 'alfa_notifications', 'alfa_tasks'] as $table) {
-        ProcessSeam::carry($answer['runner'], $table);
-    }
-
     return $answer;
 };
-
-// The run's rows, removed by id on every exit path: the label and the category through the API's own delete, from the
-// trash; what the API's writes logged as the run's user. The webhook lives in the run's copies.
-/** @var array{labels: list<int>, categories: list<int>, webhooks: list<int>, user: int} $owned */
-$owned = ['labels' => [], 'categories' => [], 'webhooks' => [], 'user' => $api->userId];
-$teardown = static function () use (&$owned, $db, $p, $since, $ask): void {
-    $logged = [];
-
-    foreach (['labels', 'categories'] as $resource) {
-        foreach (array_values(array_filter(array_map('intval', $owned[$resource]), static fn (int $id): bool => $id > 0)) as $id) {
-            $ask('POST', 'v1/alfa/' . $resource . '/state', ['cid' => [$id], 'state' => -2]);
-            $ask('DELETE', 'v1/alfa/' . $resource . '/' . $id);
-            $logged[] = $id;
-        }
-
-        $owned[$resource] = [];
-    }
-
-    foreach (array_values(array_filter(array_map('intval', $owned['webhooks']), static fn (int $id): bool => $id > 0)) as $id) {
-        $logged[] = $id;
-    }
-
-    $owned['webhooks'] = [];
-
-    if ($logged !== []) {
-        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $owned['user']
-            . ' AND log_date >= ' . $db->quote($since))->execute();
-    }
-};
-register_shutdown_function($teardown);
 
 /** A text in every content language, as a write sends it. */
 $named = static fn (string $text): array => ['translations' => array_fill_keys($languages, ['name' => $text])];
@@ -217,7 +167,7 @@ $errors = static fn (array $answer): array => array_map(
     static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''),
     (array) ($answer['json']['errors'] ?? []),
 );
-/** One column of one row, as the suite reads it: the run's copy of a table the seam holds, the shop's table otherwise; null when the row is not there. */
+/** One column of one row of the run's, as the suite reads it; null when the row is not there. */
 $stored = static function (string $table, int $id, string $column) use ($db): ?int {
     $value = $db->setQuery('SELECT ' . $db->quoteName($column) . ' FROM ' . $db->quoteName($table) . ' WHERE id = ' . $id)->loadResult();
 
@@ -311,7 +261,7 @@ try {
 
     // [SP2] A label of the run's, unpublished, through the Labels list's buttons.
     $made = $ask('POST', 'v1/alfa/labels', $named($run . ' label') + ['state' => 0]);
-    $owned['labels'][] = $label = (int) ($made['json']['data']['id'] ?? 0);
+    $label = (int) ($made['json']['data']['id'] ?? 0);
     $labels = '#__alfa_labels';
     $published = $ask('POST', 'v1/alfa/labels/state', ['cid' => [$label], 'state' => 1, 'note' => $run]);
     $again = $ask('POST', 'v1/alfa/labels/state', ['cid' => [$label], 'state' => 1]);
@@ -339,17 +289,13 @@ try {
     $trashed = $ask('POST', 'v1/alfa/labels/state', ['cid' => [$label], 'state' => -2]);
     $deleted = $ask('DELETE', 'v1/alfa/labels/' . $label);
 
-    if ((int) $deleted['status'] === 204) {
-        $owned['labels'] = [];
-    }
-
     check('[SP2] ★ Trash: its state -2; then DELETE 204, the label gone', [
         (int) $trashed['status'], $changed($trashed, 'state'), (int) $deleted['status'], $stored($labels, $label, 'state'),
     ], [200, ['cid' => [$label], 'state' => -2, 'changed' => [$label], 'kept' => []], 204, null]);
 
     // [SP3] Feature and Unfeature of an unpublished category of the run's.
     $made = $ask('POST', 'v1/alfa/categories', $named($run . ' category') + ['parent_id' => 0, 'state' => 0]);
-    $owned['categories'][] = $category = (int) ($made['json']['data']['id'] ?? 0);
+    $category = (int) ($made['json']['data']['id'] ?? 0);
     $categories = '#__alfa_categories';
     $featured = $ask('POST', 'v1/alfa/categories/featured', ['cid' => [$category], 'featured' => 1]);
     $flagOn = $stored($categories, $category, 'featured');
@@ -373,7 +319,7 @@ try {
         (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($consumers) . ' WHERE name = ' . $db->quote($run . ' invalid'))->loadResult(),
     ], [422, ['422 /url'], true, 0]);
     $made = $ask('POST', 'v1/alfa/webhooks', ['name' => $run . ' hook', 'url' => 'https://example.com/alfa-suite-' . strtolower($run), 'topics' => [OutboundTopics::ORDER_STATUS, OutboundTopics::STOCK], 'state' => 0]);
-    $owned['webhooks'][] = $webhook = (int) ($made['json']['data']['id'] ?? 0);
+    $webhook = (int) ($made['json']['data']['id'] ?? 0);
     $enabled = $ask('POST', 'v1/alfa/webhooks/state', ['cid' => [$webhook], 'state' => 1]);
     $enabledState = $stored($consumers, $webhook, 'state');
     $paused = $ask('POST', 'v1/alfa/webhooks/state', ['cid' => [$webhook], 'state' => 0]);
@@ -383,20 +329,21 @@ try {
     ], [201, 200, ['cid' => [$webhook], 'state' => 1, 'changed' => [$webhook], 'kept' => []], 1,
         200, ['cid' => [$webhook], 'state' => 0, 'changed' => [$webhook], 'kept' => []], 0]);
 
-    $plugin = (int) $db->setQuery('SELECT COALESCE(MIN(id), 0) FROM ' . $db->quoteName($consumers) . ' WHERE kind <> ' . $db->quote(OutboundConsumers::KIND_WEBHOOK))->loadResult();
-    $pluginState = $plugin > 0 ? $stored($consumers, $plugin, 'state') : null;
-    $pluginAsked = $plugin > 0 ? $errors($ask('POST', 'v1/alfa/webhooks/state', ['cid' => [$plugin], 'state' => $pluginState === 1 ? 0 : 1])) : ['422 /cid/0'];
-
-    if ($plugin === 0) {
-        echo "  note [SP4] the shop has no plugin's consumer: a consumer that is not a webhook is not asked\n";
-    }
+    // A plugin's consumer of the run's own: a consumer that is not a webhook.
+    $pluginRow = (object) ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run), 'name' => $run . ' extension',
+        'topics' => OutboundTopics::ORDER_STATUS, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s')];
+    $db->insertObject($consumers, $pluginRow, 'id');
+    $plugin = (int) $pluginRow->id;
+    $pluginState = $stored($consumers, $plugin, 'state');
+    $pluginAsked = $errors($ask('POST', 'v1/alfa/webhooks/state', ['cid' => [$plugin], 'state' => 0]));
 
     check('[SP4] ★ Archive refused (the list sets 1 and 0); a consumer that is not a webhook refused at its pointer, kept as it was', [
         $errors($ask('POST', 'v1/alfa/webhooks/state', ['cid' => [$webhook], 'state' => 2])), $stored($consumers, $webhook, 'state'),
-        $pluginAsked, $plugin > 0 ? $stored($consumers, $plugin, 'state') : null,
+        $pluginAsked, $stored($consumers, $plugin, 'state'),
     ], [['422 /state'], 0, ['422 /cid/0'], $pluginState]);
-    check('[SP4] the webhook is the run\'s copy\'s alone, and its save, Enable and Pause owe it no delivery and no delivery job', [
-        $webhook > ProcessSeam::base(),
+    check('[SP4] the webhook is the run\'s alone, none of the shop\'s by its name, and its save, Enable and Pause owe it no delivery and no delivery job', [
+        $stored($consumers, $webhook, 'state') !== null
+            && (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($sitePrefix . 'alfa_outbound_consumers') . ' WHERE name = ' . $oracle->quote($run . ' hook'))->loadResult() === 0,
         (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' WHERE consumer_id = ' . $webhook)->loadResult(),
         (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(OutboundDeliveryJob::NAME . ':' . $webhook))->loadResult(),
     ], [true, 0, 0]);
@@ -409,16 +356,18 @@ try {
         $errors($ask('POST', 'v1/alfa/orders/state', ['cid' => [$orderMissing], 'state' => 0])),
     ], [422, true, ['422 /state', '422 /cid/0']]);
 
-    // [SP6] A checkout field's chip, on a system field of the run's own in the run's copy of the checkout fields. It
-    // takes the e-mail role, which the copy's e-mail field gives up in the copy alone (a role is one field's); asked
-    // below what the role needs in the delivery section, it is stored at that level, which it already has.
-    ProcessSeam::update('alfa_form_fields', ['role' => null], ['role' => RoleRegistry::EMAIL]);
+    // [SP6] A checkout field's chip, on a system field of the run's own. It takes the e-mail role, which the run's e-mail
+    // field gives up (a role is one field's); asked below what the role needs in the delivery section, it is stored at
+    // that level, which it already has.
+    $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_form_fields') . ' SET role = NULL WHERE role = ' . $db->quote(RoleRegistry::EMAIL))->execute();
     $section = 'shipping';
     $kept = RoleRegistry::floor(RoleRegistry::EMAIL, $section);
-    $fieldId = ProcessSeam::insert('alfa_form_fields', [
+    $fieldRow = (object) [
         'group_id' => 0, 'type' => 'text', 'params' => '{}', 'field_name' => 'sp_' . strtolower($run) . '_mail', 'role' => RoleRegistry::EMAIL,
         'is_system' => 1, 'registration' => $kept, 'shipping' => $kept, 'billing' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => $api->userId, 'state' => 0,
-    ]);
+    ];
+    $db->insertObject('#__alfa_form_fields', $fieldRow, 'id');
+    $fieldId = (int) $fieldRow->id;
     $set = $ask('POST', 'v1/alfa/formfields/' . $fieldId . '/visibility', ['section' => $section, 'level' => 0]);
     check('[SP6] ★ the chip: 200, the field answered, meta.visibility the level stored, the list\'s sentence; the field as it was', [
         (int) $set['status'], (string) ($set['json']['data']['id'] ?? ''), $meta($set, 'visibility'), (string) $meta($set, 'message') !== '', $stored('#__alfa_form_fields', $fieldId, $section),
@@ -432,32 +381,14 @@ try {
     check('[SP6] ★ a field that does not exist: 404', (int) $ask('POST', 'v1/alfa/formfields/' . $missing('#__alfa_form_fields') . '/visibility', ['section' => 'registration', 'level' => 1])['status'], 404);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
 }
 
 // [SP9]
 check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $countBefore) {
-    if (($after[$key] ?? null) !== $countBefore && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$countBefore, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [SP9] {$busy}\n";
-}
-
-check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
-check('[SP9] no shop row changed and none of the run\'s reached the shop: its webhook, and what the runner owed for its saves, lived in the run\'s copies', ProcessSeam::untouched(), []);
-check('[SP9] Joomla\'s action log holds no line of the run\'s user: what the label\'s, the category\'s and the webhook\'s writes logged is gone',
-    (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__action_logs') . ' WHERE user_id = ' . (int) $owned['user'])->loadResult(), 0);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'SP9');
+check('[SP9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own under the shop\'s prefix), and no table was made there' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[SP9] no statement of the run, in any of its processes, named a table outside its prefix (IsolatedRun::refused())', IsolatedRun::refused(), []);
 
 echo "\nstatus parity rest: {$pass} passed, {$fail} failed\n";
 
