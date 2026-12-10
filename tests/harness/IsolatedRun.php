@@ -503,11 +503,21 @@ final class IsolatedRun
         $site = $this->sitePrefix;
 
         self::own(static function () use ($db, $run, $site, $component, $media, $store): void {
+            // The run's extensions may be a table of the suite's own, with fewer columns than the shop's (a suite that
+            // lays its own before siteTables()): the component's row is laid with the columns both have, and none where
+            // it has no settings to take (build 87, translation-reads).
+            $fields = static fn (string $table): array => array_column(array_filter(
+                $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadAssocList() ?: [],
+                static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false,
+            ), 'Field');
+            $shared = array_values(array_intersect($fields($site . 'extensions'), $fields($run . 'extensions')));
+
+            if (!\in_array('params', $shared, true) || array_diff(['type', 'element'], $shared) !== []) {
+                return;
+            }
+
             if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($run . 'extensions') . ' WHERE ' . $component)->loadResult() === 0) {
-                $columns = implode(', ', array_map(
-                    static fn (array $column): string => '`' . $column['Field'] . '`',
-                    array_filter($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($site . 'extensions'))->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
-                ));
+                $columns = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $shared));
                 $db->setQuery('INSERT INTO ' . $db->quoteName($run . 'extensions') . ' (' . $columns . ') SELECT ' . $columns . ' FROM ' . $db->quoteName($site . 'extensions') . ' WHERE ' . $component)->execute();
                 $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_OBJECT('media_save_location', {$media}, 'downloads_storage_path', {$store}) WHERE {$component}")->execute();
 
