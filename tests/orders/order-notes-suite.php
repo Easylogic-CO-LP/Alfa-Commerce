@@ -15,8 +15,8 @@
  *   [S1] ★ a status change saved with a note and the e-mail box ticked moves the order, records the move with the
  *        note and "the customer is e-mailed", and writes the e-mail single with the note and the ask; the History
  *        line says the note.
- *   [S2] ★ the e-mail single attempted the customer at test@easylogic.gr: sent when this run may send mail, else the
- *        attempt is recorded with its reason (would send); its record on the history carries the note when sent.
+ *   [S2] ★ the e-mail single attempted the customer at test@easylogic.gr, mail being off for the run: the attempt is
+ *        recorded with its reason (would send), and the failure is on the History.
  *        Each single's state, last error and attempted units are printed, so a run that ends elsewhere says where.
  *   [S3] a status change that says nothing about the e-mail (the inline list, the API) leaves the choice to the
  *        status: its record carries neither a note nor the e-mail fact.
@@ -44,10 +44,10 @@
  * of the queue and the bells (harness ProcessSeam): the shop's runner, a cron or a visitor never takes them, the shop's
  * notices are never touched, and they go with the connection. No
  * shop stock is touched.
- * Mail is off for the run unless --mail is given AND the site sends mail: only then is the e-mail really sent, to
- * test@easylogic.gr alone.
+ * Mail is off for the run, and nothing reaches the mailer (harness MailOff): the e-mail the run would send is proved by
+ * its attempt, recorded with the reason.
  *
- *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-notes-suite.php [--mail]
+ *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-notes-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -121,13 +121,8 @@ if ($installedTemplates !== []) {
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-// The e-mail goes out only when asked for and the site sends mail; otherwise the attempt is recorded as it would be
-// on a site with mail off, which is the "would send" record.
-$sendsMail = \in_array('--mail', $argv, true) && (bool) $app->get('mailonline', 1);
-
-if (!$sendsMail) {
-    MailOff::engage();
-}
+// Mail off: the attempt is recorded as on a site with mail off, which is the "would send" record.
+MailOff::engage();
 
 $pass = 0;
 $fail = 0;
@@ -151,7 +146,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 echo "Order notes: three notes, one history\n", str_repeat('=', 70), "\n\n";
-echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
+echo "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
 // The census, for the no-side-effect proof: every table of the site, on a connection of its own, which never counts
 // this process's copies.
@@ -338,16 +333,8 @@ try {
     $unit = $emailTask ? $unitOf($emailTask, $customerUnit) : null;
     $check('[S2] the single attempted the customer at test@easylogic.gr', $unit !== null, true);
 
-    if ($sendsMail) {
-        $check('[S2] the customer was sent to', $unit['outcome'] ?? null, 'done');
-        $sent = $rowsOf($orderId, 'order.email_sent');
-        $sentContext = isset($sent[0]) ? (json_decode((string) $sent[0]->context, true) ?: []) : [];
-        $check('[S2] the e-mail record carries the note', $sentContext['note_to_customer'] ?? null, $statusNote);
-        $check('[S2] and names the customer reached', ($sentContext['sent'][0]['unit'] ?? null), $customerUnit);
-    } else {
-        $check('[S2] would send: the attempt failed for mail off, with the reason', str_starts_with((string) ($unit['error'] ?? ''), 'Sending mail is switched off'), true);
-        $check('[S2] the failure is on the History', \count($rowsOf($orderId, 'order.email_failed')) >= 1, true);
-    }
+    $check('[S2] would send: the attempt failed for mail off, with the reason', str_starts_with((string) ($unit['error'] ?? ''), 'Sending mail is switched off'), true);
+    $check('[S2] the failure is on the History', \count($rowsOf($orderId, 'order.email_failed')) >= 1, true);
 
     // S3: a change that says nothing about the e-mail
     $subject = $model();

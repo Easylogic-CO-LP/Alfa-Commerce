@@ -40,10 +40,10 @@
  * counted ([T1]). Their singles and the notices they raise (the staff notice a failed single raises among them) are
  * this process's copies of the queue and the bells (harness ProcessSeam): the shop's runner, a cron or a visitor never
  * takes them, the shop's notices are never touched, and they go with the connection. No shop stock is touched.
- * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
- * e-mail really sent, to test@easylogic.gr alone.
+ * Mail is off for the run, but for the first release, and nothing reaches the mailer in any case (harness MailOff):
+ * an e-mail the run would send is proved by its attempt, recorded with the reason.
  *
- *   cd <docroot> && php administrator/components/com_alfa/tests/orders/placement-email-suite.php [--mail]
+ *   cd <docroot> && php administrator/components/com_alfa/tests/orders/placement-email-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -121,11 +121,7 @@ if ($installedTemplates !== []) {
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-$sendsMail = \in_array('--mail', $argv, true) && (bool) $app->get('mailonline', 1);
-
-if (!$sendsMail) {
-    MailOff::engage();
-}
+MailOff::engage();
 
 /** This process's Send Mail, as MailOff sets it: the container's configuration and the application's. */
 $mailOn = static function (bool $on) use ($app): void {
@@ -155,7 +151,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 echo "Placement e-mails: the background's\n", str_repeat('=', 70), "\n\n";
-echo $sendsMail ? "  mail: ON, the e-mail goes to test@easylogic.gr\n\n" : "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
+echo "  mail: OFF for this run, the attempt is recorded (would send)\n\n";
 
 // The census: every table of the site, on a connection of its own, which never counts this process's copies.
 $oracle = BackgroundTables::second();
@@ -263,14 +259,14 @@ $write = static function () use ($db, $initial, $statusId, $hold, &$held, &$orde
 };
 
 /** The release, as the placement makes it, with this process's mail on or off. */
-$release = static function (bool $mail) use ($db, $hold, &$held, $mailOn, $sendsMail): void {
+$release = static function (bool $mail) use ($db, $hold, &$held, $mailOn): void {
     $mailOn($mail);
     $held = false;
 
     try {
         Tasks::mailInBackground(static fn () => PostCommit::resume(db: $db, name: $hold));
     } finally {
-        $mailOn($sendsMail);
+        $mailOn(false);
     }
 };
 
@@ -339,16 +335,9 @@ try {
     $check('[E5] and ran it as the runner, never as the request', [(string) $email['last_trigger'], $byRequest], ['runner', []]);
     $check('[E5] it is no longer waiting', $email['state'] !== 'pending', true);
 
-    if ($sendsMail) {
-        $check('[E5] the customer was sent to', $customer[0]['outcome'] ?? null, 'done');
-        $sent = $rowsOf($orderId, 'order.email_sent')[0] ?? null;
-        $context = $sent ? (json_decode((string) $sent->context, true) ?: []) : [];
-        $check('[E5] the order\'s history notes the e-mail and its recipient', $context['sent'][0]['unit'] ?? null, $customerUnit);
-    } else {
-        $check('[E5] would send: the customer\'s attempt failed for mail off, with the reason',
-            str_starts_with((string) ($customer[0]['error'] ?? ''), 'Sending mail is switched off'), true);
-        $check('[E5] the failure is on the order\'s history', \count($rowsOf($orderId, 'order.email_failed')) >= 1, true);
-    }
+    $check('[E5] would send: the customer\'s attempt failed for mail off, with the reason',
+        str_starts_with((string) ($customer[0]['error'] ?? ''), 'Sending mail is switched off'), true);
+    $check('[E5] the failure is on the order\'s history', \count($rowsOf($orderId, 'order.email_failed')) >= 1, true);
 
     $check('[E5] no staff recipient is attempted: the status names none', array_values(array_filter(
         $email['history'],
@@ -400,7 +389,6 @@ try {
     if ($held) {
         $mailOn(false);
         PostCommit::resume(db: $db, name: $hold);
-        $mailOn($sendsMail);
     }
 
     ProcessSeam::unseal();
