@@ -178,18 +178,15 @@ $choose = static function (string $choice) use ($params, $option): void {
     CategoryHelper::clearCache();
 };
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-$runSuperUser = OwnShop::superUser($db, 'unpublished-category-products');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'UC' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'UC' . $run);
 $word = strtolower('UC' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     $params->remove($option);

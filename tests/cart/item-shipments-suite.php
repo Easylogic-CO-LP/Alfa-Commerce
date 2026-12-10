@@ -146,10 +146,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -159,7 +156,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A cart is offered the shipping methods every line allows\n", str_repeat('=', 70), "\n";
 
@@ -174,8 +171,6 @@ $nameOf = static fn (int $itemId): string => (string) MultilingualHelper::getTra
     field:             'name',
 );
 
-// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
-$runSuperUser = OwnShop::superUser($db, 'item-shipments');
 $before = $census();
 // The run's orders, for the census: the tasks they owe are written in this process's copy of the queue, and none of
 // them may be in the shop's.
@@ -187,10 +182,12 @@ $run = bin2hex(random_bytes(3));
 OwnMethods::engage($db,
     payment: ['type' => 'standard', 'name' => 'IS kit payment', 'params' => []],
     shipment: ['type' => 'standard', 'name' => 'IS kit shipment', 'params' => []]);
-$fx = new InventoryFixtures(db: $db, token: 'IS' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'IS' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     $currency = (int) Currency::getDefault()->getId();
@@ -201,7 +198,7 @@ try {
 
     $a = $carrier('A');
     $b = $carrier('B');
-    check('fixture: two carriers of this run were made', $a > 0 && $b > 0 && $a !== $b, true);
+    $check('fixture: two carriers of this run were made', $a > 0 && $b > 0 && $a !== $b, true);
 
     // A published, priced product that does not track stock, on sale now. In no category: the harness's own is
     // unpublished, and a product all of whose categories are unpublished is hidden (Products of an unpublished
@@ -257,24 +254,24 @@ try {
 
     // [IS1]
     $one = $methodsOf([$onlyA]);
-    check('[IS1] ★ a product shipping with A only: its cart is offered A', \in_array($a, $one['offered'], true), true);
-    check('[IS1] ★ and not B', \in_array($b, $one['offered'], true), false);
-    check('[IS1] no sentence about the lists while something is offered', $one['notice'], '');
+    $check('[IS1] ★ a product shipping with A only: its cart is offered A', \in_array($a, $one['offered'], true), true);
+    $check('[IS1] ★ and not B', \in_array($b, $one['offered'], true), false);
+    $check('[IS1] no sentence about the lists while something is offered', $one['notice'], '');
 
     // [IS2]
     $two = $methodsOf([$onlyA, $any]);
-    check('[IS2] ★ with a product shipping with every method beside it: A is offered', \in_array($a, $two['offered'], true), true);
-    check('[IS2] ★ and B is not', \in_array($b, $two['offered'], true), false);
-    check('[IS2] ★ B\'s refusal names the restricted product', str_contains((string) ($two['refusals'][$b] ?? ''), $nameOf($onlyA)), true);
-    check('[IS2] and not the one that ships with everything', str_contains((string) ($two['refusals'][$b] ?? ''), $nameOf($any)), false);
-    check('[IS2] A, offered, has no refusal', isset($two['refusals'][$a]), false);
+    $check('[IS2] ★ with a product shipping with every method beside it: A is offered', \in_array($a, $two['offered'], true), true);
+    $check('[IS2] ★ and B is not', \in_array($b, $two['offered'], true), false);
+    $check('[IS2] ★ B\'s refusal names the restricted product', str_contains((string) ($two['refusals'][$b] ?? ''), $nameOf($onlyA)), true);
+    $check('[IS2] and not the one that ships with everything', str_contains((string) ($two['refusals'][$b] ?? ''), $nameOf($any)), false);
+    $check('[IS2] A, offered, has no refusal', isset($two['refusals'][$a]), false);
 
     // [IS3]
     $three = $methodsOf([$onlyA, $onlyB]);
-    check('[IS3] ★ two products sharing no method: nothing is offered', $three['offered'], []);
-    check('[IS3] ★ A\'s refusal names the product that ships with B only', str_contains((string) ($three['refusals'][$a] ?? ''), $nameOf($onlyB)), true);
-    check('[IS3] ★ B\'s refusal names the product that ships with A only', str_contains((string) ($three['refusals'][$b] ?? ''), $nameOf($onlyA)), true);
-    check('[IS3] ★ the empty list\'s sentence names both products',
+    $check('[IS3] ★ two products sharing no method: nothing is offered', $three['offered'], []);
+    $check('[IS3] ★ A\'s refusal names the product that ships with B only', str_contains((string) ($three['refusals'][$a] ?? ''), $nameOf($onlyB)), true);
+    $check('[IS3] ★ B\'s refusal names the product that ships with A only', str_contains((string) ($three['refusals'][$b] ?? ''), $nameOf($onlyA)), true);
+    $check('[IS3] ★ the empty list\'s sentence names both products',
         $three['notice'] !== '' && str_contains($three['notice'], $nameOf($onlyA)) && str_contains($three['notice'], $nameOf($onlyB)), true);
 
     // [IS4] the reader, on rows of a product with variants
@@ -286,10 +283,10 @@ try {
     ItemShipments::replace(db: $db, itemId: $variants, combinationId: $own, shipmentIds: [$b]);
     ItemShipments::replace(db: $db, itemId: $variants, combinationId: $every, shipmentIds: [ItemShipments::EVERY_METHOD]);
     $scope = ItemShipments::forItems($db, [$variants])[$variants] ?? null;
-    check('[IS4] ★ the product ships with its own list', ItemShipments::allowed($scope, null), [$a]);
-    check('[IS4] ★ a variant with rows of its own ships with them', ItemShipments::allowed($scope, $own), [$b]);
-    check('[IS4] ★ a variant with the wildcard row ships with every method', ItemShipments::allowed($scope, $every), []);
-    check('[IS4] ★ a variant with no row ships as its product', ItemShipments::allowed($scope, $asProduct), [$a]);
+    $check('[IS4] ★ the product ships with its own list', ItemShipments::allowed($scope, null), [$a]);
+    $check('[IS4] ★ a variant with rows of its own ships with them', ItemShipments::allowed($scope, $own), [$b]);
+    $check('[IS4] ★ a variant with the wildcard row ships with every method', ItemShipments::allowed($scope, $every), []);
+    $check('[IS4] ★ a variant with no row ships as its product', ItemShipments::allowed($scope, $asProduct), [$a]);
 
     $page = array_map('intval', array_keys(AlfaHelper::getFilteredMethods(
         categories:    [],
@@ -299,8 +296,8 @@ try {
         baseTable:     'shipment',
         lines:         [['categories' => [], 'manufacturers' => [], 'shipments' => ItemShipments::allowed($scope, null)]],
     )));
-    check('[IS4] ★ the product page\'s scope lists A', \in_array($a, $page, true), true);
-    check('[IS4] ★ and not B', \in_array($b, $page, true), false);
+    $check('[IS4] ★ the product page\'s scope lists A', \in_array($a, $page, true), true);
+    $check('[IS4] ★ and not B', \in_array($b, $page, true), false);
 
     // The deletes and the state changes below go through the models, as the lists, the forms and the REST resource
     // send them. Every carrier made from here on is made after the method set was read, which only the cart reads;
@@ -388,9 +385,9 @@ try {
         $h = $carrier('H');
         $i = $carrier('I');
         $unused = $delete([$c]);
-        check('[IS5] ★ a method no list names is deleted without a confirmation', [$unused['done'], $unused['refusal'], $exists($c)], [true, '', false]);
+        $check('[IS5] ★ a method no list names is deleted without a confirmation', [$unused['done'], $unused['refusal'], $exists($c)], [true, '', false]);
         $unusedTwo = $delete([$h, $i]);
-        check('[IS5] ★ two such methods are deleted in one delete', [$unusedTwo['done'], $exists($h), $exists($i)], [true, false, false]);
+        $check('[IS5] ★ two such methods are deleted in one delete', [$unusedTwo['done'], $exists($h), $exists($i)], [true, false, false]);
 
         // [IS6] one of several.
         $d = $carrier('D');
@@ -398,23 +395,23 @@ try {
         $both = $product();
         ItemShipments::replace(db: $db, itemId: $both, combinationId: 0, shipmentIds: [$d, $e]);
         $asked = $delete([$d]);
-        check('[IS6] ★ a method a product allows beside another is not deleted unconfirmed', [$asked['done'], $exists($d), $rowsOf($d)], [false, true, 1]);
-        check('[IS6] ★ the refusal says one product names it and how to confirm', $asked['refusal'], Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint);
-        check('[IS6] the Products list limited to the method lists that product', $listed([$d], ItemShipments::LIST_ANY), [$both]);
+        $check('[IS6] ★ a method a product allows beside another is not deleted unconfirmed', [$asked['done'], $exists($d), $rowsOf($d)], [false, true, 1]);
+        $check('[IS6] ★ the refusal says one product names it and how to confirm', $asked['refusal'], Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint);
+        $check('[IS6] the Products list limited to the method lists that product', $listed([$d], ItemShipments::LIST_ANY), [$both]);
         $confirmed = $delete([$d], true);
-        check('[IS6] ★ confirmed, it is deleted and leaves the list', [$confirmed['done'], $exists($d), $rowsOf($d)], [true, false, 0]);
-        check('[IS6] ★ the product keeps its other method', $listOf($both), [$e]);
+        $check('[IS6] ★ confirmed, it is deleted and leaves the list', [$confirmed['done'], $exists($d), $rowsOf($d)], [true, false, 0]);
+        $check('[IS6] ★ the product keeps its other method', $listOf($both), [$e]);
 
         // [IS7] the only method of a product, and of a variant.
         $refused = $delete([$e], true);
-        check('[IS7] ★ the only method a product allows is not deleted, confirmed or not', [$refused['done'], $exists($e), $rowsOf($e)], [false, true, 1]);
-        check('[IS7] ★ the refusal says one product would lose its restriction', $refused['refusal'], Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 1));
-        check('[IS7] ★ the product is still limited to it', $listOf($both), [$e]);
+        $check('[IS7] ★ the only method a product allows is not deleted, confirmed or not', [$refused['done'], $exists($e), $rowsOf($e)], [false, true, 1]);
+        $check('[IS7] ★ the refusal says one product would lose its restriction', $refused['refusal'], Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 1));
+        $check('[IS7] ★ the product is still limited to it', $listOf($both), [$e]);
         $refusedTwo = $delete([$b], true);
-        check('[IS7] ★ the only method of a product and of another product\'s variant is refused for both products',
+        $check('[IS7] ★ the only method of a product and of another product\'s variant is refused for both products',
             [$refusedTwo['done'], $refusedTwo['refusal'], $exists($b)], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 2), true]);
-        check('[IS7] ★ the product\'s list and the variant\'s list stand', [$listOf($onlyB), $listOf($variants, $own)], [[$b], [$b]]);
-        check('[IS14] the Products list limited to that method alone lists the two products', $listed([$b], ItemShipments::LIST_ONLY), $sorted([$onlyB, $variants]));
+        $check('[IS7] ★ the product\'s list and the variant\'s list stand', [$listOf($onlyB), $listOf($variants, $own)], [[$b], [$b]]);
+        $check('[IS14] the Products list limited to that method alone lists the two products', $listed([$b], ItemShipments::LIST_ONLY), $sorted([$onlyB, $variants]));
 
         // [IS8] the whole selection is judged.
         $f = $carrier('F');
@@ -422,57 +419,57 @@ try {
         $pair = $product();
         ItemShipments::replace(db: $db, itemId: $pair, combinationId: 0, shipmentIds: [$f, $g]);
         $alone = $delete([$f]);
-        check('[IS8] ★ one of the two alone waits for a confirmation', [$alone['done'], $alone['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint]);
+        $check('[IS8] ★ one of the two alone waits for a confirmation', [$alone['done'], $alone['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint]);
         $together = $delete([$f, $g], true);
-        check('[IS8] ★ the two together are refused: they would leave the product no method', [$together['done'], $together['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 1)]);
-        check('[IS8] ★ both methods and the list stand', [$exists($f), $exists($g), $listOf($pair)], [true, true, [$f, $g]]);
-        check('[IS14] the Products list limited to the two alone lists the product; to one of them alone, nothing', [$listed([$f, $g], ItemShipments::LIST_ONLY), $listed([$f], ItemShipments::LIST_ONLY)], [[$pair], []]);
+        $check('[IS8] ★ the two together are refused: they would leave the product no method', [$together['done'], $together['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 1)]);
+        $check('[IS8] ★ both methods and the list stand', [$exists($f), $exists($g), $listOf($pair)], [true, true, [$f, $g]]);
+        $check('[IS14] the Products list limited to the two alone lists the product; to one of them alone, nothing', [$listed([$f, $g], ItemShipments::LIST_ONLY), $listed([$f], ItemShipments::LIST_ONLY)], [[$pair], []]);
 
         // [IS9] unpublishing the only method of two products (the product that ships with A only, and the product
         // with variants, whose own list is A), then publishing it again.
         $warning = htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 2), ENT_QUOTES, 'UTF-8');
         $asked = $setState([$a], 0);
-        check('[IS9] ★ unpublishing the only method of two products waits for a confirmation: nothing is changed', [$asked['done'], $stateOf($a)], [false, 1]);
-        check('[IS9] ★ the operator is warned before, with how many products, and the model says why', [$toldOf($asked['told'], $warning), $asked['error']],
+        $check('[IS9] ★ unpublishing the only method of two products waits for a confirmation: nothing is changed', [$asked['done'], $stateOf($a)], [false, 1]);
+        $check('[IS9] ★ the operator is warned before, with how many products, and the model says why', [$toldOf($asked['told'], $warning), $asked['error']],
             [true, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 2)]);
         $button = implode("\n", $asked['told']);
-        check('[IS9] ★ the warning carries the button that sends the same change again, confirmed, for the method chosen',
+        $check('[IS9] ★ the warning carries the button that sends the same change again, confirmed, for the method chosen',
             [str_contains($button, 'name="task" value="shipments.unpublish"'), str_contains($button, 'name="confirm" value="1"'), str_contains($button, 'name="cid[]" value="' . $a . '"')],
             [true, true, true]);
-        check('[IS9] ★ the Products list it links to lists exactly those two products, before the change', $listed([$a], ItemShipments::LIST_LEAVING), $sorted([$onlyA, $variants]));
+        $check('[IS9] ★ the Products list it links to lists exactly those two products, before the change', $listed([$a], ItemShipments::LIST_LEAVING), $sorted([$onlyA, $variants]));
         $archive = $setState([$a], 2);
         $trash = $setState([$a], -2);
-        check('[IS9] archiving or trashing it waits for the same confirmation, each with its own button',
+        $check('[IS9] archiving or trashing it waits for the same confirmation, each with its own button',
             [$archive['done'], str_contains(implode("\n", $archive['told']), 'value="shipments.archive"'), $trash['done'], str_contains(implode("\n", $trash['told']), 'value="shipments.trash"'), $stateOf($a)],
             [false, true, false, true, 1]);
         $off = $setState([$a], 0, true);
-        check('[IS9] ★ confirmed, unpublishing the only method of two products is done', [$off['done'], $stateOf($a)], [true, 0]);
-        check('[IS9] ★ and nothing is said after it: the warning came before', [$toldOf($off['told'], $warning), $toldOf($off['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 2))], [false, false]);
-        check('[IS9] ★ no list changed', [$listOf($onlyA), $listOf($variants)], [[$a], [$a]]);
-        check('[IS9] ★ the Products list of the method\'s products with no published method lists exactly them', $listed([$a], ItemShipments::LIST_NONE), $sorted([$onlyA, $variants]));
+        $check('[IS9] ★ confirmed, unpublishing the only method of two products is done', [$off['done'], $stateOf($a)], [true, 0]);
+        $check('[IS9] ★ and nothing is said after it: the warning came before', [$toldOf($off['told'], $warning), $toldOf($off['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 2))], [false, false]);
+        $check('[IS9] ★ no list changed', [$listOf($onlyA), $listOf($variants)], [[$a], [$a]]);
+        $check('[IS9] ★ the Products list of the method\'s products with no published method lists exactly them', $listed([$a], ItemShipments::LIST_NONE), $sorted([$onlyA, $variants]));
         $forgetMethodSet();
         $stranded = $methodsOf([$onlyA, $any]);
-        check('[IS9] ★ a cart of such a product beside one that ships with everything is offered nothing', $stranded['offered'], []);
-        check('[IS9] ★ and the empty list\'s sentence names the limited product', str_contains($stranded['notice'], $nameOf($onlyA)), true);
+        $check('[IS9] ★ a cart of such a product beside one that ships with everything is offered nothing', $stranded['offered'], []);
+        $check('[IS9] ★ and the empty list\'s sentence names the limited product', str_contains($stranded['notice'], $nameOf($onlyA)), true);
         $offered = ItemShipments::listed($db, [$a, $b]);
-        check('[IS13] ★ the unpublished method of a list is offered to its form, marked by the one rule of the pickers; the published one plainly',
+        $check('[IS13] ★ the unpublished method of a list is offered to its form, marked by the one rule of the pickers; the published one plainly',
             [(string) ($offered[$a]->name ?? ''), (string) ($offered[$b]->name ?? '')],
             [RecordPickerPolicy::label(text: 'ALFA IS carrier A ' . $run, reason: RecordPickerPolicy::UNPUBLISHED), 'ALFA IS carrier B ' . $run]);
         $on = $setState([$a], 1);
-        check('[IS9] ★ published again at once, nothing is said and no list changed', [$on['done'], $toldOf($on['told'], $warning), $listOf($onlyA)], [true, false, [$a]]);
+        $check('[IS9] ★ published again at once, nothing is said and no list changed', [$on['done'], $toldOf($on['told'], $warning), $listOf($onlyA)], [true, false, [$a]]);
         $forgetMethodSet();
         $back = $methodsOf([$onlyA, $any]);
-        check('[IS9] ★ and the same cart is offered the method again', \in_array($a, $back['offered'], true), true);
+        $check('[IS9] ★ and the same cart is offered the method again', \in_array($a, $back['offered'], true), true);
 
         $oneOff = $setState([$f], 0);
-        check('[IS9] unpublishing one of a product\'s two methods is done at once and warns of nothing',
+        $check('[IS9] unpublishing one of a product\'s two methods is done at once and warns of nothing',
             [$oneOff['done'], $toldOf($oneOff['told'], htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), ENT_QUOTES, 'UTF-8'))], [true, false]);
         $setState([$f], 1);
         $bothAsked = $setState([$f, $g], 0);
-        check('[IS9] ★ unpublishing the two together waits: they would leave the product with none', [$bothAsked['done'], $bothAsked['error'], $stateOf($f), $stateOf($g)],
+        $check('[IS9] ★ unpublishing the two together waits: they would leave the product with none', [$bothAsked['done'], $bothAsked['error'], $stateOf($f), $stateOf($g)],
             [false, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', 1), 1, 1]);
         $bothOff = $setState([$f, $g], 0, true);
-        check('[IS9] ★ confirmed, both are unpublished', [$bothOff['done'], $stateOf($f), $stateOf($g)], [true, 0, 0]);
+        $check('[IS9] ★ confirmed, both are unpublished', [$bothOff['done'], $stateOf($f), $stateOf($g)], [true, 0, 0]);
 
         // [IS15] the method's form, before the save: the only method of two products, and a method no list names.
         $formOf = static function (int $id) use ($factory): array {
@@ -489,12 +486,12 @@ try {
         };
         $formA = $formOf($a);
         $formWarning = htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_WARNING', 2), ENT_QUOTES, 'UTF-8');
-        check('[IS15] ★ the form of the only method of two products warns under its status, while another status is chosen, and posts back that it did',
+        $check('[IS15] ★ the form of the only method of two products warns under its status, while another status is chosen, and posts back that it did',
             [$formA['note'], str_starts_with($formA['text'], $formWarning), str_contains($formA['text'], '<a '), $formA['showon'], $formA['warned']],
             [true, true, true, 'state!:1', 2]);
         $free = $carrier('K');
         $formFree = $formOf($free);
-        check('[IS15] the form of a method no list needs has no such note', [$formFree['note'], $formFree['warned']], [false, 0]);
+        $check('[IS15] the form of a method no list needs has no such note', [$formFree['note'], $formFree['warned']], [false, 0]);
 
         /** The method's form saved with a status, as the form posts it, and whether the form showed the warning. */
         $saveForm = static function (int $id, int $state, int $warned) use ($factory, $app, $run): array {
@@ -517,10 +514,10 @@ try {
             ];
         };
         $unwarned = $saveForm($a, 0, 0);
-        check('[IS15] ★ a save from a form that did not show the warning is not made: the form comes back to show it', [$unwarned['saved'], $unwarned['error'], $stateOf($a)],
+        $check('[IS15] ★ a save from a form that did not show the warning is not made: the form comes back to show it', [$unwarned['saved'], $unwarned['error'], $stateOf($a)],
             [false, Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_SAVE_FIRST', 2), 1]);
         $warnedSave = $saveForm($a, 0, 2);
-        check('[IS15] ★ from a form that showed it, the save is made and says nothing after; the count it left is kept for the REST answer',
+        $check('[IS15] ★ from a form that showed it, the save is made and says nothing after; the count it left is kept for the REST answer',
             [$warnedSave['saved'], $stateOf($a), $toldOf($warnedSave['told'], Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_LEAVES_NONE', 2)), $warnedSave['left'], $listOf($onlyA)],
             [true, 0, false, 2, [$a]]);
         $setState([$a], 1);
@@ -528,9 +525,9 @@ try {
         // [IS10] F published again, G still unpublished: the confirmed delete of F leaves the product limited to G alone.
         $setState([$f], 1);
         $last = $delete([$f], true);
-        check('[IS10] ★ the confirmed delete is done and the product keeps its unpublished method', [$last['done'], $exists($f), $listOf($pair)], [true, false, [$g]]);
-        check('[IS10] ★ the operator is told one product is left without an available method', $toldOf($last['told'], Text::plural('COM_ALFA_SHIPMENT_DELETE_LEAVES_NONE', 1)), true);
-        check('[IS10] the Products list of products with no published method lists it', \in_array($pair, $listed([], ItemShipments::LIST_NONE), true), true);
+        $check('[IS10] ★ the confirmed delete is done and the product keeps its unpublished method', [$last['done'], $exists($f), $listOf($pair)], [true, false, [$g]]);
+        $check('[IS10] ★ the operator is told one product is left without an available method', $toldOf($last['told'], Text::plural('COM_ALFA_SHIPMENT_DELETE_LEAVES_NONE', 1)), true);
+        $check('[IS10] the Products list of products with no published method lists it', \in_array($pair, $listed([], ItemShipments::LIST_NONE), true), true);
 
         // [IS11] a method an order names.
         $o = $carrier('O');
@@ -555,24 +552,24 @@ try {
             $historical = \get_class($e) . ': ' . $e->getMessage();
         }
 
-        check('[IS11] ★ a method an order names is not deleted, the refusal counts the order, the method stays and the order still names it', $historical, [false, true, true, true]);
+        $check('[IS11] ★ a method an order names is not deleted, the refusal counts the order, the method stays and the order still names it', $historical, [false, true, true, true]);
 
         // [IS12] the REST resource's model: the refusals the API answers 409 with, and its confirmation.
         $restOnly = $delete([$e], false, 'Shipmentmethod', 'Api');
-        check('[IS12] ★ the REST model refuses the only method of a product with the count', [$restOnly['done'], $restOnly['refusal'], $exists($e)], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 1), true]);
+        $check('[IS12] ★ the REST model refuses the only method of a product with the count', [$restOnly['done'], $restOnly['refusal'], $exists($e)], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', 1), true]);
         $j = $carrier('J');
         ItemShipments::replace(db: $db, itemId: $both, combinationId: 0, shipmentIds: [$e, $j]);
         $restAsk = $delete([$j], false, 'Shipmentmethod', 'Api');
-        check('[IS12] ★ and asks for force on a method a product allows beside another', [$restAsk['done'], $restAsk['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint]);
+        $check('[IS12] ★ and asks for force on a method a product allows beside another', [$restAsk['done'], $restAsk['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint]);
         $restForced = $delete([$j], true, 'Shipmentmethod', 'Api');
-        check('[IS12] ★ forced, it is deleted and the product keeps the other', [$restForced['done'], $exists($j), $listOf($both)], [true, false, [$e]]);
+        $check('[IS12] ★ forced, it is deleted and the product keeps the other', [$restForced['done'], $exists($j), $listOf($both)], [true, false, [$e]]);
         $apiController = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/ShipmentmethodsController.php');
-        check('[IS12] the REST controller hands the model force as the confirmation', str_contains($apiController, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"), true);
+        $check('[IS12] the REST controller hands the model force as the confirmation', str_contains($apiController, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"), true);
         $guards = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/HasApiGuards.php');
-        check('[IS12] and a refused delete is answered 409 with the sentence', str_contains($guards, 'throw new Save($refusal->plain, 409);'), true);
+        $check('[IS12] and a refused delete is answered 409 with the sentence', str_contains($guards, 'throw new Save($refusal->plain, 409);'), true);
 
         // [IS13] the rule of the forms and of the writer.
-        check('[IS13] ★ "only these" with no method chosen is refused, with methods or as "all methods" it is not',
+        $check('[IS13] ★ "only these" with no method chosen is refused, with methods or as "all methods" it is not',
             [ItemShipments::choiceRefusal($db, ItemShipments::ONLY, [], []), ItemShipments::choiceRefusal($db, ItemShipments::ONLY, [$e], []), ItemShipments::choiceRefusal($db, ItemShipments::ALL, [], [])],
             [Text::_('COM_ALFA_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'), null, null]);
         $threw = static function (callable $call): bool {
@@ -584,14 +581,21 @@ try {
 
             return false;
         };
-        check('[IS13] ★ the writer refuses it too, for a product and for a variant',
+        $check('[IS13] ★ the writer refuses it too, for a product and for a variant',
             [$threw(static fn () => ItemShipments::posted(ItemShipments::ONLY, [], false)), $threw(static fn () => ItemShipments::posted(ItemShipments::ONLY, ['0', ''], true))], [true, true]);
         $missing = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_shipments`")->loadResult();
-        check('[IS13] ★ a list is not written naming a method that does not exist, and the list stays as it was',
+        $check('[IS13] ★ a list is not written naming a method that does not exist, and the list stays as it was',
             [$threw(static fn () => ItemShipments::replace(db: $db, itemId: $both, combinationId: 0, shipmentIds: [$missing])), $listOf($both)], [true, [$e]]);
 
         // [IS16] a parcel added after the placement: an order of this run with a line of each kind, written as rows.
         $parcels = ['error' => null];
+        // What the block below sets up, which [IS16]'s checks and [IS17] read: nothing until it runs, so an arm that
+        // reads it after the block failed is red, never one that reads a value left from before.
+        $parcelOrder = $lineA = $lineAny = $lineOwn = $lineAsProduct = $lineEvery = 0;
+        $line = static fn (int $itemId, ?int $combinationId, string $name): int => throw new \LogicException('[IS16] made no order');
+        $methodName = static fn (int $id): string => '';
+        $refusal = static fn (int $method, string $names): string => '';
+        $parcel = static fn (int $method, array $lines): array => throw new \LogicException('[IS16] made no order');
 
         try {
             $placed = OrderCreator::create(draft: [
@@ -638,20 +642,20 @@ try {
         }
 
         if ($parcels['error'] !== null) {
-            check('[IS16] the parcels of an order after its placement are judged', $parcels['error'], null);
+            $check('[IS16] the parcels of an order after its placement are judged', $parcels['error'], null);
         } else {
-            check('[IS16] ★ the lines\' lists: the product\'s own, the variant\'s own before its product\'s, the wildcard and none as every method',
+            $check('[IS16] ★ the lines\' lists: the product\'s own, the variant\'s own before its product\'s, the wildcard and none as every method',
                 $parcels['lists'], [$lineA => [$a], $lineAny => [], $lineOwn => [$b], $lineAsProduct => [$a], $lineEvery => []]);
-            check('[IS16] a line of another order is none', $parcels['other order'], []);
-            check('[IS16] ★ a parcel by a method a line\'s list leaves out is refused, naming the method and the line: the product\'s own list, the variant\'s own, the variant as its product',
+            $check('[IS16] a line of another order is none', $parcels['other order'], []);
+            $check('[IS16] ★ a parcel by a method a line\'s list leaves out is refused, naming the method and the line: the product\'s own list, the variant\'s own, the variant as its product',
                 [
                     [$parcels['refused'][0]['written'], \in_array($parcels['sentences'][0], $parcels['refused'][0]['told'], true)],
                     [$parcels['refused'][1]['written'], \in_array($parcels['sentences'][1], $parcels['refused'][1]['told'], true)],
                     [$parcels['refused'][2]['written'], \in_array($parcels['sentences'][2], $parcels['refused'][2]['told'], true)],
                 ],
                 [[false, true], [false, true], [false, true]]);
-            check('[IS16] ★ nothing of a refused parcel is written', $parcels['rows'], 0);
-            check('[IS16] ★ a parcel whose lines\' lists take its method, or that have none, is not refused for them',
+            $check('[IS16] ★ nothing of a refused parcel is written', $parcels['rows'], 0);
+            $check('[IS16] ★ a parcel whose lines\' lists take its method, or that have none, is not refused for them',
                 [$parcels['taken'][0]['byList'], $parcels['taken'][1]['byList']], [false, false]);
         }
 
@@ -723,22 +727,22 @@ try {
         }
 
         if ($given['error'] !== null) {
-            check('[IS17] a shipping plugin\'s lines are judged', $given['error'], null);
+            $check('[IS17] a shipping plugin\'s lines are judged', $given['error'], null);
         } else {
-            check('[IS17] fixture: a parcel of each carrier, made by an operator with no lines', $given['parcels'], [true, true]);
-            check('[IS17] ★ lines whose lists and categories take the method are given to the plugin\'s parcel',
+            $check('[IS17] fixture: a parcel of each carrier, made by an operator with no lines', $given['parcels'], [true, true]);
+            $check('[IS17] ★ lines whose lists and categories take the method are given to the plugin\'s parcel',
                 [
                     [$given['taken'][0]['done'], $given['taken'][0]['holds']],
                     [$given['taken'][1]['done'], $given['taken'][1]['holds']],
                 ],
                 [[true, $given['expected'][0]], [true, $given['expected'][1]]]);
-            check('[IS17] ★ a line its list leaves out refuses the call with the sentence naming the method and the line; the parcel keeps what it held',
+            $check('[IS17] ★ a line its list leaves out refuses the call with the sentence naming the method and the line; the parcel keeps what it held',
                 [$given['byList']['done'], \in_array($given['sentences'][0], $given['byList']['told'], true), $given['byList']['holds']],
                 [false, true, $given['expected'][0]]);
-            check('[IS17] ★ a line in a category the method does not deliver refuses the call with the categories\' sentence; the parcel keeps what it held',
+            $check('[IS17] ★ a line in a category the method does not deliver refuses the call with the categories\' sentence; the parcel keeps what it held',
                 [$given['byCategory']['done'], \in_array($given['sentences'][1], $given['byCategory']['told'], true), $given['byCategory']['holds']],
                 [false, true, $given['expected'][1]]);
-            check('[IS17] ★ an operator\'s parcel of that line by that method is refused with the same sentence',
+            $check('[IS17] ★ an operator\'s parcel of that line by that method is refused with the same sentence',
                 [$given['operator']['written'], \in_array($given['sentences'][1], $given['operator']['told'], true)],
                 [false, true]);
         }
@@ -755,12 +759,12 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no task of the run\'s orders is in the shop\'s queue, in any state (read on a second connection)', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no task of the run\'s orders is in the shop\'s queue, in any state (read on a second connection)', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 
 echo "\nitem shipments: {$pass} passed, {$fail} failed\n";
 

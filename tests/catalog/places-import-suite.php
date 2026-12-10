@@ -207,14 +207,8 @@ $release = static function (string $version, array $countries, array $regions = 
 $country = static fn (string $key, string $since, string $name, string $code3 = ''): array => ['key' => $key, 'code2' => $key, 'code3' => $code3 !== '' ? $code3 : $key . 'A', 'numeric' => '999', 'currency' => '', 'since' => $since, 'name' => $name];
 $region = static fn (string $key, string $parent, int $level, string $code, string $since, string $name): array => ['key' => $key, 'parent' => $parent, 'level' => $level, 'code' => $code, 'since' => $since, 'name' => $name];
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
-$runSuperUser = OwnShop::superUser($db, 'places-import');
 $before = $census();
-$fx = new InventoryFixtures(db: $db, token: 'PI' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'PI' . $run);
 // The places, their name tables and their tree, this process's copies (HeldPlaces), with the runner's tables (its own
 // rows, where the list's release is kept, and its queue): the import retires every place of the shop's its list does
 // not name, and it does so there alone. Then the fixtures' copies and the seal.
@@ -222,6 +216,8 @@ HeldPlaces::engage($db);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     // [PI0] the package's own list.

@@ -71,6 +71,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
 use Alfa\Component\Alfa\Site\Helper\PageSections;
@@ -137,10 +138,7 @@ if ($other === '') {
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -150,7 +148,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "When a translation is missing in a text ({$default} is the default language, {$other} the other)\n", str_repeat('=', 70), "\n";
 
@@ -180,14 +178,14 @@ $writeTexts = static function (string $base, string $key, int $id, string $tag, 
 // The product page section's language tables exist before the seal: it refuses a table made under it.
 ItemSections::ensureSchema();
 
-// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
-$runSuperUser = OwnShop::superUser($db, 'missing-translation');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'MT' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'MT' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -214,13 +212,15 @@ try {
         'id' => 0,
         ItemSections::REPLACES => 0,
         ItemSections::HIDDEN => 0,
+        // A section of its own, in the place a section takes with no place given: under the product.
+        ItemSections::PLACEMENT => PageSectionPlacement::Sections->value,
         'ordering' => 5,
         'title' => [$default => 'Main title', $other => ''],
         'body' => [$default => '<p>Main body</p>', $other => ''],
     ]]);
 
     /** Everything the storefront reads, in the other language. */
-    $read = static function (string $tag) use ($factory, $itemId, $category, $db): array {
+    $read = static function (string $tag) use ($factory, $itemId, $category): array {
         MultilingualHelper::setContentLanguage($tag);
 
         try {
@@ -265,7 +265,7 @@ try {
 
     // [MT1] The default: the default language's text.
     $setOption(MultilingualHelper::MISSING_TEXT_DEFAULT);
-    check('[MT1] ★ with "Show the default language\'s text", the other language shows the default language\'s texts, and its own where it has one', $read($other), [
+    $check('[MT1] ★ with "Show the default language\'s text", the other language shows the default language\'s texts, and its own where it has one', $read($other), [
         'name' => $mainName,
         'short' => '<p>Other short</p>',
         'full' => '<p>Main full</p>',
@@ -280,7 +280,7 @@ try {
 
     // [MT2] Leave it empty.
     $setOption(MultilingualHelper::MISSING_TEXT_EMPTY);
-    check('[MT2] ★ with "Leave it empty", a text the other language lacks shows nothing; names still fall back; its own text shows; the section with no body there is not on the page', $read($other), [
+    $check('[MT2] ★ with "Leave it empty", a text the other language lacks shows nothing; names still fall back; its own text shows; the section with no body there is not on the page', $read($other), [
         'name' => $mainName,
         'short' => '<p>Other short</p>',
         'full' => '',
@@ -292,7 +292,7 @@ try {
         'category_desc' => '',
         'category_meta' => '',
     ]);
-    check('[MT2] the default language\'s own page is unchanged', $read($default), [
+    $check('[MT2] the default language\'s own page is unchanged', $read($default), [
         'name' => $mainName,
         'short' => '<p>Main short</p>',
         'full' => '<p>Main full</p>',
@@ -311,8 +311,8 @@ try {
         $names = [$default => 'Main label', $other => ''];
         $own = Label::fromSettings(key: 'custom-1', kind: Label::KIND_CUSTOM, settings: ['name' => $names]);
         $shop = Label::fromSettings(key: '1', kind: Label::KIND_PREDEFINED, settings: ['name' => $names]);
-        check('[MT2] ★ a product\'s own label without a text in the other language shows nothing; a shop\'s label falls back', [$own->name, $own->shownOn(true), $shop->name], ['', false, 'Main label']);
-        check('[MT2] a product\'s own label given as one text, not by language, shows it in every language', Label::fromSettings(key: 'custom-2', kind: Label::KIND_CUSTOM, settings: ['name' => 'One text'])->name, 'One text');
+        $check('[MT2] ★ a product\'s own label without a text in the other language shows nothing; a shop\'s label falls back', [$own->name, $own->shownOn(true), $shop->name], ['', false, 'Main label']);
+        $check('[MT2] a product\'s own label given as one text, not by language, shows it in every language', Label::fromSettings(key: 'custom-2', kind: Label::KIND_CUSTOM, settings: ['name' => 'One text'])->name, 'One text');
 
         $batch = MultilingualHelper::getRecordsByIds(
             db: $db,
@@ -322,10 +322,10 @@ try {
             langPrimaryColumn: 'id_category',
             langFields: ['name', 'desc'],
         )[$category] ?? [];
-        check('[MT2] the batch read follows it: the description nothing, the name the default language\'s', [(string) ($batch['name'] ?? ''), (string) ($batch['desc'] ?? '')], [$categoryName, '']);
+        $check('[MT2] the batch read follows it: the description nothing, the name the default language\'s', [(string) ($batch['name'] ?? ''), (string) ($batch['desc'] ?? '')], [$categoryName, '']);
 
         $single = static fn (string $field): string => MultilingualHelper::getTranslatedValue(id: $itemId, tableName: '#__alfa_items', primaryColumnName: 'id_item', field: $field);
-        check('[MT2] the single read follows it: the description nothing, the name the default language\'s', [$single('name'), $single('full_desc')], [$mainName, '']);
+        $check('[MT2] the single read follows it: the description nothing, the name the default language\'s', [$single('name'), $single('full_desc')], [$mainName, '']);
 
         // [MT3] Not the storefront.
         $elsewhere = [];
@@ -348,13 +348,13 @@ try {
             }
         }
 
-        check('[MT3] ★ under the administrator application a missing translation reads the default language\'s text', $elsewhere['administrator'] ?? null, [true, '<p>Main full</p>']);
+        $check('[MT3] ★ under the administrator application a missing translation reads the default language\'s text', $elsewhere['administrator'] ?? null, [true, '<p>Main full</p>']);
 
         if (isset($elsewhere['api'])) {
-            check('[MT3] ★ under the REST API\'s application too', $elsewhere['api'], [true, '<p>Main full</p>']);
+            $check('[MT3] ★ under the REST API\'s application too', $elsewhere['api'], [true, '<p>Main full</p>']);
         }
 
-        check('[MT3] back on the storefront, the Option applies again', MultilingualHelper::contentTextFallsBack(), false);
+        $check('[MT3] back on the storefront, the Option applies again', MultilingualHelper::contentTextFallsBack(), false);
     } finally {
         MultilingualHelper::setContentLanguage(null);
     }
@@ -400,12 +400,12 @@ try {
     $empty = ['name' => $renderField('name'), 'meta' => $renderField('meta_desc'), 'label' => $labelBoxes()];
     $own = static fn (string $value, ?string $placeholder, string $marked): array => ['value' => $value, 'placeholder' => $placeholder, 'marked' => $marked];
 
-    check('[MT6] ★ with "Show the default language\'s text", the other language\'s empty boxes show the default language\'s text faintly: the name, the meta description, a product\'s own label', $shown, [
+    $check('[MT6] ★ with "Show the default language\'s text", the other language\'s empty boxes show the default language\'s text faintly: the name, the meta description, a product\'s own label', $shown, [
         'name' => [$default => $own($mainName, null, 'default'), $other => $own('', $mainName, 'fallback')],
         'meta' => [$default => $own('Main meta', null, 'default'), $other => $own('', 'Main meta', 'fallback')],
         'label' => [$default => $own('Main label', null, 'default'), $other => $own('', 'Main label', 'fallback')],
     ]);
-    check('[MT6] ★ with "Leave it empty", the name still shows it, the meta description and the own label show none', $empty, [
+    $check('[MT6] ★ with "Leave it empty", the name still shows it, the meta description and the own label show none', $empty, [
         'name' => [$default => $own($mainName, null, 'default'), $other => $own('', $mainName, 'fallback')],
         'meta' => [$default => $own('Main meta', null, 'default'), $other => $own('', null, '')],
         'label' => [$default => $own('Main label', null, 'default'), $other => $own('', null, '')],
@@ -427,11 +427,11 @@ try {
         aliasFields: [],
     );
     MultilingualHelper::forget(tableName: '#__alfa_items', id: $itemId);
-    check('[MT7] ★ a save with the other language left empty keeps it empty there and changes the default language\'s alone',
+    $check('[MT7] ★ a save with the other language left empty keeps it empty there and changes the default language\'s alone',
         [$storedText($other, 'name'), $storedText($other, 'meta_desc'), $storedText($default, 'name'), $storedText($default, 'meta_desc')],
         ['', '', $mainName . ' renamed', 'Main meta renamed']);
     $after7 = $read($other);
-    check('[MT7] ★ and the other language then reads the new default text, never a copy of the old one', [$after7['name'], $after7['meta']], [$mainName . ' renamed', 'Main meta renamed']);
+    $check('[MT7] ★ and the other language then reads the new default text, never a copy of the old one', [$after7['name'], $after7['meta']], [$mainName . ' renamed', 'Main meta renamed']);
 } finally {
     try {
         $fx->end();
@@ -446,16 +446,16 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 // [MT4] The Option.
 $config = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/config.xml');
 $field = $config ? ($config->xpath('//field[@name="' . MultilingualHelper::MISSING_TEXT_OPTION . '"]')[0] ?? null) : null;
-check('[MT4] config.xml declares the Option with its two values, the default language\'s text by default', $field === null ? null : [
+$check('[MT4] config.xml declares the Option with its two values, the default language\'s text by default', $field === null ? null : [
     (string) $field['default'],
     array_map(static fn ($option): string => (string) $option['value'], iterator_to_array($field->option, false)),
 ], [MultilingualHelper::MISSING_TEXT_DEFAULT, [MultilingualHelper::MISSING_TEXT_DEFAULT, MultilingualHelper::MISSING_TEXT_EMPTY]]);
-check('[MT4] an installation writes the default', ComponentOptions::defaults()[MultilingualHelper::MISSING_TEXT_OPTION] ?? null, MultilingualHelper::MISSING_TEXT_DEFAULT);
+$check('[MT4] an installation writes the default', ComponentOptions::defaults()[MultilingualHelper::MISSING_TEXT_OPTION] ?? null, MultilingualHelper::MISSING_TEXT_DEFAULT);
 
 // [MT5] The stored guest pages: a page of this run's own in the page cache's group, where System - Page Cache stores
 // the site's.
@@ -485,7 +485,7 @@ if (!$store()) {
         ComponentOptions::followStoredPages(before: $asDefault, after: [$option => MultilingualHelper::MISSING_TEXT_DEFAULT, 'catalogue_only' => 1]);
         $kept['Online sales switched'] = $stays();
 
-        check('[MT5] ★ a change of the Option drops the stored guest pages, as a change of Online sales does; no change keeps them', $kept, [
+        $check('[MT5] ★ a change of the Option drops the stored guest pages, as a change of Online sales does; no change keeps them', $kept, [
             'unchanged' => true,
             'the default written where none was stored' => true,
             'default to empty' => false,
@@ -494,7 +494,7 @@ if (!$store()) {
         ]);
 
         $sync = (string) @file_get_contents(JPATH_PLUGINS . '/system/alfasync/src/Extension/Alfasync.php');
-        check('[MT5] a shop\'s own Options save asks the same rule (System - Alfa Commerce Sync)', str_contains($sync, 'ComponentOptions::followStoredPages('), true);
+        $check('[MT5] a shop\'s own Options save asks the same rule (System - Alfa Commerce Sync)', str_contains($sync, 'ComponentOptions::followStoredPages('), true);
     } finally {
         $pages->remove($probe);
     }
@@ -502,7 +502,7 @@ if (!$store()) {
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nmissing translations: {$pass} passed, {$fail} failed\n";
 

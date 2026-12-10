@@ -62,8 +62,9 @@
  * by a tax of the run's own alone: the tax tables are copies too (harness HeldRules), with the price contexts and the
  * index the shop derives from them, and the shop's own taxes are switched off in the copy; no tax of the shop's is
  * written. The work is sealed: a statement that would write or lock a table of the shop's is refused before it runs, so
- * no shop table is written, not even for a moment. The Greek arms need the el-GR administrator language installed; on a
- * site without it they are skipped, with the reason.
+ * no shop table is written, not even for a moment. The Greek arms need Joomla's el-GR administrator language pack
+ * installed, known by its metadata (the component's own Greek files alone are not the pack); on a site without it they
+ * are skipped, with the reason.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-row-dates-suite.php
  *
@@ -251,7 +252,9 @@ $category = OwnCatalogue::category($db, name: 'PD category ' . strtoupper(bin2he
 
 foreach ($languages as $tag => $typed) {
     // A language the site has not installed: Joomla falls back to English, so its arms would read English's formats.
-    if (!LanguageHelper::exists($tag, JPATH_ADMINISTRATOR)) {
+    // Installed is Joomla's language pack, known by its metadata: the component's own files of a language make its
+    // folder (LanguageHelper::exists() reads only the folder), not the pack (build 86, the clean site).
+    if (!isset(LanguageHelper::getKnownLanguages(JPATH_ADMINISTRATOR)[$tag])) {
         echo "\nas an operator in {$tag}\n";
         skip("[{$tag}] the administrator language {$tag} is not installed on this site: its arms are not run");
 

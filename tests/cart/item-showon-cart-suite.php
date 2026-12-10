@@ -121,21 +121,17 @@ echo "A product's field that its visibility rule hides is no part of the cart li
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
-$runSuperUser = OwnShop::superUser($db, 'item-showon-cart');
 $before = $census();
 // The run's orders, for the census: the tasks they owe are written in this process's copy of the queue, and none of
 // them may be in the shop's.
 $runOrders = [];
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'SC' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'SC' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 try {
     $currency = (int) Currency::getDefault()->getId();

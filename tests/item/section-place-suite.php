@@ -122,14 +122,6 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// An identity, as an administrator page has one: a Super User of the run's own, who saves the sections.
-$runSuperUser = OwnShop::superUser($db, 'section-place');
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
-
 $pass = 0;
 $fail = 0;
 
@@ -159,7 +151,7 @@ $app->set('cachetime', 15);
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'SP' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'SP' . $run);
 // Every content language gets the texts, so the page shows them in whichever the request reads, whatever the shop's
 // choice for a text that is not translated.
 $tags = MultilingualHelper::getLanguageTags();
@@ -188,6 +180,9 @@ $visitor = static function (array $levels): User {
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
+$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
 
 try {
     $category = $fx->category(state: 1);

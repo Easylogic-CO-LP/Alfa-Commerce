@@ -173,15 +173,12 @@ echo "The variants as the owner asked for them: SKU from the list, the right tab
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-$runSuperUser = OwnShop::superUser($db, 'variants-owner');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'VO' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'VO' . $run);
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 $layouts = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
 $skuOf = static fn (int $combination): string => (string) $db->setQuery(

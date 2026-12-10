@@ -4,16 +4,17 @@
  * A MAKER OF THE RUN'S USERS AND GROUPS NEVER WRITES THE SHOP'S OWN TABLES.
  *
  * OwnShop's makers (superUser(), customer(), account(), group()) write on a run of the suite's own tables (harness
- * IsolatedRun), in this process's copies while it holds the seam's (harness ProcessSeam), or on a site laid fresh for
- * the run (harness DisposableSite). Anywhere else they refuse before they write, naming the suite (OwnShop, WHERE ITS
- * ROWS ARE), so a suite that makes a user where no grep looks still leaves no row in the shop's tables.
+ * IsolatedRun), in this process's copies while it is sealed (harness ProcessSeam::sealed()), or on a site laid fresh
+ * for the run (harness DisposableSite). Anywhere else they refuse before they write, naming the suite (OwnShop,
+ * WHERE ITS ROWS ARE), so a suite that makes a user where no grep looks still leaves no row in the shop's tables.
  *
  *   [OR1] ★ with no run, no copy and a site that is not laid fresh, every maker refuses, the refusal naming the suite
  *         and the shop's own tables
  *   [OR2] ★ a refused maker sends no statement at all
- *   [OR3] ★ under the seal (site only): the Super User, a group and an account in it are made in this process's
- *         copies, numbered from the run's range; the shop's users, groups and group links hold the rows they held,
- *         read on a connection of the census's own; the seal refused nothing
+ *   [OR3] ★ (site only) holding copies but not sealed, a maker still refuses; under the seal the Super User, a group
+ *         and an account in it are made in this process's copies, numbered from the run's range; the shop's users,
+ *         groups and group links hold the rows they held, read on a connection of the census's own; the seal refused
+ *         nothing
  *   [OR4] ★ on a run (site only, in a process of its own): the Super User is a row of the run's users table, and the
  *         shop's users table holds the rows it held
  *
@@ -166,8 +167,9 @@ $shop = static fn (): array => array_map(
 $before = $shop();
 
 try {
-    // The process holds a copy and is sealed: whatever a maker writes must land in the copies.
+    // The process holds a copy: not sealed yet, a maker refuses; sealed, whatever a maker writes lands in the copies.
     ProcessSeam::engage($db, 'alfa_meta');
+    $check('[OR3] ★ holding copies but not sealed, a maker refuses, naming the suite', $refusal(static fn () => OwnShop::superUser($db, 'own-shop-rows')), 'refused, naming the suite');
     ProcessSeam::seal();
     $super = OwnShop::superUser($db, 'own-shop-rows');
     $group = OwnShop::group($db, 'own-shop-rows');
