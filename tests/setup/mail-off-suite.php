@@ -24,6 +24,9 @@
  *   [MO8] ★ a process that loads Joomla's classes through Composer's loader alone, Joomla's libraries not booted (no
  *         JLoader), on a site with a configuration.php, runs to its end under SuiteStart: MailOff is not engaged there,
  *         and one line says so (build 88: savings-percent stopped, "Class JLoader not found")
+ *   [MO9] ★ a process whose application is a suite's stand-in with no configuration of its own (no set(), as
+ *         language-tag's): MailOff engages, the container's configuration says mail is off, nothing is asked of the
+ *         stand-in (build 90: "Call to undefined method LanguageTagSuiteApplication::set()" in MailOff)
  *   [MO7] ★ a process on a site whose configuration Joomla's own service loads from configuration.php (JConfig the
  *         first class asked for once the container stands) reads it under SuiteStart, and MailOff is engaged at the
  *         next class (build 87: own-product OP2's process stopped there, the configuration class not found)
@@ -57,6 +60,34 @@ $repository = \dirname(__DIR__, 2);
 if (!is_file($docroot . '/administrator/includes/defines.php')) {
     fwrite(STDERR, "Run with joomla=<docroot>: Joomla's libraries are read.\n");
     exit(2);
+}
+
+// ── [MO9]: a suite's stand-in application, which keeps no configuration of its own ──────────────────────────────
+if (isset($options['application'])) {
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $docroot . '/administrator');
+    require $docroot . '/administrator/includes/defines.php';
+    \defined('JDEBUG') or \define('JDEBUG', false);
+    require JPATH_LIBRARIES . '/bootstrap.php';
+    require_once \dirname(__DIR__) . '/harness/MailOff.php';
+    // Set as a suite sets its stand-in, which is no application of Joomla's type.
+    (new \ReflectionProperty(\Joomla\CMS\Factory::class, 'application'))->setValue(null, new class () {
+        /** A stand-in's own call, as a suite's application has. */
+        public function getName(): string
+        {
+            return 'stand-in';
+        }
+    });
+
+    try {
+        MailOff::engage();
+        $said = ['engaged' => true, 'mailonline' => \Joomla\CMS\Factory::getContainer()->get('config')->get('mailonline')];
+    } catch (\Throwable $e) {
+        $said = ['engaged' => $e::class . ': ' . $e->getMessage()];
+    }
+
+    echo json_encode($said) . "\n";
+    exit(0);
 }
 
 // ── what PHP loaded, for [MO4] ──────────────────────────────────────────────
@@ -380,6 +411,13 @@ $check('[MO8] ★ runs to its end under SuiteStart, MailOff not engaged, one lin
     json_decode((string) (array_values(array_filter(explode("\n", trim($unbooted['output'])), static fn (string $line): bool => str_starts_with($line, '{')))[0] ?? ''), true),
     array_values(array_filter(explode("\n", trim($unbooted['output'])), static fn (string $line): bool => str_starts_with($line, 'MailOff was not engaged'))),
 ], [0, ['ran' => true, 'engaged' => false], ['MailOff was not engaged in this process: Joomla\'s libraries are not booted (no JLoader), so it has no Joomla mailer to stop.']]);
+
+// ── MO9 ─────────────────────────────────────────────────────────────────────
+echo "MO9 a suite's stand-in application\n";
+$standIn = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'application=1'], cwd: $root, timeout: 60);
+$check('[MO9] ★ MailOff engages with a stand-in application that keeps no configuration: mail off in the container\'s, nothing asked of the stand-in', [
+    $standIn['code'], json_decode((string) (array_values(array_filter(explode("\n", trim($standIn['output'])), static fn (string $line): bool => str_starts_with($line, '{')))[0] ?? ''), true),
+], [0, ['engaged' => true, 'mailonline' => false]]);
 
 echo "\nmail off: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

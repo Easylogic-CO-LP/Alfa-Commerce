@@ -35,7 +35,8 @@
  * waits longer fails here instead of holding the run.
  *
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
- * database: every table of the site under the run's prefix, the configuration with the shop's rows, the rest empty.
+ * database: every table of the site under the run's prefix, the component's and Joomla's configuration with the shop's
+ * rows (IsolatedRun::heldOrders()), the rest empty.
  * The connection of its own a schema change runs on (SchemaChange) takes the run's prefix from the configuration the
  * run sets, so the product's own schema change lands among the run's tables, never the shop's. A statement that names
  * a table outside the run's prefix is refused and counted, and one that writes a table of the shop's is refused by the
@@ -87,6 +88,10 @@ $container->alias('session', 'session.cli')
 
 // The run, before anything reads the database (the header, THE RUN).
 $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zfielddel', settings: []);
+// The component's tables and Joomla's configuration with the shop's rows (the assets' root among them, which names the
+// group a Super User of the run's own is made in: build 90, "OwnShop: the site's root grants core.admin to no group"
+// with siteTables() alone, which lays them empty), then Joomla's other tables.
+$isolated->heldOrders();
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
 

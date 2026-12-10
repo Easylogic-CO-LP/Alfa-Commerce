@@ -55,7 +55,10 @@
 PHP_SAPI === 'cli' or exit;
 
 define('_JEXEC', 1);
-define('JPATH_BASE', getcwd());
+// The administrator's base, as Joomla's administrator boots: its templates are the ones the application's template is
+// checked in (JPATH_THEMES; build 90, [BC11]: booted on the site's root, atum was looked for among the site's templates,
+// "Could not find template atum", however the style was pinned).
+define('JPATH_BASE', getcwd() . '/administrator');
 
 $_SERVER['HTTP_HOST'] = 'localhost';
 $_SERVER['REQUEST_URI'] = '/administrator/index.php';

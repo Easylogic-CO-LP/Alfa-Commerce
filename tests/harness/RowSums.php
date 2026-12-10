@@ -101,6 +101,10 @@ final class RowSums
             . ', KEY ' . $db->quoteName('rowsums_key') . ' (' . $db->quoteName('rowsums_key') . ')) ENGINE=InnoDB',
         )->execute();
         $sums = new self($name, $keys, $columns);
+        // Read as a consistent read, locking no row of the table read: READ COMMITTED for the next statement alone
+        // (SET TRANSACTION, outside a transaction), so InnoDB reads the rows of an INSERT ... SELECT without its shared
+        // locks. The default seal reads it so (DefaultSeal::statement()).
+        $db->setQuery('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')->execute();
         $db->setQuery(
             'INSERT INTO ' . $db->quoteName($name) . ' (' . implode(', ', $db->quoteName([...$keys, 'rowsums_key', 'rowsums_sums'])) . ')'
             . ' SELECT ' . implode(', ', array_map(static fn (string $key): string => 'r.' . $db->quoteName($key), $keys))

@@ -181,12 +181,38 @@ $installed = !is_dir($repository . '/administrator/src');
  */
 function ir_application(string $class): void
 {
+    // The request a web server would hand PHP, as every suite that makes an application sets it: with none, Joomla
+    // reads the script's own path as the address and cannot parse it (build 90, IR4, IR5, IR10 and IR12: "Could not
+    // parse the requested URI http:///<the site's root>/administrator/...").
+    $administrator = is_a($class, \Joomla\CMS\Application\AdministratorApplication::class, true);
+    $_SERVER['HTTP_HOST'] ??= 'localhost';
+    $_SERVER['REQUEST_URI'] = $administrator ? '/administrator/index.php' : '/index.php';
+    $_SERVER['SCRIPT_NAME'] = $_SERVER['REQUEST_URI'];
+    $_SERVER['REQUEST_METHOD'] ??= 'GET';
+    $_SERVER['REMOTE_ADDR'] ??= '127.0.0.1';
     $container = Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     Factory::$application = $container->get($class);
+}
+
+/**
+ * A process's answer: its line of JSON, whatever the harness printed before it (build 90: OwnShop's "fixture ids:" line
+ * came first, and the answer read was that line, in IR5, IR10 and IR12).
+ *
+ * @param string $said What the process printed.
+ */
+function ir_answer(string $said): mixed
+{
+    foreach (preg_split('~\r\n|\r|\n~', $said) ?: [] as $line) {
+        if (str_starts_with(trim($line), '{')) {
+            return json_decode(trim($line), true);
+        }
+    }
+
+    return null;
 }
 
 // [IR4]'s run, in a process of its own: the cart and its coupons, a row in each, every other table of Joomla's, then
@@ -641,7 +667,7 @@ if ($site === null || !$site->onSite) {
         fclose($pipes[1]);
         fclose($pipes[2]);
         $code = proc_close($process);
-        $held = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
+        $held = ir_answer($said) ?: [];
         $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($held['prefix'] ?? '') !== '' && str_starts_with($table, $held['prefix'])));
         $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::folderOf((string) ($held['prefix'] ?? 'none_')), (string) ($held['store'] ?? '')], 'is_dir')];
         $ends[$how] = [$code === 0, $held['coupons'] ?? null, $held['extensions'] ?? 'absent', $held['items'] ?? null, $left,
@@ -678,7 +704,7 @@ if ($site === null || !$site->onSite) {
     fclose($pipes[1]);
     fclose($pipes[2]);
     $code = proc_close($process);
-    $saw = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
+    $saw = ir_answer($said) ?: [];
     $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($saw['prefix'] ?? '') !== '' && str_starts_with($table, $saw['prefix'])));
     // The run's upload folder is gone with it.
     $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::folderOf((string) ($saw['prefix'] ?? 'none_')), $docroot . '/' . IsolatedRun::folderOf((string) ($saw['prefix'] ?? 'none_'), 'downloads')], 'is_dir')];
@@ -821,7 +847,7 @@ $errors = (string) stream_get_contents($pipes[2]);
 fclose($pipes[1]);
 fclose($pipes[2]);
 $code = proc_close($process);
-$inMemory = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$inMemory = ir_answer($said) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 $inMemory['kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), (array) ($inMemory['kept'] ?? []));
 if (!$noMemory('[IR10] in memory')) {
     $check('[IR10] ★ in a run in memory, a message sent through the container\'s mailer is refused by MailOff\'s stand-in as Joomla refuses with mail off, and MailOff names it',
@@ -848,7 +874,7 @@ $errors = (string) stream_get_contents($pipes[2]);
 fclose($pipes[1]);
 fclose($pipes[2]);
 $code = proc_close($process);
-$ended = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$ended = ir_answer($said) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 $helper = json_decode((string) @file_get_contents($probe), true);
 @unlink($probe);
 if (!$noMemory('[IR11]')) {
@@ -865,7 +891,7 @@ $errors = (string) stream_get_contents($pipes[2]);
 fclose($pipes[1]);
 fclose($pipes[2]);
 $code = proc_close($process);
-$own = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$own = ir_answer($said) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 if (!$noMemory('[IR13]')) {
     $check('[IR13] ★ caching off, the cache in a folder of the process\'s own in the system\'s temporary folder, the seam\'s, gone once the process ended; the log lines in the run\'s folder, not the site\'s', [
         $code, $own['caching'] ?? $own, $own['handler'] ?? null, ($own['cache'] ?? '') !== '' && ($own['cache'] ?? '') === ($own['folder'] ?? null),
@@ -882,7 +908,7 @@ $errors = (string) stream_get_contents($pipes[2]);
 fclose($pipes[1]);
 fclose($pipes[2]);
 $code = proc_close($process);
-$files = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$files = ir_answer($said) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 if (!$noMemory('[IR14] in memory')) {
     $check('[IR14] ★ a run in memory: its upload folder and download store its own, taken by the media code and the store, before and after the suite sets Joomla\'s components through the run (its own settings kept), the store\'s guard files there; set past it, the root\'s images/commerce; both gone once the run ended', [
         $code, $files['at start'] ?? $files, $files['set'] ?? null, \count(array_filter((array) ($files['guarded'] ?? []))) === \count((array) ($files['guarded'] ?? [1])) && ($files['guarded'] ?? []) !== [],
@@ -916,7 +942,7 @@ if ($site === null || !$site->onSite) {
     fclose($pipes[1]);
     fclose($pipes[2]);
     proc_close($process);
-    $early = json_decode(trim(strtok($said, "\n") ?: ''), true);
+    $early = ir_answer($said);
 
     if (!\is_array($early)) {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
@@ -939,7 +965,7 @@ if ($site === null || !$site->onSite) {
     fclose($pipes[1]);
     fclose($pipes[2]);
     proc_close($process);
-    $copiedSaw = json_decode(trim(strtok($said, "\n") ?: ''), true);
+    $copiedSaw = ir_answer($said);
 
     if (!\is_array($copiedSaw)) {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
@@ -964,7 +990,7 @@ if ($site === null || !$site->onSite) {
     fclose($pipes[1]);
     fclose($pipes[2]);
     proc_close($process);
-    $narrowSaw = json_decode(trim(strtok($said, "\n") ?: ''), true);
+    $narrowSaw = ir_answer($said);
 
     if (!\is_array($narrowSaw)) {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
