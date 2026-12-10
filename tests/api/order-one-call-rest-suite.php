@@ -1003,9 +1003,7 @@ check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turn
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::planted(db: $oracle, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'subject_type' => 'order', 'subject_id' => (int) (FixtureIds::of('alfa_orders')[0] ?? 0)]]),
+    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order', arm: 'OC20'),
 ], [[], [], [], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
