@@ -24,6 +24,9 @@
  *   [DS7] ★ where the site's driver ran statements before the watch came (Joomla made it before the first class its
  *         own loaders do not know), the record says so first: how many, and the first statement it saw
  *   [DS8] ★ a run's own tables are not the seal's: on a run (IsolatedRun) a write to the run's table runs
+ *   [DS9]  ★ every file of the harness and of the suites opens a connection to MySQL by the one way in alone: a Joomla
+ *         driver through DefaultSeal::watched(), one of PHP's own through DefaultSeal::mysqli() (a driver of SQLite in
+ *         memory is no connection to the site's database); a file that opens one any other way is named with its line
  *   [DS10] ★ every connection the process opens to the site's database comes in by one way and is watched as Joomla's
  *         own (DefaultSeal::watched(), DefaultSeal::mysqli()): on a second connection and on one of PHP's own a write
  *         and a locking read of a table of the shop's are refused, a read runs; a temporary table is its connection's
@@ -215,8 +218,7 @@ if (isset($options['child'])) {
     // [DS6] a driver of the site's kind with Joomla's debug monitor, never connected; where the watch is SuiteRun's.
     if (class_exists('DefaultSeal', false)) {
         // The site's prefix, as the watch takes a driver of the site's alone.
-        $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
-        DefaultSeal::watched($debugged);
+        $debugged = DefaultSeal::watched(new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]));
         $watch = $debugged->getMonitor();
         $said['debug'] = [$watch instanceof DefaultSealWatch, $watch instanceof DefaultSealWatch ? $watch->inner : 'no watch'];
     }
@@ -334,6 +336,43 @@ if (!$onSite) {
 } else {
     $check('[DS8] ★ on a run, a write to the run\'s own table runs', \is_array($runSaid) ? ($runSaid['run'] ?? null) : $runSaid, 'ran');
 }
+
+// ── DS9 ─────────────────────────────────────────────────────────────────────
+echo "DS9 every connection to MySQL comes in by the one way\n";
+// What opens a connection to MySQL: Joomla's factory asked for a driver not of SQLite, a MySQL driver made by its class,
+// PHP's own connection, PDO on MySQL. Each must stand in a statement that hands it to DefaultSeal::watched(); PHP's own
+// is made by DefaultSeal::mysqli() alone, which no pattern here names.
+$opens = '/->getDriver\(\s*(?!\)|[\'"]sqlite[\'"])|\bnew\s+\\\\?(?:[\w\\\\]+\\\\)?(?:MysqliDriver|MysqlDriver|IsolatedMysqli|IsolatedMysql)\s*\(|\bnew\s+\\\\?mysqli\s*\(|\bmysqli_(?:connect|init|real_connect)\s*\(|\bnew\s+\\\\?PDO\s*\(\s*[\'"]mysql/i';
+$offenders = [];
+$tree = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(__DIR__), FilesystemIterator::SKIP_DOTS));
+
+foreach ($tree as $file) {
+    if (!$file->isFile() || $file->getExtension() !== 'php') {
+        continue;
+    }
+
+    // The comments out first: a pattern named in one opens nothing.
+    $code = '';
+
+    foreach (token_get_all((string) file_get_contents($file->getPathname())) as $token) {
+        $code .= \is_array($token) ? (\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? str_repeat("\n", substr_count($token[1], "\n")) : $token[1]) : $token;
+    }
+
+    preg_match_all($opens, $code, $found, PREG_OFFSET_CAPTURE);
+
+    foreach ($found[0] as [$text, $at]) {
+        // The statement it stands in, from the statement before it.
+        $before = substr($code, 0, $at);
+        $statement = substr($before, (int) strrpos($before, ';'));
+
+        if (!str_contains($statement, 'DefaultSeal::watched(')) {
+            $offenders[] = substr($file->getPathname(), \strlen(\dirname(__DIR__)) + 1) . ':' . (substr_count($before, "\n") + 1);
+        }
+    }
+}
+
+sort($offenders);
+$check('[DS9] ★ no file of the harness or of the suites opens a connection to MySQL but by the one way in (DefaultSeal::watched(), DefaultSeal::mysqli())', $offenders, []);
 
 // ── DS10 ────────────────────────────────────────────────────────────────────
 echo "DS10 every connection of the process's own to the site's database\n";

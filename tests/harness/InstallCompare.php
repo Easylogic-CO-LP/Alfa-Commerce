@@ -45,6 +45,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 
+require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/SuiteRun.php';
 
 /**
@@ -825,7 +826,8 @@ final class InstallCompare
             $options['charset'] = 'utf8mb4';
         }
 
-        $db = (new DatabaseFactory())->getDriver($type, $options);
+        // Watched as every connection a process opens to a site's database (DefaultSeal::watched()); it only reads.
+        $db = DefaultSeal::watched((new DatabaseFactory())->getDriver($type, $options));
         $db->connect();
 
         return $db;

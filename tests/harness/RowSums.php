@@ -34,6 +34,7 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/ProcessEnd.php';
 
 use Joomla\CMS\Factory;
@@ -228,10 +229,11 @@ final class RowSums
     public static function dropAll(string $prefix): void
     {
         $config = Factory::getContainer()->get('config');
-        $db = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+        // Watched as every connection of the process's own (DefaultSeal::watched()).
+        $db = DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
             'host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'),
             'database' => (string) $config->get('db'), 'prefix' => (string) $config->get('dbprefix'),
-        ]);
+        ]));
 
         try {
             foreach ($db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $prefix) . '%'))->loadColumn() ?: [] as $table) {

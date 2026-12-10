@@ -58,6 +58,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
@@ -152,14 +153,15 @@ function sts_section(string $title): void
 
 echo "The shipping tax of a mixed order\n", str_repeat('=', 78), "\n";
 
-// The oracle: committed rows on a second connection, on the run's prefix (the configuration names the run's).
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
+// The oracle: committed rows on a second connection, on the run's prefix (the configuration names the run's), watched
+// by the default seal as every connection of the process's own (DefaultSeal::watched()).
+$oracle = DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
     'host'     => (string) $app->get('host'),
     'user'     => (string) $app->get('user'),
     'password' => (string) $app->get('password'),
     'database' => (string) $app->get('db'),
     'prefix'   => (string) $app->get('dbprefix'),
-]);
+]));
 $op = $oracle->getPrefix();
 $run = bin2hex(random_bytes(4));
 $tag = 'STS' . strtoupper($run);

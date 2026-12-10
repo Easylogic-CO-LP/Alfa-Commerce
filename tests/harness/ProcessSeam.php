@@ -2164,13 +2164,14 @@ final class ProcessSeam
     {
         if (self::$real === null) {
             $config = Factory::getContainer()->get('config');
-            $real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+            // Watched as every connection of the process's own (DefaultSeal::watched()); it reads the real tables.
+            $real = DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
                 'host'     => (string) $config->get('host'),
                 'user'     => (string) $config->get('user'),
                 'password' => (string) $config->get('password'),
                 'database' => (string) $config->get('db'),
                 'prefix'   => (string) $config->get('dbprefix'),
-            ]);
+            ]));
 
             if (!$real instanceof DatabaseDriver) {
                 throw new \RuntimeException('the seam\'s own connection is no driver of Joomla\'s: ' . $real::class);

@@ -90,6 +90,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -397,16 +398,18 @@ $check(
 // order.
 $probeCode = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own (harness DefaultSeal).
+require $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->set_charset('utf8mb4');
     $m->begin_transaction();
     $m->query($in['lock']);
     echo "LOCKED\n";
     fflush(STDOUT);
     usleep(1500000);
-    $q = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $q = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $q->begin_transaction();
     try {
         $q->query($in['probe']);
@@ -431,7 +434,7 @@ CHILD;
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
-$whileOrderHeld = static function (\Closure $write) use ($probeCode, $config, $p, $runOnly, &$orderId, &$verdictId): array {
+$whileOrderHeld = static function (\Closure $write) use ($probeCode, $config, $p, $sitePrefix, $runOnly, &$orderId, &$verdictId): array {
     $line   = '';
     $rest   = '';
     $result = null;
@@ -456,6 +459,8 @@ $whileOrderHeld = static function (\Closure $write) use ($probeCode, $config, $p
         'user'     => (string) $config->get('user'),
         'password' => (string) $config->get('password'),
         'db'       => (string) $config->get('db'),
+        'seal'     => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php',
+        'site'     => $sitePrefix,
         'lock'     => $lock,
         'probe'    => $probe,
     ]));
@@ -835,9 +840,11 @@ $check(
 // see them.
 $childCode = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own (harness DefaultSeal).
+require $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->set_charset('utf8mb4');
     $m->query('SET SESSION innodb_lock_wait_timeout = 20');
     $m->begin_transaction();
@@ -902,7 +909,7 @@ $refundInsert = static function (int $originalId, float $amount, string $referen
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
-$whileAnotherBooks = static function (array $statements, \Closure $call) use ($childCode, $config, $p, $runOnly, &$orderId): array {
+$whileAnotherBooks = static function (array $statements, \Closure $call) use ($childCode, $config, $p, $sitePrefix, $runOnly, &$orderId): array {
     $line   = '';
     $rest   = '';
     $result = null;
@@ -926,6 +933,8 @@ $whileAnotherBooks = static function (array $statements, \Closure $call) use ($c
         'user'       => (string) $config->get('user'),
         'password'   => (string) $config->get('password'),
         'db'         => (string) $config->get('db'),
+        'seal'       => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php',
+        'site'       => $sitePrefix,
         'statements' => $statements,
     ]));
     fclose($pipes[0]);
@@ -1059,9 +1068,9 @@ $check(
 $windowId     = $paymentRow(10.0, 'completed', 'LGW-' . $run);
 $refW         = 're_LG_W_' . $run;
 $seen         = [];
-$look         = static function () use ($config, $p, $windowId, $refW): array {
+$look         = static function () use ($config, $p, $sitePrefix, $windowId, $refW): array {
     try {
-        $other = new \mysqli((string) $config->get('host'), (string) $config->get('user'), (string) $config->get('password'), (string) $config->get('db'));
+        $other = DefaultSeal::mysqli(host: (string) $config->get('host'), user: (string) $config->get('user'), password: (string) $config->get('password'), database: (string) $config->get('db'), prefix: $sitePrefix);
         $other->set_charset('utf8mb4');
         $status = (string) $other->query("SELECT transaction_status FROM `{$p}alfa_order_payments` WHERE id = {$windowId}")->fetch_row()[0];
         $rows = (int) $other->query("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = {$windowId} AND transaction_id = '" . $other->real_escape_string($refW) . "'")->fetch_row()[0];
