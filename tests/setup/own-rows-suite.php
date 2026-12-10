@@ -28,7 +28,10 @@
  *         use, no copy held
  *   [OR8] ★ OwnTaxes on a run: a tax of the run's own in the run's tables, its name, its categories and the 0 row of
  *         every other scope, no copy held
- *   [OR9] ★ one rule: no kit calls the seam's writers itself, and OwnShop has no run test of its own (OwnRows::onRun())
+ *   [OR9] ★ one rule: no kit calls the seam's writers itself, and OwnShop has no run test of its own
+ *         (OwnRows::onRun()); no suite under tests/ that starts a run calls ProcessSeam::engage() or
+ *         ProcessSeam::insert(), but the seam's and the run's own suites (process-seam, default-seal, isolated-run)
+ *         and own-shop-rows, whose seam case runs off a run in its parent process
  *   [OR10] ★ delete() on a run removes the rows named in the run's table, a list matching any of its values; a removal
  *          that names no row is refused
  *
@@ -310,16 +313,18 @@ $check('[OR8] ★ OwnTaxes on a run: a tax of the run\'s own in the run\'s table
 
 // ── OR9 ─────────────────────────────────────────────────────────────────────
 echo "OR9 one rule\n";
-/** A harness file's code, its comments left out. */
-$code = static function (string $kit): string {
+/** A file's code, its comments left out. */
+$codeOf = static function (string $file): string {
     $kept = '';
 
-    foreach (token_get_all((string) file_get_contents(\dirname(__DIR__) . '/harness/' . $kit . '.php')) as $token) {
+    foreach (token_get_all((string) file_get_contents($file)) as $token) {
         $kept .= \is_array($token) ? (\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token;
     }
 
     return $kept;
 };
+/** A harness file's code, its comments left out. */
+$code = static fn (string $kit): string => $codeOf(\dirname(__DIR__) . '/harness/' . $kit . '.php');
 $kits = ['OwnShop', 'OwnStatuses', 'OwnMethods', 'OwnCatalogue', 'OwnCurrencies', 'OwnTaxes', 'HeldRules', 'HeldPlaces', 'InventoryFixtures', 'OwnProduct'];
 $writers = [];
 
@@ -333,6 +338,28 @@ $ownShop = $code('OwnShop');
 $check('[OR9] ★ one rule: no kit calls the seam\'s writers itself, and OwnShop asks OwnRows whether it is on a run, with no run test of its own', [
     $writers, str_contains($ownShop, 'function onRun('), str_contains($ownShop, 'if (OwnRows::onRun()) {'),
 ], [[], false, true]);
+// Every suite under tests/ that starts a run, and engages or writes through the seam itself.
+$tests = \dirname(__DIR__);
+$onRunSeam = [];
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tests, FilesystemIterator::SKIP_DOTS)) as $file) {
+    $relative = substr((string) $file, \strlen($tests) + 1);
+
+    if (!str_ends_with($relative, '.php') || str_starts_with($relative, 'harness/')) {
+        continue;
+    }
+
+    $suite = $codeOf((string) $file);
+
+    if (str_contains($suite, 'IsolatedRun::start(') && preg_match('/ProcessSeam::(engage|insert)\(/', $suite) === 1) {
+        $onRunSeam[] = $relative;
+    }
+}
+
+sort($onRunSeam);
+$check('[OR9] ★ no suite that starts a run engages or writes through the seam itself, but the seam\'s and the run\'s own suites and own-shop-rows (its seam case off a run)', $onRunSeam, [
+    'setup/default-seal-suite.php', 'setup/isolated-run-suite.php', 'setup/own-shop-rows-suite.php', 'setup/process-seam-suite.php',
+]);
 
 // ── OR10 ────────────────────────────────────────────────────────────────────
 echo "OR10 a removal on a run\n";
