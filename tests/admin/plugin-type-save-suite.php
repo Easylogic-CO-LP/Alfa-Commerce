@@ -102,10 +102,7 @@ $pass = 0;
 $fail = 0;
 $skipped = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -115,7 +112,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 /** An arm this shop cannot run, said with its reason: never a pass. */
 function skip(string $reason): void
@@ -131,10 +128,13 @@ echo "A record is saved only with a type that is an installed plugin of its grou
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
+// The seam's copies first (ProcessSeam), the queue empty: the run's Super User is made in them, never in the shop's
+// tables (OwnShop); the methods and the catalogue are added to them below, then the seal.
+ProcessSeam::engage($db);
 $runSuperUser = OwnShop::superUser($db, 'plugin-type-save');
 
 $super = $runSuperUser;
-check('fixture: a Super User acts', $super > 0, true);
+$check('fixture: a Super User acts', $super > 0, true);
 $superUser = new User($super);
 $app->loadIdentity($superUser);
 
@@ -284,7 +284,7 @@ try {
         $data = static fn (string $type): array => ['id' => 0, 'state' => 0, 'type' => $type] + $texts($about['texts'], "PT {$kind} {$run}") + $about['extra'];
         $held = $rows($about['table']);
         $refused = [$formSave($kind, $data($path)), $formSave($kind, $data($unknown))];
-        check(
+        $check(
             "[PS1] ★ {$kind}: a type that is a path and a type no plugin of {$about['group']} has are refused with the sentence, no row written",
             [array_map(static fn (array $save): array => [$save['saved'], $save['error']], $refused), $rows($about['table'])],
             [[[false, $notAName], [false, $notInstalled]], $held],
@@ -299,11 +299,11 @@ try {
         if ($about['saved']) {
             $saved = $formSave($kind, $data($about['installed']));
             $kinds[$kind]['formId'] = $saved['id'];
-            check("[PS2] ★ {$kind}: with the installed type {$about['installed']} it is saved", [$saved['saved'], $saved['error'], $rows($about['table'])], [true, '', $held + 1]);
+            $check("[PS2] ★ {$kind}: with the installed type {$about['installed']} it is saved", [$saved['saved'], $saved['error'], $rows($about['table'])], [true, '', $held + 1]);
         } else {
             $table = $factory->createModel($about['model'], 'Administrator', ['ignore_request' => true])->getTable();
             $table->bind(['id' => 0, 'type' => $about['installed']]);
-            check("[PS2] ★ {$kind}: a row with the installed type {$about['installed']} passes its table's check (not saved: its save adds a column)", [$table->check(), (string) $table->getError()], [true, '']);
+            $check("[PS2] ★ {$kind}: a row with the installed type {$about['installed']} passes its table's check (not saved: its save adds a column)", [$table->check(), (string) $table->getError()], [true, '']);
         }
     }
 
@@ -314,7 +314,7 @@ try {
         $body = static fn (string $type): array => ['type' => $type] + $translations($about['texts'], "PT rest {$kind} {$run}") + $about['extra'];
         $held = $rows($about['table']);
         $refused = [$restSave($kind, $body($path)), $restSave($kind, $body($unknown))];
-        check(
+        $check(
             "[PS3] ★ {$kind}: POST with a type that is a path and with a type no plugin has is refused with the sentence, 400 as every refused save, no row written",
             [array_map(static fn (array $save): array => [$save['saved'], $save['status']], $refused), str_contains($refused[0]['error'], $notAName), str_contains($refused[1]['error'], $notInstalled), $rows($about['table'])],
             [[[false, 400], [false, 400]], true, true, $held],
@@ -329,7 +329,7 @@ try {
         }
 
         $saved = $restSave($kind, $body($about['installed']));
-        check("[PS3] ★ {$kind}: POST with the installed type {$about['installed']} is saved", [$saved['saved'], $saved['error'], $rows($about['table'])], [true, '', $held + 1]);
+        $check("[PS3] ★ {$kind}: POST with the installed type {$about['installed']} is saved", [$saved['saved'], $saved['error'], $rows($about['table'])], [true, '', $held + 1]);
     }
 
     // ── PS4 a method whose plugin is gone ───────────────────────────────────
@@ -345,7 +345,7 @@ try {
         $kept = $formSave('payments', $again($gone));
         $changed = $formSave('payments', $again('other' . $run));
         $stored = (string) $db->setQuery("SELECT type FROM `{$p}alfa_payments` WHERE id = {$methodId}")->loadResult();
-        check(
+        $check(
             '[PS4] ★ saved with its own type unchanged though no plugin has it; changed to another type no plugin has, refused, the stored type kept',
             [$kept['saved'], $kept['error'], $changed['saved'], $changed['error'], $stored],
             [true, '', false, Text::sprintf('COM_ALFA_PLUGIN_TYPE_NOT_INSTALLED', 'other' . $run), $gone],
@@ -375,8 +375,8 @@ foreach ($stray as $table => $found) {
 // ── T1 ──────────────────────────────────────────────────────────────────────
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nplugin type save: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 
