@@ -23,7 +23,9 @@
  *         the order's row: the address of that language, with its prefix where the language filter writes one; an
  *         order whose language is gone opens in the site's default language
  *   [RA6] the payment method's Check connection card prints the address of the site's default language
- *   [RA7] nothing is written: every table holds the rows it held
+ *   [RA7] nothing is written: every table holds the rows it held, read on a connection of its own, but those the shop
+ *         writes on its own meanwhile, and no table is left; the media files are as they were (harness
+ *         BackgroundTables)
  *
  * Reads only. With one published language, the arms of another language say so and judge the default's.
  *
@@ -173,19 +175,15 @@ if (($argv[1] ?? '') === '--context') {
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
-$config = new JConfig();
-$db = (new \Joomla\Database\DatabaseFactory())->getDriver((string) $config->dbtype, [
-    'host' => $config->host, 'user' => $config->user, 'password' => $config->password, 'database' => $config->db, 'prefix' => $config->dbprefix,
-]);
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+
+$db = BackgroundTables::second();
 $p = $db->getPrefix();
 
 $pass = 0;
 $fail = 0;
 
-function check(string $what, mixed $got, mixed $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -195,29 +193,17 @@ function check(string $what, mixed $got, mixed $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "The address a buyer comes back to is the same wherever the payment starts\n", str_repeat('=', 70), "\n";
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-
-/** Every table's row count, but the sessions' and the tables the shop writes meanwhile (BackgroundTables). */
-$census = static function () use ($db, $p): array {
-    $out = [];
-
-    foreach ($db->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (!str_contains((string) $table, 'session') && !BackgroundTables::owns(table: (string) $table, prefix: $p)) {
-            $out[$table] = (int) $db->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-        }
-    }
-
-    return $out;
-};
+/** Every table's row count and the media files, on the census's own connection (harness BackgroundTables). */
+$census = static fn (): array => BackgroundTables::census(db: $db, prefix: $p);
 $before = $census();
 
 // The site's address: the Global Configuration's, else the demo's, which a command-line run is then given as
 // --live-site.
-$live = rtrim(trim((string) $config->live_site), '/');
+$live = rtrim(trim((string) \Joomla\CMS\Factory::getContainer()->get('config')->get('live_site')), '/');
 $address = $live !== '' ? $live : 'https://alfa.demosites.gr';
 $root = (string) preg_replace('#^http://#i', 'https://', $address) . '/';
 
@@ -256,7 +242,7 @@ foreach (array_keys(RA_CONTEXTS) as $context) {
 }
 
 $answered = array_filter($answers, 'is_array');
-check(
+$check(
     '[RA1] each context booted and answered as its own application',
     array_map(static fn (?array $answer): ?string => $answer['client'] ?? null, $answers),
     ['site' => 'site', 'administrator' => 'administrator', 'api' => 'api', 'cli' => 'cli'],
@@ -266,7 +252,7 @@ if (\count($answered) === \count(RA_CONTEXTS)) {
     $site = $answers['site'];
     $addresses = static fn (array $answer): array => array_diff_key($answer, array_flip(['client']));
 
-    check(
+    $check(
         '[RA2] ★ every address is the same string from the site, the administrator, the API and the command line',
         array_map($addresses, $answers),
         array_fill_keys(array_keys(RA_CONTEXTS), $addresses($site)),
@@ -277,12 +263,12 @@ if (\count($answered) === \count(RA_CONTEXTS)) {
     $named = static fn (string $url, string $task): array => [
         str_starts_with($url, $root), str_contains($url, $form), str_ends_with($url, 'task=' . $task . '&method=standard'),
     ];
-    check(
+    $check(
         '[RA3] ★ absolute, on https, under the site\'s root (' . $root . '), the task and the plugin named in the ' . ($sef ? 'component\'s route' : 'plain form'),
         [$named($site['payment'], 'payment.response'), $named($site['shipment'], 'shipment.response')],
         [[true, true, true], [true, true, true]],
     );
-    check(
+    $check(
         '[RA4] the plugin\'s parameters appended encoded, in their order; the one with no value left out',
         $site['extras'],
         $site['payment'] . '&ref=A%20b%2Fc%26d&n=7',
@@ -312,25 +298,27 @@ if (\count($answered) === \count(RA_CONTEXTS)) {
         $wanted[$tag] = ['reader' => true, 'row' => true, 'prefix' => true];
     }
 
-    check(
+    $check(
         '[RA5] ★ an order\'s address is the address of its language, from the Order reader and from the row alike, its prefix where the filter writes one'
             . ($other !== null && $prefixed($other) ? ' (' . $other . ': /' . $site['sefs'][$other] . '/)' : ''),
         $byLanguage,
         $wanted,
     );
-    check(
+    $check(
         '[RA5] ★ an order whose language is gone opens in the default language; the languages\' addresses differ where their prefixes do',
         [$site['gone'] === $site['languages'][$default], $other === null || !$prefixed($other) || $site['languages'][$other] !== $site['languages'][$default]],
         [true, true],
     );
-    check(
+    $check(
         '[RA6] the Check connection card prints the address of the default language',
         [$site['card'] === $site['payment'], $site['payment'] . '&ref=R1' === $site['languages'][$default]],
         [true, true],
     );
 }
 
-check('[RA7] nothing is written: every table holds the rows it held', $census(), $before);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'RA7');
+$check('[RA7] nothing is written: every table holds the rows it held, and no table is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nreturn-address: {$pass} passed, {$fail} failed\n";
 
