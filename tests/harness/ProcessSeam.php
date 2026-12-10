@@ -201,8 +201,12 @@
  * even inside a transaction that is rolled back. What it reaches is read off
  * the statement (reaches()): the table an INSERT writes, every table an UPDATE
  * or a DELETE names before its conditions, every table a statement that changes
- * or locks one names; a temporary table the process makes is its own. The
- * refusal is thrown, and untouched() counts it even when the code that ran it
+ * or locks one names; a temporary table the process makes is its own, and so
+ * is a real table the suite makes through made(), one that another
+ * connection must see (a column the product changes on a connection of its
+ * own, a lock another connection holds): made() creates it, so a table that
+ * exists already, one of the shop's, is refused by the server and never
+ * becomes the run's; the suite drops it. The refusal is thrown, and untouched() counts it even when the code that ran it
  * caught it, naming the tables, so a table the suite forgot to hold is named
  * the first time its work reaches it. seal() starts the process's session
  * first, when nothing has started it: Joomla starts it the first time work
@@ -219,7 +223,8 @@
  * then writes through it, never with its own statement: update(), insert(),
  * link(), delete(), column(), group() and carry(), runs an operation under a
  * monitor of its own with monitored(), seals the work that must reach no table
- * of the shop's with seal() and unseal(), and names with readBack()
+ * of the shop's with seal() and unseal(), makes a real table of the run's own
+ * with made(), and names with readBack()
  * the tables beside the runner's whose rows its processes write and it reads.
  * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
@@ -379,6 +384,9 @@ final class ProcessSeam
 
     /** @var array<string, true> The temporary tables this process made, by name with the prefix, as the watch saw them. */
     private static array $temporary = [];
+
+    /** @var array<string, true> The real tables the suite made for the run (made()), by name with the prefix. */
+    private static array $made = [];
 
     /** @var list<string> Each statement the seal refused, as untouched() names it. */
     private static array $refused = [];
@@ -1281,6 +1289,36 @@ final class ProcessSeam
     }
 
     /**
+     * Make a real table of the run's own, one another connection must see, and let this process write it, sealed or
+     * not (the header, THE SEAL). It is created here, without IF NOT EXISTS, so a table that exists already is refused
+     * by the server and never becomes the run's. The suite drops it; the census names it if it is left.
+     *
+     * @param string $table      Its name, '#__' first.
+     * @param string $definition What follows the name in CREATE TABLE: its columns, keys and options.
+     *
+     * @throws \LogicException When the process holds no copy yet: engage() first.
+     *
+     * @since  2.3.0
+     */
+    public static function made(string $table, string $definition): void
+    {
+        if (self::$db === null) {
+            throw new \LogicException('the seam makes a table of the run\'s own for a process that holds copies: engage() first');
+        }
+
+        $name = self::$db->replacePrefix($table);
+        self::$made[$name] = true;
+
+        try {
+            self::$db->setQuery('CREATE TABLE ' . self::$db->quoteName($name) . ' ' . $definition)->execute();
+        } catch (\Throwable $e) {
+            unset(self::$made[$name]);
+
+            throw $e;
+        }
+    }
+
+    /**
      * From here until unseal(), this process writes only what it holds: a statement that would write a table it holds
      * no copy of, or lock rows of one, is refused before it runs (the header, THE SEAL).
      *
@@ -2059,7 +2097,7 @@ final class ProcessSeam
             return;
         }
 
-        $own = [$prefix . 'alfa_process_seam' => true] + self::$temporary;
+        $own = [$prefix . 'alfa_process_seam' => true] + self::$temporary + self::$made;
         $outside = array_values(array_filter(
             self::reaches(sql: $sql, prefix: $prefix),
             static fn (string $table): bool => !isset($own[$table]) && !isset(self::$tables[substr($table, \strlen($prefix))]),
