@@ -32,6 +32,9 @@
  *         of the run's ids names are each one ENV line (others(), say()): id, kind, scope_key, created_by; a row the
  *         ids name, and a row made before the window, are not; an id 0 names nothing; an id column the queue does not
  *         have is not read; with no ids every row made meanwhile is a line
+ *   [TC9] ★ a row the run plants (plant()) is recorded and known as the run's (wasPlanted()) by its key, whatever it
+ *         holds since, or by the number its table gave it for a key of one column it did not name; another key,
+ *         another table, a key of two columns it did not name are not; uproot() takes it away by its key
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -233,6 +236,9 @@ echo "TC6 a run's rows in the tables the census leaves out\n";
  */
 final class LeftRows extends MysqliDriver
 {
+    /** The number the last row written was given (insertid()). */
+    private int $numbered = 0;
+
     /** @param array<string, array{columns: list<string>, rows: list<array<string, int|string|null>>}> $tables */
     public function __construct(public array $tables)
     {
@@ -317,8 +323,15 @@ final class LeftRows extends MysqliDriver
     public function insertObject($table, &$object, $key = null)
     {
         $this->tables[$this->replacePrefix((string) $table)]['rows'][] = (array) $object;
+        $this->numbered = (int) ($object->id ?? 0) > 0 ? 0 : \count($this->tables[$this->replacePrefix((string) $table)]['rows']) + 100;
 
         return true;
+    }
+
+    /** The number the last row written was given: none for a row that named its id. */
+    public function insertid()
+    {
+        return $this->numbered;
     }
 
     public function execute()
@@ -430,6 +443,22 @@ $check('[TC8] ★ the window opens after the queue\'s highest id (2); made after
     [$runner, $queued(4, 'single order.status_email', 'none', 501), $queued(6, 'job price.set.prepare', 'price.set.prepare:ab', 501)],
     "  ENV   [T9] {$runner}\n  ENV   [T9] {$person}\n",
 ]);
+
+// ── TC9 ─────────────────────────────────────────────────────────────────────
+echo "TC9 a row the run planted is known as its own\n";
+$planting = $shop();
+BackgroundTables::plant(db: $planting, table: '#__alfa_action_once', row: ['id_user' => 501, 'key_hash' => 'ab', 'claimed' => '2026-12-10 09:00:00']);
+BackgroundTables::plant(db: $planting, table: '#__alfa_search_words', row: ['lang' => 'en_gb', 'word' => 'planted', 'item_id' => 901]);
+BackgroundTables::uproot(db: $planting, table: '#__alfa_action_once', row: ['id_user' => 501, 'key_hash' => 'ab']);
+$check('[TC9] ★ a planted row is known by its key, whatever it holds since; by the number its table gave it when it named no key of one column; '
+    . 'another key, another table, or a key of two columns the row did not name are not; uproot() takes it away by its key', [
+    BackgroundTables::wasPlanted(table: 'alfa_action_once', keys: ['id_user', 'key_hash'], key: '501/ab'),
+    BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['id'], key: (string) $planting->insertid()),
+    BackgroundTables::wasPlanted(table: 'alfa_action_once', keys: ['id_user', 'key_hash'], key: '0/ab'),
+    BackgroundTables::wasPlanted(table: 'alfa_items', keys: ['id'], key: '501'),
+    BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['lang', 'id'], key: 'en_gb/' . $planting->insertid()),
+    $planting->tables['ab1_alfa_action_once']['rows'],
+], [true, true, false, false, false, []]);
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
