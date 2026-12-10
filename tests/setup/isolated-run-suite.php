@@ -28,7 +28,8 @@
  *
  *   [IR5] ★ on a site's MySQL: no table of the run that holds people's or orders' data holds a row the run did not
  *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
- *         the shop, the rest of its configuration comes with the shop's rows; a worker of the run holds a lock on the run's own order
+ *         the shop, the rest of its configuration comes with the shop's rows, the template styles among them (a run
+ *         renders with the site's default template), the shop's own as they were; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -232,6 +233,17 @@ if ($lock) {
         'configuration' => [$rowsOf('extensions') > 0, $rowsOf('languages') > 0, $rowsOf('usergroups') > 0, $rowsOf('alfa_currencies') > 0,
             (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE `params` NOT IN ('', '{}')")->loadResult() > 0],
     ];
+    // The template styles a page is rendered with: the run's as the shop's, read in SQL, the shop's on a connection of
+    // the census's own, past the run's guard; read again at the end of the run's work.
+    $styles = static fn (\Joomla\Database\DatabaseInterface $on, string $prefix): string => (string) json_encode($on->setQuery(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', id, template, client_id, home, params))), 0) FROM `{$prefix}template_styles`",
+    )->loadRow());
+    $shopStyles = BackgroundTables::second();
+    $stylesBefore = $styles($shopStyles, $site);
+    $said['template'] = [
+        (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__template_styles` WHERE client_id = 0 AND home = '1'")->loadResult() > 0,
+        $styles($ldb, $ldb->getPrefix()) === $stylesBefore,
+    ];
     $ldb->setQuery('INSERT INTO `#__alfa_orders` (`id_currency`, `modified`, `created`) VALUES (0, UTC_TIMESTAMP(), UTC_TIMESTAMP())')->execute();
     $order = (int) $ldb->insertid();
     $workerFile = JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RefundStartWorker.php';
@@ -303,6 +315,7 @@ if ($lock) {
     $said['mail kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), MailOff::refused());
     // The run's orders after the arm: its own one alone.
     $said['orders'] = $rowsOf('alfa_orders');
+    $said['template'][] = $styles($shopStyles, $site) === $stylesBefore;
 
     // [IR12]: REST requests of the run (ApiCallWorker adopts it): a currency one request makes, read back by the next,
     // in the run's table and never in the shop's (read on a connection of the census's own, past the run's guard).
@@ -502,6 +515,7 @@ if ($site === null || !$site->onSite) {
             'people' => [[], []],
             'plugin settings' => [true, 0],
             'configuration' => [true, true, true, true, true],
+            'template' => [true, true, true],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
             'worker statement' => 'refused',
@@ -582,7 +596,7 @@ $people = ['users', 'user_usergroup_map', 'action_logs', 'alfa_user_info', 'alfa
     'alfa_inventory_line_provenance', 'alfa_payments', 'alfa_payments_en_gb', 'alfa_payment_places', 'alfa_payment_usergroups', 'alfa_payment_fee_taxes',
     'alfa_payment_shipments', 'alfa_shipments', 'alfa_shipments_el_gr', 'alfa_shipment_places', 'alfa_shipment_taxes', 'alfa_shipment_excluded_categories',
     'alfa_items_shipments'];
-$configuration = ['languages', 'extensions', 'assets', 'usergroups', 'viewlevels', 'alfa_currencies', 'alfa_form_fields', 'alfa_form_fields_en_gb',
+$configuration = ['languages', 'extensions', 'assets', 'usergroups', 'viewlevels', 'template_styles', 'alfa_currencies', 'alfa_form_fields', 'alfa_form_fields_en_gb',
     'alfa_form_field_groups', 'alfa_orders_statuses', 'alfa_orders_statuses_en_gb', 'alfa_orderstatus_recipients', 'alfa_document_types', 'alfa_document_series', 'alfa_places', 'alfa_places_tree',
     'alfa_items', 'alfa_items_prices', 'alfa_item_fields', 'alfa_categories', 'alfa_inventory_stock', 'alfa_cart_rules', 'alfa_cart_rule_conditions',
     'alfa_taxes', 'alfa_tax_places', 'alfa_discounts', 'alfa_discount_usergroups', 'alfa_work_declarations'];
