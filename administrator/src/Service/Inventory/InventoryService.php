@@ -1294,7 +1294,8 @@ final class InventoryService
      *                      (a caller about to WRITE a
      *                      convergence must pass true).
      *
-     * @return array<int, array{item_id: int, combination_id: int, reserved_remainder: float, deducted_net: float}>
+     * @return array<int, array{item_id: int, combination_id: int, reserved_remainder: float, deducted_net: float,
+     *     foreign_deducted_net: float}>
      *
      * @since  2.0.0
      */
