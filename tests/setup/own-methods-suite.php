@@ -74,7 +74,6 @@ if ($installed) {
     require JPATH_LIBRARIES . '/bootstrap.php';
 }
 
-require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
 
@@ -140,7 +139,6 @@ if (!$installed) {
     exit($fail === 0 ? 0 : 1);
 }
 
-CliSessionRow::watch();
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
