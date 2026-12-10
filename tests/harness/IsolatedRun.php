@@ -444,12 +444,19 @@ final class IsolatedRun
      * component's own tables are the suite's to make (componentTables(), or its own), never copied: a suite decides
      * which of them a run has. Called once, after the suite made its own tables, which keep their own definitions. On
      * SQLite in memory there is no site: nothing is made, and a table the suite does not make is not there.
+     *
+     * One table comes with the shop's rows, as CONFIGURATION says it: the template styles (shopTables()), the default
+     * styles a page or a layout is drawn with (harness SiteTemplate), which no arm writes. A run that lays them empty
+     * has no style to draw with (build 87: four runs with no administrator default). A suite that made its own keeps
+     * them.
      */
     public function siteTables(): void
     {
         if (!$this->onSite) {
             return;
         }
+
+        $this->shopTables(['template_styles']);
 
         $prefix = $this->db->getPrefix();
         $tables = $this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [];
