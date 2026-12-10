@@ -85,6 +85,7 @@ define('JDEBUG', false);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
@@ -281,9 +282,8 @@ if ($adminLanguage !== null) {
 }
 
 $app->loadDocument();
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['template' => 'atum', 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
-$app->set('themeInherits', '');
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $pass = 0;
 $fail = 0;

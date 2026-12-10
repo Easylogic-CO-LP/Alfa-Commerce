@@ -170,6 +170,7 @@ define('JDEBUG', false);
 define('JPATH_BASE', $docroot);
 require $docroot . '/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 // Alfa Commerce absent: every class of it is refused, as on a site where none is installed, and each one asked for is
 // written down. Joomla's own loader would find the docroot's com_alfa; this one stands before it.
@@ -296,8 +297,8 @@ $app->createExtensionNamespaceMap();
     ->setValue(null, ['com_content' => new ComponentRecord(['id' => 22, 'option' => 'com_content', 'enabled' => 1, 'params' => '{}'])]);
 $app->loadLanguage();
 $app->loadDocument();
-(new ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-    ->setValue($app, (object) ['id' => 0, 'template' => 'cassiopeia', 'params' => new \Joomla\Registry\Registry(), 'parent' => '', 'inheritable' => 0]);
+// The template the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 // EA2
 echo "EA2 the module boots and runs with Alfa Commerce absent\n";
