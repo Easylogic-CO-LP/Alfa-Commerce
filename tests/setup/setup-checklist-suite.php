@@ -7,8 +7,9 @@
  *   SU1  ★ the job is core's, under its name, light, every six hours, labelled for staff, and an ask that comes once
  *        its run has started (a save it reads, Check again) runs it once more from the start when that run ends;
  *   SU2  ★ a product save marks the kept checklist out of date and owes a run five minutes later, unless a run is
- *        already waiting, which it joins (a burst of saves is judged once); a save of an entity no step reads writes
- *        nothing; the checklist's finished runs the shop keeps are no run waiting;
+ *        already waiting, which it joins, keeping the earlier moment (a burst of saves is judged once); a save of an
+ *        entity no step reads writes nothing; a finished run is no run waiting (the run's own runs, in the copy of the
+ *        queue: one the save owed, finished, and one owed as the shop owes it, which the next save joins);
  *   SU3  ★ never kept: the checklist read has no step and no moment, and its first run is owed;
  *   SU4  ★ the job, run step by step in this process (one step of the checklist a chunk), keeps one row a step, in
  *        the order the steps are listed, each with the answer the step gives when run on its own; the summary counts
@@ -171,26 +172,43 @@ $check('SU1 ★ the handler is core\'s, under its name, declared', [Runner::hand
 $check('SU1 ★ light, every six hours, labelled, one more run from the start for an ask that comes while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 360, 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', true]);
 
 // ── SU2: a product save, outside any transaction, in the copies ──────────────
-echo "SU2 a product save marks it and owes a run later\n";
-$jobsBefore = $jobIds();
-$waitingBefore = $waitingIds();
+echo "SU2 a product save marks it and owes a run later, or joins the run waiting\n";
+$stale = static fn (): string => (string) $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->loadResult();
+$runAfter = static fn (int $id): string => (string) $db->setQuery("SELECT run_after FROM `{$p}alfa_tasks` WHERE id = {$id}")->loadResult();
 
 try {
+    // The copy of the queue starts empty: no run of the checklist waits.
+    $jobsBefore = $jobIds();
+    $waitingBefore = $waitingIds();
     $moment = gmdate('Y-m-d H:i:s');
     SetupHelper::invalidateFor('item');
-    $staleAfter = (string) $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->loadResult();
+    $staleAfter = $stale();
     $owed = array_values(array_diff($jobIds(), $jobsBefore));
-    // The product save's run waits the minutes a burst of saves is gathered in, unless a run was waiting already.
+    // The product save's run waits the minutes a burst of saves is gathered in.
     $owedRow = $owed === [] ? null : $db->setQuery(
         "SELECT state, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(3), run_after) AS wait FROM `{$p}alfa_tasks` WHERE id = " . (int) $owed[0],
     )->loadAssoc();
     $check('SU2 ★ the product save marks the kept checklist out of date at its moment', $staleAfter >= $moment, true);
-    $check('SU2 ★ and owes one run, a few minutes later', [$owedRow['state'] ?? null, (int) ($owedRow['wait'] ?? 0) > (SetupChecklistStore::PRODUCT_SAVE_MINUTES - 1) * 60], [$waitingBefore === [] ? 'pending' : null, $waitingBefore === []]);
+    $check('SU2 ★ and, no run waiting, owes one run, a few minutes later', [$waitingBefore, \count($owed), $owedRow['state'] ?? null, (int) ($owedRow['wait'] ?? 0) > (SetupChecklistStore::PRODUCT_SAVE_MINUTES - 1) * 60], [[], 1, 'pending', true]);
     $markBefore = $staleAfter;
     $jobsNow = $jobIds();
     sleep(1);
     SetupHelper::invalidateFor('order');
-    $check('SU2 a save no step reads marks nothing and owes nothing', [(string) $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->loadResult(), $jobIds()], [$markBefore, $jobsNow]);
+    $check('SU2 a save no step reads marks nothing and owes nothing', [$stale(), $jobIds()], [$markBefore, $jobsNow]);
+
+    // That run finished, as the runner leaves one: kept in the queue, no run waiting. Then a run owed as the shop owes
+    // one (the first run the dispatcher owes, Check again), due now: a run of the run's own, waiting in the copy.
+    ProcessSeam::update('alfa_tasks', ['state' => 'done'], ['id' => (int) ($owed[0] ?? 0)]);
+    $finished = $waitingIds();
+    $waiting = SetupChecklistStore::owe();
+    $check('SU2 ★ a finished run is no run waiting: the next ask writes a run of its own, due now', [$finished, $waiting->joined, $waiting->id > 0 && $waiting->id !== (int) ($owed[0] ?? 0), $waitingIds()], [[], false, true, [$waiting->id]]);
+    $dueBefore = $runAfter($waiting->id);
+    $jobsWaiting = $jobIds();
+    $markWaiting = $stale();
+    sleep(1);
+    SetupHelper::invalidateFor('item');
+    $check('SU2 ★ a product save while a run waits joins it: no second run, the run still due when it was (the earlier moment kept, not the save\'s minutes later), the checklist marked out of date again',
+        [$jobIds(), $waitingIds(), $runAfter($waiting->id), $stale() > $markWaiting], [$jobsWaiting, [$waiting->id], $dueBefore, true]);
 } catch (\Throwable $e) {
     $check('SU2 ran to its end', \get_class($e) . ': ' . $e->getMessage(), 'no error');
 }
