@@ -26,12 +26,17 @@
  * refused with a fixed, translated sentence naming the plugin; the exception's
  * own text is written to the payments log with the payment id, never shown.
  *
- * Every arm that writes runs inside a transaction that is rolled back. The fixture
- * orders carry the leak census's mark (invfx-...@invalid) and are removed on every
- * exit path. They are paid with a Standard method and placed in a quiet status of
- * the run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's
- * copies of their tables), and the staff verbs act as the run's own Super User
- * (harness/OwnShop.php). [X1] counts every table of the site on a connection of its
+ * The run's orders, their payments, the wallet's entries, its product and the
+ * stub's plugin row live in this process's copies of their tables
+ * (harness/HeldOrders.php, harness/ProcessSeam.php), and the process is sealed
+ * while they are made and the arms run: a statement that would write a table it
+ * holds no copy of is refused and counted ([SH]). An arm that writes still runs
+ * inside a transaction rolled back after, over the copies, so every arm starts
+ * from the same orders. The orders are paid with a Standard method and placed in
+ * a quiet status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php),
+ * and the staff verbs act as the run's own Super User (harness/OwnShop.php). The
+ * wallet's customer is a real user of the run's own, made before the seal and
+ * removed after it. [X1] counts every table of the site on a connection of its
  * own (harness/BackgroundTables.php).
  *
  * Run from the docroot:
@@ -122,7 +127,10 @@ $p  = $db->getPrefix();
 // The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
 // (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 ProcessSeam::engage($db, 'extensions');
+// The orders, their payments, documents, wallets and stock, with the catalogue they reach, in this process's copies.
+HeldOrders::engage($db);
 
 $pass = 0;
 $fail = 0;
@@ -265,21 +273,19 @@ $quietStatus = OwnStatuses::make($db, 'refund-block quiet');
 // The staff verbs act as the run's own Super User, never as a person of the shop.
 $superId = OwnShop::superUser($db, 'refund-block');
 
-$standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
-
 // ── teardown, registered before the first fixture row ───────────────────────
 $torn = false;
 $orders = [];
 $memberMade = 0;
-$walletRows = [];
-$onceClaims = [];
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-$walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
 
-$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletRows, &$onceClaims, &$superId, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn): void {
+// What the run wrote in the copies goes with the process; what it wrote in the shop's tables, before the seal, is its
+// wallet customer, removed here once the seal has ended.
+$teardown = static function () use (&$db, &$p, &$memberMade, &$torn): void {
     if ($torn) {
         return;
     }
+
+    ProcessSeam::unseal();
 
     $failed = false;
     $guarded = static function (callable $statement) use (&$failed): void {
@@ -291,56 +297,12 @@ $teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$walletR
         }
     };
 
-    $owned = array_values(array_unique(array_map('intval', $orders)));
-    $addresses = [];
-
-    if ($owned !== []) {
-        $list = implode(',', $owned);
-        $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-             UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-        )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-
-        if ($standardLogTable !== '') {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
-    }
-
-    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
-    $guarded(static fn () => OwnProduct::cleanup(db: $db));
-
-    if ($addresses !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
-    }
-
     if ($memberMade > 0) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade} AND id > {$walletMark}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
         // Its addresses by its id: the account is this run's alone, so every address it holds is the run's.
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id_user = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$memberMade}")->execute());
         $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$memberMade}")->execute());
-    }
-
-    foreach ($onceClaims as $hash) {
-        $userId = $superId;
-        $query = $db->createQuery()
-            ->delete($db->quoteName('#__alfa_action_once'))
-            ->where($db->quoteName('id_user') . ' = :user')
-            ->where($db->quoteName('key_hash') . ' = :hash')
-            ->bind(':user', $userId, ParameterType::INTEGER)
-            ->bind(':hash', $hash);
-        $guarded(static fn () => $db->setQuery(query: $query)->execute());
     }
 
     $torn = !$failed;
@@ -363,6 +325,9 @@ $member = (object) [
 $db->insertObject('#__users', $member, 'id');
 $memberMade = (int) ($member->id ?? 0);
 $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
+
+// Every real row of the run's is made: from here the process writes only its copies.
+ProcessSeam::seal();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'rbl' . bin2hex(random_bytes(4)));
@@ -430,9 +395,9 @@ $standardId = $payStandard($orderMixed, 'S1');
 $stubId = $payStub($orderMixed, 'G1');
 
 $orderWallet = $makeOrder('wallet', $memberMade);
-$walletRows[] = (int) CustomerCreditLedger::credit($memberMade, 20.0, note: 'refund-block-suite: fixture top-up')->id;
+CustomerCreditLedger::credit($memberMade, 20.0, note: 'refund-block-suite: fixture top-up');
 $walletOrderRow = $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = {$orderWallet}")->loadObject();
-$walletRows[] = (int) CustomerCreditLedger::spendOnOrder($walletOrderRow, 20.0)->entry->id;
+CustomerCreditLedger::spendOnOrder($walletOrderRow, 20.0);
 $walletId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order = {$orderWallet} AND payment_method_type = 'credit' ORDER BY id DESC", 0, 1)->loadResult();
 $stubWalletOrderId = $payStub($orderWallet, 'G2');
 
@@ -489,10 +454,8 @@ $offer = static function (int $paymentId) use ($model): array {
 };
 $refundIds = static fn (array $ids): array => array_values(array_intersect($ids, ['refund', 'refund_partial', 'credit_refund', 'credit_refund_partial']));
 
-$page = static function (int $paymentId, string $action, array $extra = []) use ($app, $superId, $db, &$onceClaims): array {
+$page = static function (int $paymentId, string $action, array $extra = []) use ($app, $superId, $db): array {
     $once = bin2hex(random_bytes(8));
-    $hash = hash(algo: 'sha256', data: $once);
-    $onceClaims[] = $hash;
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $app->loadIdentity(new User($superId));
 
@@ -893,7 +856,7 @@ $check('[X1] every table holds exactly the rows it held, and no table of this ru
 BackgroundTables::say(judged: $counted, arm: 'X1');
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[SH] no shop row was changed: the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH] no shop row was changed, and nothing written outside this process\'s copies: the orders, their payments, the wallet\'s entries, the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-block: {$pass} passed, {$fail} failed\n";
 
