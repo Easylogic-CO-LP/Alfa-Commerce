@@ -19,11 +19,11 @@
  *
  * Fixtures: a disposable guest order of this run's own (OrderCreator, no lines, customer test@easylogic.gr) in a quiet
  * order status of the run's own (harness OwnStatuses), and one download entitlement of it written as a row; the link's
- * token is rotated too. The orders, their activity and their downloads are this process's own copies (harness
- * ProcessSeam), with the queue, the bells, the deliveries and the facts the order owes, and the work is sealed: a
- * statement that would write or lock a table of the shop's is refused before it runs. Nothing is sent, served or
- * written in the shop's tables, not even for a moment. With one published language, the arms of another language say
- * so and judge the default's.
+ * token is rotated too. Every table an order and what follows it write is this process's own copy (harness HeldOrders:
+ * the orders and their downloads and activity, the stock's commands, the catalogue they reach), with the queue, the
+ * bells, the deliveries and the facts the order owes, and the work is sealed: a statement that would write or lock a
+ * table of the shop's is refused before it runs. Nothing is sent, served or written in the shop's tables, not even for
+ * a moment. With one published language, the arms of another language say so and judge the default's.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-links-language-suite.php
  *
@@ -62,6 +62,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
@@ -129,9 +130,10 @@ if ($otherTag === '') {
 $route = static fn (string $url): string => Route::link(client: 'site', url: $url, xhtml: false, absolute: true);
 
 // The run's order goes into a quiet status of the run's own, and every table the work writes is this process's copy:
-// the orders, their activity and their downloads here, the queue, the bells, the deliveries and the facts by engage().
+// every table of the orders and what follows them (HeldOrders), the queue, the bells, the deliveries and the facts by
+// the seam's first copy.
 $quiet = OwnStatuses::make($db, 'order links ' . bin2hex(random_bytes(3)));
-ProcessSeam::engage($db, 'alfa_orders', 'alfa_order_activity_log', 'alfa_order_downloads');
+HeldOrders::engage($db);
 ProcessSeam::seal();
 
 try {

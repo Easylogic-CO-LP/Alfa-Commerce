@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemIdRanges;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\WordIndexJob;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -675,7 +676,8 @@ final class WordIndex
 
     /**
      * The products a condition names, owed their words (a change of a category, a brand or a field that reaches them),
-     * in ranges of 1,000 ids: one statement per range, never one per product, and no id read.
+     * in ranges of 1,000 ids: one statement per range, never one per product, and only for ranges that hold products
+     * (ItemIdRanges), so ids far apart cost nothing for the span between them.
      *
      * @param string $condition An SQL condition on #__alfa_items (its column names bare), from core's own code only.
      *
@@ -685,9 +687,8 @@ final class WordIndex
     {
         $db = self::db();
         $items = $db->quoteName('#__alfa_items');
-        [$low, $high] = array_map('intval', (array) $db->setQuery('SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM ' . $items)->loadRow());
 
-        for ($from = $low; $high > 0 && $from <= $high; $from += self::OWE_RANGE) {
+        foreach (ItemIdRanges::starts(db: $db, size: self::OWE_RANGE) as $from) {
             $db->setQuery(
                 'UPDATE ' . $items . ' SET ' . $db->quoteName('search_build') . ' = 0 WHERE ' . $db->quoteName('id')
                 . ' BETWEEN ' . $from . ' AND ' . ($from + self::OWE_RANGE - 1) . ' AND ' . $db->quoteName('search_build') . ' <> 0'

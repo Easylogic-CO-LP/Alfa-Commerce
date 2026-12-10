@@ -18,6 +18,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemIdRanges;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Search\ItemSearchProjection;
@@ -930,7 +931,8 @@ class ProjectionManager
 
     /**
      * Mark the items a condition names owed a rebuild, in ranges of 1,000 ids as markAllForRebuild() does: one
-     * statement per range, so a large catalogue is never scanned or locked whole by one statement.
+     * statement per range, so a large catalogue is never scanned or locked whole by one statement, and only for ranges
+     * that hold products (ItemIdRanges), so ids far apart cost nothing for the span between them.
      *
      * @param string $condition An SQL condition on #__alfa_items, from core's own code only; '' for every item.
      *
@@ -942,10 +944,9 @@ class ProjectionManager
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $items = $db->quoteName('#__alfa_items');
-        [$low, $high] = array_map('intval', (array) $db->setQuery('SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM ' . $items)->loadRow());
         $marked = 0;
 
-        for ($from = $low; $high > 0 && $from <= $high; $from += self::MARK_RANGE) {
+        foreach (ItemIdRanges::starts(db: $db, size: self::MARK_RANGE) as $from) {
             $db->setQuery('UPDATE ' . $items . ' SET ' . $db->quoteName('projection_dirty_at') . ' = UTC_TIMESTAMP(6) WHERE ' . $db->quoteName('id')
                 . ' BETWEEN ' . $from . ' AND ' . ($from + self::MARK_RANGE - 1) . ($condition === '' ? '' : ' AND (' . $condition . ')'))->execute();
             $marked += (int) $db->getAffectedRows();

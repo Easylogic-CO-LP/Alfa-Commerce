@@ -25,14 +25,17 @@
  *         others; the bulk Set stock's answer carries those sentences (notApplied, empty when every variant was set).
  *   [BS7] the controller's task and the script: item.bulkStock answers the counts and the words; the window has a box
  *         per enabled location, the rows that keep stock are marked, and nothing is passed over unsaid.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection.
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection; the sealed work ended
+ *         clean: no row of the shop's changed and nothing was written outside this process's copies
+ *         (InventoryFixtures::end())
  *
  * Two enabled stock locations are needed: the run sets them up in this process's copy of the locations table (harness
  * ProcessSeam), the shop's own enabled there, or one of the run's own beside the shop's one. No shop row is written,
  * and [T1] proves it.
  *
  * Fixtures: products and variants (InventoryFixtures), their stock received through the inventory kernel, all written
- * inside the fixture transaction and rolled back.
+ * in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a
+ * table no copy holds is refused and named.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/inventory/bulk-location-stock-suite.php
  *
@@ -133,6 +136,8 @@ $off = $location('BS off', 0);
 [$locA, $locB] = [$shopEnabled[0], $shopEnabled[1]];
 
 $fx = new InventoryFixtures(db: $db, token: 'BS' . $run, superUserId: $runSuperUser);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 $num = static fn ($value): float => round((float) $value, 4);
@@ -254,8 +259,15 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->end();
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 // [BS7] the task and the script.
 $controller = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/ItemController.php');

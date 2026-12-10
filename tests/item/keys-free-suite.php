@@ -28,9 +28,10 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed
  *         (ProcessSeam::untouched()).
  *
- * Fixtures: one category, the item fields, the checkout fields and the page sections this run writes; all inside the fixture
- * transaction and rolled back. The language tables of the page sections are made before it opens (a table made inside
- * it would commit it). The tables whose visibility rules the update's step rewrites (the checkout fields, the item
+ * Fixtures: one category, the item fields, the checkout fields and the page sections this run writes; all in this
+ * process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no
+ * copy holds is refused and named. The language tables of the page sections are made before the seal, which refuses a
+ * table made under it. The tables whose visibility rules the update's step rewrites (the checkout fields, the item
  * fields, their product and variant overrides) and the runner's own rows, where it keeps its facts, are this process's
  * copies from before the fixtures, so the run's checkout and item fields are written there. Nothing survives the run
  * and no shop stock is read or moved.
@@ -133,7 +134,7 @@ echo "An item field has no key, a section's key is a free label\n", str_repeat('
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The language tables first: a table made inside the fixture transaction would commit it.
+// The language tables first, before the seal: it refuses a table made under it.
 MultilingualHelper::ensureLangSchema(tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, fields: PageSectionRecords::TEXTS);
 MultilingualHelper::ensureLangSchema(tableName: '#__alfa_item_fields', primaryColumnName: 'id_item_field', fields: ['name', 'description']);
 
@@ -145,6 +146,8 @@ $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 // The tables the update's step reads and rewrites, and its facts (the runner's own rows), this process's copies: it
 // rewrites every rule it finds, the shop's among them, and it does so there alone.
 ProcessSeam::engage($db, 'alfa_form_fields', 'alfa_item_fields', 'alfa_item_field_overrides', 'alfa_item_combination_field_params');
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 /** Save a record through its model, as its screen does: whether it saved, the id, the error and what it said. */
@@ -352,9 +355,16 @@ try {
         ],
     );
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
+
     PageSectionRecords::forget();
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

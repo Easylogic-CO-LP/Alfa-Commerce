@@ -28,19 +28,23 @@
  *   [PG9] a place field's new column gets its key when the field is saved, the installation keys every place column
  *         that has none, and a new shop's country column has its key from the install SQL (the code that does it,
  *         read).
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed and
- *         nothing was written outside this process's copies (ProcessSeam::untouched()).
+ *   [PG10] ★ a place that is the last one of a shipping method is not deleted: no address holds it, and the refusal
+ *         names the method, which keeps its place (scope-guard's [SG5] until it could run here).
+ *   [T1]  every table of the shop holds exactly the rows it held, read on a second connection under the site's prefix,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no statement of the run named a
+ *         table outside its prefix (IsolatedRun::refused()).
  *
- * Fixtures: trashed places of this run's own, in this process's copies of the places (harness HeldPlaces); customer
- * addresses holding them in the first place column of the addresses, real rows of the run's own made before the seal
- * and removed after it (InventoryFixtures::address()), since no copy can hold the addresses; trashed orders pointing at
- * those addresses, in this process's copies of the orders (harness InventoryFixtures), the work sealed
- * (ProcessSeam::seal()). No order, address or place of the shop is read for a count or changed.
+ * THE RUN. The delete's guard reads the addresses under a lock (AddressPlaces::holdersOf()), as the shop runs it, so
+ * the suite runs whole on tables of its own (harness IsolatedRun): every table an order reaches under the run's
+ * prefix, the configuration with the shop's rows (the places, the checkout form's fields, the currencies, the
+ * permissions), the accounts, the addresses, the orders and the payment and shipping methods empty; Joomla's other
+ * tables empty. A statement that names a table outside the run's prefix is refused and counted. The tables are dropped
+ * when the run ends.
  *
- * The delete's guard reads the addresses under a lock (AddressPlaces::holdersOf()), which no copy can serve: under the
- * seal it is refused and named, so [PG1] to [PG5] await a run on a prefix of its own (harness IsolatedRun); [PG8] and
- * [PG6] run before them, so they are read meanwhile.
+ * Fixtures, all the run's own, in the run's tables: trashed places; customer addresses holding them in the first place
+ * column of the addresses; trashed orders pointing at those addresses; a shipping method whose only place is one of
+ * them ([PG10]); the Super User the deletes act as (OwnShop). The run's drop takes them all with its tables, the one
+ * end there is: on a run OwnShop queues no end of its own.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-guard-suite.php
  *
@@ -62,8 +66,11 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
+\DebugMonitorOff::apply();
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -72,20 +79,26 @@ use Joomla\CMS\User\User;
 use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, the
+// configuration with the shop's rows and people's and orders' data empty, Joomla's other tables empty (harness
+// IsolatedRun). The session's row, if any, is the run's own, dropped with its tables. The shop's tables are read once
+// more, on a connection of their own under the site's prefix, for [T1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpgd', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -150,15 +163,13 @@ final class PlacesGuardStatements implements QueryMonitorInterface
 
 echo "A place an order or a customer's address uses is not deleted\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's, counted on the second connection under the site's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
-$runSuperUser = OwnShop::superUser($db, 'places-guard');
 $before = $census();
+// The Super User the deletes act as, in the run's tables.
+$runSuperUser = OwnShop::superUser($db, 'places-guard');
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'PG' . $run, superUserId: $runSuperUser);
-// The places in this process's copies.
-HeldPlaces::engage($db);
 $columns = AddressPlaces::columns(db: $db);
 $column = (string) ($columns[0] ?? 'country');
 
@@ -173,18 +184,21 @@ $place = static function (string $label) use ($db, $run): array {
     return [(int) $row->id, '#' . (int) $row->id . ' ' . $name];
 };
 
-/** A customer's address of this run's own holding a place: a real row, made before the seal and removed after it. */
-$address = static fn (int $placeId): int => $fx->address(['id_user' => 0, 'name' => 'ALFA PG customer ' . $run, $column => $placeId]);
+/** A customer's address of this run's own holding a place. */
+$address = static function (int $placeId) use ($db, $run, $column): int {
+    $row = (object) ['id_user' => 0, 'name' => 'ALFA PG customer ' . $run, $column => $placeId];
+    $db->insertObject('#__alfa_user_info', $row, 'id');
 
-// [PG1]'s places, and the addresses that hold them; then the fixtures' copies and the seal.
+    return (int) $row->id;
+};
+
+// [PG1]'s places, and the addresses that hold them.
 [$ordered, $orderedLabel] = $place('ordered');
 $delivery = $address($ordered);
 $invoice = $address($ordered);
 [$saved, $savedLabel] = $place('saved address');
 $savedAddress = $address($saved);
 [$free, ] = $place('free');
-$fx->begin();
-$reached = '';
 
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -220,6 +234,7 @@ try {
         return [
             'done' => $done,
             'refused' => $error instanceof DeleteRefusedException,
+            'scope' => $error instanceof ScopeDeleteRefusedException,
             'plain' => $error instanceof DeleteRefusedException ? $error->plain : (\is_string($error) ? $error : ''),
             'html' => $error instanceof DeleteRefusedException ? $error->getMessage() : '',
         ];
@@ -313,7 +328,7 @@ try {
     check('[PG6] a user who may not delete places is told so, never the counts',
         [$guest['done'], $guest['plain'], $exists('alfa_places', $saved)], [false, Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'), true]);
 
-    // [PG1] the counts: the orders on the addresses made before the seal.
+    // [PG1] the counts: the run's orders on its addresses.
     $firstOrder = $order($delivery, $invoice);
     $secondOrder = $order($delivery, $delivery);
 
@@ -403,17 +418,35 @@ try {
 
     check('[PG7] ★ every statement the guard sent on the addresses and the orders can use a key (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
 
+    // [PG10] the last place of a shipping method: a method of the run's own, named in every language table of the
+    // methods, every other part of its scope the "every one" row.
+    [$last, ] = $place('last');
+    $method = (object) ['type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1];
+    $db->insertObject('#__alfa_shipments', $method, 'id');
+    $shipment = (int) $method->id;
+    $methodName = 'ALFA PG shipment one place ' . $run;
+
+    foreach (['categories' => 'category_id', 'manufacturers' => 'manufacturer_id', 'places' => 'place_id', 'usergroups' => 'usergroup_id', 'users' => 'user_id'] as $part => $key) {
+        $db->setQuery("INSERT INTO `{$p}alfa_shipment_{$part}` (shipment_id, {$key}) VALUES ({$shipment}, " . ($part === 'places' ? $last : 0) . ')')->execute();
+    }
+
+    foreach ($db->getTableList() as $table) {
+        if (preg_match('/^' . preg_quote($p . 'alfa_shipments', '/') . '_[a-z]{2,3}_[a-z]{2,3}$/', (string) $table) === 1) {
+            $named = (object) ['id_shipment' => $shipment, 'name' => $methodName];
+            $db->insertObject((string) $table, $named);
+        }
+    }
+
+    $lastOne = $delete([$last]);
+    check('[PG10] ★ the last place of a shipping method is not deleted, and the refusal names the method, which keeps its place',
+        [$lastOne['done'], $lastOne['scope'], str_contains($lastOne['plain'], $methodName), $exists('alfa_places', $last),
+            array_map('intval', $db->setQuery("SELECT place_id FROM `{$p}alfa_shipment_places` WHERE shipment_id = {$shipment}")->loadColumn() ?: [])],
+        [false, true, true, true, [$last]]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-
-    try {
-        $fx->end();
-    } catch (\RuntimeException $e) {
-        $reached = $e->getMessage();
-    }
 }
 
 // [PG9] the keys of the place columns, where they are made.
@@ -432,10 +465,10 @@ preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_user_info` \((.*?)\n\) ENGINE/s
 check('[PG9] the installation keys every place column without a key, after the keys it adds; a new shop\'s country column has its key',
     [$keysAt !== false, str_contains($step, 'AddressPlaces::ensureKeys('), str_contains($create[1] ?? '', 'KEY `idx_country` (`country`)')], [true, true, true]);
 
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
+check('[T1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no statement of the run named a table outside its prefix', IsolatedRun::refused(), []);
 
 echo "\nplaces guard: {$pass} passed, {$fail} failed\n";
 

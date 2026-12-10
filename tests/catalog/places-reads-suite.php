@@ -194,6 +194,8 @@ $currencies = [OwnCurrencies::make($db, name: 'places-reads first ' . $run), Own
 $fx = new InventoryFixtures(db: $db, token: 'PR' . $run, superUserId: $runSuperUser);
 // The places in this process's copies, then the fixtures' copies and the seal.
 HeldPlaces::engage($db);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -487,9 +489,17 @@ try {
     MultilingualHelper::setContentLanguage(null);
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->end();
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
+
     PlaceTree::forget();
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
