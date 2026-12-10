@@ -36,8 +36,10 @@
  *         own meanwhile (harness BackgroundTables); no row of the shop's changed (ProcessSeam::untouched()).
  *
  * Fixtures: places of this run's own with the codes ISO keeps for users (QX, QY), named in every content language,
- * written inside the fixture transaction and rolled back. No place of the shop is changed. [PR11]'s two currencies are
- * the run's own, in this process's copy of the currencies (harness OwnCurrencies), made before the transaction opens.
+ * written in this process's copies of the places (harness HeldPlaces), with the fixtures' own copies (harness
+ * InventoryFixtures), the work sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is
+ * refused and named. No place of the shop is changed and nothing is rolled back. [PR11]'s two currencies are the
+ * run's own, in this process's copy of the currencies (harness OwnCurrencies), made before the seal.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-reads-suite.php
  *
@@ -73,6 +75,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
@@ -186,9 +189,11 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $runSuperUser = OwnShop::superUser($db, 'places-reads');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-// [PR11]'s currencies, the run's own in this process's copy: made outside a transaction, so before the fixtures' one.
+// [PR11]'s currencies, the run's own in this process's copy: made before the seal.
 $currencies = [OwnCurrencies::make($db, name: 'places-reads first ' . $run), OwnCurrencies::make($db, name: 'places-reads second ' . $run)];
 $fx = new InventoryFixtures(db: $db, token: 'PR' . $run, superUserId: $runSuperUser);
+// The places in this process's copies, then the fixtures' copies and the seal.
+HeldPlaces::engage($db);
 $fx->begin();
 
 try {
