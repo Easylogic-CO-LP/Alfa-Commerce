@@ -32,16 +32,17 @@
  * the dispute that booked it: each chargeback here names a dispute record the
  * suite writes for its payment.
  *
- * Every row hangs off disposable orders, customers, dispute records and one credit note,
- * all removed by collected id on every exit path (fact rows by raw DELETE, as an
- * order delete removes them), and so are the one-time key claims its action pages
- * made (by user and key hash). The two customers are the run's own (harness/OwnShop.php,
- * made before the fixtures): their accounts go with the run's users, their credit rows
- * and the wallet customer's address in the teardown. Its payment methods and order statuses are the run's
- * own, in this process's copies of their tables (harness/OwnMethods.php,
- * harness/OwnStatuses.php), which go with its connection; [X1] counts every table of
- * the site on a connection of its own (harness/BackgroundTables.php). [RC6] runs a second PHP process
- * that holds the order row, so it needs proc_open and the mysqli extension.
+ * The suite runs whole on tables of its own (harness IsolatedRun, word zrrc): the
+ * shop's configuration and catalogue under the run's prefix with their rows,
+ * people's and orders' data and the shop's methods empty. Every row it makes is the
+ * run's, dropped at its end: its orders, customers (harness/OwnShop.php), dispute
+ * records, credit note, the one-time key claims its action pages made, its payment
+ * methods and order statuses (harness/OwnMethods.php, harness/OwnStatuses.php).
+ * [X1] counts every table of the shop on a connection of its own under the site's
+ * prefix (harness/BackgroundTables.php), and no statement of the run may name one
+ * (IsolatedRun::refused()). [RC6] runs a second PHP process that holds the order
+ * row on the run's tables, so it needs proc_open and the mysqli extension; it is
+ * handed no statement that names a table of the shop's.
  *
  * Run against a real install, as the site user, while no other suite writes:
  *
@@ -78,7 +79,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatus
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -107,17 +108,21 @@ use Joomla\Event\DispatcherInterface;
 use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun). The shop's tables are read once more, on a connection of their own under the site's prefix, for [X1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zrrc', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -286,12 +291,9 @@ $attempt = static function (\Closure $f): mixed {
 
 echo "Refund reversals and chargebacks\n", str_repeat('=', 70), "\n\n";
 
-// ── census: every table of the site, on a connection of the census's own ────
-// It never counts this process's copies of the method and status tables in place of the shop's, nor the run's own
-// Super User and its rows (BackgroundTables::rows()), which is made after the first count and taken away when the run
-// ends.
+// ── census: every table of the shop, on a connection of the census's own, under the site's prefix ────
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 
@@ -299,21 +301,18 @@ $before = $census();
 $shopCurrency = Currency::getDefault();
 $superId      = OwnShop::superUser($db, 'refund-reversal-chargeback');
 // The customer the fixture orders are placed for, and whose total [RC19] reads, and the customer with a wallet whose
-// rows the verbs must refuse: customers of the run's own (OwnShop), never an account of the shop's. The accounts,
-// their group links and what they queued go with the run's users; their credit rows and addresses go in the teardown.
+// rows the verbs must refuse: customers of the run's own (OwnShop), never an account of the shop's.
 $memberId     = OwnShop::customer($db, 'refund-reversal-chargeback member');
 $walletId     = OwnShop::customer($db, 'refund-reversal-chargeback wallet');
 $super  = new User($superId);
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds.
+// The orders' line is a product of the run's own (OwnProduct, made below), made from nothing the shop holds.
 $itemId = 0;
 
 // Two quiet statuses of the run's own (OwnStatuses): nothing notifies, issues, grants or requires payment.
 $statusQA = OwnStatuses::make($db, 'refund-reversal-chargeback quiet A');
 $statusQB = OwnStatuses::make($db, 'refund-reversal-chargeback quiet B');
 
-// The run's own payment methods (OwnMethods), in this process's copies of the method tables, which no shop row of is
-// changed: a published Standard method that maps no order status, one that maps both quiet statuses, and one [RC17]
+// The run's own payment methods (OwnMethods): a published Standard method that maps no order status, one that maps both quiet statuses, and one [RC17]
 // retypes. The last two are unpublished: no checkout ever offers them. The shipping method engage() asks for is never
 // used.
 [$methodPlain] = OwnMethods::engage(
@@ -333,123 +332,22 @@ $foreignCurrencyId = (int) $db->setQuery(
 $config = $app->getConfig();
 $run    = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 
-// ── teardown, registered before the first fixture row ───────────────────────
-$owned        = ['orders' => [], 'users' => [], 'userinfo' => [], 'documents' => [], 'once' => []];
-$torn         = false;
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
+// The one-time key claims the run's action pages made, by user and key hash ([X1]).
+$claims = [];
 
-$teardown = static function () use (&$db, &$p, &$owned, &$userInfoMark, &$torn, $transactionDepth): void {
-    if ($torn) {
-        return;
-    }
-
-    try {
-        for ($guard = 0; $guard < 8 && $transactionDepth() > 0; $guard++) {
-            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), ", rolling it back\n";
-            $db->transactionRollback(true);
-        }
-    } catch (\Throwable $e) {
-        echo '  teardown: rollback: ', $e->getMessage(), "\n";
-    }
-
-    $run = static function (string $sql) use ($db): void {
-        try {
-            $db->setQuery($sql)->execute();
-        } catch (\Throwable $e) {
-            echo '  teardown: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $orders = array_values(array_unique(array_filter(array_map('intval', $owned['orders']))));
-
-    if ($orders !== []) {
-        $list = implode(',', $orders);
-
-        $addresses = [];
-
-        try {
-            $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-                "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-                 UNION
-                 SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-            )->loadColumn() ?: [])));
-        } catch (\Throwable $e) {
-            echo '  teardown: addresses: ', $e->getMessage(), "\n";
-        }
-
-        // Fact rows included, by raw DELETE: PaymentLedger::delete() refuses them. The dispute
-        // records go the same way, as an order's delete removes its decided disputes.
-        foreach (['alfa_order_disputes', 'alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments',
-            'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-            $run("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})");
-        }
-
-        // The work the orders' changes owed after their commit, with the orders.
-        $run("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})");
-        $run("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})");
-
-        // The Standard plugin's own log rows ([RC28]).
-        try {
-            if ((string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult() !== '') {
-                $run("DELETE FROM `{$p}alfa_payments_standard_logs` WHERE id_order IN ({$list})");
-            }
-        } catch (\Throwable $e) {
-            echo '  teardown: standard logs: ', $e->getMessage(), "\n";
-        }
-
-        $addresses = array_values(array_filter($addresses, static fn (int $id): bool => $id > $userInfoMark));
-
-        if ($addresses !== []) {
-            $run("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')');
+/**
+ * Refuse a statement handed to a plain connection (the process that holds the order) that names a table of the shop's:
+ * such a connection is under no guard of the run's, and works on the run's tables alone.
+ *
+ * @throws RuntimeException When one does.
+ */
+$runOnly = static function (string ...$statements) use ($sitePrefix): void {
+    foreach ($statements as $statement) {
+        if (preg_match('/(?<![\w$])' . preg_quote($sitePrefix, '/') . '[A-Za-z0-9_$]+/', $statement, $named) === 1) {
+            throw new RuntimeException('a plain connection was handed a statement that names a table of the shop\'s (' . $named[0] . ')');
         }
     }
-
-    foreach ($owned['documents'] as $documentId) {
-        $run("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $documentId);
-        $run("DELETE FROM `{$p}alfa_documents` WHERE id = " . (int) $documentId);
-    }
-
-    // The run's product, after the orders and the document that named it: its rows, its stock ledger and its
-    // location, by their ids.
-    try {
-        OwnProduct::cleanup(db: $db);
-    } catch (\Throwable $e) {
-        echo '  teardown: the run\'s product: ', $e->getMessage(), "\n";
-    }
-
-    foreach ($owned['users'] as $userId) {
-        $run("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . (int) $userId);
-        $run("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = " . (int) $userId);
-    }
-
-    foreach ($owned['userinfo'] as $infoId) {
-        $run("DELETE FROM `{$p}alfa_user_info` WHERE id = " . (int) $infoId);
-    }
-
-    // The one-time keys this run's action pages claimed, by user and key hash
-    // (added 2026-09-26: a used key is a committed claim row).
-    foreach ($owned['once'] as [$userId, $hash]) {
-        try {
-            $query = $db->createQuery()
-                ->delete($db->quoteName('#__alfa_action_once'))
-                ->where($db->quoteName('id_user') . ' = :user')
-                ->where($db->quoteName('key_hash') . ' = :hash')
-                ->bind(':user', $userId, ParameterType::INTEGER)
-                ->bind(':hash', $hash);
-            $db->setQuery(query: $query)->execute();
-        } catch (\Throwable $e) {
-            echo '  teardown: one-time keys: ', $e->getMessage(), "\n";
-        }
-    }
-
-    $torn = true;
 };
-
-register_shutdown_function($teardown);
-
-// The customer of the fixture orders: recorded before anything is written for it, so the teardown removes its wallet
-// rows and credit account by its id, after the orders that name it.
-$owned['users'][] = $memberId;
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'rrc' . bin2hex(random_bytes(4)));
@@ -463,8 +361,6 @@ if (!$fixturesReady) {
         'member' => $memberId, 'super' => $superId, 'item' => $itemId, 'quiet' => [$statusQA, $statusQB],
         'standard_method_without_status_maps' => $methodPlain, 'foreign_currency' => $foreignCurrencyId,
     ]), "\n";
-    $teardown();
-
     echo "\nrefund-reversal-chargeback: 0 passed, 1 failed\n";
 
     exit(1);
@@ -472,7 +368,7 @@ if (!$fixturesReady) {
 
 // ═══ fixtures ═══════════════════════════════════════════════════════════════
 /** A disposable order of the member, in the shop currency. */
-$newOrder = static function (string $tag, int $methodId, int $status, float $total = 100.0, int $userId = 0) use ($memberId, $shopCurrency, $itemId, $run, &$owned): int {
+$newOrder = static function (string $tag, int $methodId, int $status, float $total = 100.0, int $userId = 0) use ($memberId, $shopCurrency, $itemId, $run): int {
     $made = OrderCreator::create(draft: ($methodId > 0 ? ['id_payment_method' => $methodId] : []) + [
         'id_user'           => $userId > 0 ? $userId : $memberId,
         'customer_is_guest' => 0,
@@ -492,7 +388,7 @@ $newOrder = static function (string $tag, int $methodId, int $status, float $tot
             'total_price_tax_incl' => $total,
         ]],
     ]);
-    $owned['orders'][] = FixtureIds::id('alfa_orders', (int) $made->orderId);
+    FixtureIds::id('alfa_orders', (int) $made->orderId);
 
     return (int) $made->orderId;
 };
@@ -610,10 +506,9 @@ $orderModel = static function () use ($app, $super): object {
 
 // A disposable customer with a wallet, for the wallet rows the verbs must refuse.
 $walletUser = $db->setQuery('SELECT id, name, email FROM ' . $db->quoteName('#__users') . ' WHERE id = ' . $walletId)->loadObject();
-$owned['users'][] = $walletId;
 $walletInfo = (object) ['id_user' => $walletId, 'name' => (string) $walletUser->name, 'email' => (string) $walletUser->email];
 $db->insertObject('#__alfa_user_info', $walletInfo, 'id');
-$owned['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $walletInfo->id);
+FixtureIds::id('alfa_user_info', (int) $walletInfo->id);
 
 CustomerCreditLedger::credit(userId: $walletId, amount: 30.00, note: 'refund-reversal-chargeback-suite: funds ' . $run);
 $orderW = $newOrder('W', 0, $statusQB, 100.0, $walletId);
@@ -811,15 +706,15 @@ CHILD;
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
-$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p): array {
+$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p, $runOnly): array {
     $line   = '';
     $rest   = '';
     $result = null;
     $waited = 0.0;
 
     $statements = array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements);
-    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
-    ProcessSeam::plain('the process that holds the order', $childCode, ...$statements);
+    // A plain connection is under no guard of the run's: it is handed the run's tables alone.
+    $runOnly(...$statements);
     $child = proc_open(
         [PHP_BINARY, '-r', $childCode],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -1063,7 +958,7 @@ $note10  = (object) [
     'created'          => gmdate('Y-m-d H:i:s'),
 ];
 $db->insertObject('#__alfa_documents', $note10, 'id');
-$owned['documents'][] = FixtureIds::id('alfa_documents', (int) $note10->id);
+FixtureIds::id('alfa_documents', (int) $note10->id);
 $doc10    = (int) $note10->id;
 $refund10 = (int) (PaymentLedger::refundPayment($paid10, $money(30.0), ['document' => $doc10, 'transaction_id' => 're_RC10_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
 $docFigures = static fn (): array => [
@@ -1234,7 +1129,7 @@ $check('[RC16] ★ a chargeback is refused on wallet money, a pending payment, a
 $order17  = $newOrder('O17', $methodRetype, $statusQB);
 $paid17   = $pay($order17, 100.0, $methodRetype);
 $refund17 = (int) (PaymentLedger::refundPayment($paid17, $money(40.0), ['transaction_id' => 're_RC17_' . $run, 'gateway_moved' => true])['refund_id'] ?? 0);
-ProcessSeam::update('alfa_payments', ['type' => 'cardlink'], ['id' => $methodRetype]);
+$db->setQuery("UPDATE `{$p}alfa_payments` SET type = 'cardlink' WHERE id = " . (int) $methodRetype)->execute();
 $rv17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordReversal($refund17, null, ['transaction_id' => 'rv_RC17_' . $run]))));
 $cb17 = $raw($rowIdOf($attempt(static fn () => PaymentLedger::recordChargeback($paid17, $money(10.0), ['transaction_id' => 'cb_RC17_' . $run, 'dispute' => $disputeOf($paid17)]))));
 
@@ -1457,13 +1352,13 @@ $paid21  = $pay($order21, 100.0, $methodPlain);
 $u21     = (int) PaymentLedger::create(['id_order' => $order21, 'payment_type' => 'refund', 'transaction_status' => 'refunded', 'amount' => 30.0, 'id_payment_method' => $methodPlain, 'refund_reason' => 'RC' . $run . ' U21']);
 $u21b    = (int) PaymentLedger::create(['id_order' => $order21, 'payment_type' => 'refund', 'transaction_status' => 'refunded', 'amount' => 10.0, 'id_payment_method' => $methodPlain, 'refund_reason' => 'RC' . $run . ' U21b']);
 
-$actionInput = static function (int $paymentId, string $action, array $fields = [], string $method = 'POST') use ($app, &$owned): Input {
+$actionInput = static function (int $paymentId, string $action, array $fields = [], string $method = 'POST') use ($app, &$claims): Input {
     $once  = bin2hex(random_bytes(8));
     $input = new Input(['group' => 'alfa-payments', 'payment_id' => $paymentId, 'action' => $action, 'once' => $once] + $fields);
     $input->server->set('REQUEST_METHOD', $method);
 
-    // The claim a state-changing page makes is committed: the teardown removes it.
-    $owned['once'][] = [(int) ($app->getIdentity()?->id ?? 0), hash(algo: 'sha256', data: $once)];
+    // The claim a state-changing page makes is committed, in the run's tables: [X1] reads it.
+    $claims[] = [(int) ($app->getIdentity()->id ?? 0), hash(algo: 'sha256', data: $once)];
 
     return $input;
 };
@@ -1617,7 +1512,7 @@ $formModel = $orderModel();
 $paymentForm = $formModel->getPaymentForm([], false);
 $typeOptions = [];
 
-foreach (($paymentForm ? ($paymentForm->getFieldXml('payment_type')?->option ?? []) : []) as $option) {
+foreach (($paymentForm ? ($paymentForm->getFieldXml('payment_type')->option ?? []) : []) as $option) {
     $typeOptions[] = (string) $option['value'];
 }
 
@@ -1725,7 +1620,7 @@ $paid26p = $pay($order26, 10.0, $methodPlain, 'pending', $refPay);
 $paid26q = $pay($order26, 10.0, $methodPlain, 'pending', 'pi_Case_' . $run);
 $lookup  = new \ReflectionMethod(PaymentsPlugin::class, 'gatewayPaymentByReference');
 $lookup->setAccessible(true);
-$byRef   = static fn (string $reference): int => (int) ($lookup->invoke($realStandard, [$reference], $order26)?->id ?? 0);
+$byRef   = static fn (string $reference): int => (int) ($lookup->invoke($realStandard, [$reference], $order26)->id ?? 0);
 
 $check('[RC26] ★ the gateway lookup matches a reference whole and byte for byte: the full 300+ character reference finds its payment, its first 254 characters do not, and letter case counts',
     $attempt(static fn () => [
@@ -1853,10 +1748,10 @@ $check('[X0] the run left no transaction open', $transactionDepth(), 0);
 // user (added 2026-09-26, review: a census that only knew keys were presented
 // could not tell a claim recorded under the wrong user, or a run that committed
 // no claim at all).
-$runClaims = static function (bool $recordedUser) use ($db, &$owned): int {
+$runClaims = static function (bool $recordedUser) use ($db, &$claims): int {
     $count = 0;
 
-    foreach ($owned['once'] as [$userId, $hash]) {
+    foreach ($claims as [$userId, $hash]) {
         $query = $db->createQuery()
             ->select('COUNT(*)')
             ->from($db->quoteName('#__alfa_action_once'))
@@ -1874,23 +1769,16 @@ $runClaims = static function (bool $recordedUser) use ($db, &$owned): int {
     return $count;
 };
 
-// Counted before the teardown removes them: every action page this run posted
-// committed its claim.
-$claimsBefore = [$runClaims(false), $runClaims(true)];
+// Every action page this run posted committed its claim, in the run's tables.
+$claimsMade = [$runClaims(false), $runClaims(true)];
 
-$teardown();
-
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[X1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $owned['orders']), []);
+$check('[X1] no statement of the run named a table outside its prefix: its orders, customers, methods and statuses were the run\'s', IsolatedRun::refused(), []);
 
-$check('[X1] non-vacuous: before the teardown this run had committed claims, every one under the user recorded for it, which the teardown deletes by',
-    [$claimsBefore[0] > 0, $claimsBefore[0] === $claimsBefore[1]], [true, true]);
-$check('[X1] no one-time key claim of this run is left, under any user (non-vacuous: its action pages presented keys)',
-    [$owned['once'] !== [], $runClaims(false)], [true, 0]);
-$check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X1] non-vacuous: this run committed claims, every one under the user recorded for it',
+    [$claimsMade[0] > 0, $claimsMade[0] === $claimsMade[1]], [true, true]);
 
 echo "\nrefund-reversal-chargeback: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 
