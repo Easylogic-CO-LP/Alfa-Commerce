@@ -72,8 +72,11 @@
  *   [IR12] ★ on a site's MySQL, in [IR5]'s run: a REST request of the run (ApiCall, whose worker adopts the run) makes
  *         a currency, and the next request reads it; each answer states the run's prefix; the currency is in the run's
  *         table and not in the shop's, and the requests named no table outside the run
+ *   [IR17] ★ on a site's MySQL: a run started by a suite's first lines, its site's framework booted and nothing of the
+ *         component's reachable yet, no application, lays the shop's orders and shuts the runner's gates in its slots
+ *         (ProcessSeam::extensionClasses(): build 87 stopped 46 suites there, the runner's class not found)
  *
- * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
+ * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8, IR12 and IR17 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -102,6 +105,34 @@ $installSql = is_file($repository . '/administrator/sql/install.mysql.utf8.sql')
 if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($installSql)) {
     fwrite(STDERR, "Run with joomla=<docroot>: Joomla's database classes and the component's install SQL are read.\n");
     exit(2);
+}
+
+// [IR17]'s run, in a process of its own booted as a suite's first lines are: the site's framework, nothing of the
+// component's reachable (no namespace of the repository's, no application), then the run on the shop's orders. What
+// its slots hold of the runner's gates is printed for the suite.
+if (isset($options['early'])) {
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $docroot);
+    $_SERVER['HTTP_HOST'] = 'localhost';
+    $_SERVER['REQUEST_URI'] = '/';
+    $_SERVER['SCRIPT_NAME'] = '/index.php';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    require $docroot . '/includes/defines.php';
+    require $docroot . '/includes/framework.php';
+    require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+    $runner = 'Alfa\\Component\\Alfa\\Administrator\\Service\\Task\\Runner';
+    $before = class_exists($runner);
+    $early = IsolatedRun::start(docroot: $docroot, installed: true, word: 'zirearly', settings: []);
+    $early->heldOrders();
+    $edb = $early->db;
+    $gates = 'name IN (' . implode(', ', array_map([$edb, 'quote'], [$runner::GATE_PAGE, $runner::GATE_ENDPOINT, $runner::GATE_API])) . ')';
+    echo json_encode([
+        'reachable before' => $before,
+        'gates' => (int) $edb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult(),
+        'shut' => (int) $edb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates} AND lease_until = '9999-12-31 23:59:59.999'")->loadResult(),
+    ]) . "\n";
+    exit(0);
 }
 
 // [IR5]'s run boots the site as a suite does, for the workers it starts; every other part reaches Joomla through
@@ -813,6 +844,29 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(_
 
 sort($past);
 $check('[IR14] ★ no suite that starts a run sets Joomla\'s components but through IsolatedRun::components()', $past, []);
+
+// ── IR17 ────────────────────────────────────────────────────────────────────
+echo "IR17 a run started by a suite's first lines\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR17] a run on the shop's orders needs a site: run the installed copy\n";
+} else {
+    $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'early=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $early = json_decode(trim(strtok($said, "\n") ?: ''), true);
+
+    if (!\is_array($early)) {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
+    }
+
+    $check('[IR17] ★ a run started before the application, nothing of the component\'s reachable yet, lays the shop\'s orders and shuts the runner\'s gates in its slots', [
+        $early['reachable before'] ?? null, ($early['gates'] ?? 0) > 0, ($early['shut'] ?? -1) === ($early['gates'] ?? -2),
+    ], [false, true, true]);
+}
 
 // ── IR16 ────────────────────────────────────────────────────────────────────
 echo "IR16 a run leaves nothing however it ends\n";

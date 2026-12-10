@@ -329,6 +329,13 @@ final class IsolatedRun
         $container = Factory::getContainer();
         // The default seal's record watches the site's driver before the run takes the prefix of its own (DefaultSeal).
         DefaultSeal::begin();
+
+        // On a site, the component's classes reachable before the run's own work names them (the runner's gates when its
+        // slots are laid): a suite starts its run before its application, which would make them reachable later. A run
+        // in memory has no site whose extensions Joomla could map; its suite reaches the classes as it does.
+        if ($onSite) {
+            ProcessSeam::extensionClasses();
+        }
         $config = $container->get('config');
         $log = self::logFolder($word);
 

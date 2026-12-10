@@ -442,6 +442,9 @@ final class ProcessSeam
     /** True while copy() reads a shop table into the stage of its copy: the one statement the seal lets through (copy()). */
     private static bool $copying = false;
 
+    /** Whether the extensions' classes were made reachable in this process (extensionClasses()). */
+    private static bool $mapped = false;
+
     /** @var array<string, true> The temporary tables this process made, by name with the prefix, as the watch saw them. */
     private static array $temporary = [];
 
@@ -465,6 +468,8 @@ final class ProcessSeam
     {
         // The default seal's record, watching the site's driver from here at the latest (harness DefaultSeal).
         DefaultSeal::begin();
+        // The component's classes the copies name (the runner's gates), before the suite's application loads them.
+        self::extensionClasses();
 
         if (!$db instanceof DatabaseDriver) {
             throw new \LogicException('the seam needs a database driver');
@@ -636,6 +641,26 @@ final class ProcessSeam
     }
 
     /**
+     * The extensions' classes reachable, the component's among them, as Joomla's application makes them
+     * (ExtensionNamespaceMapper: the namespaces of the extensions the site has installed): once per process. A run or a
+     * seam starts before the suite's application, where nothing has made them reachable yet, and its own work names the
+     * component's classes (the runner's gates, shutGates()): build 87 stopped 46 suites there, the class not found. The
+     * one place the harness does it: IsolatedRun::start() on a site, engage() and adopt().
+     *
+     * @since  2.3.0
+     */
+    public static function extensionClasses(): void
+    {
+        if (self::$mapped) {
+            return;
+        }
+
+        self::$mapped = true;
+        \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
+        (new \JNamespacePsr4Map())->load();
+    }
+
+    /**
      * Shut the runner's gates in a table of its slots of the run's own (a copy, or a run's table): no request of the run
      * opens one, so none ticks the runner after its answer, which would run the run's work, deliveries to receivers
      * among them, beside the suite's arms. The one statement of it, for the seam's copies and for IsolatedRun's tables.
@@ -789,8 +814,7 @@ final class ProcessSeam
             throw new \RuntimeException('the seam handed down by the parent cannot be read');
         }
 
-        \JLoader::register('JNamespacePsr4Map', JPATH_LIBRARIES . '/namespacemap.php');
-        (new \JNamespacePsr4Map())->load();
+        self::extensionClasses();
 
         self::$base = (int) $spec['base'];
         self::$adopted = true;
