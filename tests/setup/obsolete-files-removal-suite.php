@@ -115,6 +115,8 @@ $filesUnder = static function (string $root): array {
     return $files;
 };
 
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+
 /** A folder of the run's own in the system temp folder. */
 $scratch = static function (string $name): string {
     $folder = sys_get_temp_dir() . '/alfa-' . $name . '-' . bin2hex(random_bytes(4));
@@ -159,7 +161,7 @@ try {
         ['media/com_x/js/changed.js', 'media/com_x/js/kept.js', 'media/com_x/js/shipped.js'],
     ]);
 } finally {
-    exec('rm -rf ' . escapeshellarg($site));
+    ProcessEnd::removeTree($site);
 }
 
 $listedFiles = [];
@@ -253,7 +255,8 @@ if (!$installed) {
                 array_values(array_diff($filesUnder($site), $owned)), $result['failed'],
             ], [[], []]);
         } finally {
-            exec('rm -rf ' . escapeshellarg($tree) . ' ' . escapeshellarg($site));
+            ProcessEnd::removeTree($tree);
+            ProcessEnd::removeTree($site);
         }
     }
 } else {

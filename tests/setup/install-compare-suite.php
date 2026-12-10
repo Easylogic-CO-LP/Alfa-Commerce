@@ -101,26 +101,8 @@ $secrets = ['user' => 'ic-user-7Q2', 'password' => 'ic-pass-9Z4', 'db' => 'ic-sc
 $laid = [];
 
 /** Remove what the suite laid; a link is removed, never followed. */
-$clear = static function (string $root): void {
-    if (is_link($root)) {
-        unlink($root);
-
-        return;
-    }
-
-    if (!is_dir($root)) {
-        return;
-    }
-
-    $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
-
-    foreach ($items as $item) {
-        $path = $item->getPathname();
-        is_dir($path) && !is_link($path) ? rmdir($path) : unlink($path);
-    }
-
-    rmdir($root);
-};
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+$clear = ProcessEnd::removeTree(...);
 
 // The administrator's classes are one link to the package's folder: Joomla's autoloader loads no class whose real
 // path is outside the folder its namespace names.
@@ -130,6 +112,7 @@ $classes = $installed ? $docroot . '/administrator/components/com_alfa/src' : $c
 $lay = static function (string $name) use ($map, $docroot, $secrets, $classes, $clear, &$laid): string {
     $root = sys_get_temp_dir() . '/alfa-ic-' . $name . '-' . bin2hex(random_bytes(4));
     $laid[] = $root;
+    ProcessEnd::folder($root);
 
     foreach ($map as $rel => $abs) {
         @mkdir(\dirname($root . '/' . $rel), 0777, true);
@@ -154,11 +137,6 @@ $lay = static function (string $name) use ($map, $docroot, $secrets, $classes, $
     return $root;
 };
 
-register_shutdown_function(static function () use (&$laid, $clear): void {
-    foreach ($laid as $root) {
-        $clear($root);
-    }
-});
 
 /** Replace a laid file (a link) by a file of its own with this content, so the package is never written. */
 $write = static function (string $root, string $rel, string $content): void {

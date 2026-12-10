@@ -476,13 +476,8 @@ $check(
 );
 
 // ── the planted folder removed ─────────────────────────────────────────────────
-foreach (['tmpl/default.php', 'named.php', 'html/plg_alfa-form-fields_choice/named.php'] as $file) {
-    @unlink($plant . '/' . $file);
-}
-
-foreach (['html/plg_alfa-form-fields_choice', 'html', 'tmpl', ''] as $folder) {
-    @rmdir(rtrim($plant . '/' . $folder, '/'));
-}
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+ProcessEnd::removeTree($plant);
 
 $check('the planted folder is gone', is_dir($plant), false);
 

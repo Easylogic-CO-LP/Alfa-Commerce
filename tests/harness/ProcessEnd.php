@@ -65,6 +65,42 @@ final class ProcessEnd
         self::$works[] = [$what, $work];
     }
 
+    /**
+     * Keep the removal of a folder this process made, with everything in it, for its end (last()).
+     *
+     * @param string $folder The folder's path.
+     */
+    public static function folder(string $folder): void
+    {
+        self::last(what: 'the folder ' . $folder, work: static fn () => self::removeTree($folder));
+    }
+
+    /**
+     * A path removed now: a folder with everything in it, a file, or a link (the link alone, never what it leads to:
+     * a link inside a folder is removed as a link too); nothing when it is not there. The one way a suite's process
+     * removes a folder or a file of its own (folder(), and a sweep of what an earlier process left).
+     *
+     * @param string $folder The path.
+     */
+    public static function removeTree(string $folder): void
+    {
+        if (is_link($folder) || is_file($folder)) {
+            unlink($folder);
+
+            return;
+        }
+
+        if (!is_dir($folder)) {
+            return;
+        }
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+
+        rmdir($folder);
+    }
+
     /** Whether works are kept for this process's end, not done yet. */
     public static function pending(): int
     {

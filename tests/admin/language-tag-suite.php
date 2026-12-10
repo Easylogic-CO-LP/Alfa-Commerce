@@ -200,6 +200,7 @@ $attempt = static function (callable $call): mixed {
 echo "A language is loaded only by a tag of an installed language\n" . str_repeat('=', 70) . "\n";
 
 // ── The planted languages ───────────────────────────────────────────────────
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 // One folder per place, so each place's own localise.php tells whether it ran there.
 $planted = sys_get_temp_dir() . '/alfa-language-tag-suite-' . getmypid();
 $plant = static function (string $place) use ($planted): string {
@@ -361,11 +362,7 @@ try {
     ], [true, null, null, false]);
 } finally {
     // The planted folders go, whatever the checks found.
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($planted, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $entry) {
-        $entry->isDir() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
-    }
-
-    @rmdir($planted);
+    ProcessEnd::removeTree($planted);
 }
 
 // ── T8 ──────────────────────────────────────────────────────────────────────

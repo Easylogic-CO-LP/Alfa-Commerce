@@ -703,19 +703,7 @@ final class ProcessSeam
 
         // Removed at the end of the process that made it, after every other end (the suite's teardown may still make a
         // cache) and however it ends but by SIGKILL (harness ProcessEnd).
-        ProcessEnd::last(what: 'the process\'s cache folder ' . $folder, work: static function () use ($folder): void {
-            if (!is_dir($folder)) {
-                return;
-            }
-
-            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
-
-            foreach ($files as $file) {
-                $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-            }
-
-            rmdir($folder);
-        });
+        ProcessEnd::folder($folder);
     }
 
     /**
@@ -751,17 +739,7 @@ final class ProcessSeam
             }
 
             $made = $folder;
-            ProcessEnd::last(what: 'the process\'s log folder ' . $made, work: static function () use ($made): void {
-                if (!is_dir($made)) {
-                    return;
-                }
-
-                foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($made, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-                    $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-                }
-
-                rmdir($made);
-            });
+            ProcessEnd::folder($made);
         }
 
         self::$logFolder = $folder;
