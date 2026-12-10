@@ -6,7 +6,7 @@
  * its answer: the status, the headers, the body and every PHP warning, notice or error the request raised.
  *
  * The identity is a Joomla API token of a Super User of the run's own (OwnShop::superUser()), made by open() with the
- * token and removed with it by close() (never printed); no person's account or token of the shop is read. A suite that
+ * token and removed with it by close() (never printed; on a run of its own tables the run's drop removes them); no person's account or token of the shop is read. A suite that
  * counts the rows of every table opens and closes it on the same side of its counts. The request itself runs in
  * harness/ApiCallWorker.php, started from the site root with proc_open(); its PHP log goes to a file of its own, read
  * and removed after the request.
@@ -98,16 +98,18 @@ final class ApiCall
     }
 
     /**
-     * Remove the run's Super User and its token.
+     * Remove the run's Super User and its token; on a run of its own tables (OwnShop::onRun()) nothing: the run's drop
+     * takes them with its tables, the one end there is.
      *
      * @since  2.2.1
      */
     public function close(): void
     {
-        if ($this->open) {
+        if ($this->open && !OwnShop::onRun()) {
             OwnShop::remove(db: $this->db, userId: $this->userId);
-            $this->open = false;
         }
+
+        $this->open = false;
     }
 
     /**

@@ -36,6 +36,15 @@
  * the run ticks the runner after its answer, which would run the run's work, a delivery to a receiver of the run's
  * among it, beside the suite's arms. A suite runs its work itself, by its batch or by its job.
  *
+ * ITS FILES. The files a run's media code writes, lists and deletes are under a folder of its own, never the shop's: on
+ * a site the run's settings of the component name its upload folder tmp/<the run's prefix>media (mediaFolder()), made
+ * when the run starts and removed with its files at its end, an earlier run's of the word swept as its tables are. It
+ * is one rule, kept wherever the run's extensions are laid (ownUploadFolder()), however the run lays its tables: laid
+ * with the shop's rows, the component's row takes the folder in its settings; laid empty, the component's own row is
+ * laid alone, its settings the folder and nothing else. The run's pictures (alfa_media) are laid empty, so a clean of
+ * the files no row names, which walks the upload folder alone, walks the run's, and never takes a file of the shop's
+ * for one no row names.
+ *
  * ITS CACHE AND ITS LOG. Every process of a run keeps its cache in a folder of its own and caching off
  * (ProcessSeam::ownCache(), the seam's one way of it), so nothing the run reads from its tables is stored where the shop
  * reads, and writes its log lines in the run's log folder (log_path), never in the site's: a line, deferred ones among
@@ -412,6 +421,48 @@ final class IsolatedRun
                 $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
             }
         });
+
+        $this->ownUploadFolder();
+    }
+
+    /**
+     * The run's settings of the component name the run's own upload folder (ITS FILES), once the run's extensions are
+     * laid: the component's row there takes it in its settings; with no such row (the extensions laid empty), the
+     * component's own row is laid from the shop's, alone, its settings the folder and nothing else. Nothing before the
+     * run's extensions are laid, and nothing in memory, where there is no site.
+     */
+    private function ownUploadFolder(): void
+    {
+        if (!$this->onSite) {
+            return;
+        }
+
+        $db = $this->db;
+        $run = $db->getPrefix();
+        $tables = array_flip(array_map('strval', $db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: []));
+
+        if (!isset($tables[$run . 'extensions'], $tables[$this->sitePrefix . 'extensions'])) {
+            return;
+        }
+
+        $component = "type = 'component' AND element = 'com_alfa'";
+        $folder = $db->quote(self::mediaFolder($run));
+        $site = $this->sitePrefix;
+
+        self::own(static function () use ($db, $run, $site, $component, $folder): void {
+            if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($run . 'extensions') . ' WHERE ' . $component)->loadResult() === 0) {
+                $columns = implode(', ', array_map(
+                    static fn (array $column): string => '`' . $column['Field'] . '`',
+                    array_filter($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($site . 'extensions'))->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
+                ));
+                $db->setQuery('INSERT INTO ' . $db->quoteName($run . 'extensions') . ' (' . $columns . ') SELECT ' . $columns . ' FROM ' . $db->quoteName($site . 'extensions') . ' WHERE ' . $component)->execute();
+                $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_OBJECT('media_save_location', {$folder}) WHERE {$component}")->execute();
+
+                return;
+            }
+
+            $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_save_location', {$folder}) WHERE {$component}")->execute();
+        });
     }
 
     /**
@@ -559,12 +610,14 @@ final class IsolatedRun
                     if ($table === 'alfa_task_slots') {
                         ProcessSeam::shutGates(db: $db, table: $run . $table);
                     }
+
                 }
             } finally {
                 $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_checks')->execute();
             }
         });
 
+        $this->ownUploadFolder();
         $laid = array_map('strval', array_keys($rows));
         sort($laid);
 
@@ -895,12 +948,54 @@ final class IsolatedRun
 
         self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
+        // The run's upload folder, under the site's tmp: an earlier run's of the word removed, this one's made, and
+        // removed with its files at the run's end.
+        foreach (glob(JPATH_ROOT . '/tmp/' . $word . '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]_media', GLOB_ONLYDIR) ?: [] as $left) {
+            self::removeTree($left);
+        }
+
+        $media = JPATH_ROOT . '/' . self::mediaFolder($prefix);
+
+        if (!is_dir($media) && !mkdir($media, 0755, true) && !is_dir($media)) {
+            self::stop('The run cannot make its upload folder ' . $media . '.');
+        }
+
+        self::atEnd(static fn () => self::removeTree($media));
+
         // From here on every statement of the run is guarded, in this process and in every process it starts.
         self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
         putenv(self::ENV . '=' . json_encode(self::$run));
         self::outsideOf($db);
 
         return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix, $swept);
+    }
+
+    /**
+     * The run's upload folder, relative to the site's root: the component's media_save_location in the run's settings.
+     *
+     * @param  string  $prefix  The run's table prefix.
+     */
+    public static function mediaFolder(string $prefix): string
+    {
+        return 'tmp/' . $prefix . 'media';
+    }
+
+    /**
+     * A folder removed with everything in it; nothing when it is not there.
+     *
+     * @param  string  $folder  The folder's path.
+     */
+    private static function removeTree(string $folder): void
+    {
+        if (!is_dir($folder)) {
+            return;
+        }
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+
+        rmdir($folder);
     }
 
     /** SQLite in memory, in Joomla's container in place of the site's database. */

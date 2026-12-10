@@ -20,8 +20,9 @@
  *   [IR3] ★ the drop order: every table of the install SQL before each table it references, a made chain child first,
  *         a table that references itself no reason to wait, a ring last
  *   [IR4] ★ on a site's MySQL (the installed copy): a run of the cart and its coupons, a row in each, ended and one
- *         stopped by an error, leaves no table of its own; the run holds Joomla's tables, empty, and none of the
- *         component's it did not make
+ *         stopped by an error, leaves no table and no upload folder of its own; the run holds Joomla's tables, empty but
+ *         the component's own row, whose settings name the run's upload folder alone (the media code takes it, and finds
+ *         no file there no row names, never the shop's folder), and none of the component's tables it did not make
  *
  * A run whose processes work together holds the shop's tables it needs under its prefix, as the shop has them, and its
  * workers boot on that prefix; in each of its processes a statement naming a table outside the prefix is refused.
@@ -29,8 +30,9 @@
  *   [IR5] ★ on a site's MySQL: no table of the run that holds people's or orders' data holds a row the run did not
  *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
  *         the shop, the rest of its configuration comes with the shop's rows, the template styles among them (a run
- *         renders with the site's default template), the shop's own as they were, and the runner's slots with the
- *         gates shut, the shop's open; a worker of the run holds a lock on the run's own order
+ *         renders with the site's default template), the shop's own as they were, the runner's slots with the
+ *         gates shut, the shop's open, and an upload folder of the run's own (under the site's tmp), where no file of the
+ *         shop's is taken for one no row names, gone with the run; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -129,9 +131,15 @@ if (isset($options['child'])) {
     $cdb->setQuery("INSERT INTO `#__alfa_cart_coupons` (`id_cart`, `code`) VALUES (1, 'RUN')")->execute();
     $prefix = $cdb->getPrefix();
     $tables = $cdb->getTableList();
+    $component = "type = 'component' AND element = 'com_alfa'";
+    $uploadRoot = $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() : '';
     echo json_encode([
         'prefix' => $prefix,
-        'extensions' => \in_array($prefix . 'extensions', $tables, true) ? (int) $cdb->setQuery('SELECT COUNT(*) FROM `#__extensions`')->loadResult() : null,
+        'extensions' => \in_array($prefix . 'extensions', $tables, true) ? (int) $cdb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE NOT ({$component})")->loadResult() : null,
+        'component' => \in_array($prefix . 'extensions', $tables, true)
+            ? json_decode((string) $cdb->setQuery("SELECT params FROM `#__extensions` WHERE {$component}")->loadResult(), true) : null,
+        'upload' => [$uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::mediaFolder($prefix), $uploadRoot !== '' && is_dir($uploadRoot),
+            $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles() : null],
         'items' => \in_array($prefix . 'alfa_items', $tables, true),
         'coupons' => (int) $cdb->setQuery('SELECT COUNT(*) FROM `#__alfa_cart_coupons`')->loadResult(),
     ]) . "\n";
@@ -249,6 +257,12 @@ if ($lock) {
     $gates = 'name IN (' . implode(', ', array_map([$ldb, 'quote'], [\Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_PAGE,
         \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_ENDPOINT, \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_API])) . ')';
     $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
+    // The run's upload folder: its own, under the site's tmp, where a clean of the files no row names finds none.
+    $uploadRoot = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot();
+    $said['media'] = [
+        $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::mediaFolder($ldb->getPrefix()), is_dir($uploadRoot),
+        \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles(),
+    ];
     $said['gates'] = [
         (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() > 0,
         (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() === (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}{$shut}")->loadResult(),
@@ -479,16 +493,19 @@ if ($site === null || !$site->onSite) {
         $code = proc_close($process);
         $held = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
         $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($held['prefix'] ?? '') !== '' && str_starts_with($table, $held['prefix'])));
-        $ends[$how] = [$code === 0, $held['coupons'] ?? null, $held['extensions'] ?? 'absent', $held['items'] ?? null, $left];
+        $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::mediaFolder((string) ($held['prefix'] ?? 'none_'))], 'is_dir')];
+        $ends[$how] = [$code === 0, $held['coupons'] ?? null, $held['extensions'] ?? 'absent', $held['items'] ?? null, $left,
+            $held['component'] ?? 'absent', $held['upload'] ?? 'absent', IsolatedRun::mediaFolder((string) ($held['prefix'] ?? 'none_'))];
 
         if (($held['prefix'] ?? '') === '') {
             echo '    the run of ' . $how . ' said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
         }
     }
 
-    $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty, no product table of the component it did not make, no table of the run left', $ends, [
-        'ends' => [true, 1, 0, false, []],
-        'dies' => [false, 1, 0, false, []],
+    $want = static fn (bool $ended): array => [$ended, 1, 0, false, [], ['media_save_location' => $ends[$ended ? 'ends' : 'dies'][7]], [true, true, []], $ends[$ended ? 'ends' : 'dies'][7]];
+    $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty but the component\'s own row, its settings the run\'s upload folder alone, which the media code takes, where no file is one no row names (never the shop\'s folder); no product table of the component it did not make, no table and no upload folder of the run left', $ends, [
+        'ends' => $want(true),
+        'dies' => $want(false),
     ]);
 }
 
@@ -510,6 +527,8 @@ if ($site === null || !$site->onSite) {
     $code = proc_close($process);
     $saw = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
     $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($saw['prefix'] ?? '') !== '' && str_starts_with($table, $saw['prefix'])));
+    // The run's upload folder is gone with it.
+    $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::mediaFolder((string) ($saw['prefix'] ?? 'none_'))], 'is_dir')];
 
     if (($saw['prefix'] ?? '') === '') {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
@@ -526,6 +545,7 @@ if ($site === null || !$site->onSite) {
             'plugin settings' => [true, 0],
             'configuration' => [true, true, true, true, true],
             'template' => [true, true, true],
+            'media' => [true, true, []],
             'gates' => [true, true, 0],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],

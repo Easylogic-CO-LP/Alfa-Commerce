@@ -6,22 +6,23 @@
  * tool, the dashboard, Alfa's extensions and the inventory audit.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. The tables the buttons
- * write that the shop's runner and its staff read are this process's copies (harness/ProcessSeam.php): the runner's
- * queue, its bells, its own rows and the changes owed to the consumers, which the seam holds, and the consumers, the
- * one-time keys and the document types with their names, held whole. Each request's process holds the same copies
- * and says what it wrote there, and the suite holds that for the next request (ProcessSeam::readBack(), carry()). The
- * tasks of the run's own (a failed single of a work no handler has, a failed job of an extension that does not exist,
- * and a job of the same work waiting until 2999), its consumer and its changes, and a document type of its own
- * (informational, not a core type, no provider) are written in the copies: no runner of the shop sees them, and no
- * request of the run ticks one (the copies' gates are shut). The series the run makes over REST, and its media rows
- * and upload file are the run's rows in the shop's tables, removed by id on every exit path; the run's user goes with
- * the lines it wrote to the action log.
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun, word ztprest), started before anything reads
+ * the database: every table an order reaches under the run's prefix, the configuration with the shop's rows (the
+ * document types and series, the products, the runner's slots and rows among it), the queue, the bells, the consumers,
+ * their changes, the one-time keys and the pictures empty; Joomla's other tables empty; the runner's gates shut, so no
+ * request ticks it; the run's upload folder its own (tmp/<the run's prefix>media). Every request's process adopts the
+ * run (ApiCallWorker), so what one request writes the suite and the next request read alike. The tasks of the run's own
+ * (a failed single of a work no handler has, a failed job of an extension that does not exist, and a job of the same
+ * work waiting until 2999), its consumer and its changes, a document type of its own (informational, not a core type,
+ * no provider), the series it makes over REST and its media rows are rows of the run; its upload file and folder are
+ * under the run's upload folder. The run's drop takes all of it, the one end there is.
  *
  *   [TP1]  ★ document types: listed; one of the run's edited (its colour) and unpublished by PATCH, as its form and the
  *          list's Unpublish; a core type's delete refused (409, kept); the run's deleted (204, gone); Sync providers by
  *          POST documenttypes/sync answers meta.sync (registered, errors by provider), the types it registers written
- *          in the run's copy. ★ Whether a type's documents name
+ *          in the run's table. ★ Whether a type's documents name
  *          the document they correct is its family's: requires_original reads required for a credit type and no for
  *          any other, and a definition that declares otherwise is refused
  *   [TP2]  ★ document series: made by POST (201, Location), read with positions an object, its places' texts written
@@ -46,10 +47,10 @@
  *          not list it, a tool that changes the shop with no key, a step with no place to start; Delete finished tasks
  *          (the hourly prune's own rules) planned and stepped to its end, a fresh key each request, a key used again
  *          409; the gallery's missing thumbnails 202 with the job it queued (Location the task's full address, as a
- *          record's), in the run's copy of the queue; every route asks Use Maintenance Tools on the API routes page
+ *          record's), in the run's queue; every route asks Use Maintenance Tools on the API routes page
  *   [TP6]  ★ the price check: where it stands (its state, its sections when a result is kept); a section's findings a
  *          page at a time with meta.total, a section the check does not have 400; Check again 202 with the run due now
- *          (Location its task, meta.message the page's sentence), in the run's copy of the queue; every route asks
+ *          (Location its task, meta.message the page's sentence), in the run's queue; every route asks
  *          Super User on the API routes page
  *   [TP7]  ★ Tools > Media, on rows and a file of the run's own (two rows of a product that does not exist, a row of a
  *          live product, none with its file, and an upload file no row names): the rows by status (orphan, missing)
@@ -60,7 +61,7 @@
  *   [TP8]  ★ the Dashboard as it reads for the run's user: its figures, its checks (the figures first, the price check
  *          among them), its tiles; Check again on the price check's tile 202, joining the run TP6 asked for (Location
  *          its task), a tile the user does not see 404; Update all 202, every check asked for, none failed, the runs it
- *          queued and its record in the run's copies; every route asks nothing beyond the API's sign-in
+ *          queued and its record in the run's tables; every route asks nothing beyond the API's sign-in
  *   [TP10] ★ Tools > Extensions: listed as the screen lists them (each row with what Clear Data can do with it; meta
  *          busy, may clear, may remove, the words a clear asks); Clear Data with no ids nor words 422 at /ids and
  *          /phrase, with the wrong words 422 at /phrase; Clear Data, Remove extension only and Remove extension and
@@ -68,7 +69,7 @@
  *          sentence, and it stays installed; Try loading again of a row no failed load marks 200, of one the screen
  *          does not list 404; every route asks Use Maintenance Tools on the API routes page
  *   [TP11] ★ the stock check: where it stands, a section's findings a page at a time (a section it does not have
- *          400); Check again 202 with the run due now (Location its task), in the run's copy of the queue; Repair
+ *          400); Check again 202 with the run due now (Location its task), in the run's queue; Repair
  *          figures, Repair all, Write off, Resolve an order line and Serve an order
  *          first refused before anything is written, each at its pointer: a product, a line, an order that do not
  *          exist, values missing, a reason too long; Repair all of a product that does not exist stopped at it with
@@ -83,13 +84,10 @@
  *   [TP12] ★ every tools and Dashboard route the API routes page lists was asked by the arms above and none answered
  *          a server error; one that did is shown with the reference its answer carries (X-Alfa-Error-Reference) and the
  *          line the shop's error log (com_alfa_errors.php) holds for it
- *   [TP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, and no table of the run is left; the media folders hold the files
- *          they held, [TP7]'s folder gone (the census's media files, BackgroundTables::FILES); nor is a line of the
- *          run's user in the action log, which the count leaves out; a line of the run's user left behind for a
- *          moment turns it red; no shop row changed and none of the run's reached the shop
- *          (ProcessSeam::untouched()): its tasks, its consumer and its changes, its document types, the one-time
- *          keys its tools claimed and the rows the runner keeps lived in the run's copies
+ *   [TP9]  no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
+ *          connection of the census's own under the shop's prefix, no table was made there, and the shop's media folders
+ *          hold the files they held (BackgroundTables::FILES); no statement of the run, in any of its processes, named a
+ *          table outside its prefix (IsolatedRun::refused())
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/tools-parity-rest-suite.php
  *
@@ -114,11 +112,10 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
@@ -158,6 +155,13 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'ztprest', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -172,7 +176,7 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-// The census's own connection: the real tables, what is committed, never a copy this process holds.
+// The census's own connection; the shop's tables are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -195,25 +199,16 @@ function check(string $what, $got, $want): void
 
 echo "The System and Tools screens' buttons over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 $run = 'TP' . strtoupper(bin2hex(random_bytes(3)));
-// The run's own Super User is made before the seam holds anything: it is a row of the shop's users, removed by close()
-// with the lines it wrote to the action log.
+// The run's own Super User and its token, rows of the run.
 $api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
 
-// The consumers, the one-time keys and the document types with their names are this process's copies, read back from
-// every request with the runner's tables (the header). The types' name tables are listed before any copy exists: a
-// listing never shows a copy.
+// The document types' name tables of the run, one a content language.
 $typeNames = array_keys(ProcessSeam::languageTables($db, 'alfa_document_types'));
-$held = ['alfa_outbound_consumers', 'alfa_action_once', 'alfa_document_types', ...$typeNames];
-ProcessSeam::engage($db, ...$held);
-ProcessSeam::readBack(...$held);
-/** What every request writes in its copies and the next one begins from: the runner's tables and the ones above. */
-$readBack = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...$held];
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 $defaultTag = MultilingualHelper::getDefaultLanguageTag();
 
@@ -222,47 +217,14 @@ $logs = [];
 /** Every answer of the run: its method, its address, its status and the reference a server error's answer carries. */
 $answered = [];
 
-/** One request as a REST client sends it, its PHP problems kept, what it wrote in its copies held for the suite and the next request. */
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, &$answered, $readBack): array {
+/** One request as a REST client sends it, its PHP problems kept. */
+$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, &$answered): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
     $answered[] = [$method, (string) strtok($route, '?'), (int) $answer['status'], (string) ($answer['headers'][strtolower(ErrorRecorder::HEADER)] ?? '')];
 
-    foreach ($readBack as $table) {
-        ProcessSeam::carry($answer['runner'], $table);
-    }
-
     return $answer;
 };
-
-// The run's rows in the shop's tables, removed by id on every exit path. An empty list skips its statement. Its tasks,
-// its consumer, its changes, its claims and the runner's rows its requests wrote go with the copies.
-/** @var array{series: list<int>, media: list<int>, files: list<string>} $owned */
-$owned = ['series' => [], 'media' => [], 'files' => []];
-$teardown = static function () use (&$owned, $db, $p): void {
-    // The run's media rows, and its files and folder in the upload folder.
-    if ($owned['media'] !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE id IN (" . implode(',', array_map('intval', $owned['media'])) . ')')->execute();
-        $owned['media'] = [];
-    }
-
-    foreach (array_reverse($owned['files']) as $path) {
-        if (is_file($path)) {
-            unlink($path);
-        } elseif (is_dir($path)) {
-            rmdir($path);
-        }
-    }
-
-    $owned['files'] = [];
-
-    foreach (array_map('intval', $owned['series']) as $series) {
-        $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = {$series}")->execute();
-    }
-
-    $owned['series'] = [];
-};
-register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 
@@ -271,21 +233,24 @@ $errors = static fn (array $answer): array => array_map(
     (array) ($answer['json']['errors'] ?? []),
 );
 $ids = static fn (array $answer): array => array_map(static fn (array $one): int => (int) ($one['id'] ?? 0), (array) ($answer['json']['data'] ?? []));
-// Read on the suite's connection: the shop's tables as committed, the copies as the requests left them.
+// Read on the suite's connection: the run's tables as the requests left them.
 $count = static fn (string $sql): int => (int) $db->setQuery($sql)->loadResult();
 // UTC moments read from the server, as the shop writes them.
 $at = static fn (string $offset = ''): string => (string) $db->setQuery('SELECT UTC_TIMESTAMP(6)' . $offset)->loadResult();
 
 try {
-    // [TP1] Document types: a type of the run's own in the run's copy, informational, no provider, named in every
-    // language. Sync providers registers every provider's types in the copy, never in the shop's table.
-    $typeId = ProcessSeam::insert('alfa_document_types', ['alias' => 'suite.' . strtolower($run), 'family' => 'informational', 'quantity_pool' => 'none',
+    // [TP1] Document types: a type of the run's own, informational, no provider, named in every language. Sync providers
+    // registers every provider's types in the run's table, never in the shop's.
+    $typeRow = (object) ['alias' => 'suite.' . strtolower($run), 'family' => 'informational', 'quantity_pool' => 'none',
         'shows_prices' => 0, 'movement_mode' => 'none', 'corrects' => '', 'requires_buyer_tax_id' => 0, 'stock_effect' => 'none',
         'default_layout' => '', 'icon' => '', 'color' => '', 'ordering' => 0, 'state' => 1, 'is_core' => 0, 'provider' => '', 'provider_version' => '',
-        'params' => '{}', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0]);
+        'params' => '{}', 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0];
+    $db->insertObject('#__alfa_document_types', $typeRow, 'id');
+    $typeId = (int) $typeRow->id;
 
     foreach ($typeNames as $table) {
-        ProcessSeam::link($table, ['id_document_type' => $typeId, 'name' => $run . ' type']);
+        $named = (object) ['id_document_type' => $typeId, 'name' => $run . ' type'];
+        $db->insertObject('#__' . $table, $named);
     }
 
     $typeRoute = 'v1/alfa/documenttypes/' . $typeId;
@@ -332,7 +297,7 @@ try {
     $made = $ask('POST', 'v1/alfa/documentseries', ['doc_type' => DocumentHelper::TYPE_RETAIL_RECEIPT, 'code' => 'S' . $run, 'title' => $run . ' series',
         'prefix' => 'S' . $run . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'is_default' => 0, 'state' => 1,
         'seller_name' => $run . ' seller']);
-    $owned['series'][] = $seriesId = (int) ($made['json']['data']['id'] ?? 0);
+    $seriesId = (int) ($made['json']['data']['id'] ?? 0);
     $seriesRoute = 'v1/alfa/documentseries/' . $seriesId;
     // The address a record's Location is given before its route: a task's Location is given the same (TP5).
     $recordLocation = (string) ($made['headers']['location'] ?? '');
@@ -366,13 +331,16 @@ try {
         (int) $unpublished['status'], ApiCall::errorTitle($unpublished), (int) ($attributes($unpublished)['state'] ?? -9), (int) $gone['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE id = {$seriesId}"),
     ], [200, '', 0, 204, 0]);
 
-    // [TP3] The Background screen's actions. A task of the run's own in the run's copy of the queue, as the work writes
-    // one; its run_after far ahead unless it is staff's to wait.
-    $task = static function (array $row): int {
-        return ProcessSeam::insert('alfa_tasks', $row + ['batch' => null, 'subject_type' => '', 'subject_id' => 0, 'scope_key' => null, 'weight' => 'light', 'priority' => 0,
+    // [TP3] The Background screen's actions. A task of the run's own in the run's queue, as the work writes one; its
+    // run_after far ahead unless it is staff's to wait.
+    $task = static function (array $row) use ($db): int {
+        $written = (object) ($row + ['batch' => null, 'subject_type' => '', 'subject_id' => 0, 'scope_key' => null, 'weight' => 'light', 'priority' => 0,
             'rerun' => 0, 'payload' => '{}', 'history' => null, 'done_units' => 0, 'total_units' => 0, 'run_after' => '2999-01-01 00:00:00', 'claims' => 0,
             'failures' => 1, 'max_failures' => 6, 'last_error' => '', 'last_trigger' => '', 'origin' => 'cli', 'created_by' => 0, 'owner' => 'com_alfa',
             'cancel_requested' => 0, 'background' => 0, 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
+        $db->insertObject('#__alfa_tasks', $written, 'id');
+
+        return (int) $written->id;
     };
     $stateOf = static fn (int $id): string => (string) $db->setQuery("SELECT state FROM `{$p}alfa_tasks` WHERE id = {$id}")->loadResult();
     $single = $task(['type' => Tasks::TYPE_SINGLE, 'handler' => 'suite.' . strtolower($run), 'state' => Tasks::STATE_FAILED]);
@@ -405,8 +373,8 @@ try {
         (int) $blocked['status'], $stateOf($job),
     ], [204, 404, 409, Tasks::STATE_PENDING, 409, Tasks::STATE_FAILED]);
 
-    // The job of the same work no longer waiting: no runner takes the job back in the queue, as no runner sees the copy.
-    ProcessSeam::delete('alfa_tasks', ['id' => $blocker]);
+    // The job of the same work no longer waiting: no runner takes the job back in the queue, the run's gates being shut.
+    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id = {$blocker}")->execute();
     $retried = $ask('POST', $jobRoute . '/retry');
     $uncancelled = $ask('POST', $jobRoute . '/cancel', ['reason' => '']);
     $cancelled = $ask('POST', $jobRoute . '/cancel', ['reason' => $run . ' started by mistake']);
@@ -415,17 +383,24 @@ try {
         (int) $uncancelled['status'], $errors($uncancelled), (int) $cancelled['status'], (string) ($attributes($cancelled)['state'] ?? ''), $stateOf($job),
     ], [200, Tasks::STATE_PENDING, true, 422, ['422 /reason'], 200, Tasks::STATE_CANCELLED, Tasks::STATE_CANCELLED]);
 
-    // [TP4] Outgoing notifications: an extension's consumer of the run's own in the run's copy, a plugin that is not
-    // installed (no runner ticks over the copies, so nothing is handed to it), with three changes: one given up, one
-    // waiting out its wait after a failed attempt, one sent.
+    // [TP4] Outgoing notifications: an extension's consumer of the run's own, a plugin that is not installed (no runner
+    // ticks in the run, its gates shut, so nothing is handed to it), with three changes: one given up, one waiting out
+    // its wait after a failed attempt, one sent.
     $consumerMade = substr($at(), 0, 19);
-    $consumer = ProcessSeam::insert('alfa_outbound_consumers', ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run),
-        'name' => $run . ' extension', 'topics' => OutboundTopics::ORDER_STATUS . ',' . OutboundTopics::ORDER_CREATED, 'state' => 1, 'created' => $consumerMade, 'modified' => $consumerMade]);
+    $consumerRow = (object) ['kind' => OutboundConsumers::KIND_PLUGIN, 'plugin' => 'alfa-suite.' . strtolower($run),
+        'name' => $run . ' extension', 'topics' => OutboundTopics::ORDER_STATUS . ',' . OutboundTopics::ORDER_CREATED, 'state' => 1, 'created' => $consumerMade, 'modified' => $consumerMade];
+    $db->insertObject(OutboundFeed::CONSUMERS, $consumerRow, 'id');
+    $consumer = (int) $consumerRow->id;
     $order = $count('SELECT COALESCE(MAX(id), 0) FROM ' . $db->quoteName('#__alfa_orders')) + 5001;
-    $write = static fn (string $topic, int $subject, string $state, array $more): int => ProcessSeam::insert('alfa_outbound_deliveries', [
-        'consumer_id' => $consumer, 'topic' => $topic, 'subject_id' => $subject, 'unit_id' => 0, 'payload' => $topic === OutboundTopics::ORDER_STATUS ? '1:2' : '',
-        'state' => $state, 'created' => $at(),
-    ] + $more);
+    $write = static function (string $topic, int $subject, string $state, array $more) use ($db, $consumer, $at): int {
+        $written = (object) ([
+            'consumer_id' => $consumer, 'topic' => $topic, 'subject_id' => $subject, 'unit_id' => 0, 'payload' => $topic === OutboundTopics::ORDER_STATUS ? '1:2' : '',
+            'state' => $state, 'created' => $at(),
+        ] + $more);
+        $db->insertObject(OutboundFeed::DELIVERIES, $written, 'id');
+
+        return (int) $written->id;
+    };
     $given = $write(OutboundTopics::ORDER_STATUS, $order, OutboundDelivery::STATE_DEAD, ['attempts' => 7, 'last_error' => 'suite: refused', 'dead_at' => $at()]);
     $waiting = $write(OutboundTopics::ORDER_STATUS, $order + 1, OutboundDelivery::STATE_PENDING, ['attempts' => 2, 'next_attempt_at' => $at(' + INTERVAL 1 HOUR'), 'last_error' => 'suite: busy']);
     $sent = $write(OutboundTopics::ORDER_CREATED, $order + 2, OutboundDelivery::STATE_SENT, ['sent_at' => $at(), 'sent_json' => '{"id":1,"topic":"order.created"}']);
@@ -468,7 +443,7 @@ try {
         (int) $notWaiting['status'], ApiCall::errorTitle($notWaiting) !== '', (string) ($deliveryRow($sent)['state'] ?? ''),
     ], [200, OutboundConsumers::ROW_BACK, OutboundDelivery::STATE_PENDING, 0, 409, true, OutboundDelivery::STATE_SENT]);
 
-    $giveUp = static fn (): int => ProcessSeam::update('alfa_outbound_deliveries', ['state' => OutboundDelivery::STATE_DEAD, 'pending' => null, 'dead_at' => $at()], ['id' => $given]);
+    $giveUp = static fn (): bool => $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::DELIVERIES) . ' SET state = ' . $db->quote(OutboundDelivery::STATE_DEAD) . ', pending = NULL, dead_at = ' . $db->quote($at()) . ' WHERE id = ' . $given)->execute();
     $giveUp();
     $retried = $ask('POST', $consumerRoute . '/retry');
     $giveUp();
@@ -575,11 +550,11 @@ try {
         (string) ($attributes($last)['message'] ?? '') !== '',
     ], [200, true, null, 409, ['409 /once'], [200], true, true]);
 
-    // The gallery's missing thumbnails: the job it queues waits in the run's copy of the queue.
+    // The gallery's missing thumbnails: the job it queues waits in the run's queue.
     $queued = $ask('POST', 'v1/alfa/tools/plan', ['action' => 'media.thumbnails.missing', 'once' => $key('thumbnails')]);
     $thumbnailsJob = (int) ($attributes($queued)['job'] ?? 0);
-    check('[TP5] ★ a tool that queues a job: 202 with the job, in the run\'s copy of the queue, Location the task\'s full address as a record\'s is', [
-        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > ProcessSeam::base(),
+    check('[TP5] ★ a tool that queues a job: 202 with the job, in the run\'s queue, Location the task\'s full address as a record\'s is', [
+        (int) $queued['status'], ApiCall::errorTitle($queued), $thumbnailsJob > 0,
         (string) $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` WHERE id = {$thumbnailsJob}")->loadResult(),
         str_starts_with($addressRoot, 'http'), (string) ($queued['headers']['location'] ?? '') === $addressRoot . 'v1/alfa/tasks/' . $thumbnailsJob,
     ], [202, '', true, ThumbnailsRecreateJob::NAME, true, true]);
@@ -600,7 +575,7 @@ try {
         'POST v1/alfa/tools/run' => $tools,
     ]);
 
-    // [TP6] The price check, as its page reads it; the run Check again asks for waits in the run's copy of the queue.
+    // [TP6] The price check, as its page reads it; the run Check again asks for waits in the run's queue.
     $standing = $ask('GET', 'v1/alfa/priceaudit');
     $standingState = (string) ($attributes($standing)['state'] ?? '');
     $sectionsShown = \is_array($attributes($standing)['sections'] ?? null) ? array_keys($attributes($standing)['sections']) : [];
@@ -615,8 +590,8 @@ try {
 
     $rechecked = $ask('POST', 'v1/alfa/priceaudit/recheck');
     $checkJob = (int) ($attributes($rechecked)['job']['id'] ?? 0);
-    check('[TP6] ★ Check again: 202 with the run due now, the price check\'s job in the run\'s copy of the queue, Location its task, the page\'s sentence', [
-        (int) $rechecked['status'], ApiCall::errorTitle($rechecked), $checkJob > ProcessSeam::base(),
+    check('[TP6] ★ Check again: 202 with the run due now, the price check\'s job in the run\'s queue, Location its task, the page\'s sentence', [
+        (int) $rechecked['status'], ApiCall::errorTitle($rechecked), $checkJob > 0,
         (string) $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` WHERE id = {$checkJob}")->loadResult(), (string) ($attributes($rechecked)['state'] ?? ''),
         str_ends_with((string) ($rechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $checkJob), (string) ($rechecked['json']['meta']['message'] ?? '') !== '',
     ], [202, '', true, PriceAuditJob::NAME, PriceAuditStore::STATE_RUNNING, true, true]);
@@ -642,18 +617,16 @@ try {
     $relative = ltrim(substr($uploadRoot, \strlen(rtrim(JPATH_ROOT, '/'))), '/') . '/' . $folder;
     $ghost = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_items`") + 100000;
     $live = $count("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_items`");
-    $mediaRow = static function (int $itemId, string $name) use ($db, $relative, &$owned): int {
+    $mediaRow = static function (int $itemId, string $name) use ($db, $relative): int {
         $row = (object) ['item_id' => $itemId, 'type' => 'image', 'path' => $relative . '/' . $name, 'thumbnail' => '', 'alt' => '', 'ordering' => 0, 'origin' => 'item'];
         $db->insertObject('#__alfa_media', $row, 'id');
 
-        return $owned['media'][] = (int) $row->id;
+        return (int) $row->id;
     };
     $orphanOne = $mediaRow($ghost, 'gone-one.webp');
     $orphanTwo = $mediaRow($ghost, 'gone-two.webp');
     $missingOne = $live > 0 ? $mediaRow($live, 'gone-three.webp') : 0;
-    $owned['files'][] = $uploadRoot . '/' . $folder;
     mkdir($uploadRoot . '/' . $folder, 0755, true);
-    $owned['files'][] = $uploadRoot . '/' . $folder . '/stray.txt';
     file_put_contents($uploadRoot . '/' . $folder . '/stray.txt', 'suite');
     $search = '&filter[search]=' . rawurlencode($folder);
     $mediaIds = static fn (array $answer): array => array_map(static fn (array $one): int => (int) ($one['id'] ?? 0), (array) ($answer['json']['data'] ?? []));
@@ -719,7 +692,7 @@ try {
         'POST v1/alfa/media/untracked/delete' => $tools,
     ]);
 
-    // [TP8] The Dashboard, as it reads for the run's user; the runs its buttons ask for wait in the run's copy of the queue.
+    // [TP8] The Dashboard, as it reads for the run's user; the runs its buttons ask for wait in the run's queue.
     $board = $ask('GET', 'v1/alfa/dashboard');
     $checkKeys = array_map(static fn (array $one): string => (string) ($one['key'] ?? ''), (array) ($attributes($board)['checks'] ?? []));
     check('[TP8] ★ the Dashboard as it reads: its figures, its checks (the figures first, the price check among them), its tiles', [
@@ -737,9 +710,9 @@ try {
 
     $updated = $ask('POST', 'v1/alfa/dashboard/update');
     $updateJobs = array_map('intval', (array) ($updated['json']['meta']['update']['jobs'] ?? []));
-    check('[TP8] ★ Update all: 202, every check the Dashboard reads asked for, none failed, its runs in the run\'s copy of the queue, the Dashboard\'s sentence', [
+    check('[TP8] ★ Update all: 202, every check the Dashboard reads asked for, none failed, its runs in the run\'s queue, the Dashboard\'s sentence', [
         (int) $updated['status'], ApiCall::errorTitle($updated), (int) ($updated['json']['meta']['update']['queued'] ?? -1), (int) ($updated['json']['meta']['update']['failed'] ?? -1),
-        array_values(array_filter($updateJobs, static fn (int $job): bool => $job <= ProcessSeam::base())), (string) ($updated['json']['meta']['message'] ?? '') !== '',
+        array_values(array_filter($updateJobs, static fn (int $job): bool => $count("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE id = {$job}") !== 1)), (string) ($updated['json']['meta']['message'] ?? '') !== '',
     ], [202, '', \count($checkKeys), 0, [], true]);
 
     $listedBoard = [];
@@ -823,7 +796,7 @@ try {
 
     // [TP11] The stock check. Its actions are asked of a product, an order line and an order that do not exist, and
     // with values missing, so each is refused before anything is written; the run Check again asks for waits in the
-    // run's copy of the queue.
+    // run's queue.
     $stockSections = StockAuditStore::sections();
     $stock = $ask('GET', 'v1/alfa/inventoryaudit');
     $stockShown = \is_array($attributes($stock)['sections'] ?? null) ? array_keys($attributes($stock)['sections']) : [];
@@ -839,8 +812,8 @@ try {
 
     $stockRechecked = $ask('POST', 'v1/alfa/inventoryaudit/recheck');
     $stockJob = (int) ($attributes($stockRechecked)['job']['id'] ?? 0);
-    check('[TP11] ★ Check again: 202 with the run due now, the stock check\'s job in the run\'s copy of the queue, Location its task, the page\'s sentence', [
-        (int) $stockRechecked['status'], ApiCall::errorTitle($stockRechecked), $stockJob > ProcessSeam::base(),
+    check('[TP11] ★ Check again: 202 with the run due now, the stock check\'s job in the run\'s queue, Location its task, the page\'s sentence', [
+        (int) $stockRechecked['status'], ApiCall::errorTitle($stockRechecked), $stockJob > 0,
         (string) $db->setQuery("SELECT handler FROM `{$p}alfa_tasks` WHERE id = {$stockJob}")->loadResult(), (string) ($attributes($stockRechecked)['state'] ?? ''),
         str_ends_with((string) ($stockRechecked['headers']['location'] ?? ''), 'v1/alfa/tasks/' . $stockJob), (string) ($stockRechecked['json']['meta']['message'] ?? '') !== '',
     ], [202, '', true, StockAuditStore::handler(), StockAuditStore::STATE_RUNNING, true, true]);
@@ -906,9 +879,6 @@ try {
     ], [200, 200, true, $listedCapabilities]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
 }
 
 // [TP14] An extension's route as the application's router holds it (ApiRouteRegistrar::routeOf()), for routes accepted as
@@ -1021,17 +991,10 @@ check('[TP12] ★ every tools and Dashboard route answered without a server erro
 
 // [TP9]
 check('[TP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'TP9');
-check('[TP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action log.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId]]);
-check('[TP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log', $runLeft(), []);
-check('[TP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s user in the action log', [
-    BackgroundTables::planted(db: $oracle, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-], [[]]);
-check('[TP9] no shop row changed and none of the run\'s reached the shop: its tasks, its consumer and its changes, its document types, the one-time keys its tools claimed and the rows the runner keeps lived in the run\'s copies', ProcessSeam::untouched(), []);
+check('[TP9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own under the shop\'s prefix), no table was made there, and the shop\'s media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[TP9] no statement of the run, in any of its processes, named a table outside its prefix (IsolatedRun::refused())', IsolatedRun::refused(), []);
 
 echo "\ntools parity rest: {$pass} passed, {$fail} failed\n";
 
