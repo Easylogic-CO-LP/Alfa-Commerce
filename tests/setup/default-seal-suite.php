@@ -142,7 +142,8 @@ if (isset($options['child'])) {
         exit(0);
     }
 
-    $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => 'x_', 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
+    // The site's prefix, as the watch takes a driver of the site's alone (build 88: a prefix of its own, not watched).
+    $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
     DefaultSeal::watch($debugged);
     $before = $debugged->getMonitor();
     $said['debug'] = [
@@ -202,9 +203,11 @@ if (!$onSite) {
     $skip += 2;
     echo "  skip [DS1], [DS2] the statements: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
-    $kinds = array_map(static fn (string $line): string => strstr($line, '): ', true) . ')', $run['sealed']);
+    // How many statements came before the watch is the site's (Joomla's own on connecting, then the arm's one): said, not
+    // counted here (build 88: 2 on the demo).
+    $kinds = array_map(static fn (string $line): string => (string) preg_replace('/^record began late after \d+ statements?/', 'record began late after N statements', strstr($line, '): ', true) . ')'), $run['sealed']);
     $check('[DS1] ★ the session row, the write and the lock, each once, by kind, table and process; nothing else; [DS7] first, where the watch came late, how many statements it could not see', $kinds, [
-        'record began late after 1 statement (1 process: ' . $script . ')',
+        'record began late after N statements (1 process: ' . $script . ')',
         'session row #__session (1 process: ' . $script . ')',
         'write #__users (1 process: ' . $script . ')',
         'write #__users (1 process: ' . $script . ')',

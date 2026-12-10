@@ -258,8 +258,16 @@ if (!$installed) {
     $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
     $before = $census();
     $held = HeldOrders::engage($db);
-    // The run's Super User, in the copies the kit holds (OwnShop makes it there while this process holds copies).
-    $operatorId = OwnShop::superUser($db, 'held-orders');
+    // The run's Super User, in the copies the kit holds: OwnShop makes it there only under the seal (build 88, refused
+    // unsealed), and the work below seals itself where it says.
+    ProcessSeam::seal();
+
+    try {
+        $operatorId = OwnShop::superUser($db, 'held-orders');
+    } finally {
+        ProcessSeam::unseal();
+    }
+
     $app->loadIdentity(new User($operatorId));
     $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
     // A status of the run's own that takes stock (stock_operation 0: placement claims it, physically), and the run's
