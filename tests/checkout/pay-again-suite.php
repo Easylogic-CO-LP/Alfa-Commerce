@@ -321,6 +321,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 
 // This process's own PHP warnings and errors, kept for [X2]; PHP still handles each as it would.
 $warnings = [];
@@ -532,11 +533,12 @@ try {
     // every page process adopts.
     $statusId = OwnStatuses::make($db, 'Pay again ' . $run, ['state' => 0]);
 
-    // The order's language: another published language than the site's default, which the language filter serves.
+    // The order's language: another published language than the site's default whose pack the site has (its metadata,
+    // not its folder: harness Languages), which the language filter serves.
     $defaultTag = (string) MultilingualHelper::getDefaultLanguageCode();
     $languages = $db->setQuery("SELECT lang_id, lang_code FROM `{$p}languages` WHERE published = 1 ORDER BY ordering, lang_id")->loadAssocList('lang_code', 'lang_id') ?: [];
     $others = PluginHelper::isEnabled('system', 'languagefilter')
-        ? array_values(array_filter(array_diff(array_keys($languages), [$defaultTag]), static fn (string $tag): bool => is_dir(JPATH_SITE . '/language/' . $tag)))
+        ? array_values(array_filter(array_diff(array_keys($languages), [$defaultTag]), static fn (string $tag): bool => Languages::packInstalled($tag, JPATH_SITE)))
         : [];
     $orderTag = $others[0] ?? $defaultTag;
 
