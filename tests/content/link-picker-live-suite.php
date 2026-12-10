@@ -128,12 +128,6 @@ $stopped = static function (string $name, Throwable $e) use (&$fail): void {
 
 echo "The Link window's tabs list the shop's records, and each link opens its record's page\n", str_repeat('=', 70), "\n";
 
-// A Super User, who holds every permission without a grant: the run's own (OwnShop), never a person of the shop.
-$superId = OwnShop::superUser($db, 'link-picker-live');
-
-$super = new User($superId);
-$app->loadIdentity($super);
-
 // The run's own records, one of each list, published, in this process's copies of their tables and name tables: the
 // name tables are read before their copies are made. The work is sealed from here.
 $names = [];
@@ -175,6 +169,12 @@ ProcessSeam::link('alfa_items_categories', ['item_id' => $ownItem, 'category_id'
 echo "fixture ids: alfa_categories={$ownCategory} alfa_manufacturers={$ownManufacturer} alfa_items={$ownItem} (in this process's copies)\n";
 ProcessSeam::seal();
 
+// A Super User, who holds every permission without a grant: the run's own (OwnShop), never a person of the shop.
+$superId = OwnShop::superUser($db, 'link-picker-live');
+
+$super = new User($superId);
+$app->loadIdentity($super);
+
 /**
  * One list's modal as its tab opens it: the view's modal layout, its first page of published records by number (those
  * a search names, when one is given), its own state (modal=1) left as it was.
@@ -182,7 +182,7 @@ ProcessSeam::seal();
  * @return array{rows: list<array{type: string, id: int, uri: string}>, trs: int, empty: bool} The rows' names in the
  *         page's order, the number of rows the table draws, and whether the page says no record matched.
  */
-$modalRows = static function (string $viewName, string $search = '') use ($app, $factory, $super): array {
+$modalRows = static function (string $viewName, string $search = '') use ($app, $factory): array {
     $input = $app->getInput();
 
     foreach (['option' => 'com_alfa', 'view' => strtolower($viewName), 'layout' => 'modal', 'tmpl' => 'component', 'modal' => 1] as $key => $value) {

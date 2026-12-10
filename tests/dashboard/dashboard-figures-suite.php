@@ -163,10 +163,6 @@ SiteTemplate::pin($app);
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-// A Super User, the run's own (OwnShop), never a person of the shop: made before the first count.
-$superId = OwnShop::superUser($db, 'dashboard-figures');
-$app->loadIdentity(new User($superId));
-
 $pass = 0;
 $fail = 0;
 $check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
@@ -210,10 +206,10 @@ $shopBefore = $shopCensus();
 $stripRows = static fn (): array => (array) (AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD))['rows'] ?? []);
 
 /** A card of core's for the viewer's period, built as the provider builds it. */
-$card = static function (string $method): mixed {
+$card = static function (string $method, mixed ...$arguments): mixed {
     $provider = new CoreCardProvider();
 
-    return (new \ReflectionMethod($provider, $method))->invoke($provider, ...\array_slice(\func_get_args(), 1));
+    return (new \ReflectionMethod($provider, $method))->invoke($provider, ...$arguments);
 };
 
 // Floats read back from the kept JSON are compared as numbers: a whole float is kept as a whole number.
@@ -287,6 +283,10 @@ final class SuiteWaitResult extends StoredResult
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
 
+// A Super User, the run's own (OwnShop), never a person of the shop: made after the seal, in this process's copies.
+$superId = OwnShop::superUser($db, 'dashboard-figures');
+$app->loadIdentity(new User($superId));
+
 try {
     $store = new DashboardFiguresStore(db: $db);
     // The shop's kept figures, taken away in the copy (its queue's copy holds no job of the shop's).
@@ -357,7 +357,7 @@ try {
     $check('DF4 ★ a tile shows the kept figure', $card('tile', 'orders_today'), number_format(98765));
     $check('DF4 ★ the alert strip shows the kept signal', $unfulfilled[0]['value'] ?? null, number_format(4321));
     $check('DF4 ★ the takings hero is the kept takings of the viewer\'s period', $numbers($card('trendCard')), $numbers((new StatsCards(new DashboardStatsService($days)))->trendOf(money: (array) $kept['figures']['periods'][$days]['money'])));
-    $check('DF4 ★ no live path reads every signal in a request: the stats service has no attention()', method_exists(DashboardStatsService::class, 'attention'), false);
+    $check('DF4 ★ no live path reads every signal in a request: the stats service has no attention()', (new \ReflectionClass(DashboardStatsService::class))->hasMethod('attention'), false);
 
     // ── DF5 ───────────────────────────────────────────────────────────────────
     echo "DF5 every product, every rule\n";
