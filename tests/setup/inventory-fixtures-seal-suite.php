@@ -4,19 +4,19 @@
  * The inventory fixtures write in this process's copies, under the seal, and say in one place whether the run reached
  * the shop (tests/harness/InventoryFixtures.php).
  *
- *   IS1 ★ begin() holds the orders with the catalogue (HeldOrders), the taxes and the discounts (HeldRules), then seals
- *       (ProcessSeam::seal()); the fixture opens no transaction anywhere.
- *   IS2 ★ begin() is refused inside a transaction, and after a fixture row was written to the shop's own tables, which
- *       the copies would shadow; nothing is held when it is refused.
- *   IS3 ★ a fixture row written before begin() is a row of the shop's own tables; once the copies are held it is not.
+ *   IS1 ★ hold() holds the orders with the catalogue (HeldOrders), the taxes and the discounts (HeldRules); begin()
+ *       holds them, then seals (ProcessSeam::seal()); the fixture opens no transaction anywhere.
+ *   IS2 ★ begin() and hold() are refused inside a transaction; nothing is held and nothing sealed when they are.
+ *   IS3 ★ off a run the constructor holds the copies before any row is written, so no fixture row is ever one of the
+ *       shop's own tables: nothing is left to sweep.
  *   IS4 ★ an address of the run's own is a real row, made before begin() and recorded; while sealed it is refused and
  *       nothing is written.
  *   IS5 ★ end() is refused without begin(); it lifts the seal, removes the run's addresses and throws, naming each,
  *       when ProcessSeam::untouched() counted anything; when it counted nothing it returns.
- *   IS6 ★ the teardown of a fixture whose rows are in the copies ends the seal and removes the addresses, and sweeps
- *       nothing.
+ *   IS6 ★ teardown() ends the seal and removes the addresses, and sweeps nothing; the first address off a run keeps
+ *       it for the process's end (ProcessEnd), once.
  *   IS7 ★ a live fixture (a published category, an enabled location, a claimable obligation, an order out of the
- *       trash) is refused before the copies are held, and made once they are.
+ *       trash) is a row of the copies or of a run's tables: nothing refuses it for the shop's sake.
  *   IS8   the fixture has no rollback(), commit() or inTransaction(), and no suite calls them on one.
  *
  * The fixture is made without its constructor, on SQLite in memory, which holds the one real table it writes
@@ -59,6 +59,7 @@ $admin = is_dir($component . '/administrator/src') ? $component . '/administrato
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', is_dir($component . '/site/src') ? $component . '/site/src' : \dirname($component, 3) . '/components/com_alfa/src');
 
 require_once \dirname(__DIR__) . '/harness/InventoryFixtures.php';
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
 
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Sqlite\SqliteDriver;
@@ -153,15 +154,16 @@ $withoutComments = static function (string $php): string {
 echo "The inventory fixtures, in the copies and under the seal\n" . str_repeat('=', 70) . "\n";
 
 // ── IS1 ─────────────────────────────────────────────────────────────────────
-echo "IS1 begin() holds the kits and seals, and no transaction is opened\n";
+echo "IS1 hold() holds the kits, begin() holds them and seals, and no transaction is opened\n";
+$hold = $code('hold');
 $begin = $code('begin');
 $at = static fn (string $needle): int => ($found = strpos($begin, $needle)) === false ? -1 : $found;
-$check('IS1 ★ begin() holds the orders with the catalogue, the taxes and the discounts', [
-    $at('HeldOrders::engage($this->db)') > 0,
-    $at("HeldRules::engage(\$this->db, 'tax')") > 0,
-    $at("HeldRules::engage(\$this->db, 'discount')") > 0,
+$check('IS1 ★ hold() holds the orders with the catalogue, the taxes and the discounts', [
+    str_contains($hold, 'HeldOrders::engage($this->db)'),
+    str_contains($hold, "HeldRules::engage(\$this->db, 'tax')"),
+    str_contains($hold, "HeldRules::engage(\$this->db, 'discount')"),
 ], [true, true, true]);
-$check('IS1 ★ and seals after them', $at('ProcessSeam::seal()') > max($at('HeldOrders::engage($this->db)'), $at("HeldRules::engage(\$this->db, 'discount')")), true);
+$check('IS1 ★ begin() holds them, then seals', [$at('$this->hold()') > 0, $at('ProcessSeam::seal()') > $at('$this->hold()')], [true, true]);
 $check('IS1 ★ the fixture opens no transaction anywhere', substr_count($withoutComments($source), 'transactionStart('), 0);
 
 // ── IS2 ─────────────────────────────────────────────────────────────────────
@@ -170,26 +172,23 @@ $db = $database();
 $fx = $fixture($db);
 $db->transactionStart();
 $check('IS2 ★ inside a transaction', $thrown(static fn () => $fx->begin(), 'inside a transaction'), [\LogicException::class, true]);
+$check('IS2 ★ and so is hold(), which the constructor calls', $thrown(static fn () => (function (): void {
+    $this->hold();
+})->call($fx), 'outside a transaction'), [\LogicException::class, true]);
 $db->transactionRollback();
-$fx = $fixture($db);
-$state($fx, 'shopRows', true);
-$check('IS2 ★ after a fixture row written to the shop\'s own tables', $thrown(static fn () => $fx->begin(), 'shop\'s own tables'), [\LogicException::class, true]);
-$check('IS2 nothing is held and nothing sealed when it is refused', [$state($fx, 'held'), $fx->begun(), $seam('sealed'), ProcessSeam::holds('alfa_orders')], [false, false, false, false]);
+$check('IS2 nothing is held and nothing sealed when they are refused', [$state($fx, 'held'), $fx->begun(), $seam('sealed'), ProcessSeam::holds('alfa_orders')], [false, false, false, false]);
 
 // ── IS3 ─────────────────────────────────────────────────────────────────────
-echo "IS3 a write before begin()\n";
-$touched = static function (InventoryFixtures $fx): void {
-    (function (): void {
-        $this->touched();
-    })->call($fx);
-};
-$fx = $fixture($db);
-$touched($fx);
-$check('IS3 ★ a fixture row written before begin() is a row of the shop\'s own tables', $state($fx, 'shopRows'), true);
-$fx = $fixture($db);
-$state($fx, 'held', true);
-$touched($fx);
-$check('IS3 ★ once the copies are held it is not', $state($fx, 'shopRows'), false);
+echo "IS3 the copies, from the first row\n";
+$built = $code('__construct');
+$check('IS3 ★ off a run the constructor holds the copies, its last step, before any row is written', [
+    str_contains($built, 'if (!OwnShop::onRun()) {'), str_contains($built, '$this->hold();'),
+    preg_match('/insertObject|setQuery|->execute\(/', $built),
+], [true, true, 0]);
+$check('IS3 ★ no fixture row is the shop\'s, so nothing sweeps one', [
+    str_contains($source, '$shopRows'), str_contains($source, 'function touched('),
+    array_values(array_filter(get_class_methods(InventoryFixtures::class), static fn (string $method): bool => str_starts_with($method, 'sweep'))),
+], [false, false, []]);
 
 // ── IS4 ─────────────────────────────────────────────────────────────────────
 echo "IS4 the run's addresses\n";
@@ -217,37 +216,25 @@ $seam('real', $database());
 $check('IS5 ★ with nothing counted it returns', $thrown(static fn () => $fx->end(), ''), null);
 
 // ── IS6 ─────────────────────────────────────────────────────────────────────
-echo "IS6 the teardown of a fixture in the copies\n";
+echo "IS6 the teardown\n";
 $fx = $fixture($db);
+$kept = [$fx->queuesOwnEnd(), ProcessEnd::pending()];
 $fx->address(['id_user' => 0, 'name' => 'IS teardown']);
+$fx->address(['id_user' => 0, 'name' => 'IS teardown, a second']);
+$check('IS6 ★ the first address off a run keeps the teardown for the process\'s end, once', [$kept[0], $fx->queuesOwnEnd(), ProcessEnd::pending() - $kept[1]], [false, true, 1]);
 $state($fx, 'held', true);
 $state($fx, 'begun', true);
 $seam('sealed', true);
-$removed = $fx->teardown();
+$fx->teardown();
 $check('IS6 ★ it ends the seal and removes the addresses', [$fx->begun(), $seam('sealed'), $addresses($db), $state($fx, 'addresses')], [false, false, 0, []]);
-$check('IS6 ★ and sweeps nothing', [$removed, $state($fx, 'removed')], [[], []]);
+$check('IS6 ★ and sweeps nothing: its one write is the addresses\' removal', [preg_match_all('/DELETE|insertObject|->execute\(/', $code('teardown')), str_contains($code('teardown'), '$this->removeAddresses()')], [0, true]);
 
 // ── IS7 ─────────────────────────────────────────────────────────────────────
 echo "IS7 a live fixture\n";
-$live = static function (InventoryFixtures $fx): ?array {
-    try {
-        (function (): void {
-            $this->assertNotLive(state: 1, what: 'enabled location');
-        })->call($fx);
-    } catch (\Throwable $e) {
-        return [\get_class($e), str_contains($e->getMessage(), 'after begin()')];
-    }
-
-    return null;
-};
-$fx = $fixture($db);
-$check('IS7 ★ refused before the copies are held', $live($fx), [\LogicException::class, true]);
-$state($fx, 'held', true);
-$check('IS7 ★ made once they are, sealed or not', $live($fx), null);
-$check('IS7 ★ a claimable obligation and an order out of the trash ask the same', [
-    str_contains($code('effectObligation'), 'if (!$this->held) {'),
-    str_contains($code('orderStatus'), 'if (!$this->held) {'),
-], [true, true]);
+$check('IS7 ★ nothing refuses a live fixture for the shop\'s sake: a category, a location, an obligation, an order\'s status', [
+    str_contains($source, 'function assertNotLive('),
+    array_values(array_filter(['category', 'location', 'setLocationState', 'effectObligation', 'orderStatus'], static fn (string $method): bool => str_contains($code($method), '$this->held'))),
+], [false, []]);
 
 // ── IS8 ─────────────────────────────────────────────────────────────────────
 echo "IS8 the transaction's methods are gone\n";
