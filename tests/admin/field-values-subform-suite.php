@@ -211,7 +211,7 @@ $posted = static function (DOMDocument $document): array {
     $pairs = [];
 
     foreach ($xpath->query('//*[self::input or self::select or self::textarea][@name]') as $control) {
-        if ($xpath->query('ancestor::template', $control)->length > 0 || $control->hasAttribute('disabled')) {
+        if (!$control instanceof DOMElement || $xpath->query('ancestor::template', $control)->length > 0 || $control->hasAttribute('disabled')) {
             continue;
         }
 
@@ -223,7 +223,7 @@ $posted = static function (DOMDocument $document): array {
 
         $value = match ($control->nodeName) {
             'textarea' => $control->textContent,
-            'select' => (string) ($xpath->query('.//option[@selected]', $control)->item(0) ?? $xpath->query('.//option', $control)->item(0))?->getAttribute('value'),
+            'select' => (static fn (?DOMNode $option): string => $option instanceof DOMElement ? $option->getAttribute('value') : '')($xpath->query('.//option[@selected]', $control)->item(0) ?? $xpath->query('.//option', $control)->item(0)),
             default => $control->getAttribute('value'),
         };
         $pairs[] = rawurlencode($control->getAttribute('name')) . '=' . rawurlencode($value);
@@ -287,6 +287,8 @@ $check('[FV1] ★ the screen draws the form\'s fieldset; no template, script, st
 echo "FV2 the type's settings of a value join the row\n";
 $noSettings = sys_get_temp_dir() . '/field-values-suite-type-' . getmypid();
 @mkdir($noSettings . '/params', 0700, true);
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+ProcessEnd::folder($noSettings);
 file_put_contents($noSettings . '/params/params.xml', '<?xml version="1.0" encoding="utf-8"?><form/>');
 $rowOf = static fn (Form $form): array => array_map(
     static fn (SimpleXMLElement $field): string => (string) $field['name'] . ':' . (string) $field['type'],
@@ -310,6 +312,7 @@ $xpath = new DOMXPath($page);
 // The values' own subform; a type's setting may be a subform of its own inside a row.
 $outer = '//joomla-field-subform[@name="jform[values]"]';
 $element = $xpath->query($outer)->item(0);
+$element = $element instanceof DOMElement ? $element : null;
 $groups = $xpath->query($outer . '/div[contains(@class, "subform-repeatable-group")]');
 $template = $xpath->query($outer . '/template/div[contains(@class, "subform-repeatable-group")]')->item(0);
 $names = static fn (?DOMNode $scope): array => $scope === null ? [] : array_values(array_unique(array_map(
@@ -390,7 +393,11 @@ foreach (['values2' => 'Red', 'values3' => ''] as $group => $name) {
     $fresh = $dom(str_replace('valuesX', $group, $templateHtml));
     $node = $added->importNode((new DOMXPath($fresh))->query('//div[contains(@class, "subform-repeatable-group")]')->item(0), true);
     $addedPath->query($outer)->item(0)->insertBefore($node, $addedPath->query($outer . '/template')->item(0));
-    (new DOMXPath($added))->query('//input[@name="jform[values][' . $group . '][name][en_gb]"]')->item(0)?->setAttribute('value', $name);
+    $input = (new DOMXPath($added))->query('//input[@name="jform[values][' . $group . '][name][en_gb]"]')->item(0);
+
+    if ($input instanceof DOMElement) {
+        $input->setAttribute('value', $name);
+    }
 }
 
 $check('[FV4] ★ added: a new row with a name is created after the others, published as its switch starts, a new row left blank is not saved', array_map(
@@ -449,9 +456,6 @@ $check('[FV5] ★ the reload keeps every posted row with its names and code; the
     $valuesOf($without, '[name][en_gb]'),
     $without->query('//*[contains(@name, "[valueparams]")]')->length,
 ], [['Navy', 'White', 'Red', ''], ['navy', '', '', ''], 4, ['Navy', 'White', 'Red', ''], 0]);
-@unlink($noSettings . '/params/params.xml');
-@rmdir($noSettings . '/params');
-@rmdir($noSettings);
 
 // [FV6]
 echo "FV6 the REST API\n";
@@ -509,7 +513,7 @@ $above = iterator_to_array($tabPath->query($outer . '/preceding::div[contains(@c
 $plain = static fn (string $html): string => trim((string) preg_replace('/\s+/', ' ', html_entity_decode((string) preg_replace('/<[^>]+>/', ' ', $html), ENT_QUOTES)));
 $descriptions = ['COM_ALFA_ITEMFIELDVALUES_NAME_DESC', 'COM_ALFA_ITEMFIELDVALUES_CODE_DESC', 'COM_ALFA_ITEMFIELDVALUES_STATE_DESC', 'PLG_ALFA_ITEM_FIELDS_CHOICE_SWATCH_COLORS_DESC', 'PLG_ALFA_ITEM_FIELDS_CHOICE_SWATCH_IMAGE_DESC'];
 $check('[FV8] ★ above the list, once: the tab\'s help, then a Joomla note per part of a row with its own label and description, in the row\'s order, the type\'s settings included', [
-    array_map(static fn (DOMElement $group): string => trim((string) ($group->getElementsByTagName('h4')->item(0)?->textContent ?? '')), $above),
+    array_map(static fn (DOMElement $group): string => trim((string) ($group->getElementsByTagName('h4')->item(0)->textContent ?? '')), $above),
     array_map(static fn (DOMElement $group): string => $plain((string) $group->ownerDocument->saveHTML($group)), $above),
 ], [
     ['', 'Name', 'Code', 'Published', 'Swatch colours', 'Swatch image'],

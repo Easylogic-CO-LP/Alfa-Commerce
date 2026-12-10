@@ -149,7 +149,10 @@ namespace {
     use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
     use Joomla\CMS\User\User;
 
+    // Counted by is_same() through its globals, which PHPStan does not follow.
+    /** @var int $pass */
     $pass = 0;
+    /** @var int $fail */
     $fail = 0;
 
     function is_same(string $what, mixed $got, mixed $want): void
@@ -569,14 +572,9 @@ namespace {
         str_contains($trialSource, 'RecordPickerPolicy::categoryNames'),
     ], [2, true, true, false]);
 
-    // The suite's site is taken away: only the files it wrote.
-    foreach ([$child . 'default.php', $child . 'default_buy.php', $parent . 'default.php', $parent . 'default_extra.php', $parent . 'compact.php', $parent . 'compact_side.php'] as $file) {
-        @unlink($site . '/' . $file);
-    }
-
-    foreach (['templates/child/html/com_alfa/item', 'templates/child/html/com_alfa', 'templates/child/html', 'templates/child', 'templates/parent/html/com_alfa/item', 'templates/parent/html/com_alfa', 'templates/parent/html', 'templates/parent', 'templates', ''] as $folder) {
-        @rmdir(rtrim($site . '/' . $folder, '/'));
-    }
+    // The suite's site is taken away.
+    require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+    ProcessEnd::removeTree($site);
 
     echo "  {$pass}/" . ($pass + $fail) . " passed\n";
     exit($fail === 0 ? 0 : 1);
