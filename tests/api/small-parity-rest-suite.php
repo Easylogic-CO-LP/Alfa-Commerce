@@ -17,26 +17,20 @@
  * its copies of the status tables with the recipients a save rewrites (harness/OwnStatuses.php); its requests adopt
  * the copies (ApiCallWorker), and what a request's save rewrites there goes with the request. What a request writes
  * to the statuses is read back from it and held for the suite and the next request (ProcessSeam::readBack(),
- * carry()). Everything is removed by id on every exit path, with what the shop derives from it: the product's search
- * words and price index rows (OwnProduct::cleanup()), the fields' columns, and the lines the API's writes left in
- * Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed for
- * the run's writes stays in the copies of its tables this process and its requests hold. Every table is counted again
- * after on a connection of its own (harness/BackgroundTables.php), and every inventory table must read as it did
- * before.
+ * carry()).
  *
- * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
- * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
- * run's user, nor one about the run's orders whoever queued it (a task names its record by subject_type and
- * subject_id, BackgroundTables::aboutRun()), in any state; a job of the run's user and a single of no user about the
- * run's order, each written there for a moment on the census's connection, turn it red.
- * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
- * (BackgroundTables::others()): nothing proves it the run's.
+ * THE RUN. The suite and every request run on tables of their own (harness IsolatedRun; a request's process adopts
+ * the run, ApiCallWorker), started before anything reads the database: every table an order reaches under the run's
+ * prefix, laid from the shop's definition with its keys, the configuration with the shop's rows, the accounts, the
+ * addresses, the orders and the queue empty; Joomla's other tables empty. The copies above are of the run's tables.
+ * The committed rows, the fields' columns in the customers' details, the action log and the queue are the run's; the
+ * run's drop takes them, the one end there is. A statement that names a table outside the run's prefix is refused and
+ * counted.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
  *          field's settings before); showon null removes the rule alone; a layout name that cannot be one refused
- *          (422), nothing saved. On a site laid fresh for the run alone (harness/DisposableSite.php), SKIP elsewhere:
- *          the field's first save adds its column to the customers' details
+ *          (422), nothing saved. The field's first save adds its column to the run's own customers' details
  *   [SP2]  ★ gap 16, a payment method's read carries its shipping methods (shipments, as its pivot holds them) and
  *          its description; a shipping method's read its description
  *   [SP3]  ★ gap 17, an order status's Documents and Emails tabs: written by PATCH (the rules, the switches, the
@@ -102,32 +96,30 @@
  *          true (422). The reset itself is not run
  *   [SP22] ★ gap 54, the Options' Permissions tab read: the rules stored (what PATCH v1/config/com_alfa takes),
  *          every permission once with its title, each group with what it holds
- *   [SP23] ★ gap 56, a list's Check-in: the run's order status, locked as its form locks it, released (one
- *          checked in, the list's sentence), asked again nothing to release; refused with nothing released: an id
- *          that is not one, a record that does not exist (its sentence names it), cid not a list (422 at their
- *          pointers). Every list with a Check-in has the route, asking Edit as its button; the lists without one
- *          (customers, customer groups, stock locations, webhooks) have none. It is Joomla's check-in, as an
- *          article's: a record locked by someone else is released for a user who may use Global Check-in (the run's
- *          user, a Super User, releases a lock another user holds); for any other user the loop stops at that record.
- *          A list's padlock is clickable by the same rule (AlfaHelper::canCheckin()), never for a user without Edit.
- *          ★ System > Global Check-in covers Alfa Commerce: every Alfa table with both checked_out and
- *          checked_out_time, one row of each locked by another user, is listed by com_checkin's model and released
- *          by it, in this process's copies of those tables (ProcessSeam), made last, once the teardown and the census
- *          are done: no lock of the shop's is set or released; every list with a Check-in is on such a table. A table
- *          with a lock column but not both is named (com_checkin passes it over)
+ *   [SP23] ★ gap 56, a list's Check-in: the run's order status, locked as its form locks it, released (one checked
+ *          in, the list's sentence), asked again nothing to release; refused with nothing released: an id that is
+ *          not one, a record that does not exist (its sentence names it), cid not a list (422 at their pointers).
+ *          Every list with a Check-in has the route, asking Edit as its button; the lists without one (customers,
+ *          customer groups, stock locations, webhooks) have none. It is Joomla's check-in, as an article's: a record
+ *          locked by someone else is released for a user who may use Global Check-in (the run's user, a Super User,
+ *          releases a lock another user holds); for any other user the loop stops at that record. A list's padlock
+ *          is clickable by the same rule (AlfaHelper::canCheckin()), never for a user without Edit. ★ System >
+ *          Global Check-in covers Alfa Commerce: every Alfa table with both checked_out and checked_out_time, one
+ *          row of each locked by another user, is listed by com_checkin's model and released by it, in this
+ *          process's copies of those tables (ProcessSeam), made last, once the census is done: no lock of the shop's
+ *          is set or released; every list with a Check-in is on such a table. A table with a lock column but not
+ *          both is named (com_checkin passes it over)
  *   [SP24] ★ two checkout fields named alike, the name ending in a number (Field <run> 2026), made by POST: the first
  *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
  *          columns are in the customers' table. ★ A field whose column name is left empty takes it from its name, cut
  *          to the column's 64 characters, never refused; the same long name typed as the column name is refused, the
  *          sentence naming 64. On a site laid fresh for the run alone, SKIP elsewhere, as SP1
  *   [SP0]  every route this suite drives is routed to its task, asking what its screen asks
- *   [SP9]  no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, counted on a second connection, no table of the run is left, and the run's columns are gone from the
- *          customers' table; no line of the run's user is left in the action log, which the count leaves out, and no
- *          single or job the run's user queued, or about the run's orders whoever queued it, in the shop's queue; no
- *          shop row changed (its methods and statuses were this process's copies alone); a search word of the run's
- *          product, a line of the run's user, a job the run's user queued and a single of no user about the run's
- *          order, each left behind for a moment, turn it red
+ *   [SP9]  no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
+ *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
+ *          and the download store hold the files they held; no statement of the run, in any of its processes, named a
+ *          table outside its prefix (IsolatedRun::refused()); its methods and statuses changed no row outside this
+ *          process's copies (ProcessSeam::untouched())
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
  *
@@ -152,16 +144,13 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DisposableSite.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
@@ -184,7 +173,6 @@ use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -194,6 +182,14 @@ $container->alias('session', 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
 MailOff::engage();
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsmallparity', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -209,21 +205,14 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
-// SP1 and SP24 add columns to the customers' details, which only a site laid fresh for the run may take.
-$notFresh = DisposableSite::refusal(root: JPATH_ROOT, database: (string) $conf->get('db'), prefix: $p);
+// A connection of the census's own: by the configuration's prefix, the run's, it reads what a request committed; the
+// shop's tables are counted on it by the shop's prefix.
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -233,20 +222,16 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 echo "The administrator's small buttons and reads over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection (BackgroundTables::census()). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
-$queueOpened = BackgroundTables::opens(db: $oracle);
+/** Every table of the shop's and its files, on the second connection, by the shop's own prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
-$logSince = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-$api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
+// The run's Super User and its token, rows of the run's: every request signs in on the run.
+$api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 // The run's payment and shipping methods, its own, in this process's copies of the method tables (OwnMethods), every
 // shop method unpublished there; its requests adopt the copies. Made before the first request, outside a transaction.
 [$ownPayment, $ownCarrier] = OwnMethods::engage(
@@ -298,90 +283,8 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 
 $userInfoColumns = static fn (): array => array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []);
 $fieldColumn = 'sp_' . strtolower($run) . '_note';
-// The run's columns in the customers' table: its field's, and every one its fields named "Field <run> 2026" made.
+// The stem of the columns [SP24]'s fields named "Field <run> 2026" make in the customers' table.
 $numberedStem = 'field-' . strtolower($run) . '-';
-$runColumns = static fn (): array => array_values(array_filter(
-    $userInfoColumns(),
-    static fn (string $column): bool => $column === $fieldColumn || str_starts_with($column, $numberedStem),
-));
-
-// The run's rows, removed by id on every exit path. An empty list skips its statement.
-$owned = ['fields' => [], 'statuses' => [$statusId, $quietId], 'orders' => [], 'places' => []];
-// The run's orders, kept after the teardown has emptied its list, for the census.
-$runOrders = [];
-$teardown = static function () use (&$owned, $db, $p, $fieldTexts, $placeTexts, $logSince, $api, $runColumns): void {
-    $logged = [];
-
-    foreach (array_map('intval', $owned['places']) as $place) {
-        foreach ($placeTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_place = {$place}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_places_tree` WHERE id_place = {$place}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_places` WHERE id = {$place}")->execute();
-    }
-
-    $owned['places'] = [];
-    $orders = array_values(array_filter(array_map('intval', $owned['orders'])));
-
-    // The run's orders and what their requests wrote: lines, history. The tasks and notices about them were each
-    // request's own copies of the queue and the bells (ProcessSeam).
-    if ($orders !== []) {
-        $list = implode(',', $orders);
-
-        foreach (['alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
-        }
-
-        $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-        )->loadColumn() ?: [])));
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute();
-
-        if ($addresses !== []) {
-            $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute();
-        }
-
-        $logged = $orders;
-    }
-
-    $owned['orders'] = [];
-
-    // The run's product, after the order that named it: its rows, its stock ledger and its location, by their ids.
-    OwnProduct::cleanup(db: $db);
-
-    foreach (array_map('intval', $owned['fields']) as $field) {
-        foreach ($fieldTexts as $table) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_formfield = {$field}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_form_fields_users` WHERE field_id = {$field}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_form_fields_usergroups` WHERE field_id = {$field}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_form_fields` WHERE id = {$field}")->execute();
-        $logged[] = $field;
-    }
-
-    $owned['fields'] = [];
-
-    // The columns the run's fields made in the customers' table.
-    foreach ($runColumns() as $made) {
-        $db->setQuery('ALTER TABLE ' . $db->quoteName($p . 'alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($made))->execute();
-    }
-
-    // The statuses lived in the copies, and so did the recipients their saves rewrote (OwnStatuses): a request's in
-    // its own copy, gone with it. What the saves wrote to Joomla's action log is the shop's, removed below.
-    array_push($logged, ...array_map('intval', $owned['statuses']));
-
-    $owned['statuses'] = [];
-
-    // What the API's writes wrote to Joomla's action log as the run's user.
-    if ($logged !== []) {
-        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', $logged) . ') AND user_id = ' . (int) $api->userId
-            . ' AND log_date >= ' . $db->quote($logSince))->execute();
-    }
-
-};
-register_shutdown_function($teardown);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 // A key's value as the answer carries it: null when it is there as null, 'absent' when the answer leaves it out.
@@ -412,57 +315,50 @@ $sentences = static function (string $key): array {
 /** Whether an answer's refusal says the key's sentence, in whichever language it answered. */
 $refusedWith = static fn (array $answer, string $key): bool => \in_array(preg_replace('/ Nothing was saved\.$/', '', ApiCall::errorTitle($answer)), $sentences($key), true);
 
-// The run's product, kept after the teardown for [SP9].
-$runItem = 0;
-
 try {
     // SP1's field has no column yet: its first save adds one to the customers' details, on the product's own
     // connection, in the request's own process.
-    if ($notFresh !== null) {
-        echo "  SKIP [SP1] the first save of a checkout field adds its column to the customers' details: {$notFresh}\n";
-    } else {
-        // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
-        // language, with a setting of its type's.
-        $field = (object) ['group_id' => 0, 'type' => 'text', 'params' => (string) json_encode(['maxlength' => '40', 'display_layout' => '', 'showon' => '']),
-            'field_name' => $fieldColumn, 'registration' => 0, 'billing' => 0, 'shipping' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => 0, 'state' => 0];
-        $db->insertObject('#__alfa_form_fields', $field, 'id');
-        $owned['fields'][] = $fieldId = (int) $field->id;
+    // [SP1] A checkout field of the run's own: a text field, unpublished, hidden in every section, named in every
+    // language, with a setting of its type's.
+    $field = (object) ['group_id' => 0, 'type' => 'text', 'params' => (string) json_encode(['maxlength' => '40', 'display_layout' => '', 'showon' => '']),
+        'field_name' => $fieldColumn, 'registration' => 0, 'billing' => 0, 'shipping' => 0, 'unique' => 0, 'ordering' => 0, 'created_by' => 0, 'state' => 0];
+    $db->insertObject('#__alfa_form_fields', $field, 'id');
+    $fieldId = (int) $field->id;
 
-        foreach ($fieldTexts as $table) {
-            $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_formfield, name, field_label) VALUES (' . $fieldId . ', ' . $db->quote($run . ' note') . ', ' . $db->quote($run . ' note') . ')')->execute();
-        }
-
-        $fieldRoute = 'v1/alfa/formfields/' . $fieldId;
-        $storedParams = static fn (): array => json_decode((string) $oracle->setQuery("SELECT params FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult(), true) ?: [];
-        $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => $fieldId . '.value', 'operator' => '=', 'value' => ['yes']]]];
-        $written = $ask('PATCH', $fieldRoute, ['display_layout' => 'suite', 'showon' => $rule]);
-        $read = $attributes($ask('GET', $fieldRoute));
-        check('[SP1] ★ the layout and the rule written by name and read back; the type\'s setting kept', [
-            $written['status'], $errors($written), $read['display_layout'] ?? 'absent', $read['showon'] ?? 'absent', (string) ($read['params']['maxlength'] ?? ''),
-        ], [200, [], 'suite', $rule, '40']);
-
-        $other = $ask('PATCH', $fieldRoute, ['ordering' => 3]);
-        $kept = $storedParams();
-        check('[SP1] ★ a PATCH of another key keeps the layout, the rule and the type\'s setting', [
-            $other['status'], $kept['display_layout'] ?? 'absent', json_decode((string) ($kept['showon'] ?? ''), true), $kept['maxlength'] ?? 'absent',
-        ], [200, 'suite', $rule, '40']);
-
-        $ruleOff = $ask('PATCH', $fieldRoute, ['showon' => null]);
-        $badLayout = $ask('PATCH', $fieldRoute, ['display_layout' => 'no such/layout']);
-        $after = $storedParams();
-        check('[SP1] showon null removes the rule alone; a layout name that cannot be one refused (422), nothing saved', [
-            $ruleOff['status'], $after['showon'] ?? 'absent', $after['display_layout'] ?? 'absent', $badLayout['status'], ApiCall::errorTitle($badLayout) !== '',
-        ], [200, '', 'suite', 422, true]);
+    foreach ($fieldTexts as $table) {
+        $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_formfield, name, field_label) VALUES (' . $fieldId . ', ' . $db->quote($run . ' note') . ', ' . $db->quote($run . ' note') . ')')->execute();
     }
+
+    $fieldRoute = 'v1/alfa/formfields/' . $fieldId;
+    $storedParams = static fn (): array => json_decode((string) $oracle->setQuery("SELECT params FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult(), true) ?: [];
+    $rule = ['action' => 'show', 'match' => 'all', 'rules' => [['operand' => $fieldId . '.value', 'operator' => '=', 'value' => ['yes']]]];
+    $written = $ask('PATCH', $fieldRoute, ['display_layout' => 'suite', 'showon' => $rule]);
+    $read = $attributes($ask('GET', $fieldRoute));
+    $check('[SP1] ★ the layout and the rule written by name and read back; the type\'s setting kept', [
+        $written['status'], $errors($written), $read['display_layout'] ?? 'absent', $read['showon'] ?? 'absent', (string) ($read['params']['maxlength'] ?? ''),
+    ], [200, [], 'suite', $rule, '40']);
+
+    $other = $ask('PATCH', $fieldRoute, ['ordering' => 3]);
+    $kept = $storedParams();
+    $check('[SP1] ★ a PATCH of another key keeps the layout, the rule and the type\'s setting', [
+        $other['status'], $kept['display_layout'] ?? 'absent', json_decode((string) ($kept['showon'] ?? ''), true), $kept['maxlength'] ?? 'absent',
+    ], [200, 'suite', $rule, '40']);
+
+    $ruleOff = $ask('PATCH', $fieldRoute, ['showon' => null]);
+    $badLayout = $ask('PATCH', $fieldRoute, ['display_layout' => 'no such/layout']);
+    $after = $storedParams();
+    $check('[SP1] showon null removes the rule alone; a layout name that cannot be one refused (422), nothing saved', [
+        $ruleOff['status'], $after['showon'] ?? 'absent', $after['display_layout'] ?? 'absent', $badLayout['status'], ApiCall::errorTitle($badLayout) !== '',
+    ], [200, '', 'suite', 422, true]);
 
     // [SP2] The run's own payment method and shipping method, read as they stand: the payment method's pivot holds the
     // run's carrier alone.
     $method = $attributes($ask('GET', 'v1/alfa/paymentmethods/' . $ownPayment));
     $shipments = array_map('intval', (array) ($method['shipments'] ?? []));
-    check('[SP2] ★ a payment method\'s read: its shipping methods as its pivot holds them, its description', [
+    $check('[SP2] ★ a payment method\'s read: its shipping methods as its pivot holds them, its description', [
         $shipments, \is_string($method['description'] ?? null),
     ], [[$ownCarrier], true]);
-    check('[SP2] ★ a shipping method\'s read: its description', \is_string($attributes($ask('GET', 'v1/alfa/shipmentmethods/' . $ownCarrier))['description'] ?? null), true);
+    $check('[SP2] ★ a shipping method\'s read: its description', \is_string($attributes($ask('GET', 'v1/alfa/shipmentmethods/' . $ownCarrier))['description'] ?? null), true);
 
     // [SP3] The run's first order status (made above), which the requests write (PATCH) and read back.
     $statusRoute = 'v1/alfa/orderstatuses/' . $statusId;
@@ -476,7 +372,7 @@ try {
 
         return $values;
     };
-    check('[SP3] ★ the Documents tab\'s switches, the layouts and a language\'s e-mail parts written by PATCH and read back', [
+    $check('[SP3] ★ the Documents tab\'s switches, the layouts and a language\'s e-mail parts written by PATCH and read back', [
         $patched['status'], $errors($patched), $byName(array_map('intval', array_intersect_key($statusRead, $settings))), $statusRead['issues_doc_rules'] ?? 'absent',
         [$statusRead['email_layout_customer'] ?? 'absent', $statusRead['email_layout_admin'] ?? 'absent'], $statusRead['email_positions_customer'][$defaultTag] ?? 'absent',
         \is_array($statusRead['email_positions_admin'] ?? null),
@@ -485,7 +381,7 @@ try {
     $onePart = $ask('PATCH', $statusRoute, ['email_positions_customer' => [$defaultTag => ['subject' => $run . ' changed']]]);
     $foreign = $ask('PATCH', $statusRoute, ['email_positions_customer' => ['xx_yy' => ['subject' => 'x']]]);
     $flat = $ask('PATCH', $statusRoute, ['email_positions_customer' => ['subject' => 'x']]);
-    check('[SP3] ★ a PATCH of one part keeps the others; a language the shop does not have, or parts without a language, refused (422)', [
+    $check('[SP3] ★ a PATCH of one part keeps the others; a language the shop does not have, or parts without a language, refused (422)', [
         $onePart['status'], $attributes($ask('GET', $statusRoute))['email_positions_customer'][$defaultTag] ?? 'absent', $foreign['status'], $flat['status'],
     ], [200, ['subject' => $run . ' changed', 'intro' => '<p>' . $run . ' intro</p>'], 422, 422]);
 
@@ -493,7 +389,7 @@ try {
     $previewTag = str_replace('_', '-', $defaultTag);
     $preview = $ask('GET', $statusRoute . '/email-preview?recipient=customer&lang=' . rawurlencode($previewTag));
     $badPreview = $ask('GET', $statusRoute . '/email-preview?recipient=nobody');
-    check('[SP4] ★ Preview draws the customer\'s e-mail with the run\'s parts; a recipient that is not one refused (400)', [
+    $check('[SP4] ★ Preview draws the customer\'s e-mail with the run\'s parts; a recipient that is not one refused (400)', [
         $preview['status'], str_contains((string) ($attributes($preview)['html'] ?? ''), $run . ' intro'), $attributes($preview)['recipient'] ?? '', $badPreview['status'],
     ], [200, true, 'customer', 400]);
 
@@ -504,7 +400,7 @@ try {
     // own), one line of a product of the run's own, in an order status of the run's own that does nothing (unpublished,
     // no role, nothing e-mailed, no document, no stock operation, no staff told).
     // The line's product: one that tracks no stock, made from nothing the shop holds (OwnProduct).
-    $product = $runItem = OwnProduct::make(db: $db, tag: $run);
+    $product = OwnProduct::make(db: $db, tag: $run);
 
     $made = OrderCreator::create(draft: [
         'id_payment_method' => $ownPayment,
@@ -524,8 +420,7 @@ try {
         // paid, which a change of its quantity is judged by, as the order screen's lines carry them.
         'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
     ]);
-    $owned['orders'][] = $runOrders[] = $orderId = (int) $made->orderId;
-    FixtureIds::record('alfa_orders', $orderId);
+    $orderId = (int) $made->orderId;
     $orderRoute = 'v1/alfa/orders/' . $orderId;
     $stored = static fn (string $columnName): string => (string) $oracle->setQuery('SELECT ' . $oracle->quoteName($columnName) . " FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadResult();
 
@@ -535,14 +430,14 @@ try {
     $badAddress = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'not an address']);
     $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
     $noParts = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
-    check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
+    $check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
         $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
     ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
 
     // [SP5] gap 22, the internal note.
     $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
     $otherKey = $ask('PATCH', $orderRoute, ['customer_note' => $run . ' customer']);
-    check('[SP5] ★ gap 22: the internal note written by the order\'s update (200) and read in its answer; an update of another key keeps it', [
+    $check('[SP5] ★ gap 22: the internal note written by the order\'s update (200) and read in its answer; an update of another key keeps it', [
         $noted['status'], $errors($noted), $stored('note'), $attributes($noted)['note'] ?? 'absent', $otherKey['status'], $stored('note'),
         $attributes($ask('GET', $orderRoute))['note'] ?? 'absent', $stored('customer_note'),
     ], [200, [], $run . ' internal', $run . ' internal', 200, $run . ' internal', $run . ' internal', $run . ' customer']);
@@ -551,7 +446,7 @@ try {
     $resent = $ask('POST', $orderRoute . '/status-email', ['note' => $run . ' to the customer']);
     $sent = $attributes($resent);
     $history = $oracle->setQuery("SELECT context FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent' ORDER BY id DESC", 0, 1)->loadResult();
-    check('[SP6] ★ gap 27: Send again answers 201 with its task (Location), composed for the order\'s address and refused by the mailer (failed, mail off); the ask and its note on the history', [
+    $check('[SP6] ★ gap 27: Send again answers 201 with its task (Location), composed for the order\'s address and refused by the mailer (failed, mail off); the ask and its note on the history', [
         $resent['status'], (int) ($sent['task_id'] ?? 0) > 0, str_ends_with((string) ($resent['headers']['location'] ?? ''), '/' . (int) ($sent['task_id'] ?? 0)),
         $sent['state'] ?? 'absent', str_starts_with((string) ($sent['failure'] ?? ''), OrderStatusEmail::MAIL_OFF), $sent['recipient'] ?? 'absent',
         (json_decode((string) $history, true) ?: [])['note_to_customer'] ?? 'absent', $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_STATUS_EMAIL_RESENT'"),
@@ -559,7 +454,7 @@ try {
 
     $badNote = $ask('POST', $orderRoute . '/status-email', ['note' => ['not' => 'text']]);
     $noOrder = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/status-email', []);
-    check('[SP6] gap 27 refused: a note that is not text (422 /note, its sentence led by the field once), an order that does not exist (404); nothing more on the history', [
+    $check('[SP6] gap 27 refused: a note that is not text (422 /note, its sentence led by the field once), an order that does not exist (404); nothing more on the history', [
         $errors($badNote), (string) ($badNote['json']['errors'][0]['title'] ?? ''), $noOrder['status'], $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
     ], [['422 /note'], 'note: send text, or leave it out. Nothing was saved.', 404, 1]);
 
@@ -584,12 +479,12 @@ try {
     $linkLogged = static fn (): int => $count("SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id = {$orderId} AND message_language_key = 'COM_ALFA_ACTIONLOG_ORDER_PAYMENT_LINK_SENT'");
 
     if ($open) {
-        check('[SP7] ★ gap 26: an order its customer may pay again, mail off: refused by the mail-off rule (409, the screen\'s sentence), nothing sent or logged', [
+        $check('[SP7] ★ gap 26: an order its customer may pay again, mail off: refused by the mail-off rule (409, the screen\'s sentence), nothing sent or logged', [
             $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_MAIL_OFF'), $linkLogged(),
         ], [['409 '], true, 0]);
     } else {
         echo "  note [SP7] no payment plugin the site has enabled opens a new payment; the order may not be paid again\n";
-        check('[SP7] ★ gap 26: an order its customer may not pay again (its gateway): refused 409 with the screen\'s sentence, nothing sent or logged', [
+        $check('[SP7] ★ gap 26: an order its customer may not pay again (its gateway): refused 409 with the screen\'s sentence, nothing sent or logged', [
             $errors($link), $refusedWith($link, 'COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_GATEWAY'), $linkLogged(),
         ], [['409 '], true, 0]);
     }
@@ -598,7 +493,7 @@ try {
     // with the screen's sentence; an order that does not exist 404.
     $notNote = $ask('POST', $orderRoute . '/documents/' . ((int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_documents`")->loadResult() + 1000000) . '/pay-in');
     $noOrderPayIn = $ask('POST', 'v1/alfa/orders/' . ($orderId + 1000000) . '/documents/1/pay-in');
-    check('[SP8] ★ gap 30: Pay in of a document that is not a waiting credit note of the order refused (409, the screen\'s sentence); an order that does not exist 404', [
+    $check('[SP8] ★ gap 30: Pay in of a document that is not a waiting credit note of the order refused (409, the screen\'s sentence); an order that does not exist 404', [
         $errors($notNote), $refusedWith($notNote, 'COM_ALFA_DOCUMENTS_CREDIT_PAY_IN_NOT_WAITING'), $noOrderPayIn['status'],
     ], [['409 '], true, 404]);
 
@@ -611,13 +506,13 @@ try {
 
     $refusal = static fn (array $answer): ?string => $answer['status'] === 200 ? null : $answer['status'] . ' ' . ApiCall::errorTitle($answer);
     $changePreview = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 3]);
-    check('[SP10] ★ gap 24: Preview of a change answers the columns the save would write and the figures the line would show; nothing written', [
+    $check('[SP10] ★ gap 24: Preview of a change answers the columns the save would write and the figures the line would show; nothing written', [
         $refusal($changePreview), (int) ($attributes($changePreview)['columns']['quantity'] ?? 0), $attributes($changePreview)['line_id'] ?? 'absent', ($attributes($changePreview)['display'] ?? []) !== [],
         $lineRows() === $linesBefore,
     ], [null, 3, (int) ($line->id ?? 0), true, true]);
 
     $addPreview = $ask('POST', $orderRoute . '/lines/preview', ['id_item' => $addable, 'quantity' => 2]);
-    check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
+    $check('[SP10] ★ gap 24: Preview of an add answers the columns the save would write and the figures the line would show; nothing written', [
         $refusal($addPreview), (int) ($attributes($addPreview)['columns']['quantity'] ?? 0), (int) ($attributes($addPreview)['columns']['id_item'] ?? 0),
         $keyed($attributes($addPreview), 'line_id'), ($attributes($addPreview)['display'] ?? []) !== [], $lineRows() === $linesBefore,
     ], [null, 2, $addable, null, true, true]);
@@ -625,7 +520,7 @@ try {
     $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
     $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
     $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
-    check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
+    $check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
         $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
     ], [400, 404, 400, true]);
 
@@ -635,13 +530,13 @@ try {
     $noAddress = $ask('POST', $orderRoute . '/status-email');
     $noAddressLink = $ask('POST', $orderRoute . '/payment-link');
     $noAddressWarnings = array_column((array) ($noAddress['json']['meta']['warnings'] ?? []), 'code');
-    check('[SP6] an order with no customer e-mail address: Send again asked all the same (201, no recipient), with the card\'s warning (no_address)', [
+    $check('[SP6] an order with no customer e-mail address: Send again asked all the same (201, no recipient), with the card\'s warning (no_address)', [
         $noAddress['status'], $attributes($noAddress)['recipient'] ?? 'absent', $noAddressWarnings,
         $count("SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId} AND event = 'order.email_resent'"),
     ], [201, '', ['no_address'], 2]);
 
     if ($open) {
-        check('[SP7] an order with no customer e-mail address: Send payment link refused (409, the screen\'s sentence)', [
+        $check('[SP7] an order with no customer e-mail address: Send payment link refused (409, the screen\'s sentence)', [
             $errors($noAddressLink), $refusedWith($noAddressLink, 'COM_ALFA_ORDER_PAYMENT_LINK_NO_ADDRESS'),
         ], [['409 '], true]);
     }
@@ -654,14 +549,14 @@ try {
         str_ends_with((string) ($answer['headers']['location'] ?? ''), '/tasks/' . (int) ($answer['json']['data']['id'] ?? 0)),
         (string) ($answer['json']['meta']['message'] ?? '') !== '',
     ];
-    check('[SP11] ★ gap 32: Recheck reconciliation answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/orders/reconciliation'), ReconciliationJob::NAME), [202, ReconciliationJob::NAME, true, true, true]);
+    $check('[SP11] ★ gap 32: Recheck reconciliation answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/orders/reconciliation'), ReconciliationJob::NAME), [202, ReconciliationJob::NAME, true, true, true]);
 
     // [SP13] gap 19, Load regions: a place of the run's own, unpublished and at the top, that is not a country of the
     // countries and regions list. Loading a real country's regions downloads them and adds them to the shop, so it is
     // not asked here.
     $place = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'currency_id' => 0, 'parent_id' => 0, 'state' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0];
     $db->insertObject('#__alfa_places', $place, 'id');
-    $owned['places'][] = $placeId = (int) $place->id;
+    $placeId = (int) $place->id;
 
     foreach ($placeTexts as $table) {
         $db->setQuery('INSERT INTO ' . $db->quoteName($table) . ' (id_place, name) VALUES (' . $placeId . ', ' . $db->quote($run . ' place') . ')')->execute();
@@ -670,7 +565,7 @@ try {
     $placesBefore = $count("SELECT COUNT(*) FROM `{$p}alfa_places`");
     $notCountry = $ask('POST', 'v1/alfa/places/' . $placeId . '/regions');
     $noPlace = $ask('POST', 'v1/alfa/places/' . ($placeId + 1000000) . '/regions');
-    check('[SP13] ★ gap 19: Load regions of a place that is not a country of the list refused (409, the screen\'s sentence naming it), nothing added; a place that does not exist 404', [
+    $check('[SP13] ★ gap 19: Load regions of a place that is not a country of the list refused (409, the screen\'s sentence naming it), nothing added; a place that does not exist 404', [
         $errors($notCountry), str_contains(ApiCall::errorTitle($notCountry), $run . ' place'), $count("SELECT COUNT(*) FROM `{$p}alfa_places`"), $noPlace['status'],
     ], [['409 '], true, $placesBefore, 404]);
 
@@ -682,7 +577,7 @@ try {
     $ids = array_map(static fn (array $row): int => (int) ($row['id'] ?? 0), $rows);
     $newestFirst = $ids;
     rsort($newestFirst);
-    check('[SP14] ★ gap 37: the reservations, newest first, with what each holds and for what; filter[state] keeps that state only', [
+    $check('[SP14] ★ gap 37: the reservations, newest first, with what each holds and for what; filter[state] keeps that state only', [
         $reservations['status'], $activeOnes['status'], $ids === $newestFirst,
         $rows === [] ? [] : array_values(array_intersect(['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], array_keys((array) ($rows[0]['attributes'] ?? [])))),
         array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
@@ -698,18 +593,18 @@ try {
     $madeHash = $keptBy($made, RunnerCronKey::META);
 
     parse_str((string) parse_url((string) ($attributes($made)['address'] ?? ''), PHP_URL_QUERY), $cronQuery);
-    check('[SP15] ★ gap 42: a new web-cron address, answered once: the web-cron task with the key now kept (by its hash), and whether one was replaced', [
+    $check('[SP15] ★ gap 42: a new web-cron address, answered once: the web-cron task with the key now kept (by its hash), and whether one was replaced', [
         $made['status'], $cronQuery['option'] ?? '', $cronQuery['task'] ?? '', $madeHash !== null && hash('sha256', (string) ($cronQuery['key'] ?? '')) === $madeHash,
         $attributes($made)['replaced'] ?? null, (string) ($made['json']['meta']['message'] ?? '') !== '',
     ], [200, 'com_alfa', 'runner.cron', true, $keptHash !== null, true]);
-    check('[SP15] the shop\'s own key is untouched', $metaValue(RunnerCronKey::META), $keptHash);
+    $check('[SP15] the shop\'s own key is untouched', $metaValue(RunnerCronKey::META), $keptHash);
 
     // [SP16] gap 44, the Tools page's Security buttons. Each keeps its result among the runner's own rows, in the
     // request's own copy (ProcessSeam): the shop's results are never replaced, which matters for the download store's
     // check, as it asks the web server from this run's own process, which may not reach the site as a browser does.
     $integrity = $ask('POST', 'v1/alfa/integrity/recheck');
     $verdict = $attributes($integrity);
-    check('[SP16] ★ gap 44: Recheck answers the verdict checked now: its status, the Security tab\'s sentence, the files by kind, when', [
+    $check('[SP16] ★ gap 44: Recheck answers the verdict checked now: its status, the Security tab\'s sentence, the files by kind, when', [
         $integrity['status'], \in_array($verdict['status'] ?? '', ['official', 'modified', 'ahead', 'unreachable', 'bad_signature'], true),
         (string) ($verdict['sentence'] ?? '') !== '', \is_array($verdict['modified'] ?? null) && \is_array($verdict['missing'] ?? null) && \is_array($verdict['injected'] ?? null),
         ($verdict['checked_at'] ?? null) !== null,
@@ -720,20 +615,20 @@ try {
 
     $guard = $attributes($guarded);
     $safe = \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_OUTSIDE], true);
-    check('[SP16] ★ the download store\'s Check again answers the result: its state, and the warning and the server rule only for a store exposed or unverified', [
+    $check('[SP16] ★ the download store\'s Check again answers the result: its state, and the warning and the server rule only for a store exposed or unverified', [
         $guarded['status'], \in_array($guard['state'] ?? '', [StoreProtection::STATE_VERIFIED, StoreProtection::STATE_EXPOSED, StoreProtection::STATE_UNVERIFIED, StoreProtection::STATE_OUTSIDE], true),
         ($guard['warning'] ?? null) === null, ($guard['rule'] ?? null) === null,
     ], [200, true, $safe, $safe]);
-    check('[SP16] the shop\'s own result is untouched', $metaValue(StoreProtection::META_RESULT), $keptGuard);
+    $check('[SP16] the shop\'s own result is untouched', $metaValue(StoreProtection::META_RESULT), $keptGuard);
 
     $package = $ask('GET', 'v1/alfa/package');
     $changedOnly = $ask('GET', 'v1/alfa/package?changed=1');
     $nothingToExport = array_merge($sentences('COM_ALFA_TOOLS_CHANGED_NONE'), $sentences('COM_ALFA_TOOLS_CHANGED_UNVERIFIED'), $sentences('COM_ALFA_TOOLS_CHANGED_NOT_IN_PACKAGE'));
-    check('[SP16] ★ Export package: the archive (application/zip, a zip\'s bytes); the changed files only, an archive too or 409 with the page\'s sentence', [
+    $check('[SP16] ★ Export package: the archive (application/zip, a zip\'s bytes); the changed files only, an archive too or 409 with the page\'s sentence', [
         $package['status'], $package['headers']['content-type'] ?? '', str_starts_with($package['body'], "PK\x03\x04"),
         $changedOnly['status'] === 200 ? str_starts_with($changedOnly['body'], "PK\x03\x04") : \in_array(preg_replace('/ Nothing was saved\.$/', '', ApiCall::errorTitle($changedOnly)), $nothingToExport, true),
     ], [200, 'application/zip', true, true]);
-    check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
+    $check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
 
     // [SP17] gap 47, the bell: two notifications of the run's own, shown to every manager, one that can be dismissed
     // and one that cannot. They are rows of this process's copy of the bells, handed down to every request (ProcessSeam);
@@ -761,7 +656,7 @@ try {
         return $rows;
     };
     $bell = $ask('GET', 'v1/alfa/notifications?filter[search]=' . rawurlencode($run . ' notice'));
-    check('[SP17] ★ gap 47: the bell lists the run\'s notifications as it shows them: title, whether each can be dismissed, unread', [$bell['status'], $mine($bell)], [200, [
+    $check('[SP17] ★ gap 47: the bell lists the run\'s notifications as it shows them: title, whether each can be dismissed, unread', [$bell['status'], $mine($bell)], [200, [
         [$dismissibleNotice, $run . ' notice 1', true, null], [$lastingNotice, $run . ' notice 0', false, null],
     ]]);
 
@@ -769,7 +664,7 @@ try {
     $refusedDismiss = $carried($ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss'));
     $dismissed = $carried($ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss'));
     $stateOf = static fn (int $id): array => (array) $db->setQuery("SELECT readed IS NOT NULL AS was_read, readed_by > 0 AS reader, dismissed IS NOT NULL AS gone FROM `{$p}alfa_notifications` WHERE id = {$id}")->loadAssoc();
-    check('[SP17] ★ Mark read records the reader; Dismiss sends one to the history; one that cannot be dismissed refused (409, its sentence), kept', [
+    $check('[SP17] ★ Mark read records the reader; Dismiss sends one to the history; one that cannot be dismissed refused (409, its sentence), kept', [
         $readAnswer['status'], ($attributes($readAnswer)['read'] ?? null) !== null, $dismissed['status'], ($attributes($dismissed)['dismissed'] ?? null) !== null,
         $errors($refusedDismiss), $refusedWith($refusedDismiss, 'COM_ALFA_API_NOTIFICATION_NOT_DISMISSIBLE'),
         array_map('intval', $stateOf($dismissibleNotice)), array_map('intval', $stateOf($lastingNotice)),
@@ -779,7 +674,7 @@ try {
     $history = $ask('GET', 'v1/alfa/notifications?filter[scope]=history&filter[search]=' . rawurlencode($run . ' notice'));
     $badScope = $ask('GET', 'v1/alfa/notifications?filter[scope]=nothing');
     $noNotice = $ask('POST', 'v1/alfa/notifications/' . ($lastingNotice + 1000000) . '/read');
-    check('[SP17] the bell no longer lists the dismissed one, its history does; a scope that is not one 400, a notification that does not exist 404', [
+    $check('[SP17] the bell no longer lists the dismissed one, its history does; a scope that is not one 400, a notification that does not exist 404', [
         array_column($mine($active), 0), array_column($mine($history), 0), $badScope['status'], $noNotice['status'],
     ], [[$lastingNotice], [$dismissibleNotice, $lastingNotice], 400, 404]);
 
@@ -791,13 +686,13 @@ try {
     $checklist = $ask('GET', 'v1/alfa/setup');
     $setup = $attributes($checklist);
     $steps = (array) ($setup['steps'] ?? []);
-    check('[SP18] ★ gap 48: the checklist as the card shows it: where it stands, the counts, each step named and judged', [
+    $check('[SP18] ★ gap 48: the checklist as the card shows it: where it stands, the counts, each step named and judged', [
         $checklist['status'], \in_array($setup['state'] ?? '', ['never', 'running', 'complete', 'stale', 'failed'], true),
         array_keys((array) ($setup['counts'] ?? [])),
         array_values(array_filter($steps, static fn (array $step): bool => (string) ($step['label'] ?? '') === '' || !str_contains((string) ($step['owner'] ?? ''), '.')
             || !\in_array($step['state'] ?? '', [SetupCheck::STATE_PASS, SetupCheck::STATE_WARN, SetupCheck::STATE_FAIL], true))),
     ], [200, true, ['total', 'done', 'required', 'required_missing', 'recommended_missing', 'optional_missing', 'ignored'], []]);
-    check('[SP18] ★ Check again answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/setup/check'), SetupChecklistJob::NAME), [202, SetupChecklistJob::NAME, true, true, true]);
+    $check('[SP18] ★ Check again answers 202 with the job it queued or joined (Location), and says which', $queuedAnswer($ask('POST', 'v1/alfa/setup/check'), SetupChecklistJob::NAME), [202, SetupChecklistJob::NAME, true, true, true]);
 
     $ignorable = array_values(array_filter($steps, static fn (array $step): bool => !empty($step['ignorable']) && empty($step['ignored']) && ($step['state'] ?? '') !== SetupCheck::STATE_PASS))[0] ?? null;
     $required = array_values(array_filter($steps, static fn (array $step): bool => ($step['tier'] ?? '') === SetupCheck::TIER_REQUIRED))[0] ?? null;
@@ -812,7 +707,7 @@ try {
         ProcessSeam::carry($ignoredAnswer['runner'], 'alfa_meta', [SetupHelper::IGNORED_META]);
         $shownAnswer = $ask('POST', 'v1/alfa/setup/show-again', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
         ProcessSeam::carry($shownAnswer['runner'], 'alfa_meta', [SetupHelper::IGNORED_META]);
-        check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
+        $check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
             $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, $keptBy($ignoredAnswer, SetupHelper::IGNORED_META) !== null,
             $shownAnswer['status'], $stepOf($shownAnswer, $ignorable)['ignored'] ?? null,
         ], [200, true, true, 200, false]);
@@ -824,17 +719,17 @@ try {
     $emptyIgnore = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => '']);
     $unknownFix = $ask('POST', 'v1/alfa/setup/provision', ['check' => 'sp.' . strtolower($run)]);
     $requiredIgnore = $required === null ? null : $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $required['owner'], 'check' => $required['id']]);
-    check('[SP18] refused: a step not on the checklist (422 /check), no step named (an empty owner and no check: 422 /owner, /check), a fix no step has (422 /check), a required step ignored (409, the card\'s sentence)', [
+    $check('[SP18] refused: a step not on the checklist (422 /check), no step named (an empty owner and no check: 422 /owner, /check), a fix no step has (422 /check), a required step ignored (409, the card\'s sentence)', [
         $errors($unknownStep), $errors($emptyIgnore), $errors($unknownFix), $requiredIgnore === null ? true : $refusedWith($requiredIgnore, 'COM_ALFA_SETUP_IGNORE_REQUIRED'),
     ], [['422 /check'], ['422 /owner', '422 /check'], ['422 /check'], true]);
-    check('[SP18] the shop\'s stored list of ignored steps is untouched', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
+    $check('[SP18] the shop\'s stored list of ignored steps is untouched', $metaValue(SetupHelper::IGNORED_META), $keptIgnored);
 
     // [SP19] gap 50, a payment method's Check connection, on the run's own method of the Standard plugin: offline, it
     // asks no provider and writes nothing.
     $checkup = $ask('POST', 'v1/alfa/paymentmethods/' . $ownPayment . '/checkup');
     $card = $attributes($checkup);
     $cardSteps = (array) ($card['steps'] ?? []);
-    check('[SP19] ★ gap 50: Check connection answers the card: its steps, each titled and judged, or the notice shown instead', [
+    $check('[SP19] ★ gap 50: Check connection answers the card: its steps, each titled and judged, or the notice shown instead', [
         $checkup['status'], $card['id'] ?? null, $card['variant'] ?? null,
         $cardSteps === [] ? (string) ($card['notice'] ?? '') !== '' : $card['notice'] === null,
         array_values(array_filter($cardSteps, static fn (array $step): bool => (string) ($step['title'] ?? '') === ''
@@ -842,23 +737,23 @@ try {
             || str_contains((string) ($step['help'] ?? ''), '<'))),
     ], [200, $ownPayment, 'general', true, []]);
     $badVariant = $ask('POST', 'v1/alfa/paymentmethods/' . $ownPayment . '/checkup', ['variant' => 'production']);
-    check('[SP19] a variant that is not one refused (422 /variant)', $errors($badVariant), ['422 /variant']);
+    $check('[SP19] a variant that is not one refused (422 /variant)', $errors($badVariant), ['422 /variant']);
 
     $noMethod = $ask('POST', 'v1/alfa/paymentmethods/' . ((int) $db->setQuery("SELECT MAX(id) FROM `{$p}alfa_payments`")->loadResult() + 1000000) . '/checkup');
-    check('[SP19] a method that does not exist 404', $noMethod['status'], 404);
+    $check('[SP19] a method that does not exist 404', $noMethod['status'], 404);
 
     // [SP20] gap 51, the API routes page: every endpoint and who may call it, read only.
     $routesReport = $ask('GET', 'v1/alfa/api-routes');
     $report = $attributes($routesReport);
     $ownRoute = array_values(array_filter((array) ($report['endpoints'] ?? []), static fn (array $endpoint): bool => ($endpoint['pattern'] ?? '') === 'v1/alfa/api-routes'))[0] ?? null;
-    check('[SP20] ★ gap 51: the page\'s report: its counts, core first among the sources, and this route among the endpoints asking Use Maintenance Tools', [
+    $check('[SP20] ★ gap 51: the page\'s report: its counts, core first among the sources, and this route among the endpoints asking Use Maintenance Tools', [
         $routesReport['status'], ($report['summary']['addresses'] ?? 0) > 0, $report['filtered'] ?? null, $report['sources'][0]['source'] ?? null,
         $ownRoute === null ? null : [$ownRoute['methods'], array_column($ownRoute['permissions'], 'name')],
         \count((array) ($report['endpoints'] ?? [])) === (int) ($report['summary']['addresses'] ?? -1),
     ], [200, true, false, 'core', [['GET'], ['alfa.tools']], true]);
     $searched = $attributes($ask('GET', 'v1/alfa/api-routes?filter[search]=API-ROUTES&filter[source]=core'));
     $listFilter = $ask('GET', 'v1/alfa/api-routes?filter[search][]=x');
-    check('[SP20] the page\'s filters keep the endpoints (search any case, one source), the counts stay of every one; a filter that is a list 400', [
+    $check('[SP20] the page\'s filters keep the endpoints (search any case, one source), the counts stay of every one; a filter that is a list 400', [
         $searched['filtered'] ?? null, array_column((array) ($searched['endpoints'] ?? []), 'pattern'), $searched['summary']['addresses'] ?? null, $listFilter['status'],
     ], [true, ['v1/alfa/api-routes'], $report['summary']['addresses'] ?? null, 400]);
 
@@ -867,14 +762,14 @@ try {
     $optionsBefore = (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult();
     $resetPreview = $ask('GET', 'v1/alfa/reset-defaults');
     $resetList = $attributes($resetPreview);
-    check('[SP21] ★ gap 53: the list Reset to default shows before its confirmation: each Option by its key, now and after; each customer group with its display', [
+    $check('[SP21] ★ gap 53: the list Reset to default shows before its confirmation: each Option by its key, now and after; each customer group with its display', [
         $resetPreview['status'], \is_array($resetList['options'] ?? null), \is_array($resetList['groups'] ?? null),
         array_values(array_filter((array) ($resetList['options'] ?? []), static fn (array $option): bool => (string) ($option['key'] ?? '') === '' || !\array_key_exists('current', $option) || !\array_key_exists('default', $option))),
         array_values(array_filter((array) ($resetList['groups'] ?? []), static fn (array $group): bool => (int) ($group['id'] ?? 0) <= 0 || !\is_array($group['default']['display'] ?? null) || (int) ($group['default']['enable'] ?? -1) !== 0)),
     ], [200, true, true, [], []]);
     $noConfirm = $ask('POST', 'v1/alfa/reset-defaults', ['confirm' => 'yes']);
     $emptyConfirm = $ask('POST', 'v1/alfa/reset-defaults', []);
-    check('[SP21] refused without a confirmation of true (422 /confirm), the Options as they were', [
+    $check('[SP21] refused without a confirmation of true (422 /confirm), the Options as they were', [
         $errors($noConfirm), $errors($emptyConfirm),
         (string) $oracle->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult() === $optionsBefore,
     ], [['422 /confirm'], ['422 /confirm'], true]);
@@ -886,7 +781,7 @@ try {
     $storedRules = json_decode((string) $oracle->setQuery("SELECT rules FROM `{$p}assets` WHERE name = 'com_alfa'")->loadResult(), true) ?: [];
     $tabNames = array_column((array) ($tab['permissions'] ?? []), 'name');
     $superGroups = array_values(array_filter((array) ($tab['groups'] ?? []), static fn (array $group): bool => !empty($group['super_users'])));
-    check('[SP22] ★ gap 54: the tab as it stands: the rules stored, every permission once with its title, each group with what it holds (a Super Users group every one)', [
+    $check('[SP22] ★ gap 54: the tab as it stands: the rules stored, every permission once with its title, each group with what it holds (a Super Users group every one)', [
         $permissionsAnswer['status'], (array) ($tab['rules'] ?? []) == $storedRules,
         \in_array('alfa.orders.view', $tabNames, true) && \in_array('alfa.tools', $tabNames, true), \count($tabNames) === \count(array_unique($tabNames)),
         array_values(array_filter((array) ($tab['permissions'] ?? []), static fn (array $row): bool => (string) ($row['title'] ?? '') === '')),
@@ -908,11 +803,11 @@ try {
     $checkedIn = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
     $lockedAfterCheckin = $lockOf();
     $checkedInAgain = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
-    check('[SP23] ★ gap 56: the list\'s Check-in releases the run\'s locked status (200, one checked in, the list\'s sentence); asked again, there is nothing to release (0)', [
+    $check('[SP23] ★ gap 56: the list\'s Check-in releases the run\'s locked status (200, one checked in, the list\'s sentence); asked again, there is nothing to release (0)', [
         $checkedIn['status'], $checkedIn['json']['meta']['checkin'] ?? null, (string) ($checkedIn['json']['meta']['message'] ?? '') !== '', $lockedAfterCheckin,
         $checkedInAgain['status'], $checkedInAgain['json']['meta']['checkin']['checked_in'] ?? null,
     ], [200, ['cid' => [$statusId], 'checked_in' => 1], true, 0, 200, 0]);
-    check('[SP23] refused with nothing released: an id that is not one (422 /cid/1), a record that does not exist (422 /cid/1, named), cid not a list (422 /cid)', [
+    $check('[SP23] refused with nothing released: an id that is not one (422 /cid/1), a record that does not exist (422 /cid/1, named), cid not a list (422 /cid)', [
         $errors($checkinNotId), $errors($checkinNoRecord), str_contains(ApiCall::errorTitle($checkinNoRecord), (string) $missingStatus), $errors($checkinNoList), $lockedAfterRefusals,
     ], [['422 /cid/1'], ['422 /cid/1'], true, ['422 /cid'], (int) $api->userId]);
 
@@ -925,10 +820,10 @@ try {
     $apiUser = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) $api->userId);
     ProcessSeam::update('alfa_orders_statuses', ['checked_out' => $otherUser, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
     $othersReleased = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
-    check('[SP23] ★ a lock another user holds is released for a user who may use Global Check-in (one checked in), as Joomla releases an article\'s', [
+    $check('[SP23] ★ a lock another user holds is released for a user who may use Global Check-in (one checked in), as Joomla releases an article\'s', [
         $apiUser->authorise('core.manage', 'com_checkin'), $othersReleased['status'], $othersReleased['json']['meta']['checkin']['checked_in'] ?? null, $lockOf(),
     ], [true, 200, 1, 0]);
-    check('[SP23] the list\'s padlock of another user\'s lock is clickable for that user, as on Joomla\'s articles list; never for a visitor without Edit', [
+    $check('[SP23] the list\'s padlock of another user\'s lock is clickable for that user, as on Joomla\'s articles list; never for a visitor without Edit', [
         AlfaHelper::canCheckin(section: 'orderstatuses', holder: $otherUser, user: $apiUser), AlfaHelper::canCheckin(section: 'orderstatuses', holder: 0, user: new User()),
     ], [true, false]);
 
@@ -951,64 +846,48 @@ try {
     $checkinWanted = array_map(static fn (string $resource): string => 'v1/alfa/' . $resource . '/checkin', array_keys($checkinLists));
     sort($checkinRoutes);
     sort($checkinWanted);
-    check('[SP23] every list with a Check-in has POST <resource>/checkin, and no other resource (customers, customer groups, stock locations, webhooks)', $checkinRoutes, $checkinWanted);
+    $check('[SP23] every list with a Check-in has POST <resource>/checkin, and no other resource (customers, customer groups, stock locations, webhooks)', $checkinRoutes, $checkinWanted);
 
-    if ($notFresh !== null) {
-        echo "  SKIP [SP24] a checkout field made by POST adds its column to the customers' details: {$notFresh}\n";
-    } else {
-        // [SP24] Two checkout fields of one name that ends in a number, made by POST as the list's New makes them.
-        $numbered = 'Field ' . $run . ' 2026';
-        $numberedField = static function () use ($ask, $errors, $languages, $numbered, &$owned, $oracle, $p): array {
-            $made = $ask('POST', 'v1/alfa/formfields', [
-                'translations' => array_fill_keys($languages, ['name' => $numbered, 'field_label' => $numbered]),
-                'type' => 'text', 'field_name' => $numbered, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
-            ]);
-            $id = (int) ($made['json']['data']['id'] ?? 0);
-
-            if ($id > 0) {
-                $owned['fields'][] = $id;
-            }
-
-            return [$made['status'], $errors($made), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$id}")->loadResult()];
-        };
-        $firstNumbered = $numberedField();
-        $secondNumbered = $numberedField();
-        check('[SP24] ★ two checkout fields named "Field <run> 2026": the second\'s column takes -2 after the name, never the next year; both columns made', [
-            $firstNumbered, $secondNumbered, array_values(array_intersect([$numberedStem . '2026', $numberedStem . '2026-2', $numberedStem . '2027'], $userInfoColumns())),
-        ], [[201, [], $numberedStem . '2026'], [201, [], $numberedStem . '2026-2'], [$numberedStem . '2026', $numberedStem . '2026-2']]);
-
-        // [SP24] A field whose name box is left empty takes its column from its name: a long name is cut to the column's
-        // length, never refused; a long name typed in the box is refused, the sentence naming the length.
-        $longLabel = 'Field ' . $run . ' ' . trim(str_repeat('delivery note ', 8));
-        $longColumn = rtrim(substr($numberedStem . trim(str_repeat('delivery-note-', 8), '-'), 0, FormfieldModel::COLUMN_NAME_MAX), '-');
-        $fromLabel = $ask('POST', 'v1/alfa/formfields', [
-            'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
-            'type' => 'text', 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+    // [SP24] Two checkout fields of one name that ends in a number, made by POST as the list's New makes them.
+    $numbered = 'Field ' . $run . ' 2026';
+    $numberedField = static function () use ($ask, $errors, $languages, $numbered, $oracle, $p): array {
+        $made = $ask('POST', 'v1/alfa/formfields', [
+            'translations' => array_fill_keys($languages, ['name' => $numbered, 'field_label' => $numbered]),
+            'type' => 'text', 'field_name' => $numbered, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
         ]);
-        $fromLabelId = (int) ($fromLabel['json']['data']['id'] ?? 0);
+        $id = (int) ($made['json']['data']['id'] ?? 0);
 
-        if ($fromLabelId > 0) {
-            $owned['fields'][] = $fromLabelId;
-        }
+        return [$made['status'], $errors($made), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$id}")->loadResult()];
+    };
+    $firstNumbered = $numberedField();
+    $secondNumbered = $numberedField();
+    $check('[SP24] ★ two checkout fields named "Field <run> 2026": the second\'s column takes -2 after the name, never the next year; both columns made', [
+        $firstNumbered, $secondNumbered, array_values(array_intersect([$numberedStem . '2026', $numberedStem . '2026-2', $numberedStem . '2027'], $userInfoColumns())),
+    ], [[201, [], $numberedStem . '2026'], [201, [], $numberedStem . '2026-2'], [$numberedStem . '2026', $numberedStem . '2026-2']]);
 
-        $typedLong = $ask('POST', 'v1/alfa/formfields', [
-            'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
-            'type' => 'text', 'field_name' => $longLabel, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
-        ]);
-        $typedLongId = (int) ($typedLong['json']['data']['id'] ?? 0);
+    // [SP24] A field whose name box is left empty takes its column from its name: a long name is cut to the column's
+    // length, never refused; a long name typed in the box is refused, the sentence naming the length.
+    $longLabel = 'Field ' . $run . ' ' . trim(str_repeat('delivery note ', 8));
+    $longColumn = rtrim(substr($numberedStem . trim(str_repeat('delivery-note-', 8), '-'), 0, FormfieldModel::COLUMN_NAME_MAX), '-');
+    $fromLabel = $ask('POST', 'v1/alfa/formfields', [
+        'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
+        'type' => 'text', 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+    ]);
+    $fromLabelId = (int) ($fromLabel['json']['data']['id'] ?? 0);
 
-        if ($typedLongId > 0) {
-            $owned['fields'][] = $typedLongId;
-        }
+    $typedLong = $ask('POST', 'v1/alfa/formfields', [
+        'translations' => array_fill_keys($languages, ['name' => $longLabel, 'field_label' => $longLabel]),
+        'type' => 'text', 'field_name' => $longLabel, 'state' => 0, 'registration' => 0, 'billing' => 0, 'shipping' => 0,
+    ]);
+    $typedLongId = (int) ($typedLong['json']['data']['id'] ?? 0);
 
-        check('[SP24] ★ a field of a ' . mb_strlen($longLabel) . '-character name and no column name: made, its column the name cut to ' . FormfieldModel::COLUMN_NAME_MAX . '; the same name typed as the column name is refused, the sentence naming ' . FormfieldModel::COLUMN_NAME_MAX, [
-            $fromLabel['status'], $errors($fromLabel), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fromLabelId}")->loadResult(),
-            \in_array($longColumn, $userInfoColumns(), true), $typedLongId, str_contains(ApiCall::errorTitle($typedLong), (string) FormfieldModel::COLUMN_NAME_MAX),
-        ], [201, [], $longColumn, true, 0, true]);
+    $check('[SP24] ★ a field of a ' . mb_strlen($longLabel) . '-character name and no column name: made, its column the name cut to ' . FormfieldModel::COLUMN_NAME_MAX . '; the same name typed as the column name is refused, the sentence naming ' . FormfieldModel::COLUMN_NAME_MAX, [
+        $fromLabel['status'], $errors($fromLabel), (string) $oracle->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fromLabelId}")->loadResult(),
+        \in_array($longColumn, $userInfoColumns(), true), $typedLongId, str_contains(ApiCall::errorTitle($typedLong), (string) FormfieldModel::COLUMN_NAME_MAX),
+    ], [201, [], $longColumn, true, 0, true]);
 
-        if ($typedLongId > 0 || $typedLong['status'] === 201) {
-            echo '  note [SP24] the typed long name: ' . $typedLong['status'] . ' ' . ApiCall::errorTitle($typedLong) . "\n";
-        }
+    if ($typedLongId > 0 || $typedLong['status'] === 201) {
+        echo '  note [SP24] the typed long name: ' . $typedLong['status'] . ' ' . ApiCall::errorTitle($typedLong) . "\n";
     }
 
     // [SP0] The routes the suite drives, each to its task, asking what its screen asks.
@@ -1062,45 +941,22 @@ try {
 
     ksort($routed);
     ksort($want);
-    check('[SP0] every route the suite drives is routed to its task, asking what its screen asks', $routed, $want);
+    $check('[SP0] every route the suite drives is routed to its task, asking what its screen asks', $routed, $want);
 } catch (\Throwable $e) {
-    check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
+    $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }
 
 // [SP9]
-check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
-// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
-// environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-check('[SP9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-BackgroundTables::say(judged: $counted, arm: 'SP9', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
-check('[SP9] no shop row changed: the run\'s methods and statuses were this process\'s copies alone', ProcessSeam::untouched(), []);
-check('[SP9] the run\'s columns are gone from the customers\' table', $runColumns(), []);
-check('[SP9] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-// What the shop derives from the run's rows in the tables the count leaves out, beside the runner's own, which this
-// process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
-// none of its writes makes).
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[SP9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued or about the run\'s orders, in any state, in the shop\'s queue', $runLeft(), []);
-check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue, a single of no user about the run\'s order', [
-    BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
-        rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $oracle, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order'),
-], [[], [], [], []]);
+$check('[SP9] no PHP warning or error in any request', array_values(array_filter(array_merge(...($logs ?: [[]])))), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'SP9');
+$check('[SP9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[SP9] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[SP9] the run\'s methods and statuses changed no row outside this process\'s copies', ProcessSeam::untouched(), []);
 
 // [SP23] System > Global Check-in over the Alfa tables: com_checkin's own model, on this process's copies of every Alfa
-// table it covers (ProcessSeam), so no lock of the shop's is set or released. Run last: the teardown has removed the
-// run's rows from the real tables and the census has read them, and no request of the run reads these copies.
+// table it covers (ProcessSeam), so no lock of the shop's is set or released. Run last: the census has read the shop's
+// tables, and no request of the run reads these copies.
 $globalCheckin = [];
 $listTables = [];
 $lockedRows = [];
@@ -1166,14 +1022,14 @@ try {
         . \count($lockedRows) . ' with a row to lock; passed over (a column missing or named otherwise): '
         . ($passedOver === [] ? 'none' : implode('; ', array_map(static fn (string $table, array $columns): string => $table . ' (' . implode(', ', $columns) . ')', array_keys($passedOver), $passedOver))) . "\n";
 } catch (\Throwable $e) {
-    check('[SP23] Global Check-in ran in this process\'s copies', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+    $check('[SP23] Global Check-in ran in this process\'s copies', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }
 
-check('[SP23] ★ Global Check-in covers Alfa Commerce: every Alfa table with checked_out and checked_out_time, a row of it locked by another user in this process\'s copy, is listed by com_checkin and released by it', [
+$check('[SP23] ★ Global Check-in covers Alfa Commerce: every Alfa table with checked_out and checked_out_time, a row of it locked by another user in this process\'s copy, is listed by com_checkin and released by it', [
     $unheld, $lockedRows !== [], $listed === $lockedRows, $releasedCount >= \count($lockedRows), $stillLocked,
 ], [[], true, true, true, []]);
-check('[SP23] ★ every list with a Check-in is on a table Global Check-in covers', array_diff($listTables, $globalCheckin), []);
-check('[SP23] no shop row changed: the locks were set and released in this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[SP23] ★ every list with a Check-in is on a table Global Check-in covers', array_diff($listTables, $globalCheckin), []);
+$check('[SP23] no shop row changed: the locks were set and released in this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 
