@@ -36,6 +36,12 @@
  * the run ticks the runner after its answer, which would run the run's work, a delivery to a receiver of the run's
  * among it, beside the suite's arms. A suite runs its work itself, by its batch or by its job.
  *
+ * ITS FILES. The files a run's media code writes, lists and deletes are under a folder of its own, never the shop's: on
+ * a site the run's settings of the component take its upload folder as tmp/<the run's prefix>media (mediaFolder()), made
+ * when the run starts and removed with its files at its end, an earlier run's of the word swept as its tables are. The
+ * run's pictures (alfa_media) are laid empty, so a clean of the files no row names, which walks the upload folder alone,
+ * walks the run's, and never takes a file of the shop's for one no row names.
+ *
  * ITS CACHE AND ITS LOG. Every process of a run keeps its cache in a folder of its own and caching off
  * (ProcessSeam::ownCache(), the seam's one way of it), so nothing the run reads from its tables is stored where the shop
  * reads, and writes its log lines in the run's log folder (log_path), never in the site's: a line, deferred ones among
@@ -559,6 +565,14 @@ final class IsolatedRun
                     if ($table === 'alfa_task_slots') {
                         ProcessSeam::shutGates(db: $db, table: $run . $table);
                     }
+
+                    // The component's upload folder, the run's own (ITS FILES).
+                    if ($table === 'extensions' && $withRows) {
+                        $db->setQuery(
+                            'UPDATE ' . $db->quoteName($run . $table) . " SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_save_location', "
+                            . $db->quote(self::mediaFolder($run)) . ") WHERE type = 'component' AND element = 'com_alfa'",
+                        )->execute();
+                    }
                 }
             } finally {
                 $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_checks')->execute();
@@ -895,12 +909,54 @@ final class IsolatedRun
 
         self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
+        // The run's upload folder, under the site's tmp: an earlier run's of the word removed, this one's made, and
+        // removed with its files at the run's end.
+        foreach (glob(JPATH_ROOT . '/tmp/' . $word . '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]_media', GLOB_ONLYDIR) ?: [] as $left) {
+            self::removeTree($left);
+        }
+
+        $media = JPATH_ROOT . '/' . self::mediaFolder($prefix);
+
+        if (!is_dir($media) && !mkdir($media, 0755, true) && !is_dir($media)) {
+            self::stop('The run cannot make its upload folder ' . $media . '.');
+        }
+
+        self::atEnd(static fn () => self::removeTree($media));
+
         // From here on every statement of the run is guarded, in this process and in every process it starts.
         self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
         putenv(self::ENV . '=' . json_encode(self::$run));
         self::outsideOf($db);
 
         return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix, $swept);
+    }
+
+    /**
+     * The run's upload folder, relative to the site's root: the component's media_save_location in the run's settings.
+     *
+     * @param  string  $prefix  The run's table prefix.
+     */
+    public static function mediaFolder(string $prefix): string
+    {
+        return 'tmp/' . $prefix . 'media';
+    }
+
+    /**
+     * A folder removed with everything in it; nothing when it is not there.
+     *
+     * @param  string  $folder  The folder's path.
+     */
+    private static function removeTree(string $folder): void
+    {
+        if (!is_dir($folder)) {
+            return;
+        }
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+
+        rmdir($folder);
     }
 
     /** SQLite in memory, in Joomla's container in place of the site's database. */

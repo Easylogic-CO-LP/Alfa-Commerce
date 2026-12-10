@@ -29,8 +29,9 @@
  *   [IR5] ★ on a site's MySQL: no table of the run that holds people's or orders' data holds a row the run did not
  *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
  *         the shop, the rest of its configuration comes with the shop's rows, the template styles among them (a run
- *         renders with the site's default template), the shop's own as they were, and the runner's slots with the
- *         gates shut, the shop's open; a worker of the run holds a lock on the run's own order
+ *         renders with the site's default template), the shop's own as they were, the runner's slots with the
+ *         gates shut, the shop's open, and an upload folder of the run's own (under the site's tmp), where no file of the
+ *         shop's is taken for one no row names, gone with the run; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -249,6 +250,12 @@ if ($lock) {
     $gates = 'name IN (' . implode(', ', array_map([$ldb, 'quote'], [\Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_PAGE,
         \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_ENDPOINT, \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_API])) . ')';
     $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
+    // The run's upload folder: its own, under the site's tmp, where a clean of the files no row names finds none.
+    $uploadRoot = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot();
+    $said['media'] = [
+        $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::mediaFolder($ldb->getPrefix()), is_dir($uploadRoot),
+        \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles(),
+    ];
     $said['gates'] = [
         (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() > 0,
         (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() === (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}{$shut}")->loadResult(),
@@ -510,6 +517,8 @@ if ($site === null || !$site->onSite) {
     $code = proc_close($process);
     $saw = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
     $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($saw['prefix'] ?? '') !== '' && str_starts_with($table, $saw['prefix'])));
+    // The run's upload folder is gone with it.
+    $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::mediaFolder((string) ($saw['prefix'] ?? 'none_'))], 'is_dir')];
 
     if (($saw['prefix'] ?? '') === '') {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
@@ -526,6 +535,7 @@ if ($site === null || !$site->onSite) {
             'plugin settings' => [true, 0],
             'configuration' => [true, true, true, true, true],
             'template' => [true, true, true],
+            'media' => [true, true, []],
             'gates' => [true, true, 0],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
