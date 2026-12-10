@@ -48,7 +48,7 @@
  * numbering series each, registered after every type the shop has, and orders
  * with one line on an item id no catalogue row holds. The orders, documents,
  * wallet, catalogue and currencies are this process's copies of their tables
- * (harness/HeldOrders.php, and the currencies beside them) and go with the
+ * (harness/HeldOrders.php, harness/OwnCurrencies.php) and go with the
  * connection; the customer's account is the one real row, made before the
  * process is sealed and removed after, and from the seal on a statement that
  * would write a table the process holds no copy of is refused and counted
@@ -95,6 +95,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCurrencies.php';
 // Every id this run records is printed on its "fixture ids:" line (added 2026-10-08, FROZEN-STACK).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
@@ -132,7 +133,6 @@ use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\ReconciliationJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
-use Alfa\Component\Alfa\Administrator\Table\CurrencyTable;
 use Alfa\Component\Alfa\Administrator\Table\OrderTable;
 use Alfa\Component\Alfa\Site\Service\Order\Order as OrderValue;
 use Alfa\Component\Alfa\Site\Service\Order\Payment as PaymentValue;
@@ -327,7 +327,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
 register_shutdown_function($teardown);
 
 // The orders, their documents, the wallet and the catalogue they reach, in this process's copies, and the currencies
-// beside them: the run makes a currency of its own and switches it off and on again.
+// beside them (OwnCurrencies): the run makes a currency of its own and switches it off and on again.
 HeldOrders::engage($db);
 ProcessSeam::engage($db, 'alfa_currencies');
 
@@ -455,36 +455,16 @@ $nextNumberOf = static fn (int $seriesId): int => (int) $db->setQuery("SELECT ne
 // one in the shop's.
 $default = Currency::getDefault();
 
-$nextNumber = 1 + (int) $db->setQuery("SELECT COALESCE(MAX(`number`), 0) FROM `{$p}alfa_currencies`")->loadResult();
+$foreignId = 0;
 $foreignCode = '';
 
-foreach (['QOC', 'QOD', 'QOE', 'QOF', 'QOG'] as $candidate) {
-    if ((int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_currencies` WHERE code = " . $db->quote($candidate))->loadResult() === 0) {
-        $foreignCode = $candidate;
-
-        break;
-    }
-}
-
-$foreignId = 0;
-
 try {
-    $currencyTable = new CurrencyTable($db);
-    $currencyTable->bind([
-        'name' => 'Order currency ' . $run, 'code' => $foreignCode, 'number' => $nextNumber,
-        'symbol' => '¤', 'decimal_place' => 3, 'decimal_separator' => '.',
-        'thousand_separator' => ',', 'format_pattern' => '{number} {symbol}',
-        'ordering' => 0, 'state' => 1,
-    ]);
-
-    if ($currencyTable->check() && $currencyTable->store()) {
-        $foreignId = (int) $currencyTable->id;
-        $owned['currencies'][] = FixtureIds::id('alfa_currencies', $foreignId);
-    } else {
-        echo '  fixture: the currency was refused — ', (string) $currencyTable->getError(), "\n";
-    }
+    // In this process's copy of the currencies (OwnCurrencies), with a code no country holds.
+    $foreignId = OwnCurrencies::make($db, name: 'Order currency ' . $run, decimals: 3, symbol: '¤');
+    $foreignCode = (string) $db->setQuery("SELECT code FROM `{$p}alfa_currencies` WHERE id = " . $foreignId)->loadResult();
+    $owned['currencies'][] = FixtureIds::id('alfa_currencies', $foreignId);
 } catch (\Throwable $e) {
-    echo '  fixture: the currency was not made — ', $e->getMessage(), "\n";
+    echo '  fixture: the currency was not made: ', $e->getMessage(), "\n";
 }
 
 $foreign = $foreignId > 0 ? Currency::loadById($foreignId) : null;
