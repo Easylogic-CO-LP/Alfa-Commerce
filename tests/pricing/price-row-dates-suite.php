@@ -58,12 +58,12 @@
  *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
  *
  * Fixtures: one unpublished product of this run's own per language, in this process's own copies of every table its
- * save writes (harness ProcessSeam). It reads one category of the shop. The PF arms price by a tax of the run's own
- * alone: the tax tables are copies too (harness HeldRules), with the price contexts and the index the shop derives from
- * them, and the shop's own taxes are switched off in the copy; no tax of the shop's is written. The work is sealed: a
- * statement that would write or lock a table of the shop's is refused before it runs, so no shop table is written, not
- * even for a moment. The Greek arms need the el-GR administrator language installed; without it they fail and say
- * so.
+ * save writes (harness ProcessSeam), in a published category of the run's own (harness OwnCatalogue). The PF arms price
+ * by a tax of the run's own alone: the tax tables are copies too (harness HeldRules), with the price contexts and the
+ * index the shop derives from them, and the shop's own taxes are switched off in the copy; no tax of the shop's is
+ * written. The work is sealed: a statement that would write or lock a table of the shop's is refused before it runs, so
+ * no shop table is written, not even for a moment. The Greek arms need the el-GR administrator language installed; on a
+ * site without it they are skipped, with the reason.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-row-dates-suite.php
  *
@@ -96,6 +96,7 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -106,6 +107,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -147,6 +149,7 @@ $oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
+$skipped = 0;
 
 function check(string $what, $got, $want): void
 {
@@ -161,6 +164,15 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
+}
+
+/** Arms this site cannot run, and why: what the site lacks, never a fault of the product. */
+function skip(string $why): void
+{
+    global $skipped;
+
+    $skipped++;
+    echo "  SKIP {$why}\n";
 }
 
 echo "A price row's period is stored as UTC from the operator's time zone\n", str_repeat('=', 70), "\n";
@@ -188,7 +200,8 @@ $operator = new User($super);
 $operator->setParam('timezone', 'Europe/Athens');
 $app->loadIdentity($operator);
 
-$category = (int) $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 1)->loadResult();
+// The run's own category, made in the copies below.
+$category = 0;
 $utcUp = '2026-12-01 08:00:00';
 $utcDown = '2026-12-31 16:00:00';
 
@@ -217,7 +230,7 @@ $saveAsTheScreenDoes = static function (array $data) use ($app, $model, $control
 };
 
 /** The item screen's post for a new product with one price row. */
-$postOf = static function (string $run, array $row) use ($category): array {
+$postOf = static function (string $run, array $row) use (&$category): array {
     return [
         'id' => 0, 'state' => 0,
         'name_en_gb' => 'PD disposable ' . $run, 'name_el_gr' => 'PD disposable ' . $run,
@@ -241,8 +254,17 @@ $languages = [
 HeldCatalogue::engage($db);
 HeldRules::engage($db, 'tax');
 ProcessSeam::seal();
+$category = OwnCatalogue::category($db, name: 'PD category ' . strtoupper(bin2hex(random_bytes(3))));
 
 foreach ($languages as $tag => $typed) {
+    // A language the site has not installed: Joomla falls back to English, so its arms would read English's formats.
+    if (!LanguageHelper::exists($tag, JPATH_ADMINISTRATOR)) {
+        echo "\nas an operator in {$tag}\n";
+        skip("[{$tag}] the administrator language {$tag} is not installed on this site: its arms are not run");
+
+        continue;
+    }
+
     $language = Language::getInstance($tag);
     Factory::$language = $language;
     $app->loadLanguage($language);
@@ -253,12 +275,18 @@ foreach ($languages as $tag => $typed) {
     echo "\nas an operator in {$tag}\n";
     check("[{$tag}] the language's date filter format is the one the arms type in", Text::_('DATE_FORMAT_FILTER_DATETIME'), $typed['filter']);
 
-    // [PD1] the conversion on its own.
-    $stored = PriceRowDates::stored(row: ['value' => '100', 'publish_up' => $typedUp, 'publish_down' => $typedDown]);
-    check("[PD1 {$tag}] ★ a period typed in Europe/Athens is stored as its UTC moments", [$stored['publish_up'], $stored['publish_down']], [$utcUp, $utcDown]);
+    // [PD1] the conversion on its own: a refusal of the typed value is the arm's failure, with its words.
+    $converted = static function (string $up, string $down): array {
+        try {
+            $stored = PriceRowDates::stored(row: ['value' => '100', 'publish_up' => $up, 'publish_down' => $down]);
 
-    $empty = PriceRowDates::stored(row: ['value' => '100', 'publish_up' => '', 'publish_down' => '']);
-    check("[PD1 {$tag}] an empty date stays null", [$empty['publish_up'], $empty['publish_down']], [null, null]);
+            return [$stored['publish_up'], $stored['publish_down']];
+        } catch (\Throwable $e) {
+            return [\get_class($e) . ': ' . $e->getMessage()];
+        }
+    };
+    check("[PD1 {$tag}] ★ a period typed in Europe/Athens is stored as its UTC moments", $converted($typedUp, $typedDown), [$utcUp, $utcDown]);
+    check("[PD1 {$tag}] an empty date stays null", $converted('', ''), [null, null]);
 
     // [PD2] to [PD4] through the real model and the item controller's pre-save hook, as the item screen's save runs them.
     $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
@@ -641,6 +669,6 @@ BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] no shop row was changed: the taxes, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
-echo "\nprice row dates: {$pass} passed, {$fail} failed\n";
+echo "\nprice row dates: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 
 exit($fail === 0 ? 0 : 1);
