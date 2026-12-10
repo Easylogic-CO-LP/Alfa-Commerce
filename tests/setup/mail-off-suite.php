@@ -21,6 +21,9 @@
  *         container stands, which a loader after it defines, is found, and MailOff is engaged
  *   [MO6] ★ a process whose Joomla\CMS\Factory is a suite's stand-in, and one whose container holds no Joomla
  *         configuration, run to their end under SuiteStart: MailOff is not engaged there, and one line says so, once
+ *   [MO7] ★ a process on a site whose configuration Joomla's own service loads from configuration.php (JConfig the
+ *         first class asked for once the container stands) reads it under SuiteStart, and MailOff is engaged at the
+ *         next class (build 87: own-product OP2's process stopped there, the configuration class not found)
  *
  * Each script is a Joomla of its own, booted from the docroot's libraries with a configuration in memory: no database,
  * mail on, and a mailer that would only reach a port nothing listens on, so a message that were let through could still
@@ -104,6 +107,19 @@ if (isset($options['next'])) {
     \Joomla\CMS\Factory::$container = $container;
     $found = class_exists('MailOffSuiteNextProbe');
     echo json_encode(['found' => $found, 'engaged' => $container->get(\Joomla\CMS\Mail\MailerFactoryInterface::class) instanceof \MailOffMailers]) . "\n";
+    exit(0);
+}
+
+// ── [MO7]: a site whose configuration Joomla's service loads itself (configuration.php in the site's root) ──────────
+if (isset($options['site'])) {
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $options['site'] . '/administrator');
+    require $options['site'] . '/administrator/includes/defines.php';
+    require JPATH_LIBRARIES . '/bootstrap.php';
+    $read = (string) \Joomla\CMS\Factory::getContainer()->get('config')->get('secret');
+    // A class asked for after it, as any process asks for one.
+    class_exists('MailOffSuiteNoSuchClassThree');
+    echo json_encode(['read' => $read, 'engaged' => class_exists('MailOff', false)]) . "\n";
     exit(0);
 }
 
@@ -323,6 +339,22 @@ foreach (['factory' => 'its Joomla\\CMS\\Factory is a stand-in, with no Joomla c
 }
 
 $check('[MO6] ★ both run to their end under SuiteStart, MailOff not engaged, one line saying why, once', $standIns, $wantStandIns);
+
+// ── MO7 ─────────────────────────────────────────────────────────────────────
+echo "MO7 a site whose configuration Joomla's own service loads\n";
+// A site of the suite's own: the docroot's folders as links, and a configuration.php of its own (no database is asked).
+$site = $root . '/site';
+mkdir($site, 0700);
+
+foreach (array_diff(scandir($docroot) ?: [], ['.', '..', 'configuration.php']) as $entry) {
+    symlink($docroot . '/' . $entry, $site . '/' . $entry);
+}
+
+file_put_contents($site . '/configuration.php', "<?php\nclass JConfig\n{\n    public \$dbtype = 'mysqli';\n    public \$host = '127.0.0.1:1';\n    public \$db = 'none';\n    public \$dbprefix = 'x_';\n    public \$secret = 'mail-off-suite-site';\n}\n");
+$onSite = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'site=' . $site], cwd: $root, timeout: 60);
+$check('[MO7] ★ the configuration Joomla\'s service loads is read under SuiteStart, and MailOff is engaged at the next class', [$onSite['code'], $first($onSite['output'])], [
+    0, ['read' => 'mail-off-suite-site', 'engaged' => true],
+]);
 
 echo "\nmail off: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
