@@ -350,10 +350,10 @@ try {
         return $told;
     };
     $place = ['list_slot' => '', 'item_slot' => '', 'corner' => ''];
-    $oneCategory = $dialog([(string) $item], ['category_id' => [(string) $cat], 'label_place' => $place]);
+    $oneCategory = $dialog([(string) $item], ['category_action' => 'replace', 'category_id' => [(string) $cat], 'category_main' => '', 'label_place' => $place]);
     $categoriesByDialog = $categoriesOf($item);
     $badManufacturer = $dialog([(string) $item], ['category_id' => [(string) $cat2], 'manufacturer_id' => [(string) ($missing + 50000)], 'label_place' => $place]);
-    $check('[CP1] ★ the list\'s Batch button runs the same model: the dialog\'s post gives the product one category; a manufacturer that does not exist refuses it whole, its field named, nothing written', [
+    $check('[CP1] ★ the list\'s Batch button runs the same model: the dialog\'s post (Replace) gives the product one category; a manufacturer that does not exist refuses it whole, its field named, nothing written', [
         $oneCategory[0], $categoriesByDialog, $badManufacturer[0], str_contains($badManufacturer[1], 'batch.manufacturer_id[0]'), $categoriesOf($item),
     ], ['message', [$cat], 'warning', true, [$cat]]);
     $back = $ask('POST', 'v1/alfa/items/batch', ['cid' => [$item], 'batch' => ['category_id' => [$cat, $cat2]]]);

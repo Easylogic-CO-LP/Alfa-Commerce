@@ -45,6 +45,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/OwnShop.php';
+require_once __DIR__ . '/ProcessSeam.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -87,11 +88,24 @@ final class ApiCall
     {
         $userId = OwnShop::superUser($db, 'api');
         $seed = base64_encode(random_bytes(32));
-        $db->setQuery(
-            'INSERT INTO #__user_profiles (user_id, profile_key, profile_value, ordering) VALUES ('
-            . $userId . ", 'joomlatoken.token', " . $db->quote($seed) . ', 1), ('
-            . $userId . ", 'joomlatoken.enabled', '1', 2)",
-        )->execute();
+        $rows = [
+            ['user_id' => $userId, 'profile_key' => 'joomlatoken.token', 'profile_value' => $seed, 'ordering' => 1],
+            ['user_id' => $userId, 'profile_key' => 'joomlatoken.enabled', 'profile_value' => '1', 'ordering' => 2],
+        ];
+
+        // Where OwnShop made the Super User: in the seam's copy of the profiles, the token is written there as the seam
+        // writes, so each request's process, which adopts the copies, finds it; on a run, or a site laid fresh, in the
+        // table.
+        if (ProcessSeam::holds('user_profiles')) {
+            foreach ($rows as $row) {
+                ProcessSeam::link('user_profiles', $row);
+            }
+        } else {
+            foreach ($rows as $row) {
+                $profile = (object) $row;
+                $db->insertObject('#__user_profiles', $profile);
+            }
+        }
         $token = base64_encode('sha256:' . $userId . ':' . hash_hmac('sha256', base64_decode($seed), $secret));
 
         return new self(db: $db, userId: $userId, token: $token);

@@ -275,6 +275,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/BackgroundTables.php';
 require_once __DIR__ . '/CliSessionRow.php';
+require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/RowSums.php';
 require_once __DIR__ . '/ShopChanges.php';
 
@@ -661,25 +662,20 @@ final class ProcessSeam
             (new \ReflectionProperty($kept, 'cacheController'))->setValue(null, null);
         }
 
-        $pid = getmypid();
+        // Removed at the end of the process that made it, after every other end (the suite's teardown may still make a
+        // cache) and however it ends but by SIGKILL (harness ProcessEnd).
+        ProcessEnd::last(what: 'the process\'s cache folder ' . $folder, work: static function () use ($folder): void {
+            if (!is_dir($folder)) {
+                return;
+            }
 
-        // Queued from inside a shutdown function, so it runs after every shutdown function the suite registers (its
-        // teardown may still make a cache), and only in the process that made the folder: a child forked after this
-        // point ends with the same shutdown functions.
-        register_shutdown_function(static function () use ($folder, $pid): void {
-            register_shutdown_function(static function () use ($folder, $pid): void {
-                if (getmypid() !== $pid || !is_dir($folder)) {
-                    return;
-                }
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
 
-                $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
+            foreach ($files as $file) {
+                $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+            }
 
-                foreach ($files as $file) {
-                    $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-                }
-
-                rmdir($folder);
-            });
+            rmdir($folder);
         });
     }
 
@@ -715,20 +711,17 @@ final class ProcessSeam
                 throw new \RuntimeException('the seam cannot make the run\'s log folder ' . $folder);
             }
 
-            $pid = getmypid();
             $made = $folder;
-            register_shutdown_function(static function () use ($made, $pid): void {
-                register_shutdown_function(static function () use ($made, $pid): void {
-                    if (getmypid() !== $pid || !is_dir($made)) {
-                        return;
-                    }
+            ProcessEnd::last(what: 'the process\'s log folder ' . $made, work: static function () use ($made): void {
+                if (!is_dir($made)) {
+                    return;
+                }
 
-                    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($made, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-                        $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-                    }
+                foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($made, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+                    $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+                }
 
-                    rmdir($made);
-                });
+                rmdir($made);
             });
         }
 

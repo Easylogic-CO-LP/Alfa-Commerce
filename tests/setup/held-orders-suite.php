@@ -256,11 +256,11 @@ if (!$installed) {
     $p = $db->getPrefix();
     $oracle = BackgroundTables::second();
     $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-    // The run's Super User first: it is written in the shop's tables, before the seal.
-    $operatorId = OwnShop::superUser($db, 'held-orders');
     $before = $census();
-    $app->loadIdentity(new User($operatorId));
     $held = HeldOrders::engage($db);
+    // The run's Super User, in the copies the kit holds (OwnShop makes it there while this process holds copies).
+    $operatorId = OwnShop::superUser($db, 'held-orders');
+    $app->loadIdentity(new User($operatorId));
     $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
     // A status of the run's own that takes stock (stock_operation 0: placement claims it, physically), and the run's
     // own payment method, in the copies.
