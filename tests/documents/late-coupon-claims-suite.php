@@ -23,16 +23,15 @@
  *         other line's share, and the part named stays named.
  *   [T1] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
  *        the shop's prefix, no table was made there, and the media folders and the download store hold the files they
- *        held; no statement of the run named a table outside its prefix (IsolatedRun::refused()); the run's status,
- *        this process's copy of the status tables, changed no row outside it (ProcessSeam::untouched()).
+ *        held; no statement of the run named a table outside its prefix (IsolatedRun::refused()).
  *
  * SEEDED, and why. Two products of the run's own (unpublished, no stock), orders placed by OrderCreator with their
  * prices given (a book 10.00 at 6%, a lamp 50.00 at 24%), invoice series of the run's own, and a coupon of the run's
  * own: 10% off the order, no conditions, open to everyone, taking lines whose price was given by hand. The coupon is
  * added through OrderCoupons::add(), as the order screen adds it; the expected figures are the frozen shares as read
  * from the order, and the suite's own arithmetic in minor units on them, never a figure the code under test hands
- * back. The orders stand in a quiet status of the run's own, in this process's copies of the status tables (harness
- * OwnStatuses), and the run acts as a Super User of its own (OwnShop).
+ * back. The orders stand in a quiet status of the run's own, in the run's status tables (harness OwnStatuses), and
+ * the run acts as a Super User of its own (OwnShop).
  *
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
  * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
@@ -63,7 +62,6 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -175,7 +173,7 @@ $half = static fn (int $numerator, int $denominator): int => intdiv(2 * $numerat
 lcc_section('[0] preconditions');
 
 // The run acts as a Super User of its own (harness OwnShop), and places its orders in a quiet status of its own
-// (harness OwnStatuses, in this process's copies of the status tables), never the shop's.
+// (harness OwnStatuses, in the run's status tables), never the shop's.
 $superUserId = OwnShop::superUser($db, 'late-coupon-claims');
 $quietStatus = OwnStatuses::make($db, 'late-coupon-claims quiet');
 $currency = Currency::getDefault();
@@ -410,7 +408,6 @@ $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), pre
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($openingCensus) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[T1] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\nlate coupon claims: {$pass} passed, {$fail} failed\n";
 

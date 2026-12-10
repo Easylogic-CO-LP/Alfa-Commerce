@@ -9,12 +9,13 @@
  * way.
  *
  * WHAT IT DOES. It writes a category or a manufacturer of the run's own in this process's own copy of its table
- * (tests/harness/ProcessSeam.php), published unless asked otherwise, named in every per-language table the shop has,
- * with an alias made from its name where the table keeps one. A category sits at the top level unless it names its
- * parent. When the process holds no copy of the table yet, it makes one of the table and its name tables first, so it
- * is then called before the seal; after HeldCatalogue::engage() the copies are there and it may be called at any time.
- * The product's own queries read the copies; every other process reads the real tables, which are never written. The
- * copies go when the connection closes.
+ * (tests/harness/ProcessSeam.php), or on a run of its own tables (harness IsolatedRun) in the run's table, nothing
+ * held there (harness OwnRows, the one rule of the kits), published unless asked otherwise, named in every
+ * per-language table the shop has, with an alias made from its name where the table keeps one. A category sits at
+ * the top level unless it names its parent. When the process holds no copy of the table yet, it makes one of the
+ * table and its name tables first, so it is then called before the seal; after HeldCatalogue::engage() the copies
+ * are there and it may be called at any time. The product's own queries read the copies; every other process reads
+ * the real tables, which are never written. The copies go when the connection closes.
  *
  * WHO CALLS IT. A suite, once its container exists, outside a transaction:
  *
@@ -38,6 +39,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -114,10 +116,10 @@ final class OwnCatalogue
         self::$names[$table] ??= ProcessSeam::languageTables($db, $table);
 
         if (!ProcessSeam::holds($table)) {
-            ProcessSeam::engage($db, $table, ...array_keys(self::$names[$table]));
+            OwnRows::hold($db, $table, ...array_keys(self::$names[$table]));
         }
 
-        $id = ProcessSeam::insert($table, $row + ['modified' => gmdate('Y-m-d H:i:s')]);
+        $id = OwnRows::insert($db, $table, $row + ['modified' => gmdate('Y-m-d H:i:s')]);
         $alias = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-') ?: 'own-' . $id;
 
         foreach (self::$names[$table] as $nameTable => $columns) {
@@ -127,7 +129,7 @@ final class OwnCatalogue
                 $names['alias'] = $alias;
             }
 
-            ProcessSeam::link($nameTable, $names);
+            OwnRows::link($db, $nameTable, $names);
         }
 
         return $id;

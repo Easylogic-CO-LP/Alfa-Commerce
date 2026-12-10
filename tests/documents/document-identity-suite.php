@@ -56,9 +56,8 @@
  * and the stock empty; Joomla's other tables empty. A statement that names a
  * table outside the run's prefix is refused and counted. The product, its two
  * variants, their stock, the orders, the series and the documents are all the
- * run's own, written to the run's tables; the orders' status (OwnStatuses) and
- * the stock obligations (the seam's copy of the outbox, held empty and read on
- * the suite's own connection) are this process's copies of the run's tables.
+ * run's own, written to the run's tables, the orders' status (OwnStatuses) and
+ * the stock obligations (the run's outbox, laid empty) among them.
  * The item is unpublished and in no category, so nothing lists it and nothing
  * can buy it. The run's drop takes every row, the one end there is; every
  * table of the shop's is counted on a connection of the census's own, by the
@@ -102,7 +101,6 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
@@ -174,8 +172,8 @@ $run  = bin2hex(random_bytes(4));
 $mark = 'ALFA-DI-' . strtoupper($run);
 
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table of the site, on the other connection, which never counts this
-// process's copies, so "cleanup proven" is proven here rather than assumed.
+// Every table of the shop's, on the other connection by the shop's prefix, so
+// "cleanup proven" is proven here rather than assumed.
 $census = static fn (): array => BackgroundTables::census(db: $observer, prefix: $sitePrefix);
 
 $before = $census();
@@ -857,9 +855,7 @@ try {
         payload:    DocumentHelper::TYPE_DELIVERY_NOTE,
     );
 
-    // Read where it was written: the outbox is this process's copy, held empty from the first copy on
-    // (OwnStatuses engages the seam, tests/harness/ProcessSeam.php), so no runner drains the run's obligation. The
-    // observer's connection reads the run's own outbox under the copy, which holds none of it.
+    // Read where it was written: the run's outbox, laid empty, which this process alone works on.
     $obligation = $db->setQuery(
         "SELECT status, order_id, payload FROM `{$p}alfa_inventory_effect_outbox`"
         . " WHERE source_type = 'document' AND source_id = " . $documentB,
@@ -1160,7 +1156,6 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $s
 $check('[T-clean] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T-clean');
 $check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\ndocument identity: {$pass} passed, {$fail} failed\n";
 

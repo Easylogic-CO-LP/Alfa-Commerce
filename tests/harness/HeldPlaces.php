@@ -8,14 +8,15 @@
  * rolled back after, and the shop's own tables held the run's places and their locks while the run went on. A suite
  * never writes a row of the shop's, not for a moment, and the places are the same set of tables for each of them.
  *
- * WHAT IT DOES. engage() holds, in this process's copies (tests/harness/ProcessSeam.php), every table of the places the
- * site lists, by family (FAMILIES): the places, their names in each content language and their order in each
- * (PlaceOrder's tree); beside them (BESIDE) Joomla's action log, which a model's save and delete write, and the place
- * scopes of the discounts, the taxes and the payment and shipping methods, which a delete reads under a lock and
- * empties (RuleScopeGuard, PlaceModel::delete()). Holding the places holds what the shop derives from them too
- * (ProcessSeam::DERIVATIONS): the group sets, the price contexts and the index, whole. A suite seals its work after it
- * (ProcessSeam::seal()), so a table a place's write reaches that the kit does not hold is refused and named the first
- * time it is reached.
+ * WHAT IT DOES. engage() holds, in this process's copies (tests/harness/ProcessSeam.php), every table of the places
+ * the site lists (on a run of its own tables, harness IsolatedRun, nothing: those tables are already the process's
+ * own, harness OwnRows, the one rule of the kits), by family (FAMILIES): the places, their names in each content
+ * language and their order in each (PlaceOrder's tree); beside them (BESIDE) Joomla's action log, which a model's
+ * save and delete write, and the place scopes of the discounts, the taxes and the payment and shipping methods,
+ * which a delete reads under a lock and empties (RuleScopeGuard, PlaceModel::delete()). Holding the places holds
+ * what the shop derives from them too (ProcessSeam::DERIVATIONS): the group sets, the price contexts and the index,
+ * whole. A suite seals its work after it (ProcessSeam::seal()), so a table a place's write reaches that the kit does
+ * not hold is refused and named the first time it is reached.
  *
  * WHAT IT LEAVES TO THE SHOP (LEFT). What the places' code reads and never writes, and the customers' addresses: a
  * delete of a place first reads, under a lock, whether an address holds it (AddressPlaces), and no copy can hold the
@@ -41,6 +42,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -79,11 +81,12 @@ final class HeldPlaces
 
     /**
      * Hold every table of the places the site lists, and what a place's save or delete writes beside them, in this
-     * process's copies.
+     * process's copies; on a run, nothing (OwnRows).
      *
      * @param DatabaseInterface $db The process's driver, outside a transaction.
      *
-     * @return list<string> The tables held for the places, without the prefix.
+     * @return list<string> The tables of the places, without the prefix: held in the copies off a run, the run's own on
+     *                      one.
      */
     public static function engage(DatabaseInterface $db): array
     {
@@ -91,7 +94,7 @@ final class HeldPlaces
         // Listed before any copy exists of them: a listing never shows a copy.
         $listed = $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $prefix) . '%'))->loadColumn() ?: [];
         $tables = self::tables(listed: array_map('strval', $listed), prefix: $prefix);
-        ProcessSeam::engage($db, ...$tables);
+        OwnRows::hold($db, ...$tables);
 
         return $tables;
     }

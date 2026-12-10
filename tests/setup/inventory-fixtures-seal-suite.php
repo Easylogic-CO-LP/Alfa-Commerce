@@ -183,7 +183,7 @@ $check('IS2 nothing is held and nothing sealed when they are refused', [$state($
 echo "IS3 the copies, from the first row\n";
 $built = $code('__construct');
 $check('IS3 ★ off a run the constructor holds the copies, its last step, before any row is written', [
-    str_contains($built, 'if (!OwnShop::onRun()) {'), str_contains($built, '$this->hold();'),
+    str_contains($built, 'if (!OwnRows::onRun()) {'), str_contains($built, '$this->hold();'),
     preg_match('/insertObject|setQuery|->execute\(/', $built),
 ], [true, true, 0]);
 $check('IS3 ★ no fixture row is the shop\'s, so nothing sweeps one', [

@@ -7,7 +7,7 @@
  * location, so a run that ends early still removes them. On a run of its own tables (harness IsolatedRun on a site) the
  * run's drop takes them with its tables, the one end there is, as it does for OwnShop and InventoryFixtures.
  *
- *   [OP1] ★ on a run of its own tables (OwnShop::onRun()) OwnProduct queues no end of its own; on no run it queues its
+ *   [OP1] ★ on a run of its own tables (OwnRows::onRun()) OwnProduct queues no end of its own; on no run it queues its
  *         end as before. Each in a process of its own, as a site's run records itself.
  *   [OP2] ★ OwnProduct makes nothing in the shop's tables: in a process on no run, not sealed, on a site not laid fresh
  *         for the run, make() and location() refuse before any statement, naming the rule; on a run, and under the
@@ -91,7 +91,7 @@ if (isset($options['child'])) {
     }
 
     (new ReflectionMethod(OwnProduct::class, 'queue'))->invoke(null);
-    echo json_encode(['run' => OwnShop::onRun(), 'queued' => OwnProduct::queuesOwnEnd()]), "\n";
+    echo json_encode(['run' => OwnRows::onRun(), 'queued' => OwnProduct::queuesOwnEnd()]), "\n";
     exit(0);
 }
 

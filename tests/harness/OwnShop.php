@@ -18,11 +18,12 @@
  * and made, so no change of it is ever taken for a person's. Nothing of it is taken away by this class: its rows are
  * the run's or the copies', and go with them (WHERE ITS ROWS ARE).
  *
- * WHERE ITS ROWS ARE. A maker never writes the shop's own tables. On a run of its own tables (onRun(): harness
- * IsolatedRun) its rows are the run's, made as on any site and dropped with the run. Off a run, while this process
- * is sealed (harness ProcessSeam::sealed()), they are made in this process's copies of every table a save writes
- * (USER_TABLES, GROUP_TABLES), the maker engaging them: the user, its group links and its profile rows, a group by
- * ProcessSeam::group() in the copy of the tree; they go with the connection. Either way a user has Alfa's customer
+ * WHERE ITS ROWS ARE. A maker never writes the shop's own tables. Where it writes is the kits' one rule (harness
+ * OwnRows): on a run of its own tables (OwnRows::onRun(), harness IsolatedRun) its rows are the run's, made as on any
+ * site and dropped with the run, and nothing is held in a copy. Off a run, while this process is sealed (harness
+ * ProcessSeam::sealed()), they are made in this process's copies of every table a save writes (USER_TABLES,
+ * GROUP_TABLES), the maker holding them: the user, its group links and its profile rows, a group in the copy of the
+ * tree; they go with the connection. Either way a user has Alfa's customer
  * record and a group Alfa's settings of it, written by Alfa's own sync (SyncHelper), as a save in the admin leaves
  * them (build 87: a suite's own customer record was refused under the seal). Anywhere else, a site
  * laid fresh for the run too, every maker refuses before it writes, naming the suite: a suite that makes a user is on
@@ -69,6 +70,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Joomla\CMS\Component\ComponentHelper;
@@ -180,24 +182,13 @@ final class OwnShop
         $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
         $title = 'Alfa test run ' . $name . '-' . bin2hex(random_bytes(4));
 
-        if ($where === 'copies') {
-            ProcessSeam::engage($db, ...self::GROUP_TABLES);
-            $id = ProcessSeam::group($title, $root);
-            SyncHelper::insertAlfaUsergroup(db: $db, groupId: $id);
+        OwnRows::hold($db, ...self::GROUP_TABLES);
+        $id = OwnRows::group($db, $title, $root);
 
-            return $id;
+        if ($where === 'run') {
+            FixtureIds::id('usergroups', $id);
         }
 
-        $last = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('rgt') . ') FROM ' . $groups)->loadResult();
-        $row = (object) ['parent_id' => $root, 'lft' => $last + 1, 'rgt' => $last + 2, 'title' => $title];
-        $db->insertObject('#__usergroups', $row, 'id');
-        $id = (int) $row->id;
-
-        if ($id <= 0) {
-            throw new RuntimeException('OwnShop: the group was not made');
-        }
-
-        FixtureIds::id('usergroups', $id);
         SyncHelper::insertAlfaUsergroup(db: $db, groupId: $id);
 
         return $id;
@@ -226,7 +217,7 @@ final class OwnShop
         };
         $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
         $unique = $name . '-' . bin2hex(random_bytes(4));
-        $user = (object) [
+        $user = [
             'name' => 'Alfa test run ' . $unique,
             'username' => 'alfa-run-' . $unique,
             'email' => 'alfa-run-' . $unique . '@' . self::DOMAIN,
@@ -240,37 +231,21 @@ final class OwnShop
             'otpKey' => '',
             'otep' => '',
         ];
-        if ($where === 'copies') {
-            ProcessSeam::engage($db, ...self::USER_TABLES);
-            $id = ProcessSeam::insert('users', (array) $user);
-
-            foreach ($groups as $group) {
-                ProcessSeam::link('user_usergroup_map', ['user_id' => $id, 'group_id' => $group]);
-            }
-
-            SyncHelper::insertAlfaUser(db: $db, userId: $id);
-            self::$users[$id] = $kind;
-            ShopChanges::actedAs($id);
-
-            return $id;
-        }
-
-        $db->insertObject('#__users', $user, 'id');
-        $id = (int) $user->id;
-
-        if ($id <= 0) {
-            throw new RuntimeException('OwnShop: ' . $who . ' was not made');
-        }
-
-        self::$users[$id] = $kind;
-        FixtureIds::id('users', $id);
-        ShopChanges::actedAs($id);
+        OwnRows::hold($db, ...self::USER_TABLES);
+        $id = OwnRows::insert($db, 'users', $user);
 
         foreach ($groups as $group) {
-            $db->setQuery('INSERT INTO ' . $db->quoteName('#__user_usergroup_map') . ' (' . $db->quoteName('user_id') . ', ' . $db->quoteName('group_id') . ') VALUES (' . $id . ', ' . (int) $group . ')')->execute();
+            OwnRows::link($db, 'user_usergroup_map', ['user_id' => $id, 'group_id' => $group]);
         }
 
         SyncHelper::insertAlfaUser(db: $db, userId: $id);
+        self::$users[$id] = $kind;
+
+        if ($where === 'run') {
+            FixtureIds::id('users', $id);
+        }
+
+        ShopChanges::actedAs($id);
 
         return $id;
     }
@@ -327,19 +302,6 @@ final class OwnShop
     }
 
     /**
-     * Whether this process is on a run of its own tables (harness IsolatedRun, on a site): the run's end drops them
-     * whole, the rows of the run's helpers with them, so no helper queues an end of its own there.
-     *
-     * @return bool True on a run.
-     *
-     * @since  2.3.0
-     */
-    public static function onRun(): bool
-    {
-        return class_exists('IsolatedRun', false) && IsolatedRun::site() !== null;
-    }
-
-    /**
      * Where a maker writes (the header, WHERE ITS ROWS ARE): 'run' on a run of its own tables, 'copies' while this
      * process is sealed; anywhere else it refuses.
      *
@@ -351,11 +313,11 @@ final class OwnShop
      */
     private static function where(string $what): string
     {
-        if (self::onRun()) {
+        if (OwnRows::onRun()) {
             return 'run';
         }
 
-        if (class_exists('ProcessSeam', false) && ProcessSeam::sealed()) {
+        if (ProcessSeam::sealed()) {
             return 'copies';
         }
 
