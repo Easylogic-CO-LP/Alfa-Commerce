@@ -12,11 +12,14 @@
  * a payment plugin's builder save or compare-and-set, inside a staff user's request or not) is never refused by it.
  *
  * ONE table-driven arm set: every staff entry point (listed from the code) x every rule, each cell with its expected
- * answer and the stored row unchanged; then one cell per plugin write kind proving it is written. Every arm runs inside
- * a transaction that is rolled back. The orders are paid with Standard methods and placed in a quiet status of the
- * run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their tables), the staff
- * doors act as the run's own Super User (harness/OwnShop.php), and [X2] counts every table of the site on a connection
- * of its own (harness/BackgroundTables.php).
+ * answer and the stored row unchanged; then one cell per plugin write kind proving it is written. The run's orders,
+ * their payments, its product and the stub's plugin row live in this process's copies of their tables
+ * (harness/HeldOrders.php, harness/ProcessSeam.php), and the process is sealed while they are made and the arms run: a
+ * statement that would write a table it holds no copy of is refused and counted ([SH]). Every arm runs inside a
+ * transaction that is rolled back, over the copies. The orders are paid with Standard methods and placed in a quiet
+ * status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php), the staff doors act as the run's own Super
+ * User (harness/OwnShop.php), and [X2] counts every table of the site on a connection of its own
+ * (harness/BackgroundTables.php).
  *
  * Run from the docroot:
  *
@@ -99,7 +102,10 @@ $p  = $db->getPrefix();
 // The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
 // (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 ProcessSeam::engage($db, 'extensions');
+// The orders, their payments, documents and books, with the catalogue they reach, in this process's copies.
+HeldOrders::engage($db);
 
 $pass = 0;
 $fail = 0;
@@ -241,55 +247,11 @@ $otherId = OwnMethods::payment(['type' => 'standard', 'name' => 'staff-guard-mat
 // The staff verbs act as the run's own Super User, never as a person of the shop.
 $superId = OwnShop::superUser($db, 'staff-guard-matrix');
 
-$outcomeTable = $p . 'alfa_refund_report_outcomes';
-$torn = false;
+// What the run writes is in the copies and goes with the process: the teardown ends the seal, so the run's Super User
+// can be removed from the shop's tables after it.
 $orders = [];
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-
-$teardown = static function () use (&$db, &$p, &$orders, &$userInfoMark, &$torn, $outcomeTable): void {
-    if ($torn) {
-        return;
-    }
-
-    $failed = false;
-    $guarded = static function (callable $statement) use (&$failed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $owned = array_values(array_unique(array_map('intval', $orders)));
-
-    if ($owned !== []) {
-        $list = implode(',', $owned);
-        $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-             UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-        )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-
-        // The work the orders' changes owed after their commit, in any state, goes with the orders.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
-
-        if ($addresses !== []) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
-        }
-    }
-
-    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
-    $guarded(static fn () => OwnProduct::cleanup(db: $db));
-
-    $torn = !$failed;
+$teardown = static function (): void {
+    ProcessSeam::unseal();
 };
 
 register_shutdown_function($teardown);
@@ -298,6 +260,9 @@ register_shutdown_function($teardown);
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
+
+// Every real row of the run's is made: from here the process writes only its copies.
+ProcessSeam::seal();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'sgm' . bin2hex(random_bytes(4)));
@@ -774,7 +739,7 @@ $check('[X2] every table holds exactly the rows it held, and no table of this ru
 BackgroundTables::say(judged: $counted, arm: 'X2');
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[SH] no shop row was changed: the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH] no shop row was changed, and nothing written outside this process\'s copies: the orders, their payments, the stub\'s plugin row, the run\'s methods and its status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nstaff-guard-matrix: {$pass} passed, {$fail} failed\n";
 
