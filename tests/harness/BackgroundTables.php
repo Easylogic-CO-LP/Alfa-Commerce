@@ -562,6 +562,44 @@ final class BackgroundTables
     }
 
     /**
+     * planted() of a single of no user (created_by 0) in the shop's queue about the first record of the kind given that
+     * the run made (aboutRun()): the proof that a task about a record of the run's is the run's, whoever queued it.
+     * When the run made no record of the kind (a shop with nothing to make it from), no task can be about one: nothing
+     * is planted, a note under the arm says so, and the answer is empty. An id 0 names nothing, so a row about one
+     * would prove nothing and fail the check.
+     *
+     * @param DatabaseInterface $db The connection the row is written on, as planted() asks.
+     * @param callable(): array<string, mixed> $left The suite's check, as planted() asks.
+     * @param string $kind A kind a task names a record by (ShopChanges::SUBJECTS).
+     * @param string $arm The suite's arm, for the note.
+     *
+     * @return array<string, string> As planted().
+     *
+     * @throws \InvalidArgumentException When no task names a record by that kind.
+     */
+    public static function plantedAbout(DatabaseInterface $db, callable $left, string $kind, string $arm): array
+    {
+        if (!isset(ShopChanges::SUBJECTS[$kind])) {
+            throw new \InvalidArgumentException('a task names a record by ' . implode(', ', array_keys(ShopChanges::SUBJECTS)) . ', not by ' . $kind);
+        }
+
+        $record = self::subjects()[$kind][0] ?? 0;
+
+        if ($record === 0) {
+            echo '  note [', $arm, '] the run made no ', $kind, ', so no task can be about one: no single about the run\'s ', $kind, ' is planted', "\n";
+
+            return [];
+        }
+
+        $now = gmdate('Y-m-d H:i:s');
+
+        return self::planted(db: $db, left: $left, rows: ['#__' . self::QUEUE => [
+            'type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => $now,
+            'created_at' => $now, 'updated_at' => $now, 'created_by' => 0, 'subject_type' => $kind, 'subject_id' => $record,
+        ]]);
+    }
+
+    /**
      * Write a row of the run's own in a shop's real table, on a connection that commits at once, and record it (the
      * header): the run's judges know it as the run's (wasPlanted()). Taken away with uproot().
      *
