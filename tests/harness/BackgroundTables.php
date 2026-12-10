@@ -28,8 +28,8 @@
  *
  * census() reads every table of the site but its sessions, row counts only, on the connection given (a second one, so
  * it reads what is committed); judge() compares two censuses this way. A table is counted by rows(), which leaves out
- * the rows of the users the run made itself (OwnShop): its own by construction, taken away when the run ends, so a
- * census taken before the user was made and one taken after it agree. A suite that counts a list of its own tables
+ * the rows of the users and the groups the run made itself (OwnShop): its own by construction, taken away when the run
+ * ends, so a census taken before the user was made and one taken after it agree. A suite that counts a list of its own tables
  * counts each by rows() too.
  *
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
@@ -367,9 +367,9 @@ final class BackgroundTables
     }
 
     /**
-     * A table's rows as a census counts them: all of them but those of the users this run made and has not removed,
-     * in the tables those users have rows in ({@see OwnShop::TABLES}). Without OwnShop loaded, or with no such user,
-     * every row.
+     * A table's rows as a census counts them: all of them but those of the users and the groups this run made and has
+     * not removed, in the tables they have rows in ({@see OwnShop::TABLES}, {@see OwnShop::GROUP_TABLES},
+     * OwnShop::notOwn()). Without OwnShop loaded, or with no such user or group, every row.
      *
      * @param DatabaseInterface $db The connection to read on.
      * @param string $table The table's name, with the site's prefix or #__.
@@ -377,11 +377,9 @@ final class BackgroundTables
      */
     public static function rows(DatabaseInterface $db, string $table, string $prefix): int
     {
-        $own = class_exists('OwnShop', false) ? OwnShop::users() : [];
-        $column = $own === [] ? null : (OwnShop::TABLES[self::bare(table: $table, prefix: $prefix)] ?? null);
+        $notOwn = class_exists('OwnShop', false) ? OwnShop::notOwn(db: $db, table: self::bare(table: $table, prefix: $prefix)) : '';
 
-        return (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table)
-            . ($column === null ? '' : ' WHERE ' . $db->quoteName($column) . ' NOT IN (' . implode(',', $own) . ')'))->loadResult();
+        return (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ($notOwn === '' ? '' : ' WHERE ' . $notOwn))->loadResult();
     }
 
     /**
