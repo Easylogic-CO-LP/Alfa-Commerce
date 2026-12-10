@@ -114,10 +114,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -127,12 +124,16 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "An image dropped in a variant's cell is stored with the product's save, and only then\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 $runSuperUser = OwnShop::superUser($db, 'variant-image-on-save');
 $before = $census();
@@ -171,7 +172,7 @@ $fx->begin();
 
 try {
     $operatorId = $runSuperUser;
-    check('fixture: an operator to save as, GD to make the images', [$operatorId > 0, \function_exists('imagepng')], [true, true]);
+    $check('fixture: an operator to save as, GD to make the images', [$operatorId > 0, \function_exists('imagepng')], [true, true]);
     $app->loadIdentity(new User($operatorId));
 
     $product = $fx->item(columns: ['manage_stock' => 0]);
@@ -215,58 +216,58 @@ try {
     ], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
     $empty = $render($bare, 0, null);
     $full = $render($pictured, 1, (object) ['thumbnail_url' => '/images/' . $stem . '-held.png', 'alt' => '']);
-    check('[VI1] the cell of a variant without an image: a file input the product\'s form posts, named for the variant', [
+    $check('[VI1] the cell of a variant without an image: a file input the product\'s form posts, named for the variant', [
         str_contains($empty, 'name="jform[combination_images][' . $bare . ']"'), str_contains($empty, 'data-variant-image-file'),
     ], [true, true]);
-    check('[VI1] and its preview, its note and its remove button, hidden until a file is chosen', [
+    $check('[VI1] and its preview, its note and its remove button, hidden until a file is chosen', [
         preg_match_all('/<[^>]*data-variant-image-picked[^>]*\shidden[\s>]/', $empty), str_contains($empty, Text::_('COM_ALFA_COMBINATION_IMAGE_ON_SAVE')),
         str_contains($empty, 'data-variant-image-clear'),
     ], [3, true, true]);
-    check('[VI1] the cell of a variant with an image draws its thumbnail and no input', [
+    $check('[VI1] the cell of a variant with an image draws its thumbnail and no input', [
         str_contains($full, 'data-studio-images'), str_contains($full, 'type="file"'),
     ], [true, false]);
 
     // [VI2]
     $script = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/admin/combinations.js');
-    check('[VI2] ★ nothing is stored before the Save: no task stores a variant\'s image on its own; the script puts a dropped file in the cell\'s input', [
+    $check('[VI2] ★ nothing is stored before the Save: no task stores a variant\'s image on its own; the script puts a dropped file in the cell\'s input', [
         method_exists(ItemController::class, 'uploadCombinationImage'), str_contains($script, 'uploadCombinationImage'),
         str_contains($script, 'input.files = kept.files'),
     ], [false, false, true]);
 
     // [VI5] first, before any image of the run is stored.
     $none = $save($product, []);
-    check('[VI5] ★ a save that carries no image is made and writes no media row and no file of the run', [
+    $check('[VI5] ★ a save that carries no image is made and writes no media row and no file of the run', [
         $none['saved'], $none['refusals'], $mediaRows(), $runFiles(), $gallery($bare),
     ], [true, [], 1, [], []]);
 
     // [VI3]
     $one = $save($product, [$bare => $dropped('one')]);
     $stored = $gallery($bare);
-    check('[VI3] ★ the save that carries an image for a variant is made, and says nothing of the image', [
+    $check('[VI3] ★ the save that carries an image for a variant is made, and says nothing of the image', [
         $one['saved'], $one['refusals'], array_values(array_filter($one['warnings'], static fn (string $message): bool => str_contains($message, $stem))),
     ], [true, [], []]);
-    check('[VI3] ★ the image is the variant\'s: one row of its gallery, its first place', [\count($stored), $stored[0][0] ?? null], [1, 0]);
-    check('[VI3] ★ its file and its thumbnail are in the media folder, named after it', [
+    $check('[VI3] ★ the image is the variant\'s: one row of its gallery, its first place', [\count($stored), $stored[0][0] ?? null], [1, 0]);
+    $check('[VI3] ★ its file and its thumbnail are in the media folder, named after it', [
         $onDisk($stored[0][1] ?? ''), $onDisk($stored[0][2] ?? ''), str_starts_with(basename($stored[0][1] ?? ''), $stem . '-one'),
     ], [true, true, true]);
 
     // [VI4]
     $later = $save($product, [$pictured => $dropped('two')]);
-    check('[VI4] ★ a variant that has images takes the new one after them', [
+    $check('[VI4] ★ a variant that has images takes the new one after them', [
         $later['saved'], array_column($gallery($pictured), 0), str_starts_with(basename($gallery($pictured)[1][1] ?? ''), $stem . '-two'),
     ], [true, [0, 1], true]);
 
     // [VI6]
     $rowsBefore = $mediaRows();
     $foreign = $save($product, [$othersVariant => $dropped('three')]);
-    check('[VI6] ★ an image posted for another product\'s variant is stored on neither; the save stands and says so', [
+    $check('[VI6] ★ an image posted for another product\'s variant is stored on neither; the save stands and says so', [
         $foreign['saved'], $mediaRows() === $rowsBefore, $gallery($othersVariant),
         \in_array(Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_VARIANT', $othersVariant), $foreign['warnings'], true),
     ], [true, true, [], true]);
 
     // [VI7]
     $broken = $save($product, [$bare => ['name' => $stem . '-four.png', 'type' => 'image/png', 'tmp_name' => '', 'error' => UPLOAD_ERR_INI_SIZE, 'size' => 0]]);
-    check('[VI7] a file that did not arrive whole is stored nowhere; the save stands and names the variant', [
+    $check('[VI7] a file that did not arrive whole is stored nowhere; the save stands and names the variant', [
         $broken['saved'], \count($gallery($bare)),
         \in_array(Text::sprintf('COM_ALFA_COMBINATION_IMAGE_NOT_STORED', htmlspecialchars(InventoryUnitException::labelFor(itemId: $product, combinationId: $bare), ENT_QUOTES, 'UTF-8')), $broken['warnings'], true),
     ], [true, 1, true]);
@@ -275,7 +276,7 @@ try {
     $firstPhoto = $save($product, [$bare => $dropped('photo-2026')]);
     $secondPhoto = $save($product, [$bare => $dropped('photo-2026')]);
     $photos = array_map(static fn (array $row): string => pathinfo($row[1], PATHINFO_FILENAME), \array_slice($gallery($bare), 1));
-    check('[VI8] ★ photo-2026.png sent with two saves: stored as photo-2026, then photo-2026-2 (the counter before the extension), never photo-2027', [
+    $check('[VI8] ★ photo-2026.png sent with two saves: stored as photo-2026, then photo-2026-2 (the counter before the extension), never photo-2027', [
         $firstPhoto['saved'], $secondPhoto['saved'], $photos, \count(array_filter($runFiles(), static fn (string $file): bool => str_starts_with($file, $stem . '-photo-2027'))),
     ], [true, true, [$stem . '-photo-2026', $stem . '-photo-2026-2'], 0]);
 
@@ -297,16 +298,16 @@ try {
     }
 
     $greekFiles = array_map(static fn (array $row): string => basename($row[1]), \array_slice($gallery($bare), 3));
-    check('fixture: the name spelled in Latin letters runs past the room a stem has in ' . $relativeFolder . ' (' . $stemRoom . ')', [mb_strlen(str_repeat('ψάρι', 50), 'UTF-8'), \strlen($spelled) > $stemRoom, preg_match('/^[a-z0-9-]+$/', $spelled), $stemRoom > 2], [200, true, 1, true]);
-    check('[VI9] ★ a Greek name of 200 letters, Unicode aliases on: both saves made, stored in Latin letters, cut to the stem\'s room, the second -2 after a cut two shorter', [
+    $check('fixture: the name spelled in Latin letters runs past the room a stem has in ' . $relativeFolder . ' (' . $stemRoom . ')', [mb_strlen(str_repeat('ψάρι', 50), 'UTF-8'), \strlen($spelled) > $stemRoom, preg_match('/^[a-z0-9-]+$/', $spelled), $stemRoom > 2], [200, true, 1, true]);
+    $check('[VI9] ★ a Greek name of 200 letters, Unicode aliases on: both saves made, stored in Latin letters, cut to the stem\'s room, the second -2 after a cut two shorter', [
         $firstGreek['saved'], $secondGreek['saved'], $firstGreek['refusals'], $secondGreek['refusals'], array_map(static fn (string $file): string => pathinfo($file, PATHINFO_FILENAME), $greekFiles),
     ], [true, true, [], [], [rtrim(substr($spelled, 0, $stemRoom), '-'), rtrim(substr($spelled, 0, $stemRoom - 2), '-') . '-2']]);
-    check('[VI9] ★ each file name is within 255 bytes, each stored path within the path the shop keeps, each file on disk', [
+    $check('[VI9] ★ each file name is within 255 bytes, each stored path within the path the shop keeps, each file on disk', [
         array_map(static fn (string $file): bool => \strlen($file) <= 255, $greekFiles),
         array_map(static fn (array $row): bool => mb_strlen($row[1], 'UTF-8') <= MediaHelper::PATH_LENGTH, \array_slice($gallery($bare), 3)),
         array_map(static fn (array $row): bool => $onDisk($row[1]), \array_slice($gallery($bare), 3)),
     ], [[true, true], [true, true], [true, true]]);
-    check('[VI9] ★ each image\'s thumbnail keeps -thumb whole, cut before it, so it never takes the next image\'s -2', array_map(
+    $check('[VI9] ★ each image\'s thumbnail keeps -thumb whole, cut before it, so it never takes the next image\'s -2', array_map(
         static fn (array $row): array => [pathinfo($row[2], PATHINFO_FILENAME), \strlen(basename($row[2])) <= 255, $onDisk($row[2])],
         \array_slice($gallery($bare), 3),
     ), [
@@ -325,7 +326,7 @@ try {
     $app->getMessageQueue(true);
     MediaHelper::saveMedia(mediaData: ['new-0' => $urlRow($longUrl)], droppedMedia: [], itemId: $linked, mediaOrigin: 'combination');
     $readBack = MediaHelper::getMediaData(origin: 'combination', itemIDs: $linked);
-    check('[VI10] ★ an outside image of a 600-character address is saved and read back whole', [
+    $check('[VI10] ★ an outside image of a 600-character address is saved and read back whole', [
         \strlen($longUrl), array_column($gallery($linked), 1), (string) ($readBack[0]->path ?? ''), (string) ($readBack[0]->url ?? ''),
     ], [600, [$longUrl], $longUrl, $longUrl]);
 
@@ -334,7 +335,7 @@ try {
         && str_contains((string) $message['message'], (string) MediaHelper::PATH_LENGTH)));
     MediaHelper::saveMedia(mediaData: ['new-0' => $urlRow($tooLong, '/media/2/url')], droppedMedia: [], itemId: $linked, mediaOrigin: 'combination');
     $prepared = MediaUrls::prepare(rows: ['new-0' => ['source' => '', 'thumbnail' => '', 'alt' => '', 'type' => 'image', 'delete' => 0, 'fetch' => $tooLong, 'pointer' => '/media/3/url']], origin: 'combination', recordId: $linked);
-    check('[VI10] ★ an address past ' . MediaHelper::PATH_LENGTH . ' characters is refused in words, by its pointer over the REST API (kept or to be fetched), and writes no row', [
+    $check('[VI10] ★ an address past ' . MediaHelper::PATH_LENGTH . ' characters is refused in words, by its pointer over the REST API (kept or to be fetched), and writes no row', [
         \count($saidOnScreen), array_column(MediaUrls::refusals(), 'pointer'), $prepared, array_column($gallery($linked), 1),
     ], [1, ['/media/2/url', '/media/3/url'], [], [$longUrl]]);
 } finally {
@@ -345,7 +346,7 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
     if (is_file($file)) {
@@ -355,7 +356,7 @@ foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nvariant image on save: {$pass} passed, {$fail} failed\n";
 

@@ -22,6 +22,16 @@
  * its own tables (onRun(): harness IsolatedRun) nothing is queued: the run's drop takes the users and the groups with
  * every other table of the run, the one end there is (queuesOwnEnd()).
  *
+ * WHERE ITS ROWS ARE. A maker never writes the shop's own tables. On a run of its own tables (onRun(): harness
+ * IsolatedRun) its rows are the run's, made as on any site and dropped with the run. Off a run, while this process
+ * holds copies (harness ProcessSeam, the seal's), they are made in this process's copies: the user, its group links
+ * and its profile rows in copies of users, user_usergroup_map and user_profiles, a group by ProcessSeam::group() in
+ * the copy of the tree, the maker engaging the copies it needs; they go with the connection. On a site laid fresh for
+ * the run (harness DisposableSite) they are real rows, taken away as below. Anywhere else every maker refuses before
+ * it writes, naming the suite: a suite that makes a user is on a run or under the seal, so a maker a grep never sees
+ * can never leave a row in the shop's tables. A user of the copies is never seen by a process the suite starts (an
+ * API request, a page): a suite that needs that is on a run.
+ *
  * A CUSTOMER. customer() makes a user of the run's own as superUser() does, in the group com_users puts a user who
  * registers in (registeredGroup()): the account a suite gives its own order, and signs in as by its id, where the
  * suites read the site's first active user. It is listed with the run's users (users()), counted out of a census and
@@ -42,10 +52,8 @@
  * [SG13] does, and never to a group of the run's. A group a suite needs placed inside the tree is made by
  * ProcessSeam::group(), in this process's copy of the tree. A group of the site's own is read, never named by its
  * number: superUsersGroup() the one the root grants core.admin, registeredGroup() the one com_users puts a user who
- * registers in, a customer's. Each user and group is made in the shop's own tables, so a process the suite starts (an
- * API request, a page) knows it too; it is refused while this process holds a copy of the users or of their groups,
- * where the shop's row would not be seen: make it before ProcessSeam::engage(). cleanup() takes the run's groups with
- * its users, and their links.
+ * registers in, a customer's. cleanup() takes the run's groups with its users, and their links (WHERE ITS ROWS ARE: a
+ * real row is the disposable site's only; the copies and the run's tables have no cleanup of their own).
  *
  * WHO CALLS IT. A suite that acts as a Super User, and ApiCall, whose token is this user's:
  *
@@ -74,6 +82,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/BackgroundTables.php';
+require_once __DIR__ . '/DisposableSite.php';
 
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -113,6 +122,12 @@ final class OwnShop
 
     /** @var int|null The process that queued the cleanup. */
     private static ?int $owner = null;
+
+    /** @var array<int, true> The users and groups made in this process's copies (WHERE ITS ROWS ARE), by id. */
+    private static array $copied = [];
+
+    /** The user tables a user of the copies has rows in, without the prefix. */
+    private const USER_COPIES = ['users', 'user_usergroup_map', 'user_profiles'];
 
     /**
      * A Super User of this run's own.
@@ -181,10 +196,7 @@ final class OwnShop
      */
     public static function group(DatabaseInterface $db, string $tag): int
     {
-        if (class_exists('ProcessSeam', false) && (ProcessSeam::holds('usergroups') || ProcessSeam::holds('user_usergroup_map'))) {
-            throw new RuntimeException('OwnShop: this process holds a copy of the groups; make the group before ProcessSeam::engage()');
-        }
-
+        $where = self::where(db: $db, what: 'a group');
         $groups = $db->quoteName('#__usergroups');
         $root = (int) $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $groups . ' WHERE ' . $db->quoteName('parent_id') . ' = 0 ORDER BY ' . $db->quoteName('lft'), 0, 1)->loadResult();
 
@@ -192,9 +204,20 @@ final class OwnShop
             throw new RuntimeException('OwnShop: the site has no root group');
         }
 
-        $last = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('rgt') . ') FROM ' . $groups)->loadResult();
         $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
-        $row = (object) ['parent_id' => $root, 'lft' => $last + 1, 'rgt' => $last + 2, 'title' => 'Alfa test run ' . $name . '-' . bin2hex(random_bytes(4))];
+        $title = 'Alfa test run ' . $name . '-' . bin2hex(random_bytes(4));
+
+        if ($where === 'copies') {
+            ProcessSeam::engage($db, 'usergroups', 'user_usergroup_map');
+            $id = ProcessSeam::group($title, $root);
+            self::$groups[$id] = true;
+            self::$copied[$id] = true;
+
+            return $id;
+        }
+
+        $last = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('rgt') . ') FROM ' . $groups)->loadResult();
+        $row = (object) ['parent_id' => $root, 'lft' => $last + 1, 'rgt' => $last + 2, 'title' => $title];
         $db->insertObject('#__usergroups', $row, 'id');
         $id = (int) $row->id;
 
@@ -223,10 +246,7 @@ final class OwnShop
     private static function make(DatabaseInterface $db, string $tag, string $kind, array $groups = [], int $block = 0): int
     {
         $who = ['super' => 'the Super User', 'customer' => 'the customer', 'account' => 'the account'][$kind];
-
-        if (class_exists('ProcessSeam', false) && (ProcessSeam::holds('users') || ProcessSeam::holds('user_usergroup_map'))) {
-            throw new RuntimeException('OwnShop: this process holds a copy of the users or their groups; make ' . $who . ' before ProcessSeam::engage()');
-        }
+        $where = self::where(db: $db, what: $who);
 
         $groups = match ($kind) {
             'super' => [self::superUsersGroup(db: $db)],
@@ -249,6 +269,21 @@ final class OwnShop
             'otpKey' => '',
             'otep' => '',
         ];
+        if ($where === 'copies') {
+            ProcessSeam::engage($db, ...self::USER_COPIES);
+            $id = ProcessSeam::insert('users', (array) $user);
+
+            foreach ($groups as $group) {
+                ProcessSeam::link('user_usergroup_map', ['user_id' => $id, 'group_id' => $group]);
+            }
+
+            self::$users[$id] = $kind;
+            self::$copied[$id] = true;
+            ShopChanges::actedAs($id);
+
+            return $id;
+        }
+
         $db->insertObject('#__users', $user, 'id');
         $id = (int) $user->id;
 
@@ -329,6 +364,13 @@ final class OwnShop
             return;
         }
 
+        // A user of the copies goes with the connection: no real row names it.
+        if (isset(self::$copied[$userId])) {
+            unset(self::$users[$userId], self::$copied[$userId]);
+
+            return;
+        }
+
         foreach (self::TABLES as $table => $column) {
             $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $userId)->execute();
         }
@@ -352,20 +394,21 @@ final class OwnShop
      */
     public static function cleanup(DatabaseInterface $db): array
     {
-        $ids = array_keys(self::$users);
+        // The real rows alone: a user or a group of the copies has none (remove() takes the users of the copies too).
+        $ids = array_keys(array_diff_key(self::$users, self::$copied));
 
-        foreach ($ids as $id) {
+        foreach (array_keys(self::$users) as $id) {
             self::remove(db: $db, userId: $id);
         }
 
-        $groups = array_keys(self::$groups);
+        $groups = array_keys(array_diff_key(self::$groups, self::$copied));
+        self::$groups = [];
+        self::$copied = [];
 
         // The run's groups after its users: their links first, then the groups. No other group's row is written.
         foreach ($groups === [] ? [] : self::GROUP_TABLES as $table => $column) {
             $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $groups) . ')')->execute();
         }
-
-        self::$groups = [];
 
         $left = [];
         $about = BackgroundTables::aboutRun(db: $db);
@@ -403,7 +446,7 @@ final class OwnShop
     {
         $not = [];
 
-        foreach ([[self::TABLES, array_keys(self::$users)], [self::GROUP_TABLES, array_keys(self::$groups)]] as [$tables, $ids]) {
+        foreach ([[self::TABLES, array_keys(array_diff_key(self::$users, self::$copied))], [self::GROUP_TABLES, array_keys(array_diff_key(self::$groups, self::$copied))]] as [$tables, $ids]) {
             if ($ids !== [] && isset($tables[$table])) {
                 $not[] = $db->quoteName($tables[$table]) . ' NOT IN (' . implode(',', $ids) . ')';
             }
@@ -453,6 +496,42 @@ final class OwnShop
     public static function onRun(): bool
     {
         return class_exists('IsolatedRun', false) && IsolatedRun::site() !== null;
+    }
+
+    /**
+     * Where a maker writes (the header, WHERE ITS ROWS ARE): 'run' on a run of its own tables, 'copies' while this
+     * process holds copies of the seam's, 'site' on a site laid fresh for the run; anywhere else it refuses.
+     *
+     * @param DatabaseInterface $db   The suite's driver.
+     * @param string            $what What the maker makes, as the refusal names it.
+     *
+     * @return 'run'|'copies'|'site'
+     *
+     * @throws RuntimeException When the process is on no run, holds no copy and the site is not one laid fresh for
+     *                          the run: the refusal names the suite.
+     */
+    private static function where(DatabaseInterface $db, string $what): string
+    {
+        if (self::onRun()) {
+            return 'run';
+        }
+
+        if (class_exists('ProcessSeam', false) && ProcessSeam::adoption()['tables'] !== []) {
+            return 'copies';
+        }
+
+        // The site's database as its configuration names it; with no configuration loaded there is no site to lay.
+        $database = class_exists('JConfig', false) ? (string) (new \JConfig())->db : '';
+
+        if ($database !== '' && DisposableSite::refusal(root: JPATH_ROOT, database: $database, prefix: $db->getPrefix()) === null) {
+            return 'site';
+        }
+
+        $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
+
+        throw new RuntimeException('OwnShop: ' . $suite . ' would make ' . $what . ' in the shop\'s own tables. A suite makes'
+            . ' its users and groups on a run of its own tables (IsolatedRun) or under the seal, in its copies (ProcessSeam),'
+            . ' never in the shop\'s');
     }
 
     /**

@@ -138,10 +138,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -151,12 +148,16 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A field is shown where its placement says, and a template can print it anywhere\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'field-placement');
@@ -196,7 +197,7 @@ try {
         $fields[$placement->value] = ['id' => $fieldId, 'value' => $valueId];
     }
 
-    check('fixture: eight fields of this run were made, one per placement', \count($fields), \count(FieldPlacement::cases()));
+    $check('fixture: eight fields of this run were made, one per placement', \count($fields), \count(FieldPlacement::cases()));
 
     // A published page section of the field not shown automatically alone, with no title of its own: the product page
     // titles it with the field's name. Saved as the screen saves it.
@@ -207,7 +208,7 @@ try {
         'id' => 0, 'state' => 1, 'categories' => [$category],
         'body_' . $defaultTag => '<p>{afield ' . $fields[FieldPlacement::Manual->value]['id'] . '}</p>',
     ]);
-    check('fixture: the page section of {afield N} alone saves without a title', [(bool) $sectionSaved, (string) $sectionModel->getError()], [true, '']);
+    $check('fixture: the page section of {afield N} alone saves without a title', [(bool) $sectionSaved, (string) $sectionModel->getError()], [true, '']);
     $sectionKey = (string) (int) $sectionModel->getState('pagesection.id');
     PageSectionRecords::forget();
 
@@ -258,10 +259,10 @@ try {
         $placed[$placement] = $entry?->placement;
     }
 
-    check('[FP1] ★ the item\'s fields are keyed by number, each the field itself', $keyed, true);
-    check('[FP1] ★ each answers its label, the field\'s name in the page\'s language', $labelled, true);
-    check('[FP1] ★ each answers its value, the specification value the product carries', $valued, true);
-    check('[FP1] ★ each answers the placement its definition stores', $placed, array_combine(array_keys($fields), array_keys($fields)));
+    $check('[FP1] ★ the item\'s fields are keyed by number, each the field itself', $keyed, true);
+    $check('[FP1] ★ each answers its label, the field\'s name in the page\'s language', $labelled, true);
+    $check('[FP1] ★ each answers its value, the specification value the product carries', $valued, true);
+    $check('[FP1] ★ each answers the placement its definition stores', $placed, array_combine(array_keys($fields), array_keys($fields)));
 
     // [FP2] each surface in the slot its placement names, and in no other.
     $landed = [];
@@ -286,8 +287,8 @@ try {
         $expected[$placement->value] = [$placement->surface()->value];
     }
 
-    check('[FP2] ★ each informational field\'s surface lands in the slot its placement names, and in no other', $landed, $expected);
-    check('[FP2] the manual slot is one no template prints, and the field is there for an override', isset($item->surfaces[ItemSurface::Manual->value][0]['fieldId']), true);
+    $check('[FP2] ★ each informational field\'s surface lands in the slot its placement names, and in no other', $landed, $expected);
+    $check('[FP2] the manual slot is one no template prints, and the field is there for an override', isset($item->surfaces[ItemSurface::Manual->value][0]['fieldId']), true);
 
     // [FP3] render() draws the value's name as the placement would.
     $drawn = [];
@@ -301,9 +302,9 @@ try {
         ];
     }
 
-    check('[FP3] ★ every field renders its value\'s name, the field not shown automatically included', array_column($drawn, 'value'), array_fill(0, \count($fields), true));
-    check('[FP3] ★ the Specifications section draws a table row, no other placement does', array_column($drawn, 'row'), array_map(static fn (string $placement): bool => $placement === FieldPlacement::SpecificationsSection->value, array_keys($drawn)));
-    check('[FP3] ★ every placement draws the field\'s label with its values', array_column($drawn, 'label'), array_fill(0, \count($drawn), true));
+    $check('[FP3] ★ every field renders its value\'s name, the field not shown automatically included', array_column($drawn, 'value'), array_fill(0, \count($fields), true));
+    $check('[FP3] ★ the Specifications section draws a table row, no other placement does', array_column($drawn, 'row'), array_map(static fn (string $placement): bool => $placement === FieldPlacement::SpecificationsSection->value, array_keys($drawn)));
+    $check('[FP3] ★ every placement draws the field\'s label with its values', array_column($drawn, 'label'), array_fill(0, \count($drawn), true));
 
     /** A product's page sections as its page draws them: the page names the product its texts speak of first. */
     $drawn = static function (object $product): array {
@@ -321,15 +322,15 @@ try {
     $byKey = array_column($sections, null, 'key');
     $manual = $item->fields[$fields[FieldPlacement::Manual->value]['id']];
 
-    check('[FP4] ★ the page sections carry the Specifications table', str_contains((string) ($byKey[PageSections::SPECIFICATIONS]['body'] ?? ''), '<table class="spec-table">'), true);
-    check('[FP4] ★ and the Field page section, titled with its field\'s name and showing its value', [
+    $check('[FP4] ★ the page sections carry the Specifications table', str_contains((string) ($byKey[PageSections::SPECIFICATIONS]['body'] ?? ''), '<table class="spec-table">'), true);
+    $check('[FP4] ★ and the Field page section, titled with its field\'s name and showing its value', [
         isset($byKey[$sectionKey]),
         $byKey[$sectionKey]['title'] ?? null,
         str_contains((string) ($byKey[$sectionKey]['body'] ?? ''), 'Value ' . FieldPlacement::Manual->value),
     ], [true, $manual->label, true]);
     // The keys as text: PHP turns a page section's key, its number, into an integer array key.
     $order = array_map('strval', array_keys($byKey));
-    check('[FP4] the specifications come right after the description, the page section after them', [array_search(PageSections::DESCRIPTION, $order, true), array_search(PageSections::SPECIFICATIONS, $order, true), array_search($sectionKey, $order, true) > array_search(PageSections::SPECIFICATIONS, $order, true)], [0, 1, true]);
+    $check('[FP4] the specifications come right after the description, the page section after them', [array_search(PageSections::DESCRIPTION, $order, true), array_search(PageSections::SPECIFICATIONS, $order, true), array_search($sectionKey, $order, true) > array_search(PageSections::SPECIFICATIONS, $order, true)], [0, 1, true]);
 
     // [FP5] while the shop sells online, whatever place the size field's definition stores.
     $stored = array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases());
@@ -365,10 +366,10 @@ try {
     $selling = $sized(FieldPlacement::Title->value, false);
     $sizeEntry = $selling->fields[$sizeId] ?? null;
 
-    check('[FP5] fixture: the shop sells online and the size field is a variation of the product', [(bool) ($selling->sellsOnline ?? false), \in_array($sizeId, $selling->variant?->variantFieldIds ?? [], true)], [true, true]);
-    check('[FP5] ★ a field the customer chooses draws its selector in the buy form and nowhere else, whatever place its definition stores', $inBuyForm, array_fill_keys($stored, true));
-    check('[FP5] ★ its entry answers no placement, though its definition stores one under the title', [$sizeEntry instanceof ItemField, $sizeEntry?->placement], [true, null]);
-    check('[FP5] ★ FieldPlacement::of() reads none for a field the customer chooses, whatever it stores, and an informational field\'s as stored', [
+    $check('[FP5] fixture: the shop sells online and the size field is a variation of the product', [(bool) ($selling->sellsOnline ?? false), \in_array($sizeId, $selling->variant->variantFieldIds ?? [], true)], [true, true]);
+    $check('[FP5] ★ a field the customer chooses draws its selector in the buy form and nowhere else, whatever place its definition stores', $inBuyForm, array_fill_keys($stored, true));
+    $check('[FP5] ★ its entry answers no placement, though its definition stores one under the title', [$sizeEntry instanceof ItemField, $sizeEntry?->placement], [true, null]);
+    $check('[FP5] ★ FieldPlacement::of() reads none for a field the customer chooses, whatever it stores, and an informational field\'s as stored', [
         array_map(static fn (string $place): ?FieldPlacement => FieldPlacement::of((object) ['informational' => 0, 'placement' => $place]), $stored),
         array_map(static fn (string $place): ?FieldPlacement => FieldPlacement::of((object) ['informational' => 1, 'placement' => $place]), $stored),
     ], [array_fill(0, \count($stored), null), FieldPlacement::cases()]);
@@ -381,7 +382,7 @@ try {
         return array_keys($event->getSurfaces());
     };
 
-    check('[FP5] ★ the item view event\'s placement() is the buy form for such a field, the slot of its placement for an informational one', [
+    $check('[FP5] ★ the item view event\'s placement() is the buy form for such a field, the slot of its placement for an informational one', [
         $builderSlots((object) ['id' => $sizeId, 'informational' => 0, 'placement' => FieldPlacement::Title->value]),
         $builderSlots((object) ['id' => $sizeId, 'informational' => 1, 'placement' => FieldPlacement::Title->value]),
     ], [[ItemSurface::BuyForm->value], [ItemSurface::Title->value]]);
@@ -401,16 +402,16 @@ try {
     $sellingSections = array_column($drawn($selling), null, 'key');
     $specifications = (string) ($catalogueSections[PageSections::SPECIFICATIONS]['body'] ?? '');
 
-    check('[FP6] fixture: the shop shows its catalogue only', (bool) ($catalogue->sellsOnline ?? true), false);
-    check('[FP6] ★ the size field\'s read-only list is a row of the Specifications section, whatever place its definition stores', $listedAt, array_fill_keys($stored, [ItemSurface::SpecificationsSection->value . ':' . ReadOnlyFields::LAYOUT]));
-    check('[FP6] ★ and the buy form holds none of it', $buyForms, array_fill_keys($stored, []));
-    check('[FP6] ★ the page\'s Specifications section shows the row, the field\'s name as its header and its values beside it', [
+    $check('[FP6] fixture: the shop shows its catalogue only', (bool) ($catalogue->sellsOnline ?? true), false);
+    $check('[FP6] ★ the size field\'s read-only list is a row of the Specifications section, whatever place its definition stores', $listedAt, array_fill_keys($stored, [ItemSurface::SpecificationsSection->value . ':' . ReadOnlyFields::LAYOUT]));
+    $check('[FP6] ★ and the buy form holds none of it', $buyForms, array_fill_keys($stored, []));
+    $check('[FP6] ★ the page\'s Specifications section shows the row, the field\'s name as its header and its values beside it', [
         str_contains($specifications, '<table class="spec-table">'),
         str_contains($specifications, '<th scope="row" class="spec-field-label item-field-readonly-name">'),
         str_contains($specifications, 'Size S ' . $run) && str_contains($specifications, 'Size M ' . $run),
     ], [true, true, true]);
-    check('[FP6] while the shop sells, the page\'s Specifications section does not list the field: its selector is in the buy form', str_contains((string) ($sellingSections[PageSections::SPECIFICATIONS]['body'] ?? ''), 'Size M ' . $run), false);
-    check('[FP6] the list names the field\'s values', str_contains($catalogue->fields[$sizeId]->render(), 'Size M ' . $run), true);
+    $check('[FP6] while the shop sells, the page\'s Specifications section does not list the field: its selector is in the buy form', str_contains((string) ($sellingSections[PageSections::SPECIFICATIONS]['body'] ?? ''), 'Size M ' . $run), false);
+    $check('[FP6] the list names the field\'s values', str_contains($catalogue->fields[$sizeId]->render(), 'Size M ' . $run), true);
 
     $params = ComponentHelper::getParams('com_alfa');
     $wasCatalogue = $params->get('catalogue_only', 0);
@@ -423,7 +424,7 @@ try {
         $params->set('catalogue_only', $wasCatalogue);
     }
 
-    check('[FP6] ★ an informational field beside add to cart, or not shown automatically, keeps what its plugin drew there', [
+    $check('[FP6] ★ an informational field beside add to cart, or not shown automatically, keeps what its plugin drew there', [
         $slotsOf($catalogueSpecs, $fields[FieldPlacement::NearAddToCart->value]['id']),
         $slotsOf($catalogueSpecs, $fields[FieldPlacement::Manual->value]['id']),
     ], [
@@ -470,21 +471,21 @@ try {
         return false;
     };
 
-    check('[FP6] fixture: the size field, marked informational, is still a variation the page draws to be chosen while selling', [\in_array($sizeId, $infoSelling->variant?->variantFieldIds ?? [], true), $selects($infoSelling, ItemSurface::BuyForm->value)], [true, true]);
-    check('[FP6] ★ in catalogue-only mode the page\'s buy form holds no selector of it', $selects($infoPage, ItemSurface::BuyForm->value), false);
-    check('[FP6] ★ its read-only list is a row of the Specifications section', $slotsOf($infoPage, $sizeId), [ItemSurface::SpecificationsSection->value . ':' . ReadOnlyFields::LAYOUT]);
-    check('[FP6] fixture: shown on listings, the card draws its selector in the buy slot while selling', [$infoCardSelling !== null, (bool) ($infoCardSelling->sellsOnline ?? false), $selects($infoCardSelling, ItemListSurface::BuyForm->value)], [true, true, true]);
-    check('[FP6] ★ on the card the buy slot holds no selector of it, its read-only list instead', [
+    $check('[FP6] fixture: the size field, marked informational, is still a variation the page draws to be chosen while selling', [\in_array($sizeId, $infoSelling->variant->variantFieldIds ?? [], true), $selects($infoSelling, ItemSurface::BuyForm->value)], [true, true]);
+    $check('[FP6] ★ in catalogue-only mode the page\'s buy form holds no selector of it', $selects($infoPage, ItemSurface::BuyForm->value), false);
+    $check('[FP6] ★ its read-only list is a row of the Specifications section', $slotsOf($infoPage, $sizeId), [ItemSurface::SpecificationsSection->value . ':' . ReadOnlyFields::LAYOUT]);
+    $check('[FP6] fixture: shown on listings, the card draws its selector in the buy slot while selling', [$infoCardSelling !== null, (bool) ($infoCardSelling->sellsOnline ?? false), $selects($infoCardSelling, ItemListSurface::BuyForm->value)], [true, true, true]);
+    $check('[FP6] ★ on the card the buy slot holds no selector of it, its read-only list instead', [
         $infoCard !== null,
         $selects($infoCard, ItemListSurface::BuyForm->value),
         array_values(array_map(static fn (array $descriptor): string => (string) $descriptor['layout'], array_filter((array) ($infoCard?->surfaces[ItemListSurface::BuyForm->value] ?? []), static fn (array $descriptor): bool => (int) ($descriptor['fieldId'] ?? 0) === $sizeId))),
     ], [true, false, [ReadOnlyFields::LAYOUT]]);
 
     // [FP7] the placements a save takes.
-    check('[FP7] ★ the placements are the product page places, in the order the form offers them', array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases()), [
+    $check('[FP7] ★ the placements are the product page places, in the order the form offers them', array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases()), [
         'title', 'price', 'short-description', 'full-description', 'near-add-to-cart', 'specifications', 'specifications-section', 'manual',
     ]);
-    check('[FP7] each is the slot of the same name', array_map(static fn (FieldPlacement $placement): string => $placement->surface()->value, FieldPlacement::cases()), array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases()));
+    $check('[FP7] each is the slot of the same name', array_map(static fn (FieldPlacement $placement): string => $placement->surface()->value, FieldPlacement::cases()), array_map(static fn (FieldPlacement $placement): string => $placement->value, FieldPlacement::cases()));
 
     $table = $factory->createTable('Itemfield', 'Administrator');
     $refused = [];
@@ -495,15 +496,15 @@ try {
         $refused[$unknown] = $table->check() ? 'taken' : 'refused';
     }
 
-    check('[FP7] ★ a save refuses a placement that is no product page place, the section placement of an earlier build included', $refused, ['section' => 'refused', 'sideways' => 'refused', 'buy-form' => 'refused', 'sections' => 'refused']);
+    $check('[FP7] ★ a save refuses a placement that is no product page place, the section placement of an earlier build included', $refused, ['section' => 'refused', 'sideways' => 'refused', 'buy-form' => 'refused', 'sections' => 'refused']);
 
     $table->load($sizeId);
     $table->placement = '';
-    check('[FP7] an empty placement is the default', [$table->check(), $table->placement], [true, FieldPlacement::Specifications->value]);
+    $check('[FP7] an empty placement is the default', [$table->check(), $table->placement], [true, FieldPlacement::Specifications->value]);
 
     $table->load($sizeId);
     $table->placement = FieldPlacement::FullDescription->value;
-    check('[FP7] a product page place is taken', $table->check(), true);
+    $check('[FP7] a product page place is taken', $table->check(), true);
 
     // [FP8] the item field form.
     $form = $factory->createModel('Itemfield', 'Administrator', ['ignore_request' => true])->getForm([], false);
@@ -511,18 +512,18 @@ try {
     $noteHtml = $form instanceof \Joomla\CMS\Form\Form ? $form->renderField('placement_note') : '';
     $note = Text::_('COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE');
 
-    check('[FP8] fixture: the item field form loads', $form instanceof \Joomla\CMS\Form\Form, true);
-    check('[FP8] ★ the placement is offered while Informational only is Yes, and a note in its place while it is No', $form instanceof \Joomla\CMS\Form\Form ? [
+    $check('[FP8] fixture: the item field form loads', $form instanceof \Joomla\CMS\Form\Form, true);
+    $check('[FP8] ★ the placement is offered while Informational only is Yes, and a note in its place while it is No', $form instanceof \Joomla\CMS\Form\Form ? [
         $form->getFieldAttribute('placement', 'showon'),
         $form->getFieldAttribute('placement_note', 'type'),
         $form->getFieldAttribute('placement_note', 'showon'),
         $form->getFieldAttribute('placement_note', 'description'),
     ] : null, ['informational:1', 'note', 'informational:0', 'COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE']);
-    check('[FP8] ★ both are drawn with their rule on the switch, so a change of the switch shows or hides them at once', [
+    $check('[FP8] ★ both are drawn with their rule on the switch, so a change of the switch shows or hides them at once', [
         str_contains($settingHtml, '"field":"jform[informational]","values":["1"]'),
         str_contains($noteHtml, '"field":"jform[informational]","values":["0"]'),
     ], [true, true]);
-    check('[FP8] the note is drawn in words', [$note !== 'COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE', str_contains($noteHtml, $note)], [true, true]);
+    $check('[FP8] the note is drawn in words', [$note !== 'COM_ALFA_FORM_NOTE_ITEMFIELD_PLACEMENT_CHOICE', str_contains($noteHtml, $note)], [true, true]);
 
     // [FP9] the Options switched back to selling online, the size field published and storing a place outside the buy
     // form.
@@ -535,7 +536,7 @@ try {
     ComponentOptions::followStoredPages(before: ['catalogue_only' => 1], after: ['catalogue_only' => 0]);
     $said = \array_slice($app->getMessageQueue(true), $queued);
 
-    check('[FP9] the switch back to selling online says nothing about the fields, the size field among them', $said, []);
+    $check('[FP9] the switch back to selling online says nothing about the fields, the size field among them', $said, []);
 } finally {
     try {
         $fx->end();
@@ -544,11 +545,11 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nfield placement: {$pass} passed, {$fail} failed\n";
 

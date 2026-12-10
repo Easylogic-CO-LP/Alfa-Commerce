@@ -122,6 +122,10 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
+
 // An identity, as an administrator page has one: a Super User of the run's own, who saves the sections.
 $runSuperUser = OwnShop::superUser($db, 'section-place');
 $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
@@ -129,10 +133,7 @@ $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($r
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -142,7 +143,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A section is shown at its place, within its dates, to the visitors its access level admits\n", str_repeat('=', 70), "\n";
 
@@ -251,7 +252,7 @@ try {
     };
 
     // [SP1] the record.
-    check('[SP1] fixture: no drop of the stored pages waits before a section is saved', PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED), false);
+    $check('[SP1] fixture: no drop of the stored pages waits before a section is saved', PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED), false);
 
     $placed = [];
 
@@ -261,15 +262,15 @@ try {
 
     $unplaced = $save($text('unplaced'));
     $unleveled = $save(array_diff_key($text('unleveled'), ['access' => true]));
-    check('[SP1] fixture: a section of each placement was saved, and two with none and with no access level given', array_map(
+    $check('[SP1] fixture: a section of each placement was saved, and two with none and with no access level given', array_map(
         static fn (array $saved): string => $saved['error'],
         $placed + ['unplaced' => $unplaced, 'unleveled' => $unleveled],
     ), array_fill_keys([...array_keys($placed), 'unplaced', 'unleveled'], ''));
-    check('[SP1] ★ each keeps its placement; one saved with none is with the sections under the product', [
+    $check('[SP1] ★ each keeps its placement; one saved with none is with the sections under the product', [
         array_map(static fn (array $saved): string => (string) $column($saved['id'], 'placement'), $placed),
         (string) $column($unplaced['id'], 'placement'),
     ], [array_combine(array_keys($placed), array_keys($placed)), 'sections']);
-    check('[SP1] ★ a new section saved with no access level takes the Global Configuration\'s default level, and has no dates', [
+    $check('[SP1] ★ a new section saved with no access level takes the Global Configuration\'s default level, and has no dates', [
         (int) $column($unleveled['id'], 'access'),
         $column($unleveled['id'], 'publish_up'),
         $column($unleveled['id'], 'publish_down'),
@@ -289,7 +290,7 @@ try {
         PageSectionRecords::forget();
     }
 
-    check('[SP1] ★ a save leaves the drop of the stored pages waiting for its commit, and a rollback discards it', [
+    $check('[SP1] ★ a save leaves the drop of the stored pages waiting for its commit, and a rollback discards it', [
         $waited['saved'], $dropWaits, PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED),
     ], [true, true, false]);
 
@@ -300,11 +301,11 @@ try {
         'access' => $save($text('nolevel', ['access' => $noLevel])),
         'period' => $save($text('backwards', ['publish_up' => gmdate('Y-m-d H:i:s', time() + 7200), 'publish_down' => gmdate('Y-m-d H:i:s', time() + 3600)])),
     ];
-    check('[SP1] ★ a placement that names no place, an access level the site does not have and a publishing that finishes before it starts are refused', array_map(
+    $check('[SP1] ★ a placement that names no place, an access level the site does not have and a publishing that finishes before it starts are refused', array_map(
         static fn (array $saved): array => [$saved['saved'], $saved['error'] !== ''],
         $refused,
     ), ['placement' => [false, true], 'access' => [false, true], 'period' => [false, true]]);
-    check('[SP1] nothing was saved by a refusal', $count(), $sections);
+    $check('[SP1] nothing was saved by a refusal', $count(), $sections);
 
     // [SP2] each placement draws there.
     $guest = $visitor($guestLevels);
@@ -320,17 +321,17 @@ try {
 
     $expected['unplaced'] = ['sections'];
     $drawn['unplaced'] = $whereIs($item, (string) $unplaced['id']);
-    check('[SP2] ★ each section is drawn at its place and at no other; with the sections under the product, among them and in no slot; placed Not shown automatically, nowhere', $drawn, $expected);
+    $check('[SP2] ★ each section is drawn at its place and at no other; with the sections under the product, among them and in no slot; placed Not shown automatically, nowhere', $drawn, $expected);
 
     $price = Surface::render($item, ItemSurface::Price);
-    check('[SP2] ★ under the price, the block holds the section\'s title and its content', [
+    $check('[SP2] ★ under the price, the block holds the section\'s title and its content', [
         str_contains($price, '<section class="section-block" id="section-' . $placed['price']['id'] . '"'),
         str_contains($price, 'SP price ' . $run),
         str_contains($price, 'Body price ' . $run),
     ], [true, true, true]);
 
     $byKey = array_column(PageSections::collect($item), null, 'key');
-    check('[SP2] the section placed in the description is drawn inside the description section', str_contains((string) ($byKey[PageSections::DESCRIPTION]['body'] ?? ''), 'id="section-' . $placed['full-description']['id'] . '"'), true);
+    $check('[SP2] the section placed in the description is drawn inside the description section', str_contains((string) ($byKey[PageSections::DESCRIPTION]['body'] ?? ''), 'id="section-' . $placed['full-description']['id'] . '"'), true);
 
     // A section placed under the price, written by its code in a product's text: shown there too.
     $priceCode = TextTokens::sectionCode(section: (int) $placed['price']['id']);
@@ -343,7 +344,7 @@ try {
         PageProduct::set($pageProduct);
     }
 
-    check('[SP2] ★ the code of the section placed under the price prints it where a text writes it, and it stays under the price', [
+    $check('[SP2] ★ the code of the section placed under the price prints it where a text writes it, and it stays under the price', [
         ($priceToken = TextTokens::of(text: $priceCode, names: [TextTokens::SECTION])[0] ?? null) !== null && PageSections::forCode(item: $item, token: $priceToken) !== null,
         str_contains($coded, 'id="section-' . $placed['price']['id'] . '"') && str_contains($coded, 'Body price ' . $run),
         str_contains(Surface::render($item, ItemSurface::Price), 'id="section-' . $placed['price']['id'] . '"'),
@@ -366,18 +367,18 @@ try {
     $item = $page($guest);
     $price = Surface::render($item, ItemSurface::Price);
     $collected = PageSections::collect($item);
-    check('[SP3] ★ a product\'s section that replaces the section under the price is drawn there, with its own title and content', [
+    $check('[SP3] ★ a product\'s section that replaces the section under the price is drawn there, with its own title and content', [
         str_contains($price, 'id="section-' . $placed['price']['id'] . '"'),
         str_contains($price, 'SP our note ' . $run),
         str_contains($price, 'SP our body ' . $run),
         str_contains($price, 'Body price ' . $run),
     ], [true, true, true, false]);
-    check('[SP3] ★ one that hides the section under the title leaves that place empty of it', $whereIs($item, (string) $placed['title']['id']), []);
+    $check('[SP3] ★ one that hides the section under the title leaves that place empty of it', $whereIs($item, (string) $placed['title']['id']), []);
     $ownTitles = array_column(array_filter($collected, static fn (array $section): bool => str_starts_with($section['key'], 'own-')), 'title');
-    check('[SP3] one of its own is with the sections under the product', \in_array('SP story ' . $run, $ownTitles, true), true);
+    $check('[SP3] one of its own is with the sections under the product', \in_array('SP story ' . $run, $ownTitles, true), true);
     $giftAt = strpos($price, 'id="section-own-' . $giftId . '"');
     $replacedAt = strpos($price, 'id="section-' . $placed['price']['id'] . '"');
-    check('[SP3] ★ one of its own placed under the price is drawn there, after the page section\'s place, its title and content, and not under the product', [
+    $check('[SP3] ★ one of its own placed under the price is drawn there, after the page section\'s place, its title and content, and not under the product', [
         $giftId > 0,
         $giftAt !== false && $replacedAt !== false && $giftAt > $replacedAt,
         str_contains($price, 'SP gift wrapping ' . $run),
@@ -391,49 +392,49 @@ try {
     $later = $save($text('later', ['publish_up' => $at(600)]));
     $ended = $save($text('ended', ['publish_down' => $at(-3600)]));
     $window = $save($text('window', ['publish_up' => $at(-3600), 'publish_down' => $at(1200)]));
-    check('[SP4] fixture: three dated sections were saved', [$later['error'], $ended['error'], $window['error']], ['', '', '']);
+    $check('[SP4] fixture: three dated sections were saved', [$later['error'], $ended['error'], $window['error']], ['', '', '']);
 
     $mine = static fn (array $sections): array => array_values(array_intersect(
         array_column($sections, 'key'),
         ['sp-later-' . $run, 'sp-ended-' . $run, 'sp-window-' . $run],
     ));
     $item = $page($guest);
-    check('[SP4] ★ within its dates a section is on the page; before its start or after its end it is not', $mine((array) $item->pageSections), ['sp-window-' . $run]);
-    check('[SP4] ★ the request\'s read, asked again after a start, shows that section; after an end, leaves that one out', [
+    $check('[SP4] ★ within its dates a section is on the page; before its start or after its end it is not', $mine((array) $item->pageSections), ['sp-window-' . $run]);
+    $check('[SP4] ★ the request\'s read, asked again after a start, shows that section; after an end, leaves that one out', [
         $mine(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $guestLevels, now: $at(700))),
         $mine(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $guestLevels, now: $at(1300))),
     ], [['sp-later-' . $run, 'sp-window-' . $run], ['sp-later-' . $run]]);
 
     $ours = array_values(array_filter(PageSectionRecords::published(db: $db), static fn (array $section): bool => $mine([$section]) !== []));
     $start = (string) $column($later['id'], 'publish_up');
-    check('[SP4] ★ the page names the next moment a section of it begins or ends: the start in 10 minutes, the earliest of the run\'s', [
+    $check('[SP4] ★ the page names the next moment a section of it begins or ends: the start in 10 minutes, the earliest of the run\'s', [
         PageSectionRecords::nextChangeOf(sections: $ours, categoryIds: [$category], levels: $guestLevels, now: $at(0)),
         $item->pageSectionsChangeAt !== null && $item->pageSectionsChangeAt <= $start,
     ], [$start, true]);
-    check('[SP4] ★ a copy of the page stored now is not kept: with a cache time of 15 minutes the page cache would serve it after the start', PageCache::wouldServeAt(moment: $item->pageSectionsChangeAt), true);
-    check('[SP4] ★ the product view keeps such a page out of the page cache', (bool) preg_match(
+    $check('[SP4] ★ a copy of the page stored now is not kept: with a cache time of 15 minutes the page cache would serve it after the start', PageCache::wouldServeAt(moment: $item->pageSectionsChangeAt), true);
+    $check('[SP4] ★ the product view keeps such a page out of the page cache', (bool) preg_match(
         '/if \(PageCache::wouldServeAt\(moment: \$this->item->pageSectionsChangeAt \?\? null\)\) \{\s*PageCache::excludeResponse\(\);/',
         $view,
     ), true);
-    check('[SP4] a moment beyond the cache time, or none, stores the page as usual', [PageCache::wouldServeAt(moment: $at(2 * 86400)), PageCache::wouldServeAt(moment: null)], [false, false]);
+    $check('[SP4] a moment beyond the cache time, or none, stores the page as usual', [PageCache::wouldServeAt(moment: $at(2 * 86400)), PageCache::wouldServeAt(moment: null)], [false, false]);
     $app->set('cachetime', 5);
-    check('[SP4] the cache time is the Global Configuration\'s: with 5 minutes a copy stored now expires before the start in 10', PageCache::wouldServeAt(moment: $start), false);
+    $check('[SP4] the cache time is the Global Configuration\'s: with 5 minutes a copy stored now expires before the start in 10', PageCache::wouldServeAt(moment: $start), false);
     $app->set('cachetime', 15);
 
     // [SP5] the access level.
-    check('[SP5] fixture: the site has a level guests do not hold', $restricted > 0, true);
+    $check('[SP5] fixture: the site has a level guests do not hold', $restricted > 0, true);
     $members = $save($text('members', ['placement' => PageSectionPlacement::Title->value, 'access' => $restricted]));
-    check('[SP5] fixture: a section of that level, under the title, was saved', $members['error'], '');
+    $check('[SP5] fixture: a section of that level, under the title, was saved', $members['error'], '');
 
     $guestPage = $page($guest);
     $memberPage = $page($visitor($memberLevels));
-    check('[SP5] ★ a guest is not shown it, in no place; a visitor who holds the level is shown it under the title', [
+    $check('[SP5] ★ a guest is not shown it, in no place; a visitor who holds the level is shown it under the title', [
         \in_array('sp-members-' . $run, array_column((array) $guestPage->pageSections, 'key'), true),
         $whereIs($guestPage, (string) $members['id']),
         \in_array('sp-members-' . $run, array_column((array) $memberPage->pageSections, 'key'), true),
         $whereIs($memberPage, (string) $members['id']),
     ], [false, [], true, [ItemSurface::Title->value]]);
-    check('[SP5] ★ the request\'s read holds it for every visitor; what it gives a guest leaves it out', [
+    $check('[SP5] ★ the request\'s read holds it for every visitor; what it gives a guest leaves it out', [
         \in_array('sp-members-' . $run, array_column(PageSectionRecords::published(db: $db), 'key'), true),
         \in_array('sp-members-' . $run, array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $guestLevels), 'key'), true),
     ], [true, false]);
@@ -447,11 +448,11 @@ try {
     PageSectionRecords::forget();
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nsection place: {$pass} passed, {$fail} failed\n";
 

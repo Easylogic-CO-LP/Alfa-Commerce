@@ -153,8 +153,6 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $opening = $census();
 $began = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
 
-$operatorId = OwnShop::superUser($db, 'placement-email');
-
 // The statuses, the run's own and the only published ones (OwnStatuses::alone): the initial status the orders start in,
 // and the status their e-mail is owed for, which tells the customer with the shipped texts and names no staff.
 OwnStatuses::alone($db);
@@ -268,6 +266,8 @@ $release = static function (bool $mail) use ($db, $hold, &$held, $mailOn): void 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 HeldOrders::engage($db);
 ProcessSeam::seal();
+
+$operatorId = OwnShop::superUser($db, 'placement-email');
 
 try {
     // E0 and E1: the placement and the policies

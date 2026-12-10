@@ -74,8 +74,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryNewDays;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
-use Alfa\Component\Alfa\Api\View\Categories\JsonapiView as CategoriesApiView;
-use Alfa\Component\Alfa\Api\View\Items\JsonapiView as ItemsApiView;
 use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
 use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
@@ -127,10 +125,7 @@ $pass = 0;
 $fail = 0;
 $skip = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -140,14 +135,13 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A product stays new for its own time\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$runSuperUser = OwnShop::superUser($db, 'new-until');
 $before = $census();
 
 // [NU1] The three columns, as the three places state them and as the database has them.
@@ -186,14 +180,14 @@ try {
 }
 
 $same = ['after' => true, 'install' => true, 'update' => true, 'once' => true, 'database' => true];
-check('[NU1] the install SQL, the 2.3.0 update and NEW_COLUMNS state the three columns alike, and the database has them', $stated, ['new_until' => $same, 'category_new_days' => $same, 'new_days' => $same]);
+$check('[NU1] the install SQL, the 2.3.0 update and NEW_COLUMNS state the three columns alike, and the database has them', $stated, ['new_until' => $same, 'category_new_days' => $same, 'new_days' => $same]);
 
 // [NU2] The rules on their own, at a fixed clock: a product made on 5 December, the clock on 15 December.
 echo "\nthe rules\n";
 $clock = '2026-12-15 12:00:00';
 $made = '2026-12-05 12:00:00';
 $created = NewProducts::FROM_CREATED;
-check('[NU2] the shop\'s 7 days are over; its categories\' 30 days are not; an own date still to come keeps it new, a past one ends it',
+$check('[NU2] the shop\'s 7 days are over; its categories\' 30 days are not; an own date still to come keeps it new, a past one ends it',
     [
         NewProducts::isNew($made, null, 7, $clock, $created),
         NewProducts::isNew($made, null, 7, $clock, $created, null, null, 30),
@@ -201,47 +195,38 @@ check('[NU2] the shop\'s 7 days are over; its categories\' 30 days are not; an o
         NewProducts::isNew($made, null, 30, $clock, $created, null, '2026-12-10 00:00:00', 30),
     ],
     [false, true, true, false]);
-check('[NU2] it stops being new at its own date, else at its date plus its categories\' days, else the shop\'s',
+$check('[NU2] it stops being new at its own date, else at its date plus its categories\' days, else the shop\'s',
     [
         NewProducts::until($made, null, 7, $created, null, '2027-03-01 08:00:00', 30),
         NewProducts::until($made, null, 7, $created, null, null, 30),
         NewProducts::until($made, null, 7, $created),
     ],
     ['2027-03-01 08:00:00', '2027-01-04 12:00:00', '2026-12-12 12:00:00']);
-check('[NU2] categories\' 0 days: not new, whatever the shop counts; an own date counts for a product with no date',
+$check('[NU2] categories\' 0 days: not new, whatever the shop counts; an own date counts for a product with no date',
     [NewProducts::isNew($made, null, 30, $clock, $created, null, null, 0), NewProducts::isNew(null, null, 30, $clock, $created, null, '2026-12-20 00:00:00'), NewProducts::isNew(null, null, 30, $clock, $created)],
     [false, true, false]);
-check('[NU2] Yes and No stand before an own date and the categories\' days',
+$check('[NU2] Yes and No stand before an own date and the categories\' days',
     [NewProducts::isNew($made, null, 30, $clock, $created, ItemLabels::NEW_NEVER, '2027-01-01 00:00:00', 60), NewProducts::isNew('2020-01-01 00:00:00', null, 0, $clock, $created, ItemLabels::NEW_ALWAYS, '2020-02-01 00:00:00', 0), NewProducts::until($made, null, 30, $created, 1, '2027-01-01 00:00:00')],
     [false, true, null]);
-check('[NU2] a product whose date has not come is not new yet, even with an own date', NewProducts::isNew('2026-12-20 00:00:00', null, 30, $clock, $created, null, '2027-01-01 00:00:00'), false);
-check('[NU2] a row reads the same from its columns, a zero date as none',
+$check('[NU2] a product whose date has not come is not new yet, even with an own date', NewProducts::isNew('2026-12-20 00:00:00', null, 30, $clock, $created, null, '2027-01-01 00:00:00'), false);
+$check('[NU2] a row reads the same from its columns, a zero date as none',
     [
         NewProducts::isItemNew((object) ['created' => $made, 'publish_up' => null, 'new_label' => null, 'new_until' => null, 'category_new_days' => '30'], $clock),
         NewProducts::isItemNew((object) ['created' => $made, 'publish_up' => null, 'new_label' => null, 'new_until' => '0000-00-00 00:00:00', 'category_new_days' => '0'], $clock),
         NewProducts::isItemNew((object) ['created' => $made, 'publish_up' => null, 'new_label' => null, 'new_until' => '2026-12-16 00:00:00', 'category_new_days' => null], $clock),
     ],
     [true, false, true]);
-check('[NU2] a category\'s days as stored: empty is NULL, a whole number kept, never below 0',
+$check('[NU2] a category\'s days as stored: empty is NULL, a whole number kept, never below 0',
     [CategoryNewDays::stored(''), CategoryNewDays::stored(null), CategoryNewDays::stored('120'), CategoryNewDays::stored(0), CategoryNewDays::stored(' 7 ')],
     [null, null, 120, 0, 7]);
-check('[NU2] only an empty value or a whole number of days, 0 or more, can be written',
+$check('[NU2] only an empty value or a whole number of days, 0 or more, can be written',
     [CategoryNewDays::valid(''), CategoryNewDays::valid(null), CategoryNewDays::valid('0'), CategoryNewDays::valid(45), CategoryNewDays::valid('abc'), CategoryNewDays::valid('-1'), CategoryNewDays::valid('1.5'), CategoryNewDays::valid(-3), CategoryNewDays::valid(2.0)],
     [true, true, true, true, false, false, false, false, false]);
-check('[NU2] at most a hundred years: a date the database adds the days to stays in its calendar, as the PHP side counts it',
+$check('[NU2] at most a hundred years: a date the database adds the days to stays in its calendar, as the PHP side counts it',
     [CategoryNewDays::valid('36500'), CategoryNewDays::valid('36501'), CategoryNewDays::valid(9999999), CategoryNewDays::stored('99999')],
     [true, false, false, CategoryNewDays::MAX_DAYS]);
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
-$operatorId = $runSuperUser;
-
-if ($operatorId <= 0) {
-    echo "\nThe site needs an active Super User to act as; it has none.\n";
-    echo "\nnew until: {$pass} passed, " . ($fail + 1) . " failed, {$skip} skipped\n";
-    exit(1);
-}
-
-$app->loadIdentity(new User($operatorId));
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = ActiveDateCondition::now();
@@ -285,6 +270,18 @@ $categoryNames = ProcessSeam::languageTables($db, 'alfa_categories');
 HeldCatalogue::engage($db);
 HeldRules::engage($db, 'discount');
 ProcessSeam::seal();
+
+// The run's own Super User (OwnShop), after the seal, in this process's copies.
+$runSuperUser = OwnShop::superUser($db, 'new-until');
+$operatorId = $runSuperUser;
+
+if ($operatorId <= 0) {
+    echo "\nThe site needs an active Super User to act as; it has none.\n";
+    echo "\nnew until: {$pass} passed, " . ($fail + 1) . " failed, {$skip} skipped\n";
+    exit(1);
+}
+
+$app->loadIdentity(new User($operatorId));
 
 try {
     // The run's categories, with their names: Phones (120 days) with Apple inside it (as its parent) and Cases
@@ -573,11 +570,15 @@ try {
     $followed['clothes emptied'] = [$saveCategory($cClothes, [CategoryNewDays::COLUMN => '']), $db->setQuery("SELECT new_days FROM `{$p}alfa_categories` WHERE id = {$cClothes}")->loadResult(), $daysOf(['clothes', 'both'])];
 
     // [NU9] The REST reads: the item's New until and the category's days, as each view prepares them.
-    $itemView = new \ReflectionMethod(ItemsApiView::class, 'prepareItem');
-    $itemViewInstance = (new \ReflectionClass(ItemsApiView::class))->newInstanceWithoutConstructor();
+    // The REST views by the names their files have, which the autoloader finds them by (each class is declared
+    // JsonApiView).
+    $itemsApiView = 'Alfa\\Component\\Alfa\\Api\\View\\Items\\JsonapiView';
+    $categoriesApiView = 'Alfa\\Component\\Alfa\\Api\\View\\Categories\\JsonapiView';
+    $itemView = new \ReflectionMethod($itemsApiView, 'prepareItem');
+    $itemViewInstance = (new \ReflectionClass($itemsApiView))->newInstanceWithoutConstructor();
     $restItem = static fn (?string $until): mixed => $itemView->invoke($itemViewInstance, (object) ['new_until' => $until])->new_until;
-    $categoryView = new \ReflectionMethod(CategoriesApiView::class, 'prepareItem');
-    $categoryViewInstance = (new \ReflectionClass(CategoriesApiView::class))->newInstanceWithoutConstructor();
+    $categoryView = new \ReflectionMethod($categoriesApiView, 'prepareItem');
+    $categoryViewInstance = (new \ReflectionClass($categoriesApiView))->newInstanceWithoutConstructor();
     $restCategory = static fn (mixed $days): mixed => $categoryView->invoke($categoryViewInstance, (object) ['new_days' => $days])->new_days;
     $rest = [
         'item' => [$restItem('2027-03-01 08:00:00'), $restItem(null), $restItem(''), $restItem('0000-00-00 00:00:00')],
@@ -597,40 +598,40 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     $products = $result['products'];
 
     echo "\nthe categories' days\n";
-    check('[NU3] ★ each category gives its own days or its nearest parent\'s: Apple and Cases take Phones\' 120, Clothes 14, Parts 0, Plain none',
+    $check('[NU3] ★ each category gives its own days or its nearest parent\'s: Apple and Cases take Phones\' 120, Clothes 14, Parts 0, Plain none',
         $result['categoryDays'], ['phones' => 120, 'apple' => 120, 'cases' => 120, 'clothes' => 14, 'plain' => null, 'parts' => 0]);
 
     echo "\nwhat a save writes\n";
-    check('[NU4] ★ each product carries the days its categories give it: the longest of two, two levels down, 0, none on the shop\'s',
+    $check('[NU4] ★ each product carries the days its categories give it: the longest of two, two levels down, 0, none on the shop\'s',
         $result['written']['days'], ['apple' => 120, 'plain-old' => null, 'plain-new' => null, 'both' => 120, 'cases' => 120, 'parts' => 0,
             'own-gone' => null, 'own-soon' => null, 'always' => null, 'never' => null, 'clothes' => 14]);
-    check('[NU4] ★ New until is stored in UTC from the operator\'s time zone, as a publish date is, an empty one as NULL',
+    $check('[NU4] ★ New until is stored in UTC from the operator\'s time zone, as a publish date is, an empty one as NULL',
         array_intersect_key($result['written']['until'], array_flip(['apple', 'own-soon', 'never'])), ['apple' => null, 'own-soon' => $result['ownSoon'][1], 'never' => $result['ownSoon'][1]]);
-    check('[NU4] ★ the item form offers New until as a date in UTC beside the New choice, shown while it is As the shop',
+    $check('[NU4] ★ the item form offers New until as a date in UTC beside the New choice, shown while it is As the shop',
         [\array_slice($result['forms']['apple'], 0, 3), \array_slice($result['fieldsetOrder'], array_search('new_label', $result['fieldsetOrder'], true) ?: 0, 2)],
         [['calendar', 'new_label!:0,1', 'user_utc'], ['new_label', 'new_until']]);
-    check('[NU4] ★ under it, what an empty date gives this product: its categories\' 120 days, the shop\'s 30, the shop\'s for a product not saved yet',
+    $check('[NU4] ★ under it, what an empty date gives this product: its categories\' 120 days, the shop\'s 30, the shop\'s for a product not saved yet',
         [$result['forms']['apple'][3], $result['forms']['plain'][3], $result['forms']['unsaved'][3]],
         [Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_CATEGORIES', 120), Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_SHOP', 30), Text::plural('COM_ALFA_ITEM_NEW_UNTIL_EMPTY_SHOP', 30)]);
 
     echo "\nthe New label and New arrivals\n";
     $wantNew = ['apple' => true, 'plain-old' => false, 'plain-new' => true, 'both' => true, 'cases' => true, 'parts' => false,
         'own-gone' => false, 'own-soon' => true, 'always' => true, 'never' => false, 'clothes' => true];
-    check('[NU5] ★ the New label: by its categories\' days though older than the shop\'s, not by the shop\'s, an own date gone or to come, 0 days, Yes and No',
+    $check('[NU5] ★ the New label: by its categories\' days though older than the shop\'s, not by the shop\'s, an own date gone or to come, 0 days, Yes and No',
         $result['labelled'], $wantNew);
 
     if ($result['filtered']['error'] !== null) {
-        check('[NU5] ★ the storefront listing model runs in this process', $result['filtered']['error'], null);
+        $check('[NU5] ★ the storefront listing model runs in this process', $result['filtered']['error'], null);
     } else {
         $keptIds = array_values(array_intersect_key($products, array_filter($wantNew)));
         sort($keptIds);
-        check('[NU5] ★ New arrivals lists the very products the New label is on', $result['filtered']['new'], $keptIds);
-        check('[NU5] ★ the filter asks no query of its own: the list reads with as many statements with it as without it, the own date read in the list\'s statement',
+        $check('[NU5] ★ New arrivals lists the very products the New label is on', $result['filtered']['new'], $keptIds);
+        $check('[NU5] ★ the filter asks no query of its own: the list reads with as many statements with it as without it, the own date read in the list\'s statement',
             [$result['filtered']['queries'][0] === $result['filtered']['queries'][1], $result['filtered']['naming'] >= 1, $result['filtered']['all']], [true, true, \count($products)]);
 
         // When the two reads differ, the statements only one of them ran, so the cause is read from the run.
@@ -646,11 +647,11 @@ if (isset($result['error'])) {
     }
 
     echo "\nthe discount rules\n";
-    check('[NU7] ★ a rule on the shop\'s days leaves out the products the shop counts new: by their categories\' days, the shop\'s, an own date to come, Yes',
+    $check('[NU7] ★ a rule on the shop\'s days leaves out the products the shop counts new: by their categories\' days, the shop\'s, an own date to come, Yes',
         $result['leftOut']['shop'], ['apple', 'plain-new', 'both', 'cases', 'own-soon', 'always', 'clothes']);
-    check('[NU7] ★ a rule on 14 days of its own: the categories\' days give way to its own, a product made today is left out, an own date still stands',
+    $check('[NU7] ★ a rule on 14 days of its own: the categories\' days give way to its own, a product made today is left out, an own date still stands',
         $result['leftOut']['own14'], ['plain-new', 'cases', 'parts', 'own-soon', 'always', 'clothes']);
-    check('[NU7] a rule on 300 days of its own reaches the product whose own date is gone and leaves out the one made two hundred days ago with a date to come',
+    $check('[NU7] a rule on 300 days of its own reaches the product whose own date is gone and leaves out the one made two hundred days ago with a date to come',
         [\in_array('own-gone', $result['leftOut']['own300'], true), \in_array('own-soon', $result['leftOut']['own300'], true), \in_array('plain-old', $result['leftOut']['own300'], true)], [false, true, true]);
 
     echo "\nthe price index\n";
@@ -663,7 +664,7 @@ if (isset($result['error'])) {
         echo '  note the shop\'s published rules on days of their own: ' . implode(', ', $result['otherOwnDays']) . " days\n";
     }
 
-    check('[NU8] ★ a product\'s period ends at its own date, else at its date plus its categories\' days or the shop\'s, the rule\'s own 14 days apart',
+    $check('[NU8] ★ a product\'s period ends at its own date, else at its date plus its categories\' days or the shop\'s, the rule\'s own 14 days apart',
         $result['periods'], [
             'cases: its categories\' 120 days, not the shop\'s 30' => [true, $other30],
             'plain: the shop\'s 30 days and the rule\'s 14' => [true, true],
@@ -671,25 +672,25 @@ if (isset($result['error'])) {
             'clothes: its categories\' 14 days' => [true, $other30],
             'always: no new edge' => [],
         ]);
-    check('[NU8] ★ a save of Counted from owes the products new by their categories\' days, the shop\'s or the rules\' own (Parts too), never one with a date of its own, Yes or No',
+    $check('[NU8] ★ a save of Counted from owes the products new by their categories\' days, the shop\'s or the rules\' own (Parts too), never one with a date of its own, Yes or No',
         $result['owed']['from'], array_values(array_filter(['apple', $otherOver40 ? 'plain-old' : '', 'plain-new', 'both', 'cases', 'parts', 'clothes'])));
-    check('[NU8] ★ a save of the shop\'s days owes only the products on the shop\'s days, the one forty days old that 45 days make new again among them',
+    $check('[NU8] ★ a save of the shop\'s days owes only the products on the shop\'s days, the one forty days old that 45 days make new again among them',
         $result['owed']['days'], ['plain-old', 'plain-new']);
 
     echo "\na category's save\n";
-    check('[NU6] ★ Clothes set to 90 days: its product takes 90 at once, the product also in Apple keeps the longer 120',
+    $check('[NU6] ★ Clothes set to 90 days: its product takes 90 at once, the product also in Apple keeps the longer 120',
         $result['followed']['clothes 90'], [['saved', ''], ['both' => 120, 'clothes' => 90]]);
-    check('[NU6] ★ Apple moved to the top: it and Cases inside it give no days now, the product also in Clothes takes Clothes\' 90',
+    $check('[NU6] ★ Apple moved to the top: it and Cases inside it give no days now, the product also in Clothes takes Clothes\' 90',
         $result['followed']['apple to the top'], [['saved', ''], ['apple' => null, 'both' => 90, 'cases' => null]]);
-    check('[NU6] ★ a value that is not a whole number of days is refused, saying so, and the stored days stay',
+    $check('[NU6] ★ a value that is not a whole number of days is refused, saying so, and the stored days stay',
         $result['followed']['not a number'], [['refused', Text::_('COM_ALFA_CATEGORY_NEW_DAYS_INVALID')], [$result['followed']['not a number'][1][0], $result['followed']['not a number'][1][0]]]);
-    check('[NU6] ★ an empty value follows the parent: stored as NULL, and Clothes at the top gives none',
+    $check('[NU6] ★ an empty value follows the parent: stored as NULL, and Clothes at the top gives none',
         $result['followed']['clothes emptied'], [['saved', ''], null, ['both' => null, 'clothes' => null]]);
 
     echo "\nthe REST API\n";
-    check('[NU9] ★ the item reads New until in UTC, null for none; a write of null empties a stored date',
+    $check('[NU9] ★ the item reads New until in UTC, null for none; a write of null empties a stored date',
         [$result['rest']['item'], $result['rest']['wire'], $result['rest']['nulled']], [['2027-03-01 08:00:00', null, null, null], '', [true, null]]);
-    check('[NU9] ★ the category reads its days as a number, null as its parent', $result['rest']['category'], [120, null, 0]);
+    $check('[NU9] ★ the category reads its days as a number, null as its parent', $result['rest']['category'], [120, null, 0]);
 }
 
 // [NU9] The item form as the REST API builds and filters it: New until with Z is that moment. Nothing is saved.
@@ -713,16 +714,16 @@ try {
 }
 
 if ($restDate['error'] !== null) {
-    check('[NU9] ★ the REST API reads New until', $restDate['error'], null);
+    $check('[NU9] ★ the REST API reads New until', $restDate['error'], null);
 } else {
-    check('[NU9] ★ a REST write\'s New until with Z is that moment, one without is read in the API user\'s time zone, as publish_up is', $restDate['got'], $restDate['want']);
+    $check('[NU9] ★ a REST write\'s New until with Z is that moment, one without is read in the API user\'s time zone, as publish_up is', $restDate['got'], $restDate['want']);
 }
 
 echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed and no table of the shop\'s was reached: the categories, the products and the rules were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed and no table of the shop\'s was reached: the categories, the products and the rules were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nnew until: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail > 0 ? 1 : 0);

@@ -17,12 +17,13 @@
  *        its kind, and not under Running now; the deliveries list compiles;
  *   B5   Delete on the Background screen deletes the finished row and refuses nothing else named with it.
  *
- * Disposable data only: the products named never existed (ids past the highest), so the inventory service refuses
- * the first of them and writes nothing; the one task row the suite writes is finished by the suite itself (the
- * runner is not ticked, so none of the shop's other due work runs here) and deleted through the screen's own delete.
- * A census of the repair's jobs and the inventory tables is taken before and after on a second connection, and any
- * difference fails the run (the rest of the task queue is the runner's other work, written meanwhile: harness
- * BackgroundTables). The run acts as a Super User of its own (OwnShop), made before the first count.
+ * Disposable data only, under the seal: the runner's tables (the queue empty), the catalogue and the inventory's
+ * tables are this process's copies (harness HeldCatalogue, ProcessSeam), and the process writes nothing else. The
+ * products named never existed (ids past the highest), so the inventory service refuses the first of them and writes
+ * nothing; the one task row the suite writes, in the copy of the queue, is finished by the suite itself (the runner is
+ * not ticked) and deleted through the screen's own delete. A census of the repair's jobs and the inventory tables is
+ * taken before and after on a second connection, which reads the shop's tables, and any difference fails the run; the
+ * seal refused nothing. The run acts as a Super User of its own (OwnShop), in this process's copies.
  *
  * Run from the docroot:
  *
@@ -51,9 +52,9 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
-use Alfa\Component\Alfa\Administrator\Model\OutboundModel;
-use Alfa\Component\Alfa\Administrator\Model\TasksModel;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockRepairJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
@@ -84,8 +85,13 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
+// The runner's tables, this process's copies (the queue empty), with the catalogue and the inventory's tables beside
+// them. Then the seal: the process writes nothing it does not hold.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+
 // The repairs are recorded under a Super User, who holds every alfa.* action without a grant: the run's own (OwnShop),
-// never a person of the shop, made before the first count.
+// in this process's copies, never a person of the shop.
 $superId = OwnShop::superUser($db, 'stock-repair-job');
 $app->loadIdentity(new User($superId));
 
@@ -169,11 +175,11 @@ $check('B2g a whole section is the job\'s scope, no list of products carried', (
     try {
         StockRepairJob::enqueueSection(section: 'no_such_section', userId: 0);
     } catch (\InvalidArgumentException) {
-        return [StockRepairJob::SECTIONS[0], \in_array('ledger_missing', StockRepairJob::SECTIONS, true)];
+        return ['refused', StockRepairJob::SECTIONS[0]];
     }
 
-    return ['no refusal', false];
-})(), ['ledger_missing', true]);
+    return ['no refusal', ''];
+})(), ['refused', 'ledger_missing']);
 
 // ── B3: the handler stops at the first refusal ───────────────────────────────
 echo "B3 the first refusal ends the run\n";
@@ -226,7 +232,6 @@ $check('B4e its report names the product it stopped at and why', $described['rep
 $check('B4f the progress card reads the same report', TaskStaff::job(id: $queued->id)['reportLines'] ?? null, $described['reportLines']);
 
 $listed = static function (array $filters) use ($mvc, $queued): bool {
-    /** @var TasksModel $model */
     $model = $mvc->createModel('Tasks', 'Administrator', ['ignore_request' => true]);
     $model->setState('list.limit', 500);
     $model->setState('list.start', 0);
@@ -249,8 +254,6 @@ $check('B4g the list finds it under Finished and its kind', $listed(['work' => T
 $check('B4h the list does not find it under Running now', $listed(['work' => TaskStaff::WORK_RUNNING]), false);
 $check('B4i the list finds it by its id', $listed(['search' => '#' . $queued->id]), true);
 $check('B4j the counts of work count it as finished', (TaskStaff::workCounts()[TaskStaff::WORK_FINISHED] ?? 0) >= 1, true);
-
-/** @var OutboundModel $outbound */
 $outbound = $mvc->createModel('Outbound', 'Administrator', ['ignore_request' => true]);
 $outbound->setState('list.limit', 5);
 $outbound->setState('list.start', 0);
@@ -270,6 +273,7 @@ $check('B5c a row named again is kept, as no longer finished here', TaskStaff::d
 // ── the database as it was ───────────────────────────────────────────────────
 echo "census\n";
 $check('every table counted is as it was', $census(), $before);
+$check('the seal refused nothing: the process wrote only its copies', ProcessSeam::untouched(), []);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

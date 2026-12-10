@@ -120,10 +120,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -133,7 +130,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 /**
  * The item controller with the inline editor's JSON body handed in and its JSON answer captured, instead of read from
@@ -176,6 +173,10 @@ echo "The variants as the owner asked for them: SKU from the list, the right tab
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
+
 $runSuperUser = OwnShop::superUser($db, 'variants-owner');
 $before = $census();
 $run = bin2hex(random_bytes(3));
@@ -201,7 +202,7 @@ $lastMove = static fn (int $item): int => (int) $db->setQuery(
 
 try {
     $super = $runSuperUser;
-    check('fixture: a Super User acts', $super > 0, true);
+    $check('fixture: a Super User acts', $super > 0, true);
     $app->loadIdentity(new User($super));
 
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -267,14 +268,14 @@ try {
     ]);
     $windowBox = $skuBox($byId[$vA], "jform[combination_sku_cells][{$vA}]", true);
     $gridBox = $skuBox($byId[$vA], "jform[combinations][{$vA}]", false);
-    check('[VO1] ★ the window\'s SKU box posts under jform[combination_sku_cells] with the SKU it drew as its baseline',
+    $check('[VO1] ★ the window\'s SKU box posts under jform[combination_sku_cells] with the SKU it drew as its baseline',
         [
             (bool) preg_match('~name="jform\[combination_sku_cells\]\[' . $vA . '\]\[sku\]"\s+value="VO-' . $run . '-A"~', $windowBox),
             (bool) preg_match('~type="hidden" name="jform\[combination_sku_cells\]\[' . $vA . '\]\[sku_baseline\]" value="VO-' . $run . '-A"~', $windowBox),
             str_contains($windowBox, 'maxlength="' . SkuIndex::MAX_LENGTH . '"'),
         ],
         [true, true, true]);
-    check('[VO1] ★ the same box the product form\'s grid draws: one layout, only the name and the baseline differ',
+    $check('[VO1] ★ the same box the product form\'s grid draws: one layout, only the name and the baseline differ',
         trim(str_replace("jform[combinations][{$vA}]", "jform[combination_sku_cells][{$vA}]", $gridBox)),
         trim((string) preg_replace('~\s*<input type="hidden" name="jform\[combination_sku_cells\]\[' . $vA . '\]\[sku_baseline\]"[^>]*>~', '', $windowBox)));
 
@@ -284,8 +285,8 @@ try {
         $vA => ['sku' => " VO-{$run}-A2 ", 'sku_baseline' => "VO-{$run}-A"],
         $vB => ['sku' => "VO-{$run}-B", 'sku_baseline' => "VO-{$run}-B"],
     ]], $window->stockState);
-    check('[VO2] the save is done', [$saved['saved'], $saved['message']], [true, Text::_('COM_ALFA_STOCK_WINDOW_SAVED')]);
-    check('[VO2] ★ A takes the SKU typed, trimmed, and the registry names A for it; B is as it was; no stock moved',
+    $check('[VO2] the save is done', [$saved['saved'], $saved['message']], [true, Text::_('COM_ALFA_STOCK_WINDOW_SAVED')]);
+    $check('[VO2] ★ A takes the SKU typed, trimmed, and the registry names A for it; B is as it was; no stock moved',
         [$skuOf($vA), $registered("VO-{$run}-A2"), $skuOf($vB), $lastMove($item) === $mark],
         ["VO-{$run}-A2", ['item_id' => $item, 'combination_id' => $vA], "VO-{$run}-B", true]);
 
@@ -294,7 +295,7 @@ try {
     $stale = $saveWindow('saveStock', 'stock_state', $item, ['combination_sku_cells' => [
         $vB => ['sku' => "VO-{$run}-B", 'sku_baseline' => "VO-{$run}-B"],
     ]], StockWindow::open(itemId: $item, userId: $super)->stockState);
-    check('[VO2] ★ a box posted back as drawn writes nothing: the SKU changed elsewhere meanwhile stands',
+    $check('[VO2] ★ a box posted back as drawn writes nothing: the SKU changed elsewhere meanwhile stands',
         [$stale['saved'], $skuOf($vB)], [true, "VO-{$run}-ELSE"]);
 
     // [VO3] a SKU another product holds, and one SKU for both variants.
@@ -302,14 +303,14 @@ try {
         $vB => ['sku' => "VO-{$run}-HELD", 'sku_baseline' => "VO-{$run}-ELSE"],
     ]], StockWindow::open(itemId: $item, userId: $super)->stockState);
     $inUse = ErrorText::of(Text::sprintf('COM_ALFA_SKU_IN_USE', SkuIndex::shown(sku: "VO-{$run}-HELD"), InventoryUnitException::labelFor(itemId: $holder, combinationId: 0)));
-    check('[VO3] ★ a SKU another product holds is refused with the registry\'s sentence, as the product form refuses it',
+    $check('[VO3] ★ a SKU another product holds is refused with the registry\'s sentence, as the product form refuses it',
         [$held['saved'], \in_array($inUse, $held['queue'], true)], [false, true]);
-    check('[VO3] ★ nothing of the save is kept: B keeps its SKU', $skuOf($vB), "VO-{$run}-ELSE");
+    $check('[VO3] ★ nothing of the save is kept: B keeps its SKU', $skuOf($vB), "VO-{$run}-ELSE");
     $same = $saveWindow('saveStock', 'stock_state', $item, ['combination_sku_cells' => [
         $vA => ['sku' => "VO-{$run}-SAME", 'sku_baseline' => "VO-{$run}-A2"],
         $vB => ['sku' => "VO-{$run}-SAME", 'sku_baseline' => "VO-{$run}-ELSE"],
     ]], StockWindow::open(itemId: $item, userId: $super)->stockState);
-    check('[VO3] ★ two variants given one SKU: refused, both keep theirs',
+    $check('[VO3] ★ two variants given one SKU: refused, both keep theirs',
         [$same['saved'], $skuOf($vA), $skuOf($vB), $registered("VO-{$run}-SAME")],
         [false, "VO-{$run}-A2", "VO-{$run}-ELSE", null]);
 
@@ -319,7 +320,7 @@ try {
         $vA => ['sku' => $long, 'sku_baseline' => "VO-{$run}-A2"],
     ]], StockWindow::open(itemId: $item, userId: $super)->stockState);
     $longText = Text::sprintf('COM_ALFA_STOCK_WINDOW_VARIANT_REFUSED', htmlspecialchars($labelOf($item, $vA), ENT_QUOTES, 'UTF-8'), Text::sprintf('COM_ALFA_INLINE_SKU_TOO_LONG', SkuIndex::MAX_LENGTH));
-    check('[VO4] a SKU longer than the columns hold is refused before anything is written, naming the variant',
+    $check('[VO4] a SKU longer than the columns hold is refused before anything is written, naming the variant',
         [$tooLong['saved'], \in_array($longText, $tooLong['queue'], true), $skuOf($vA)], [false, true, "VO-{$run}-A2"]);
 
     // [VO5] the price window.
@@ -327,7 +328,7 @@ try {
     $priced = $saveWindow('savePrices', 'prices_state', $item, ['combination_sku_cells' => [
         $vA => ['sku' => "VO-{$run}-P", 'sku_baseline' => "VO-{$run}-A2"],
     ]], $priceWindow->pricesState);
-    check('[VO5] ★ the price window\'s Save writes a changed SKU, its grid drawing the box',
+    $check('[VO5] ★ the price window\'s Save writes a changed SKU, its grid drawing the box',
         [$priced['saved'], $skuOf($vA), $priceWindow->variants, $priceWindow->sku],
         [true, "VO-{$run}-P", PriceWindow::VARIANTS_GRID, trim((string) $db->setQuery("SELECT sku FROM `{$p}alfa_items` WHERE id = {$item}")->loadResult())]);
     $boxes = [];
@@ -337,13 +338,13 @@ try {
     }
 
     $overflow = $saveWindow('savePrices', 'prices_state', $item, ['combination_sku_cells' => $boxes], PriceWindow::open(itemId: $item, userId: $super)->pricesState);
-    check('[VO5] a post with more SKU boxes than the price window\'s grid is refused before anything',
+    $check('[VO5] a post with more SKU boxes than the price window\'s grid is refused before anything',
         [$overflow['saved'], $overflow['message']], [false, Text::sprintf('COM_ALFA_PRICE_WINDOW_TOO_MANY', PriceWindow::GRID_VARIANTS)]);
 
     // [VO6] the list's inline editor of the variants' SKUs.
     $load = $inline('inlineLoad', ['id' => $item, 'element' => 'sku']);
     $html = (string) ($load['response']['data']['html'] ?? '');
-    check('[VO6] ★ the list\'s SKU editor of a product with variants draws a box per variant, each with its SKU as its baseline',
+    $check('[VO6] ★ the list\'s SKU editor of a product with variants draws a box per variant, each with its SKU as its baseline',
         [
             $load['response']['success'] ?? null,
             (bool) preg_match('~data-name="' . $vA . '"\s+data-baseline="VO-' . $run . '-P"~', $html),
@@ -352,15 +353,15 @@ try {
         ],
         [true, true, true, 2]);
     $edit = $inline('inlineSave', [], ['id' => $item, 'field' => 'sku', 'values' => [$vA => "VO-{$run}-I", $vB => "VO-{$run}-ELSE"], 'baselines' => [$vA => "VO-{$run}-P", $vB => "VO-{$run}-ELSE"]]);
-    check('[VO6] ★ its save writes the changed SKU alone, into the registry too, and the cell keeps its count',
+    $check('[VO6] ★ its save writes the changed SKU alone, into the registry too, and the cell keeps its count',
         [$edit['response']['success'] ?? null, $skuOf($vA), $skuOf($vB), $registered("VO-{$run}-I"), $edit['response']['data']['display'] ?? null],
         [true, "VO-{$run}-I", "VO-{$run}-ELSE", ['item_id' => $item, 'combination_id' => $vA], Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', 2)]);
     $refused = $inline('inlineSave', [], ['id' => $item, 'field' => 'sku', 'values' => [$vB => "VO-{$run}-HELD"], 'baselines' => [$vB => "VO-{$run}-ELSE"]]);
-    check('[VO6] ★ a SKU another product holds is refused with the registry\'s sentence as text, nothing written',
+    $check('[VO6] ★ a SKU another product holds is refused with the registry\'s sentence as text, nothing written',
         [$refused['response']['success'] ?? null, $refused['response']['message'] ?? null, $skuOf($vB)],
         [false, html_entity_decode($inUse, ENT_QUOTES | ENT_HTML5, 'UTF-8'), "VO-{$run}-ELSE"]);
     $foreign = $inline('inlineSave', [], ['id' => $item, 'field' => 'sku', 'values' => [$vA + 999999 => 'X'], 'baselines' => []]);
-    check('[VO6] a box for a variant the editor did not offer is refused by the editor, not by the token check', [$foreign['response']['success'] ?? null, $foreign['thrown'], $skuOf($vA)], [false, '', "VO-{$run}-I"]);
+    $check('[VO6] a box for a variant the editor did not offer is refused by the editor, not by the token check', [$foreign['response']['success'] ?? null, $foreign['thrown'], $skuOf($vA)], [false, '', "VO-{$run}-I"]);
     $many = $fx->item(columns: []);
 
     for ($n = 1; $n <= ItemListCells::SKU_VARIANTS + 1; $n++) {
@@ -368,13 +369,13 @@ try {
     }
 
     $manyLoad = $inline('inlineLoad', ['id' => $many, 'element' => 'sku']);
-    check('[VO6] a product with more variants than the editor shows is refused the editor, saying where they are changed',
+    $check('[VO6] a product with more variants than the editor shows is refused the editor, saying where they are changed',
         [$manyLoad['response']['success'] ?? null, $manyLoad['response']['message'] ?? null],
         [false, Text::sprintf('COM_ALFA_INLINE_SKU_VARIANTS_TOO_MANY', ItemListCells::SKU_VARIANTS)]);
 
     // [VO7] into the product, on the window's tab.
     $plain = $fx->item(columns: []);
-    check('[VO7] ★ Open in the product lands on the tab the window was about',
+    $check('[VO7] ★ Open in the product lands on the tab the window was about',
         [
             str_ends_with(PriceWindow::open(itemId: $item, userId: $super)->productLink(), '#combinations'),
             str_ends_with(StockWindow::open(itemId: $item, userId: $super)->productLink(), '#combinations'),
@@ -410,14 +411,14 @@ try {
     // The stock card (G25): each location's line is the link, on the Stock tab at that location; the head and the
     // total line open nothing.
     preg_match_all('~data-open-tab="([^"]*)"~', $gridCell, $openedTabs);
-    check('[VO8] ★ stock kept at two locations: each line of the grid\'s stock card opens the Edit window on its Stock tab, at that line\'s location',
+    $check('[VO8] ★ stock kept at two locations: each line of the grid\'s stock card opens the Edit window on its Stock tab, at that line\'s location',
         [
             $openedTabs[1] === array_fill(0, \count(LocationPolicy::enabledIds(db: $db)), 'combo-logistics'),
             (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locA . '"~', $gridCell),
             (bool) preg_match('~data-open-tab="combo-logistics"\s+data-open-location="' . $locB . '"~', $gridCell),
         ],
         [true, true, true]);
-    check('[VO8] the stock window draws the same summary opening nothing', [str_contains($windowCell, 'data-open-edit'), str_contains($windowCell, 'data-open-location')], [false, false]);
+    $check('[VO8] the stock window draws the same summary opening nothing', [str_contains($windowCell, 'data-open-edit'), str_contains($windowCell, 'data-open-location')], [false, false]);
     $studioBox = (new FileLayout('combinations.locationstock', $layouts))->render([
         'locationId'   => $locB,
         'enabled'      => true,
@@ -427,7 +428,7 @@ try {
         'reserved'     => false,
         'label'        => 'B',
     ]);
-    check('[VO8] ★ the Edit window\'s box at a location is the stock window\'s box under the window\'s own keys, carrying its location',
+    $check('[VO8] ★ the Edit window\'s box at a location is the stock window\'s box under the window\'s own keys, carrying its location',
         [
             (bool) preg_match('~name="jform\[combination_inventory_stock\]\[' . $locB . '\]"\s+value="3"~', $studioBox),
             str_contains($studioBox, 'data-stock-location="' . $locB . '"'),
@@ -445,12 +446,12 @@ try {
     $answer = ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $del, combinationIds: [$dHeld, $dZero]);
     $saveRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $del, payload: [], deletedCombinationIds: (string) $dHeld);
     $sentence = ItemFieldsAdminHelper::combinationDeleteRefusals(itemId: $del, combinationIds: [$dHeld])['variants'][$dHeld] ?? '';
-    check('[VO9] ★ the variant at zero may go; the one holding stock is held back',
+    $check('[VO9] ★ the variant at zero may go; the one holding stock is held back',
         [$answer['allowed'], $answer['refused']], [[$dZero], true]);
-    check('[VO9] ★ the reason is the item save\'s sentence: one stock record not at zero, nothing reserved',
+    $check('[VO9] ★ the reason is the item save\'s sentence: one stock record not at zero, nothing reserved',
         $sentence,
         Text::sprintf('COM_ALFA_COMBI_DELETE_STOCK_HELD', htmlspecialchars($labelOf($del, $dHeld), ENT_QUOTES, 'UTF-8'), 1, InventoryAvailabilityService::formatQuantity(value: 0.0), 0, 0));
-    check('[VO9] ★ the dialog says why in those words, offers the variant\'s stock and says what to do',
+    $check('[VO9] ★ the dialog says why in those words, offers the variant\'s stock and says what to do',
         [
             str_contains($answer['html'], $sentence),
             str_contains($answer['html'], 'data-delete-open-stock="' . $dHeld . '"'),
@@ -458,8 +459,8 @@ try {
             str_contains($answer['html'], Text::_('COM_ALFA_COMBI_DELETE_REFUSED_WHAT')),
         ],
         [true, true, false, true]);
-    check('[VO9] ★ the save keeps the same check as its last guard, word for word', \in_array($sentence, $saveRefusals, true), true);
-    check('[VO9] a check of the variant at zero alone refuses nothing',
+    $check('[VO9] ★ the save keeps the same check as its last guard, word for word', \in_array($sentence, $saveRefusals, true), true);
+    $check('[VO9] a check of the variant at zero alone refuses nothing',
         ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $del, combinationIds: [$dZero]), ['allowed' => [$dZero], 'refused' => false, 'html' => '']);
 
     // [VO10] stock the product itself holds.
@@ -467,11 +468,11 @@ try {
     $oV = $fx->combination(itemId: $own, columns: ['default_on' => 1]);
     $fx->rawStockRow(itemId: $own, combinationId: null, locationId: $location, quantity: 4.0);
     $ownAnswer = ItemFieldsAdminHelper::combinationDeleteAnswer(itemId: $own, combinationIds: [$oV]);
-    check('[VO10] ★ stock the product itself holds holds every variant back, and the dialog says so',
+    $check('[VO10] ★ stock the product itself holds holds every variant back, and the dialog says so',
         [$ownAnswer['allowed'], $ownAnswer['refused'], ItemFieldsAdminHelper::combinationDeleteRefusals(itemId: $own, combinationIds: [$oV])['product'] !== []],
         [[], true, true]);
 } catch (\Throwable $e) {
-    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
+    $check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
@@ -497,7 +498,7 @@ $controller = $read('src/Controller/ItemController.php');
 $model = $read('src/Model/ItemModel.php');
 $script = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/combinations.js');
 
-check('[VO1] the grid, the Edit window and both windows draw a variant\'s SKU with the one layout; the windows name their variants with the grid\'s',
+$check('[VO1] the grid, the Edit window and both windows draw a variant\'s SKU with the one layout; the windows name their variants with the grid\'s',
     [
         str_contains($grid, "'combinations.sku'"), str_contains($studio, "'combinations.sku'"),
         str_contains($stockVariants, "'combinations.sku'"), str_contains($priceVariants, "'combinations.sku'"),
@@ -506,7 +507,7 @@ check('[VO1] the grid, the Edit window and both windows draw a variant\'s SKU wi
         str_contains($grid, "'combinations.variant'"), str_contains($stockVariants, "'combinations.variant'"), str_contains($priceVariants, "'combinations.variant'"),
     ],
     array_fill(0, 9, true));
-check('[VO2] the item save reads the SKU boxes, refuses a malformed one first and writes the changed ones before the registry judges them',
+$check('[VO2] the item save reads the SKU boxes, refuses a malformed one first and writes the changed ones before the registry judges them',
     [
         str_contains($model, "ItemFieldsAdminHelper::skuRefusals(itemId: \$pk, skus: \$skuCells, markup: true)"),
         str_contains($model, 'ItemFieldsAdminHelper::writeSkus(itemId: $currentId, skus: $skuCells);'),
@@ -514,20 +515,20 @@ check('[VO2] the item save reads the SKU boxes, refuses a malformed one first an
         substr_count($controller, "'combination_sku_cells' => ItemFieldsAdminHelper::skuCells("),
     ],
     [true, true, true, 2]);
-check('[VO6] the list draws the SKU cell of a product with variants as the inline editor while the editor shows them all',
+$check('[VO6] the list draws the SKU cell of a product with variants as the inline editor while the editor shows them all',
     [
         str_contains($itemsList, '$skusInline = $canEdit && $variantCount <= ItemListCells::SKU_VARIANTS;'),
         (bool) preg_match("~'element'\s*=>\s*'sku',\s*'id'\s*=>\s*\(int\) \\\$item->id,\s*'type'\s*=>\s*'skus'~", $itemsList),
     ],
     [true, true]);
-check('[VO7] the windows\' toolbars and links open the product by the windows\' own address; the product form has the two tabs',
+$check('[VO7] the windows\' toolbars and links open the product by the windows\' own address; the product form has the two tabs',
     [
         substr_count($view, '->url($window->productLink())'),
         str_contains($stockVariants, '$window->productLink()'), str_contains($priceVariants, '$window->productLink()'),
         str_contains($editForm, "'myTab', 'combinations'"), str_contains($editForm, "'myTab', 'logistics'"),
     ],
     [2, true, true, true, true]);
-check('[VO8] the Edit window draws its stock boxes by the stock window\'s layout and has the tabs the grid opens; the script opens them',
+$check('[VO8] the Edit window draws its stock boxes by the stock window\'s layout and has the tabs the grid opens; the script opens them',
     [
         str_contains($studio, "'combinations.locationstock'"),
         str_contains($studio, "'name'         => 'jform[combination_inventory_stock]'"),
@@ -537,7 +538,7 @@ check('[VO8] the Edit window draws its stock boxes by the stock window\'s layout
     ],
     array_fill(0, 7, true));
 $checkSource = (string) strstr((string) strstr($controller, 'public function combinationDeleteCheck(): void'), '    /**', true);
-check('[VO11] ★ the delete check asks the token and the right to edit products, answers by the helper and writes nothing',
+$check('[VO11] ★ the delete check asks the token and the right to edit products, answers by the helper and writes nothing',
     [
         str_contains($checkSource, '$this->requireToken();'),
         str_contains($checkSource, "AlfaHelper::can(section: 'items', action: 'edit'"),
@@ -545,7 +546,7 @@ check('[VO11] ★ the delete check asks the token and the right to edit products
         (bool) preg_match('/->execute\(|insertObject|updateObject|transactionStart/', $checkSource),
     ],
     [true, true, true, false]);
-check('[VO11] ★ the grid asks it from the delete and the bulk delete and answers in the administrator\'s own popup, never a native confirm',
+$check('[VO11] ★ the grid asks it from the delete and the bulk delete and answers in the administrator\'s own popup, never a native confirm',
     [
         str_contains($script, "task=item.combinationDeleteCheck"),
         str_contains($script, 'deleteRows([row], remove)'), str_contains($script, 'deleteRows(rows, null)'),
@@ -557,8 +558,8 @@ check('[VO11] ★ the grid asks it from the delete and the bulk delete and answe
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo "\nvariants owner: {$pass} passed, {$fail} failed\n";
 

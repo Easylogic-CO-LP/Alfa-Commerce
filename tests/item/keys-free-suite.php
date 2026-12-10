@@ -100,6 +100,10 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
+
 // An identity, as an administrator page has one: a Super User of the run's own.
 $runSuperUser = OwnShop::superUser($db, 'keys-free');
 $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
@@ -107,10 +111,7 @@ $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($r
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -120,7 +121,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "An item field has no key, a section's key is a free label\n", str_repeat('=', 70), "\n";
 
@@ -196,7 +197,7 @@ try {
     )->loadColumn() ?: []);
     $newForm = $formOf('Itemfield', 'itemfield', 0);
     $list = $factory->createModel('Itemfields', 'Administrator', ['ignore_request' => true]);
-    check(
+    $check(
         '[KF1] ★ the table has no field_name, the form offers no key, the list neither sorts nor searches by one',
         [
             \in_array('field_name', $columns, true),
@@ -209,7 +210,7 @@ try {
     // [KF2] A field saved with its name alone, and one sent with a key.
     $plain = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key free plain ' . $run]));
     $keyed = $save('Itemfield', 'itemfield', $field(['name_' . $default => 'Key free sent ' . $run, 'field_name' => 'kf-sent-' . $run]));
-    check(
+    $check(
         '[KF2] ★ a new field is saved with its name alone; one sent with a key is saved too, the key ignored',
         [
             $plain['saved'], $plain['error'], $plain['id'] > 0,
@@ -279,18 +280,18 @@ try {
         . ' WHERE ' . $db->quoteName('id') . ' = ' . $digitsId,
     )->execute();
     $again = $rewrite->invoke($script);
-    check('[KF3] fixture: the item field with a rule was saved', [$gated['saved'], $gated['error']], [true, '']);
-    check(
+    $check('[KF3] fixture: the item field with a rule was saved', [$gated['saved'], $gated['error']], [true, '']);
+    $check(
         '[KF3] ★ the checkout rule names the fields by number, the one keyed with digits too; invoice_differs and the key of no field stay; the item field\'s rule stays',
         [$unmoved, $first],
         [[], [[$typeId . '.value', 'invoice_differs.value', 'kf_gone_' . $run . '.value', $digitsId . '.value'], [$plain['id'] . '.value']]],
     );
-    check(
+    $check(
         '[KF3] ★ each family says it is carried',
         $factsFirst,
         ['showon.by_number.alfa_form_fields', 'showon.by_number.alfa_item_fields'],
     );
-    check(
+    $check(
         '[KF3] ★ a second run reads no rule again, though a field is now named as a number the rules hold',
         [$again, [$operands('#__alfa_form_fields', $companyId), $operands('#__alfa_item_fields', $gated['id'])]],
         [[], $first],
@@ -307,23 +308,23 @@ try {
 
     $first = $save('Pagesection', 'pagesection', $section([]));
     $sectionKey = $first['saved'] ? $stored(PageSectionRecords::TABLE, 'section_key', $first['id']) : '';
-    check('[KF4] fixture: the section was saved, its key made from its title', [$first['saved'], $first['error'], $sectionKey], [true, '', 'key-free-section-' . $run]);
+    $check('[KF4] fixture: the section was saved, its key made from its title', [$first['saved'], $first['error'], $sectionKey], [true, '', 'key-free-section-' . $run]);
 
     $savedSectionForm = $formOf('Pagesection', 'pagesection', $first['id']);
-    check(
+    $check(
         '[KF4] ★ a saved section\'s form offers the key',
         $savedSectionForm === null ? null : (string) $savedSectionForm->getFieldAttribute('section_key', 'readonly', ''),
         '',
     );
 
     $rekeyed = $save('Pagesection', 'pagesection', $section(['id' => $first['id'], 'section_key' => 'moved-' . $run, 'title_' . $default => 'Moved ' . $run]));
-    check('[KF4] ★ a save that sends another key saves it', [$rekeyed['saved'], $rekeyed['error'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])], [true, '', 'moved-' . $run]);
+    $check('[KF4] ★ a save that sends another key saves it', [$rekeyed['saved'], $rekeyed['error'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])], [true, '', 'moved-' . $run]);
 
     $sectionNone = $save('Pagesection', 'pagesection', $section(['id' => $first['id'], 'title_' . $default => 'Retitled ' . $run]));
-    check('[KF4] ★ a save that sends no key keeps the stored one, whatever the title becomes', [$sectionNone['saved'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])], [true, 'moved-' . $run]);
+    $check('[KF4] ★ a save that sends no key keeps the stored one, whatever the title becomes', [$sectionNone['saved'], $stored(PageSectionRecords::TABLE, 'section_key', $first['id'])], [true, 'moved-' . $run]);
 
     $second = $save('Pagesection', 'pagesection', $section(['section_key' => 'moved-' . $run, 'title_' . $default => 'Second ' . $run]));
-    check(
+    $check(
         '[KF4] ★ another section\'s key is given -2, and the save says so',
         [$second['saved'], $stored(PageSectionRecords::TABLE, 'section_key', $second['id']), \count(array_filter($second['said'], static fn (string $message): bool => str_contains($message, 'moved-' . $run . '-2')))],
         [true, 'moved-' . $run . '-2', 1],
@@ -331,7 +332,7 @@ try {
 
     // [KF5] The descriptions in words.
     $sectionDescription = Text::_('COM_ALFA_FORM_DESC_PAGESECTION_KEY');
-    check(
+    $check(
         '[KF5] the section\'s key is described in words, naming no link; the words of an item field\'s key are gone',
         [
             $sectionDescription !== 'COM_ALFA_FORM_DESC_PAGESECTION_KEY',
@@ -357,12 +358,12 @@ try {
     PageSectionRecords::forget();
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed: the rules\' tables and the facts were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed: the rules\' tables and the facts were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nkeys free: {$pass} passed, {$fail} failed\n";
 

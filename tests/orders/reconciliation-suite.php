@@ -75,7 +75,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\JobRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
-use Alfa\Component\Alfa\Api\View\Orders\JsonapiView as OrdersApiView;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Document\JsonapiDocument;
 use Joomla\CMS\Factory;
@@ -102,9 +101,6 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-// A Super User, the run's own (OwnShop), never a person of the shop: made before the first count.
-$superId = OwnShop::superUser($db, 'reconciliation');
-$app->loadIdentity(new User($superId));
 $mvc = $app->bootComponent('com_alfa')->getMVCFactory();
 
 $pass = 0;
@@ -164,6 +160,10 @@ $listed = static function (array $filters) use ($mvc): array {
 // The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
 ProcessSeam::engage($db);
 ProcessSeam::seal();
+
+// A Super User, the run's own (OwnShop), never a person of the shop: made after the seal, in this process's copies.
+$superId = OwnShop::superUser($db, 'reconciliation');
+$app->loadIdentity(new User($superId));
 $db->transactionStart();
 
 try {
@@ -314,8 +314,10 @@ try {
     $apiModel = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Model/OrdersModel.php');
     $check('RC10 the REST orders list is the same model, its filters answered from the kept result', [str_contains($apiModel, 'extends AdminOrdersModel'), str_contains($apiModel, 'factFilteredIds')], [true, false]);
 
-    // The meta of a REST page of orders under these filters, as the view answers it (no rows asked: only the meta).
-    $restMeta = static function (array $filters) use ($mvc): array {
+    // The meta of a REST page of orders under these filters, as the view answers it (no rows asked: only the meta). The
+    // view by the name its file has, which the autoloader finds it by (the class is declared JsonApiView).
+    $ordersApiView = 'Alfa\\Component\\Alfa\\Api\\View\\Orders\\JsonapiView';
+    $restMeta = static function (array $filters) use ($mvc, $ordersApiView): array {
         $model = $mvc->createModel('Orders', 'Api', ['ignore_request' => true]);
         $model->setState('list.limit', 1);
         $model->setState('list.start', 0);
@@ -324,7 +326,7 @@ try {
             $model->setState('filter.' . $name, $value);
         }
 
-        $view = new OrdersApiView(['contentType' => 'orders', 'base_path' => JPATH_API . '/components/com_alfa']);
+        $view = new $ordersApiView(['contentType' => 'orders', 'base_path' => JPATH_API . '/components/com_alfa']);
         $view->setModel($model, true);
         $document = new JsonapiDocument();
         $view->setDocument($document);

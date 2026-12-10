@@ -185,10 +185,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -198,14 +195,13 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A discount rule reaches the products it names and never the ones left out\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$runSuperUser = OwnShop::superUser($db, 'discount-scope');
 $before = $census();
 // The rules, this process's own copies from here, the shop's switched off there: the arms judge the run's rules.
 HeldRules::engage($db, 'discount');
@@ -215,6 +211,8 @@ HeldRules::engage($db, 'tax');
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
 
+$runSuperUser = OwnShop::superUser($db, 'discount-scope');
+
 $super = $runSuperUser;
 $operator = new User($super);
 $operator->setParam('timezone', 'Europe/Athens');
@@ -223,25 +221,25 @@ $app->loadIdentity($operator);
 // [SC5] the pure judgements first.
 echo "\nwhat makes a product new\n";
 $clock = '2026-12-15 12:00:00';
-check('[SC5] a product made ten days ago is new for thirty days', NewProducts::isNew('2026-12-05 12:00:00', null, 30, $clock, NewProducts::FROM_CREATED), true);
-check('[SC5] and not for seven', NewProducts::isNew('2026-12-05 12:00:00', null, 7, $clock, NewProducts::FROM_CREATED), false);
-check('[SC5] it stops being new at its date plus the days', NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED), '2026-12-12 12:00:00');
-check('[SC5] counted from publishing, the publish-up date rules; without one the day it was made', [NewProducts::isNew('2026-11-01 00:00:00', '2026-12-14 00:00:00', 7, $clock, NewProducts::FROM_PUBLISHED), NewProducts::isNew('2026-12-10 00:00:00', null, 7, $clock, NewProducts::FROM_PUBLISHED)], [true, true]);
-check('[SC5] no date, or no days, is never new', [NewProducts::isNew(null, null, 30, $clock), NewProducts::isNew('2026-12-14 00:00:00', null, 0, $clock)], [false, false]);
-check('[SC5] a product whose date has not come is not new yet', NewProducts::isNew('2026-12-20 00:00:00', null, 7, $clock, NewProducts::FROM_CREATED), false);
-check('[SC5] ★ a product that chose always is new however old, with no date and at no days; one that chose never is not new the day it was made',
+$check('[SC5] a product made ten days ago is new for thirty days', NewProducts::isNew('2026-12-05 12:00:00', null, 30, $clock, NewProducts::FROM_CREATED), true);
+$check('[SC5] and not for seven', NewProducts::isNew('2026-12-05 12:00:00', null, 7, $clock, NewProducts::FROM_CREATED), false);
+$check('[SC5] it stops being new at its date plus the days', NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED), '2026-12-12 12:00:00');
+$check('[SC5] counted from publishing, the publish-up date rules; without one the day it was made', [NewProducts::isNew('2026-11-01 00:00:00', '2026-12-14 00:00:00', 7, $clock, NewProducts::FROM_PUBLISHED), NewProducts::isNew('2026-12-10 00:00:00', null, 7, $clock, NewProducts::FROM_PUBLISHED)], [true, true]);
+$check('[SC5] no date, or no days, is never new', [NewProducts::isNew(null, null, 30, $clock), NewProducts::isNew('2026-12-14 00:00:00', null, 0, $clock)], [false, false]);
+$check('[SC5] a product whose date has not come is not new yet', NewProducts::isNew('2026-12-20 00:00:00', null, 7, $clock, NewProducts::FROM_CREATED), false);
+$check('[SC5] ★ a product that chose always is new however old, with no date and at no days; one that chose never is not new the day it was made',
     [NewProducts::isNew('2026-01-01 00:00:00', null, 7, $clock, NewProducts::FROM_CREATED, '1'), NewProducts::isNew(null, null, 0, $clock, null, 1), NewProducts::isNew('2026-12-15 11:00:00', null, 30, $clock, NewProducts::FROM_CREATED, '0')],
     [true, true, false]);
-check('[SC5] an empty or unknown choice is as the shop', [NewProducts::isNew('2026-12-05 12:00:00', null, 30, $clock, NewProducts::FROM_CREATED, ''), NewProducts::isNew('2026-12-05 12:00:00', null, 7, $clock, NewProducts::FROM_CREATED, '2')], [true, false]);
-check('[SC5] a product that chose never stops being new, nor starts', [NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED, 1), NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED, 0)], [null, null]);
+$check('[SC5] an empty or unknown choice is as the shop', [NewProducts::isNew('2026-12-05 12:00:00', null, 30, $clock, NewProducts::FROM_CREATED, ''), NewProducts::isNew('2026-12-05 12:00:00', null, 7, $clock, NewProducts::FROM_CREATED, '2')], [true, false]);
+$check('[SC5] a product that chose never stops being new, nor starts', [NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED, 1), NewProducts::until('2026-12-05 12:00:00', null, 7, NewProducts::FROM_CREATED, 0)], [null, null]);
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $table = $factory->createTable('Discount', 'Administrator');
 $table->bind(['value' => '10', 'is_amount' => 0, 'new_products' => 2, 'new_days' => 0]);
-check('[SC5] the table refuses a rule with its own days and none given', [$table->check(), $table->getError()], [false, \Joomla\CMS\Language\Text::_('COM_ALFA_ERROR_DISCOUNT_NEW_DAYS')]);
+$check('[SC5] the table refuses a rule with its own days and none given', [$table->check(), $table->getError()], [false, \Joomla\CMS\Language\Text::_('COM_ALFA_ERROR_DISCOUNT_NEW_DAYS')]);
 $table = $factory->createTable('Discount', 'Administrator');
 $table->bind(['value' => '10', 'is_amount' => 0, 'new_products' => 1, 'new_days' => 9]);
-check('[SC5] a rule on the shop\'s days keeps no days of its own', [$table->check(), (int) $table->new_days], [true, 0]);
+$check('[SC5] a rule on the shop\'s days keeps no days of its own', [$table->check(), (int) $table->new_days], [true, 0]);
 
 echo "\nthe language keys a save takes\n";
 $defaultKey = MultilingualHelper::normaliseTag(tag: MultilingualHelper::getDefaultLanguageTag());
@@ -251,14 +249,14 @@ $merged = Multilingual::mergeValidatedFormData(
     ['value' => '10', 'name_' . $defaultKey => 'kept', 'name_customer_' . $defaultKey => 'kept too', 'alias_' . $defaultKey => 'stray', 'foo_' . $defaultKey => 'stray', 'grid_note' => 'kept'],
     $guardForm,
 );
-check('[MG1] ★ the form\'s translated fields are recovered, a language key of any other field is dropped, another undeclared key is kept',
+$check('[MG1] ★ the form\'s translated fields are recovered, a language key of any other field is dropped, another undeclared key is kept',
     [isset($merged['name_' . $defaultKey]), isset($merged['name_customer_' . $defaultKey]), isset($merged['alias_' . $defaultKey]), isset($merged['foo_' . $defaultKey]), isset($merged['grid_note'])],
     [true, true, false, false, true]);
-check('[MG1] the declared fields of the discount table carry no alias; the product table does', [\in_array('alias', Multilingual::declaredFields('#__alfa_discounts') ?? [], true), \in_array('alias', Multilingual::declaredFields('#__alfa_items') ?? [], true), Multilingual::declaredFields('#__alfa_nothing_here')], [false, true, null]);
+$check('[MG1] the declared fields of the discount table carry no alias; the product table does', [\in_array('alias', Multilingual::declaredFields('#__alfa_discounts') ?? [], true), \in_array('alias', Multilingual::declaredFields('#__alfa_items') ?? [], true), Multilingual::declaredFields('#__alfa_nothing_here')], [false, true, null]);
 
 echo "\nthe product list field\n";
 $whole = static fn (int $id): array => ['item_id' => $id, 'combination_id' => null];
-check('[SC6] the field reads ids, rows, objects and JSON alike, each unit once, a row with a variant apart from its whole product, nothing for a row left empty',
+$check('[SC6] the field reads ids, rows, objects and JSON alike, each unit once, a row with a variant apart from its whole product, nothing for a row left empty',
     [
         DiscountUnits::parse([5, '7', ['item_id' => 9], (object) ['item_id' => 11], 'x', ['item_id' => 0], 5, ['item_id' => 9, 'combination_id' => '3'], ['item_id' => 9, 'combination_id' => '']]),
         DiscountUnits::parse('[3, {"item_id": 4, "combination_id": 8}]'),
@@ -984,7 +982,7 @@ try {
 
     $result = ['reach' => $reach, 'shopTen' => $shopTen, 'switches' => $switches, 'variants' => $variants, 'saved' => $savedShape, 'savedD3' => [(int) $savedD3->new_products, (int) $savedD3->new_days],
         'delete' => ['result' => $deleted, 'named' => str_contains($deleteError, 'DS disposable rule D1 ' . $run), 'kept' => $stillThere], 'edge' => $edge,
-        'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
+        'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn, 'excluded variant' => $vExcluded], 'guard' => $guard,
         'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule, 'readiness' => $readiness,
         'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules, 'followed' => $followed, 'adjustBase' => $adjustBase];
     $contextHeld = $contextRows($db);
@@ -999,126 +997,127 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
-    ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl] = $result['ids'];
+    ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn, 'excluded variant' => $vExcluded] = $result['ids'];
+    ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale] = $result['written'];
     $r = $result['reach'];
     $has = static fn (array $list, int $id): bool => \in_array($id, $list, true);
 
     echo "\nthe products a rule reaches\n";
-    check('[SC1] ★ the rule naming a product reaches it', $has($r['in']['rules'], $d1), true);
-    check('[SC1] ★ and not another product of its category', $has($r['out']['rules'], $d1), false);
-    check('[SC2] ★ the rule with exclusions reaches the products it does not name', [$has($r['in']['rules'], $d2), $has($r['out']['rules'], $d2)], [true, true]);
-    check('[SC2] ★ not the product it excludes', $has($r['excl']['rules'], $d2), false);
-    check('[SC2] ★ not a product in a category it excludes', $has($r['catexcl']['rules'], $d2), false);
-    check('[SC3] ★ the product whose switch excludes it is matched by the rules and takes none', [$has($r['switch']['rules'], $d2), $r['switch']['applied'], $r['switch']['apply']], [true, [], false]);
-    check('[SC3] a product with the switch on takes what matches it', [$r['in']['apply'], $has($r['in']['applied'], $d2)], [true, true]);
-    check('[SC3] the variants read their own switch: on its own, excluded, and none for the product itself', $result['switches'], [1, 0, null]);
-    check('[SC3] ★ the excluded product\'s own unit takes no rule, its variant set to take them does, its variant set to excluded does not',
+    $check('[SC1] ★ the rule naming a product reaches it', $has($r['in']['rules'], $d1), true);
+    $check('[SC1] ★ and not another product of its category', $has($r['out']['rules'], $d1), false);
+    $check('[SC2] ★ the rule with exclusions reaches the products it does not name', [$has($r['in']['rules'], $d2), $has($r['out']['rules'], $d2)], [true, true]);
+    $check('[SC2] ★ not the product it excludes', $has($r['excl']['rules'], $d2), false);
+    $check('[SC2] ★ not a product in a category it excludes', $has($r['catexcl']['rules'], $d2), false);
+    $check('[SC3] ★ the product whose switch excludes it is matched by the rules and takes none', [$has($r['switch']['rules'], $d2), $r['switch']['applied'], $r['switch']['apply']], [true, [], false]);
+    $check('[SC3] a product with the switch on takes what matches it', [$r['in']['apply'], $has($r['in']['applied'], $d2)], [true, true]);
+    $check('[SC3] the variants read their own switch: on its own, excluded, and none for the product itself', $result['switches'], [1, 0, null]);
+    $check('[SC3] ★ the excluded product\'s own unit takes no rule, its variant set to take them does, its variant set to excluded does not',
         [$result['variants']['product'], $has($result['variants']['apply'], $d2), $result['variants']['excluded']], [[], true, []]);
-    check('[SC4] ★ a rule leaving new products out for seven days of its own skips the product made today and reaches the one made thirty days ago', [$has($r['new']['rules'], $d3), $has($r['old']['rules'], $d3)], [false, true]);
-    check('[SC4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$has($r['new']['rules'], $d4), $has($r['old']['rules'], $d4)], [true, true]);
-    check('[SC4] ★ and skips the product made today once the shop counts ten days', [$has($result['shopTen']['new']['rules'], $d4), $has($result['shopTen']['old']['rules'], $d4)], [false, true]);
-    check('[SC4] ★ the product always new, made thirty days ago, is left out by the rule on its own days and by the rule on the shop\'s days, even while the shop counts no days',
+    $check('[SC4] ★ a rule leaving new products out for seven days of its own skips the product made today and reaches the one made thirty days ago', [$has($r['new']['rules'], $d3), $has($r['old']['rules'], $d3)], [false, true]);
+    $check('[SC4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$has($r['new']['rules'], $d4), $has($r['old']['rules'], $d4)], [true, true]);
+    $check('[SC4] ★ and skips the product made today once the shop counts ten days', [$has($result['shopTen']['new']['rules'], $d4), $has($result['shopTen']['old']['rules'], $d4)], [false, true]);
+    $check('[SC4] ★ the product always new, made thirty days ago, is left out by the rule on its own days and by the rule on the shop\'s days, even while the shop counts no days',
         [$has($r['always']['rules'], $d3), $has($r['always']['rules'], $d4)], [false, false]);
-    check('[SC4] ★ the product never new, made today, is reached by both', [$has($r['never']['rules'], $d3), $has($r['never']['rules'], $d4)], [true, true]);
-    check('[SC4] ★ at ten days the choices stand: the one always new left out, the one never new reached', [$has($result['shopTen']['always']['rules'], $d4), $has($result['shopTen']['never']['rules'], $d4)], [false, true]);
+    $check('[SC4] ★ the product never new, made today, is reached by both', [$has($r['never']['rules'], $d3), $has($r['never']['rules'], $d4)], [true, true]);
+    $check('[SC4] ★ at ten days the choices stand: the one always new left out, the one never new reached', [$has($result['shopTen']['always']['rules'], $d4), $has($result['shopTen']['never']['rules'], $d4)], [false, true]);
 
     echo "\nthe reach the card, the price check and the product list count by\n";
     $c = $result['counted'];
     $side = static fn (string $rule, string $key): array => array_map(static fn (array $row): bool => $row[$key], $c[$rule]);
-    check('[RR1] ★ the rule naming one product reaches that product and no other of its category', [$c['d1']['in']['product'], $c['d1']['out']['product']], [true, false]);
-    check('[RR1] ★ its live Reach count says one published product, and its reach check none excluded', [$result['card']['reaches'] ?? $result['card'], $result['card']['exclusions'] ?? null], [1, ['by_rule' => 0, 'own' => 0]]);
-    check('[RR1] ★ the product list filtered to the rule lists that product alone', $result['listed'], [$result['ids']['in']]);
-    check('[RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes, and keeps the others',
+    $check('[RR1] ★ the rule naming one product reaches that product and no other of its category', [$c['d1']['in']['product'], $c['d1']['out']['product']], [true, false]);
+    $check('[RR1] ★ its live Reach count says one published product, and its reach check none excluded', [$result['card']['reaches'] ?? $result['card'], $result['card']['exclusions'] ?? null], [1, ['by_rule' => 0, 'own' => 0]]);
+    $check('[RR1] ★ the product list filtered to the rule lists that product alone', $result['listed'], [$result['ids']['in']]);
+    $check('[RR2] ★ the reach leaves out the product the rule excludes and the product in a category it excludes, and keeps the others',
         [$c['d2']['excl']['product'], $c['d2']['catexcl']['product'], $c['d2']['in']['product'], $c['d2']['out']['product']], [false, false, true, true]);
-    check('[RR3] ★ the reach leaves out the product whose own switch takes it out of every rule when no variant of it takes them on its own', [$c['d2']['off']['product'], $c['d4']['off']['product']], [false, false]);
-    check('[RR3] ★ and counts the product switched out with a variant set to take them, as the engine prices that variant', [$c['d2']['switch']['product'], $c['d4']['switch']['product'], $c['d2']['switch']['engine'], $c['d4']['switch']['engine']], [true, true, true, true]);
-    check('[RR4] ★ a rule leaving new products out for seven days of its own does not reach the product made today and reaches the one made thirty days ago', [$c['d3']['new']['product'], $c['d3']['old']['product']], [false, true]);
-    check('[RR4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$c['d4']['new']['product'], $c['d4']['old']['product']], [true, true]);
-    check('[RR4] ★ and leaves the product made today out once the shop counts ten days', $result['shopTen']['counted'], [false, true]);
-    check('[RR4] ★ the reach leaves out the product always new and keeps the product never new, for the rule on its own days and the rule on the shop\'s days',
+    $check('[RR3] ★ the reach leaves out the product whose own switch takes it out of every rule when no variant of it takes them on its own', [$c['d2']['off']['product'], $c['d4']['off']['product']], [false, false]);
+    $check('[RR3] ★ and counts the product switched out with a variant set to take them, as the engine prices that variant', [$c['d2']['switch']['product'], $c['d4']['switch']['product'], $c['d2']['switch']['engine'], $c['d4']['switch']['engine']], [true, true, true, true]);
+    $check('[RR4] ★ a rule leaving new products out for seven days of its own does not reach the product made today and reaches the one made thirty days ago', [$c['d3']['new']['product'], $c['d3']['old']['product']], [false, true]);
+    $check('[RR4] ★ a rule on the shop\'s days reaches both while the shop counts no product as new', [$c['d4']['new']['product'], $c['d4']['old']['product']], [true, true]);
+    $check('[RR4] ★ and leaves the product made today out once the shop counts ten days', $result['shopTen']['counted'], [false, true]);
+    $check('[RR4] ★ the reach leaves out the product always new and keeps the product never new, for the rule on its own days and the rule on the shop\'s days',
         [$c['d3']['always']['product'], $c['d4']['always']['product'], $c['d3']['never']['product'], $c['d4']['never']['product']], [false, false, true, true]);
-    check('[RR4] ★ and the same at ten days', $result['shopTen']['chose'], [false, true]);
+    $check('[RR4] ★ and the same at ten days', $result['shopTen']['chose'], [false, true]);
 
     foreach (['d1', 'd2', 'd3', 'd4'] as $rule) {
-        check('[RR5] ★ the reach of rule ' . strtoupper($rule) . ' is what the engine applied, product by product', $side($rule, 'product'), $side($rule, 'engine'));
-        check('[RR5] ★ and the same for the anonymous visitor', $side($rule, 'visitor'), $side($rule, 'engine'));
+        $check('[RR5] ★ the reach of rule ' . strtoupper($rule) . ' is what the engine applied, product by product', $side($rule, 'product'), $side($rule, 'engine'));
+        $check('[RR5] ★ and the same for the anonymous visitor', $side($rule, 'visitor'), $side($rule, 'engine'));
     }
 
     if (isset($result['card']['error'])) {
-        check('[RR6] the card of the rule is read', $result['card']['error'], 'read');
+        $check('[RR6] the card of the rule is read', $result['card']['error'], 'read');
     } elseif ((int) $result['card']['more'] > 0) {
         echo "  skip [RR6] the shop has more combining rules than the card compares, so this run's rules may not be among them\n";
     } else {
-        check('[RR6] the rule naming one product stacks on it with the two rules that reach it, and not with the rule that leaves it out as new', $result['card']['stacks'], [$d2 => 1, $d4 => 1]);
+        $check('[RR6] the rule naming one product stacks on it with the two rules that reach it, and not with the rule that leaves it out as new', $result['card']['stacks'], [$d2 => 1, $d4 => 1]);
     }
 
     echo "\nthe same product or category in both lists\n";
     $clash = $result['clash'];
     $productWarning = $clash['products'][0] ?? '';
     $categoryWarning = $clash['categories'][0] ?? '';
-    check('[SC11] ★ both rules are saved, each with the one warning of its kind', [$clash['saved'], \count($clash['products']), \count($clash['categories']), $clash['unwarned']], [[true, true], 1, 1, [0, 0]]);
-    check('[SC11] ★ the products warning names the product in both lists and not the one only under Products', [str_contains($productWarning, 'DS disposable out ' . $result['run']), str_contains($productWarning, 'DS disposable in ' . $result['run'])], [true, false]);
-    check('[SC11] ★ the categories warning names the category in both lists', $clash['category'] !== '' && str_contains($categoryWarning, $clash['category']), true);
-    check('[SC11] ★ the product exception wins: the rule reaches the product only under Products and not the product in both lists', $clash['reachProducts'], [true, false]);
-    check('[SC11] ★ the category exception wins: the rule reaches a product of the category only under Categories and not a product of the category in both lists', $clash['reachCategories'], [true, false]);
+    $check('[SC11] ★ both rules are saved, each with the one warning of its kind', [$clash['saved'], \count($clash['products']), \count($clash['categories']), $clash['unwarned']], [[true, true], 1, 1, [0, 0]]);
+    $check('[SC11] ★ the products warning names the product in both lists and not the one only under Products', [str_contains($productWarning, 'DS disposable out ' . $result['run']), str_contains($productWarning, 'DS disposable in ' . $result['run'])], [true, false]);
+    $check('[SC11] ★ the categories warning names the category in both lists', $clash['category'] !== '' && str_contains($categoryWarning, $clash['category']), true);
+    $check('[SC11] ★ the product exception wins: the rule reaches the product only under Products and not the product in both lists', $clash['reachProducts'], [true, false]);
+    $check('[SC11] ★ the category exception wins: the rule reaches a product of the category only under Categories and not a product of the category in both lists', $clash['reachCategories'], [true, false]);
 
     echo "\na rule naming a variant\n";
     $vr = $result['variantRules'];
     ['d7' => $d7, 'd8' => $d8, 'var' => $pVar, 'one' => $vOne, 'two' => $vTwo, 'apply' => $vApply] = $vr['ids'];
     [$nameOne, $nameTwo] = $vr['names'];
-    check('[SC13] ★ the rule naming the first variant alone (10%) prices that variant: nine tenths of its base after discounts, by that rule alone', $vr['units']['one'], [0.9, [$d7]]);
-    check('[SC13] ★ the rule naming the product whole (30%) and excepting the second variant prices the product itself: seven tenths of its base, by that rule alone', $vr['units']['itself'], [0.7, [$d8]]);
-    check('[SC13] ★ the second variant takes neither rule and keeps the price it had before them', $vr['units']['two'], [true, []]);
-    check('[SC13] ★ each unit is charged the same on the index\'s path and the cart\'s', $vr['paths'], [true, true, true]);
+    $check('[SC13] ★ the rule naming the first variant alone (10%) prices that variant: nine tenths of its base after discounts, by that rule alone', $vr['units']['one'], [0.9, [$d7]]);
+    $check('[SC13] ★ the rule naming the product whole (30%) and excepting the second variant prices the product itself: seven tenths of its base, by that rule alone', $vr['units']['itself'], [0.7, [$d8]]);
+    $check('[SC13] ★ the second variant takes neither rule and keeps the price it had before them', $vr['units']['two'], [true, []]);
+    $check('[SC13] ★ each unit is charged the same on the index\'s path and the cart\'s', $vr['paths'], [true, true, true]);
 
-    check('[SC13] ★ a variant either list names is priced apart from its product: none before the rules, both after', $vr['apart'], [[], [$vOne, $vTwo]]);
-    check('[SC13] ★ a variant whose own Discount rules switch is set is priced apart too, whether it takes the rules or is excluded from all', $vr['switched'], [$vApply, $vExcluded]);
+    $check('[SC13] ★ a variant either list names is priced apart from its product: none before the rules, both after', $vr['apart'], [[], [$vOne, $vTwo]]);
+    $check('[SC13] ★ a variant whose own Discount rules switch is set is priced apart too, whether it takes the rules or is excluded from all', $vr['switched'], [$vApply, $vExcluded]);
 
     if ($vr['indexed'] === null) {
         echo "  skip [SC13] the price index holds no prepared context for this process's visitor on this shop\n";
     } else {
-        check('[SC13] ★ the index holds a row now for the product itself and for each variant a rule names', $vr['rowsOfUnits'], [0, $vOne, $vTwo]);
-        check('[SC13] ★ the index records each rule beside the unit it priced: the product whole rule on the product itself, the variant rule on its variant, none on the variant both leave', [$vr['indexed'][0], $vr['indexed'][$vOne], $vr['indexed'][$vTwo]], [[$d8], [$d7], []]);
+        $check('[SC13] ★ the index holds a row now for the product itself and for each variant a rule names', $vr['rowsOfUnits'], [0, $vOne, $vTwo]);
+        $check('[SC13] ★ the index records each rule beside the unit it priced: the product whole rule on the product itself, the variant rule on its variant, none on the variant both leave', [$vr['indexed'][0], $vr['indexed'][$vOne], $vr['indexed'][$vTwo]], [[$d8], [$d7], []]);
 
-        check('[SC13] the card opens on a variant of the fixture product, resolved from its values', \in_array($vr['pointer'][0], [$vOne, $vTwo], true), true);
-        check('[SC13] ★ the card\'s price combination is the variant it opens on, priced apart now that a rule names it', $vr['pointer'][1], $vr['pointer'][0]);
+        $check('[SC13] the card opens on a variant of the fixture product, resolved from its values', \in_array($vr['pointer'][0], [$vOne, $vTwo], true), true);
+        $check('[SC13] ★ the card\'s price combination is the variant it opens on, priced apart now that a rule names it', $vr['pointer'][1], $vr['pointer'][0]);
     }
 
-    check('[SC14] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);
-    check('[SC14] ★ the Reach list names the variant the first rule takes alone and the variant the second leaves out, by its values\' names as the variant picker shows it', $vr['notes'], [[$pVar => ['only' => [$nameOne], 'except' => []]], [$pVar => ['only' => [], 'except' => [$nameTwo]]]]);
-    check('[SC14] ★ two rules stack on a product only through a unit both take in: none between the rule naming the first variant and the one naming the second, none between the rule excepting the second and the one naming it, one product between the two rules taking the first',
+    $check('[SC14] ★ the reach counts the product for both rules', $vr['reach'], [true, true]);
+    $check('[SC14] ★ the Reach list names the variant the first rule takes alone and the variant the second leaves out, by its values\' names as the variant picker shows it', $vr['notes'], [[$pVar => ['only' => [$nameOne], 'except' => []]], [$pVar => ['only' => [], 'except' => [$nameTwo]]]]);
+    $check('[SC14] ★ two rules stack on a product only through a unit both take in: none between the rule naming the first variant and the one naming the second, none between the rule excepting the second and the one naming it, one product between the two rules taking the first',
         $vr['stacks'], [0, 0, 1]);
-    check('[SC14] the saved rule answers its units: the product whole, and the variant it leaves out', $vr['saved'], ['items' => [['item_id' => $pVar, 'combination_id' => null]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
-    check('[SC14] neither rule is warned: a whole product beside an exception of one of its variants is no clash', $vr['quiet'], [0, 0]);
-    check('[SC14] ★ a variant under Products while Except: products names it is saved with the warning that names the product and the variant, and the rule reaches nothing of it',
+    $check('[SC14] the saved rule answers its units: the product whole, and the variant it leaves out', $vr['saved'], ['items' => [['item_id' => $pVar, 'combination_id' => null]], 'excluded_items' => [['item_id' => $pVar, 'combination_id' => $vTwo]]]);
+    $check('[SC14] neither rule is warned: a whole product beside an exception of one of its variants is no clash', $vr['quiet'], [0, 0]);
+    $check('[SC14] ★ a variant under Products while Except: products names it is saved with the warning that names the product and the variant, and the rule reaches nothing of it',
         [str_contains($vr['clash']['warning'], 'DS disposable var ' . $result['run'] . ': ' . $nameOne), $vr['clash']['reach']], [true, false]);
-    check('[SC14] the rule that names a variant and leaves it out counts the product as excluded by the rule', $vr['clash']['exclusions'], ['by_rule' => 1, 'own' => 0]);
-    check('[SC14] ★ a variant of another product is refused, naming it', [str_contains($vr['stranger'], (string) strstr(\Joomla\CMS\Language\Text::_('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT'), '%s', true)), str_contains($vr['stranger'], '#' . $vApply)], [true, true]);
-    check('[SC15] ★ the variant a rule names alone is not removed, naming the rule, and its row stays', [str_contains($vr['removal']['named'], 'DS disposable rule D7 ' . $result['run']), $vr['removal']['namedRows']], [true, 1]);
-    check('[SC15] ★ the variant a rule only leaves out, or names beside another product, is removed: the exception row and the variant row go, the rule\'s other product stays',
+    $check('[SC14] the rule that names a variant and leaves it out counts the product as excluded by the rule', $vr['clash']['exclusions'], ['by_rule' => 1, 'own' => 0]);
+    $check('[SC14] ★ a variant of another product is refused, naming it', [str_contains($vr['stranger'], (string) strstr(\Joomla\CMS\Language\Text::_('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT'), '%s', true)), str_contains($vr['stranger'], '#' . $vApply)], [true, true]);
+    $check('[SC15] ★ the variant a rule names alone is not removed, naming the rule, and its row stays', [str_contains($vr['removal']['named'], 'DS disposable rule D7 ' . $result['run']), $vr['removal']['namedRows']], [true, 1]);
+    $check('[SC15] ★ the variant a rule only leaves out, or names beside another product, is removed: the exception row and the variant row go, the rule\'s other product stays',
         [$vr['removal']['excepted'], $vr['removal']['exceptedRows'], $vr['removal']['besideRows']], ['removed', 0, [0, 1]]);
 
     echo "\nthe saved rule\n";
-    check('[SC6] the saved rule answers units for its products and its excluded products, ids for its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [['item_id' => $pExcl, 'combination_id' => null]], 'excluded_categories' => [$catB], 'new' => [0, 0]]);
-    check('[SC6] the rule with its own days keeps them', $result['savedD3'], [2, 7]);
+    $check('[SC6] the saved rule answers units for its products and its excluded products, ids for its excluded categories, and its new-products choice', $result['saved'], ['items' => [], 'excluded_items' => [['item_id' => $pExcl, 'combination_id' => null]], 'excluded_categories' => [$catB], 'new' => [0, 0]]);
+    $check('[SC6] the rule with its own days keeps them', $result['savedD3'], [2, 7]);
 
     echo "\nthe language keys a save takes\n";
     $guard = $result['guard'];
-    check('[MG1] ★ a rule saved with a stray alias and a stray foo key saves its name and gets no column of them', [$guard['saved'], $guard['name'], $guard['columns']], [true, 'DS disposable rule G ' . $run, [false, false]]);
-    check('[MG1] a product still saves its name and its alias in the language', [$guard['product']['name'] ?? null, ($guard['product']['alias'] ?? '') !== ''], ['DS disposable in ' . $run, true]);
+    $check('[MG1] ★ a rule saved with a stray alias and a stray foo key saves its name and gets no column of them', [$guard['saved'], $guard['name'], $guard['columns']], [true, 'DS disposable rule G ' . $run, [false, false]]);
+    $check('[MG1] a product still saves its name and its alias in the language', [$guard['product']['name'] ?? null, ($guard['product']['alias'] ?? '') !== ''], ['DS disposable in ' . $run, true]);
 
     echo "\nthe delete guard\n";
-    check('[SC7] ★ deleting the only product a rule names is refused, naming the rule, and the product stays', $result['delete'], ['result' => false, 'named' => true, 'kept' => 1]);
+    $check('[SC7] ★ deleting the only product a rule names is refused, naming the rule, and the product stays', $result['delete'], ['result' => false, 'named' => true, 'kept' => 1]);
 
     if ($result['edge'] === null) {
         echo "  skip [SC8] the price index holds no prepared context for the anonymous visitor on this shop\n";
     } else {
-        check('[SC8] the index period of the product made today ends where the rule\'s seven days end', $result['edge']['until'], $result['edge']['expected']);
-        check('[SC8] ★ the product never new, made today, has no period ending there, and its price now takes both rules that leave new products out',
+        $check('[SC8] the index period of the product made today ends where the rule\'s seven days end', $result['edge']['until'], $result['edge']['expected']);
+        $check('[SC8] ★ the product never new, made today, has no period ending there, and its price now takes both rules that leave new products out',
             $result['edge']['never'], ['endsAtSeven' => false, 'rules' => [$d3, $d4]]);
-        check('[SC8] ★ the product always new, made thirty days ago, takes neither, even while the shop counts no days', $result['edge']['always']['rules'], []);
+        $check('[SC8] ★ the product always new, made thirty days ago, takes neither, even while the shop counts no days', $result['edge']['always']['rules'], []);
     }
 
     if ($result['byRule'] === null) {
@@ -1128,13 +1127,13 @@ if (isset($result['error'])) {
         $b = $result['byRule'];
         ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale] = $result['written'];
         $pIn = $result['ids']['in'];
-        check('[SC10] ★ the index records the rules that give each price now: the named and the category rules on the named product, the category rules on the other, none on the product excluded by its switch, none on the product whose own sale stands in for them',
+        $check('[SC10] ★ the index records the rules that give each price now: the named and the category rules on the named product, the category rules on the other, none on the product excluded by its switch, none on the product whose own sale stands in for them',
             $b['now'], [$pIn => [$d1, $d2, $d4], $pOut => [$d2, $d4], $pSwitch => [], $pSale => []]);
-        check('[SC10] ★ period by period: once the rule leaving new products out for seven days reaches the named product, its next period records it too', $b['later'], [$d1, $d2, $d3, $d4]);
-        check('[SC10] ★ the storefront list narrowed to the rule naming one product holds that product alone, its count one', $b['d1'], ['ids' => [$pIn], 'total' => 1]);
-        check('[SC10] ★ narrowed to the category rule it holds the two products it prices, not the one excluded by its switch nor the one with its own sale, its count two', $b['d2'], ['ids' => [$pIn, $pOut], 'total' => 2]);
-        check('[SC10] two rules read as either', $b['both'], ['ids' => [$pIn, $pOut], 'total' => 2]);
-        check('[SC10] a rule that prices none of them now lists none, while the list without the filter holds all four', [$b['d3'], $b['none']['ids']], [['ids' => [], 'total' => 0], [$pIn, $pOut, $pSwitch, $pSale]]);
+        $check('[SC10] ★ period by period: once the rule leaving new products out for seven days reaches the named product, its next period records it too', $b['later'], [$d1, $d2, $d3, $d4]);
+        $check('[SC10] ★ the storefront list narrowed to the rule naming one product holds that product alone, its count one', $b['d1'], ['ids' => [$pIn], 'total' => 1]);
+        $check('[SC10] ★ narrowed to the category rule it holds the two products it prices, not the one excluded by its switch nor the one with its own sale, its count two', $b['d2'], ['ids' => [$pIn, $pOut], 'total' => 2]);
+        $check('[SC10] two rules read as either', $b['both'], ['ids' => [$pIn, $pOut], 'total' => 2]);
+        $check('[SC10] a rule that prices none of them now lists none, while the list without the filter holds all four', [$b['d3'], $b['none']['ids']], [['ids' => [], 'total' => 0], [$pIn, $pOut, $pSwitch, $pSale]]);
     }
 
     if ($result['readiness'] === null) {
@@ -1142,62 +1141,62 @@ if (isset($result['error'])) {
     } else {
         $r12 = $result['readiness'];
         $four = [$pIn, $pOut, $pSwitch, $pSale];
-        check('[SC12] ★ a customer whose group a rule names now, with no context of their set yet, is not ready', $r12['new']['ready'], false);
-        check('[SC12] ★ their list sorted by price falls back to its default order and says so, every product listed',
+        $check('[SC12] ★ a customer whose group a rule names now, with no context of their set yet, is not ready', $r12['new']['ready'], false);
+        $check('[SC12] ★ their list sorted by price falls back to its default order and says so, every product listed',
             [$r12['new']['sorted']['pending'], $r12['new']['sorted']['order'] !== 'sort:price:asc', $r12['new']['sorted']['ids']], [true, true, $four]);
-        check('[SC12] ★ a filter by sale and a filter by discount rule list nothing and say so',
+        $check('[SC12] ★ a filter by sale and a filter by discount rule list nothing and say so',
             [[$r12['new']['sale']['ids'], $r12['new']['sale']['pending']], [$r12['new']['rule']['ids'], $r12['new']['rule']['pending']]], [[[], true], [[], true]]);
-        check('[SC12] a plain list says nothing and holds the four; no price range is given', [$r12['new']['plain']['pending'], $r12['new']['plain']['ids'], $r12['new']['range']], [false, $four, ['min' => null, 'max' => null]]);
-        check('[SC12] ★ while their set\'s context waits for its preparation they are still not ready, and the sort still falls back', [$r12['waiting']['ready'], $r12['waiting']['sorted']['pending']], [false, true]);
-        check('[SC12] ★ once it is live they are ready and the list sorts by price again; the guest stays ready',
+        $check('[SC12] a plain list says nothing and holds the four; no price range is given', [$r12['new']['plain']['pending'], $r12['new']['plain']['ids'], $r12['new']['range']], [false, $four, ['min' => null, 'max' => null]]);
+        $check('[SC12] ★ while their set\'s context waits for its preparation they are still not ready, and the sort still falls back', [$r12['waiting']['ready'], $r12['waiting']['sorted']['pending']], [false, true]);
+        $check('[SC12] ★ once it is live they are ready and the list sorts by price again; the guest stays ready',
             [$r12['live']['ready'], $r12['live']['sorted']['pending'], $r12['live']['sorted']['order'], $r12['live']['guest']], [true, false, 'sort:price:asc', true]);
     }
 
     $catalogue = (string) @file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/CatalogitemsController.php');
-    check('[SC10] the REST catalogue reads the same filter, filter[discount]', str_contains($catalogue, "\$this->modelState->set('filter.discount'"), true);
+    $check('[SC10] the REST catalogue reads the same filter, filter[discount]', str_contains($catalogue, "\$this->modelState->set('filter.discount'"), true);
 
     echo "\nthe Studio's preview of a variant's price row\n";
     $s = $result['studio'];
     $rule = static fn (string $tag): string => 'DS disposable rule ' . $tag . ' ' . $run;
-    check('[SC9] ★ the preview of a variant lists the rules the engine applies to it: the variant set to take them while its product is excluded, the one set to excluded, the one that follows the product the rules reach',
+    $check('[SC9] ★ the preview of a variant lists the rules the engine applies to it: the variant set to take them while its product is excluded, the one set to excluded, the one that follows the product the rules reach',
         [$s['stored']['apply']['rules'], $s['stored']['excluded']['rules'], $s['stored']['follow']['rules']],
         [$s['engine']['apply'], $s['engine']['excluded'], $s['engine']['follow']]);
-    check('[SC9] ★ which are the run\'s rules that reach the product for the first and the third, and none for the second',
+    $check('[SC9] ★ which are the run\'s rules that reach the product for the first and the third, and none for the second',
         [\in_array($rule('D2'), $s['stored']['apply']['rules'], true), $s['stored']['excluded']['rules'], \in_array($rule('D1'), $s['stored']['follow']['rules'], true), \in_array($rule('D2'), $s['stored']['follow']['rules'], true)],
         [true, [], true, true]);
-    check('[SC9] ★ and says excluded exactly for the variant that takes no rule', [$s['stored']['apply']['excluded'], $s['stored']['excluded']['excluded'], $s['stored']['follow']['excluded']], [false, true, false]);
+    $check('[SC9] ★ and says excluded exactly for the variant that takes no rule', [$s['stored']['apply']['excluded'], $s['stored']['excluded']['excluded'], $s['stored']['follow']['excluded']], [false, true, false]);
     $within = static fn (?float $charged, float $after): bool => $charged !== null && abs($charged - $after) < 0.015;
-    check('[SC9] ★ the after-discounts figure of each is what the shop charges the variant, within the cent the two engine runs round to, and the rules take it below the excluded one',
+    $check('[SC9] ★ the after-discounts figure of each is what the shop charges the variant, within the cent the two engine runs round to, and the rules take it below the excluded one',
         [$within($s['charged']['apply'], $s['stored']['apply']['after']), $within($s['charged']['excluded'], $s['stored']['excluded']['after']), $within($s['charged']['follow'], $s['stored']['follow']['after']), $s['stored']['apply']['after'] < $s['stored']['excluded']['after']],
         [true, true, true, true]);
-    check('[SC9] ★ the choice its Studio holds now stands in for the stored one: the excluded variant set to take the rules, the variant taking them set as its excluded product, the variant that follows set to excluded, and set as the product again',
+    $check('[SC9] ★ the choice its Studio holds now stands in for the stored one: the excluded variant set to take the rules, the variant taking them set as its excluded product, the variant that follows set to excluded, and set as the product again',
         [$s['chosen']['excluded as apply'], $s['chosen']['apply as the product'], [$s['chosen']['follow as excluded']['excluded'], $s['chosen']['follow as excluded']['rules']], $s['chosen']['follow as the product']],
         [$s['stored']['apply'], $s['product'], [true, []], $s['stored']['follow']]);
-    check('[SC9] the product\'s own rows keep the product\'s switch', [$s['product']['excluded'], $s['product']['rules']], [true, []]);
-    check('[SC9] a combination of another product, and a choice that is none of the three, are refused', $s['refused'], ['refused', 'refused']);
+    $check('[SC9] the product\'s own rows keep the product\'s switch', [$s['product']['excluded'], $s['product']['rules']], [true, []]);
+    $check('[SC9] a combination of another product, and a choice that is none of the three, are refused', $s['refused'], ['refused', 'refused']);
 
     echo "\nthe Options that make a product new\n";
     $f = $result['followed'];
-    check('[SC16] ★ a save of A product counts as new for, 0 to 10 days, owes the price index the product made today, and not the one made thirty days ago nor one with its own New choice', $f['days'], ['new']);
-    check('[SC16] ★ the catalogue job waits to rewrite them', $f['job'], true);
-    check('[SC16] a save that changes neither setting owes nothing', $f['neither'], []);
-    check('[SC16] ★ a save of Counted from, under the rule on days of its own, owes the product made today and the one made thirty days ago and published today', $f['from'], ['new', 'published today']);
-    check('[SC16] with only the rule on days of its own, the shop\'s days owe nothing and Counted from owes the same two', $f['own days alone'], [[], ['new', 'published today']]);
-    check('[SC16] with no published rule that leaves new products out, a change of both owes nothing', $f['no rule'], []);
+    $check('[SC16] ★ a save of A product counts as new for, 0 to 10 days, owes the price index the product made today, and not the one made thirty days ago nor one with its own New choice', $f['days'], ['new']);
+    $check('[SC16] ★ the catalogue job waits to rewrite them', $f['job'], true);
+    $check('[SC16] a save that changes neither setting owes nothing', $f['neither'], []);
+    $check('[SC16] ★ a save of Counted from, under the rule on days of its own, owes the product made today and the one made thirty days ago and published today', $f['from'], ['new', 'published today']);
+    $check('[SC16] with only the rule on days of its own, the shop\'s days owe nothing and Counted from owes the same two', $f['own days alone'], [[], ['new', 'published today']]);
+    $check('[SC16] with no published rule that leaves new products out, a change of both owes nothing', $f['no rule'], []);
     $sync = (string) @file_get_contents(JPATH_PLUGINS . '/system/alfasync/src/Extension/Alfasync.php');
-    check('[SC16] a shop\'s own Options save asks it (System - Alfa Commerce Sync)', str_contains($sync, 'PriceIndexSyncService::followNewProductSettings('), true);
+    $check('[SC16] a shop\'s own Options save asks it (System - Alfa Commerce Sync)', str_contains($sync, 'PriceIndexSyncService::followNewProductSettings('), true);
 
     echo "\nthe base of a fixed-amount price change\n";
     $a = $result['adjustBase'];
     ['net' => $aNet, 'final' => $aFinal] = $a['ids'];
-    check('[SC17] ★ the tax applies: the variant adjusting the net price and the one adjusting the final price are priced apart',
+    $check('[SC17] ★ the tax applies: the variant adjusting the net price and the one adjusting the final price are priced apart',
         [$a['net']['units'][$aNet] !== null, $a['net']['units'][$aNet] !== $a['net']['units'][$aFinal]], [true, true]);
-    check('[SC17] ★ the index\'s figures of the product and of both variants are the same under either setting', $a['final']['units'], $a['net']['units']);
-    check('[SC17] ★ a price change with no base of its own (an extension\'s) follows the setting, priced live', [$a['net']['live'] !== null, $a['net']['live'] !== $a['final']['live']], [true, true]);
-    check('[SC17] every price row names its base: the column takes start or final and nothing else, and no adjust row of the shop is without one',
+    $check('[SC17] ★ the index\'s figures of the product and of both variants are the same under either setting', $a['final']['units'], $a['net']['units']);
+    $check('[SC17] ★ a price change with no base of its own (an extension\'s) follows the setting, priced live', [$a['net']['live'] !== null, $a['net']['live'] !== $a['final']['live']], [true, true]);
+    $check('[SC17] every price row names its base: the column takes start or final and nothing else, and no adjust row of the shop is without one',
         [strtolower((string) ($a['column']['COLUMN_TYPE'] ?? '')), $a['column']['IS_NULLABLE'] ?? null, $a['unbased']], ["enum('start','final')", 'NO', 0]);
     $resetPage = (string) @file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/ResetdefaultsController.php');
-    check('[SC17] Reset to default asks for no rebuild: no list of Options the index follows, no warning, no text for it',
+    $check('[SC17] Reset to default asks for no rebuild: no list of Options the index follows, no warning, no text for it',
         [\defined(ResetToDefault::class . '::PRICE_INDEX_KEYS'), str_contains($resetPage, 'COM_ALFA_RESET_REBUILD_PROJECTIONS'), $english->hasKey('COM_ALFA_RESET_REBUILD_PROJECTIONS')],
         [false, false, false]);
 }
@@ -1216,10 +1215,10 @@ foreach ($runLeft as $table => $rows) {
 }
 
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] the read of the run\'s price context and its set finds them in this process\'s copies',
+$check('[T1] the read of the run\'s price context and its set finds them in this process\'s copies',
     isset($result['error']) ? 'the readings stopped first' : $contextHeld, array_combine(array_map(static fn (string $table): string => $p . $table, array_keys(array_filter($runContext))), array_map('count', array_filter($runContext))));
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$moved, $counted['left']], [[], []]);
-check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$moved, $counted['left']], [[], []]);
+$check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ndiscount scope: {$pass} passed, {$fail} failed\n";
 

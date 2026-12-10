@@ -119,10 +119,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -132,17 +129,13 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A tax rule can name products\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-$runSuperUser = OwnShop::superUser($db, 'tax-scope');
 $before = $census();
-
-$super = $runSuperUser;
-$app->loadIdentity(new User($super));
 
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
 $named = static function (string $base, string $alias) use ($tags): array {
@@ -233,6 +226,10 @@ Log::addLogger(['logger' => 'callback', 'callback' => static function (LogEntry 
 HeldRules::quiet('tax');
 ProcessSeam::seal();
 
+$runSuperUser = OwnShop::superUser($db, 'tax-scope');
+$super = $runSuperUser;
+$app->loadIdentity(new User($super));
+
 $result = ['error' => 'not run'];
 
 try {
@@ -318,7 +315,9 @@ try {
     // [TX4] the saved taxes, the REST resource's fields and what a PATCH keeps.
     $taxModel = static fn () => $factory->createModel('Tax', 'Administrator', ['ignore_request' => true]);
     $saved = ['named' => $taxModel()->getItem($tNamed)->items, 'category' => $taxModel()->getItem($tCategory)->items];
-    $rendered = (new \ReflectionClass(\Alfa\Component\Alfa\Api\View\Taxes\JsonapiView::class))->getDefaultProperties()['fieldsToRenderItem'] ?? [];
+    // The REST view by the name its file has, which the autoloader finds it by (the class is declared JsonApiView).
+    $taxesApiView = 'Alfa\\Component\\Alfa\\Api\\View\\Taxes\\JsonapiView';
+    $rendered = (new \ReflectionClass($taxesApiView))->getDefaultProperties()['fieldsToRenderItem'] ?? [];
     $controller = (new \ReflectionClass(\Alfa\Component\Alfa\Api\Controller\TaxesController::class))->newInstanceWithoutConstructor();
     $kept = (new \ReflectionMethod($controller, 'preserveOnPatch'))->invoke($controller);
     $rest = ['rendered' => \in_array('items', $rendered, true), 'kept' => \in_array('items', $kept, true)];
@@ -384,42 +383,42 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     ['a' => $pA, 'b' => $pB, 'c' => $pC, 'named' => $tNamed, 'category' => $tCategory] = $result['ids'];
 
     echo "\nthe loader and the engine\n";
-    check('[TX1] ★ the tax naming one product matches it alone; the category\'s tax matches all three, after the named one',
+    $check('[TX1] ★ the tax naming one product matches it alone; the category\'s tax matches all three, after the named one',
         $result['matched'], ['a' => [$tCategory], 'b' => [$tNamed, $tCategory], 'c' => [$tCategory]]);
-    check('[TX2] ★ the named product is taxed by the named tax alone, the other two by the category\'s',
+    $check('[TX2] ★ the named product is taxed by the named tax alone, the other two by the category\'s',
         $result['applied'], ['a' => [$tCategory], 'b' => [$tNamed], 'c' => [$tCategory]]);
 
     echo "\nthe reach\n";
-    check('[TX3] ★ the tax naming one product reaches it alone; the category\'s reaches all three', $result['reach'], ['named' => [false, true, false], 'category' => [true, true, true]]);
+    $check('[TX3] ★ the tax naming one product reaches it alone; the category\'s reaches all three', $result['reach'], ['named' => [false, true, false], 'category' => [true, true, true]]);
 
     echo "\nthe saved tax and its REST resource\n";
-    check('[TX4] the saved taxes answer ids for their products: one, and none', $result['saved'], ['named' => [$pB], 'category' => []]);
-    check('[TX4] the REST resource renders the products and a PATCH that leaves them out keeps them', $result['rest'], ['rendered' => true, 'kept' => true]);
+    $check('[TX4] the saved taxes answer ids for their products: one, and none', $result['saved'], ['named' => [$pB], 'category' => []]);
+    $check('[TX4] the REST resource renders the products and a PATCH that leaves them out keeps them', $result['rest'], ['rendered' => true, 'kept' => true]);
 
     echo "\nthe delete guard\n";
-    check('[TX5] ★ deleting the only product a tax names is refused, naming the tax, and the product stays', $result['guard'], ['result' => false, 'named' => true, 'kept' => 1]);
+    $check('[TX5] ★ deleting the only product a tax names is refused, naming the tax, and the product stays', $result['guard'], ['result' => false, 'named' => true, 'kept' => 1]);
 
     if ($result['index'] === null) {
         echo "  skip [TX6] the price index holds no prepared context for the anonymous visitor on this shop\n";
     } else {
-        check('[TX6] ★ the index taxes the named product at the named rate and the other two at the category\'s', $result['index'], ['a' => '0.06', 'b' => '0.24', 'c' => '0.06']);
+        $check('[TX6] ★ the index taxes the named product at the named rate and the other two at the category\'s', $result['index'], ['a' => '0.06', 'b' => '0.24', 'c' => '0.06']);
     }
 
-    check('[TX7] no tax of the shop reaches the run\'s category in this process', $result['shopTaxes'], 0);
-    check('[TX7] ★ with only the tax naming one product, the products no tax reaches are the other two and not the named one',
+    $check('[TX7] no tax of the shop reaches the run\'s category in this process', $result['shopTaxes'], 0);
+    $check('[TX7] ★ with only the tax naming one product, the products no tax reaches are the other two and not the named one',
         $result['untaxed'], array_values(array_diff($result['three'], [$pB])));
 }
 
 echo "\nevery write of the index made\n";
-check('[TX8] ★ no warning of the index writer in this process: every rewrite of the products the run\'s discount reaches was made, none left to the catalogue job', $indexWarnings, []);
+$check('[TX8] ★ no warning of the index writer in this process: every rewrite of the products the run\'s discount reaches was made, none left to the catalogue job', $indexWarnings, []);
 
 if (($result['rules'] ?? null) !== null) {
-    check('[TX8] ★ the engine applies the run\'s discount alone to each product; it stands beside each product\'s live row once, and no rule of the three stands without its row',
+    $check('[TX8] ★ the engine applies the run\'s discount alone to each product; it stands beside each product\'s live row once, and no rule of the three stands without its row',
         ['engine' => $result['discounted'], 'index' => $result['rules']],
         ['engine' => array_fill_keys(['a', 'b', 'c'], [$result['discount']]), 'index' => ['beside' => ['a' => 1, 'b' => 1, 'c' => 1], 'alone' => 0]]);
 }
@@ -427,12 +426,12 @@ if (($result['rules'] ?? null) !== null) {
 echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // The price index the run's discount rewrote [TX8] is a table the census leaves out (BackgroundTables): read by the run's
 // products.
-check('[T1] no row of the run\'s products is in a table the shop writes on its own, the price index among them',
+$check('[T1] no row of the run\'s products is in a table the shop writes on its own, the price index among them',
     BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => array_values(array_intersect_key((array) ($result['ids'] ?? []), array_flip(['a', 'b', 'c'])))]), []);
-check('[T1] no shop row changed and nothing was written outside this process\'s copies: the shop\'s taxes stood aside in this process only', ProcessSeam::untouched(), []);
+$check('[T1] no shop row changed and nothing was written outside this process\'s copies: the shop\'s taxes stood aside in this process only', ProcessSeam::untouched(), []);
 
 echo "\ntax scope: {$pass} passed, {$fail} failed\n";
 

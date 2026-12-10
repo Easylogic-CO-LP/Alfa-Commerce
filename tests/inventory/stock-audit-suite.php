@@ -103,11 +103,6 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-// The tile and the bell are a Super User's: the run's own (OwnShop), never a person of the shop, made before the first
-// count.
-$superId = OwnShop::superUser($db, 'stock-audit');
-$app->loadIdentity(new User($superId));
-
 $pass = 0;
 $fail = 0;
 $check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
@@ -185,6 +180,11 @@ $runJob = static function (int $units, ?callable $betweenChunks = null): array {
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
 
+// The tile and the bell are a Super User's: the run's own (OwnShop), never a person of the shop, made after the seal,
+// in this process's copies.
+$superId = OwnShop::superUser($db, 'stock-audit');
+$app->loadIdentity(new User($superId));
+
 try {
     $store = new StockAuditStore(db: $db);
     $sections = StockAuditStore::sections();
@@ -198,7 +198,7 @@ try {
     $check('IA1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: StockAuditJob::NAME) instanceof StockAuditJob, \in_array(StockAuditJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
     $check('IA1 ★ light, once a day, labelled, one more run from the start for an ask that comes while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 1440, 'COM_ALFA_TASKS_HANDLER_STOCK_AUDIT', true]);
     $check('IA1 the states every stored result shares', [StockAuditStore::STATE_NEVER, StockAuditStore::STATE_RUNNING, StockAuditStore::STATE_COMPLETE, StockAuditStore::STATE_FAILED, StockAuditStore::STATE_STALE], ['never', 'running', 'complete', 'failed', 'stale']);
-    $check('IA1 the store is a stored result of its own key', [$store instanceof StoredResult, StockAuditStore::key(), StockAuditStore::handler()], [true, 'stock_audit', StockAuditJob::NAME]);
+    $check('IA1 the store is a stored result of its own key', [(new \ReflectionClass(StockAuditStore::class))->isSubclassOf(StoredResult::class), StockAuditStore::key(), StockAuditStore::handler()], [true, 'stock_audit', StockAuditJob::NAME]);
 
     // ── IA2 ───────────────────────────────────────────────────────────────────
     echo "IA2 never run\n";

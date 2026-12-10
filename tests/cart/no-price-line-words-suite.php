@@ -116,11 +116,12 @@ $p = $db->getPrefix();
 // Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()).
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
-$superUser = OwnShop::superUser($db, 'no-price-line-words');
 $currency = (int) $db->setQuery("SELECT id FROM {$p}alfa_currencies ORDER BY id LIMIT 1")->loadResult();
 // The run's carts are rows of this process's copy of the carts, outside a transaction (ProcessSeam).
 ProcessSeam::engage($db, 'alfa_cart');
 ProcessSeam::seal();
+
+$superUser = OwnShop::superUser($db, 'no-price-line-words');
 
 try {
     $cart = static function (string $source) use ($db, $p, $currency): int {

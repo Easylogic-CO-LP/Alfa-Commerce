@@ -111,10 +111,6 @@ SiteTemplate::pin($app);
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 
-// A Super User, the run's own (OwnShop), never a person of the shop: made before the first count.
-$superId = OwnShop::superUser($db, 'setup-checklist');
-$app->loadIdentity(new User($superId));
-
 $pass = 0;
 $fail = 0;
 $check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
@@ -151,6 +147,10 @@ $before = $census();
 // The runner's tables, this process's own from here: what the arms write never reaches the shop's.
 ProcessSeam::engage($db);
 ProcessSeam::seal();
+
+// A Super User, the run's own (OwnShop), never a person of the shop: made after the seal, in this process's copies.
+$superId = OwnShop::superUser($db, 'setup-checklist');
+$app->loadIdentity(new User($superId));
 $staleName = SetupChecklistStore::key() . '.stale';
 $jobIds = static fn (): array => array_map('intval', $db->setQuery(
     "SELECT id FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(SetupChecklistJob::NAME),

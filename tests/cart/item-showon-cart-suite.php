@@ -104,10 +104,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -117,12 +114,16 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A product's field that its visibility rule hides is no part of the cart line\n", str_repeat('=', 76), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'item-showon-cart');
@@ -181,7 +182,7 @@ try {
         $rules[(int) $field->id] = isset($field->params_decoded['showon']);
     }
 
-    check(
+    $check(
         'fixture: the product offers its three fields, in their order, Ribbon\'s rule kept by the field loader',
         [array_keys($names), $rules[$ribbonId] ?? null],
         [[$wrapId, $ribbonId, $packagingId], true],
@@ -257,14 +258,14 @@ try {
     $plain = $add($plainCart, [$wrapId => $no, $packagingId => $box]);
 
     // [SC3]
-    check('[SC3] ★ a hidden required field does not block: Gift wrap No, no Ribbon, is added', [$plain['line'] > 0, $plain['told']], [true, []]);
-    check('[SC3] its line keeps Gift wrap No and Packaging Box', $stored($plain['line']), [$wrapId => $no, $packagingId => $box]);
+    $check('[SC3] ★ a hidden required field does not block: Gift wrap No, no Ribbon, is added', [$plain['line'] > 0, $plain['told']], [true, []]);
+    $check('[SC3] its line keeps Gift wrap No and Packaging Box', $stored($plain['line']), [$wrapId => $no, $packagingId => $box]);
 
     // [SC1]
     $hiddenCart = $cart();
     $hidden = $add($hiddenCart, [$wrapId => $no, $ribbonId => $red, $packagingId => $box]);
-    check('[SC1] ★ Gift wrap No with Ribbon Red sent is added', [$hidden['line'] > 0, $hidden['told']], [true, []]);
-    check('[SC1] ★ Ribbon is not stored on the line: it keeps Gift wrap No and Packaging Box', $stored($hidden['line']), [$wrapId => $no, $packagingId => $box]);
+    $check('[SC1] ★ Gift wrap No with Ribbon Red sent is added', [$hidden['line'] > 0, $hidden['told']], [true, []]);
+    $check('[SC1] ★ Ribbon is not stored on the line: it keeps Gift wrap No and Packaging Box', $stored($hidden['line']), [$wrapId => $no, $packagingId => $box]);
 
     // [SC2]
     $shownCart = $cart();
@@ -272,21 +273,21 @@ try {
     $plainCost = $cost($plainCart);
     $hiddenCost = $cost($hiddenCart);
     $shownCost = $cost($shownCart);
-    check('[SC2] fixture: Gift wrap Yes with Ribbon Red is added and keeps Ribbon (what the add was told: none)', [$shown['line'] > 0, $shown['told'], $stored($shown['line'])], [true, [], [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]]);
-    check('[SC2] fixture: every line is priced', [$plainCost !== null, $hiddenCost !== null, $shownCost !== null], [true, true, true]);
-    check('[SC2] ★ the hidden Ribbon\'s price is not added: the line costs what the line with no Ribbon costs', $hiddenCost, $plainCost);
-    check('[SC2] ★ while Ribbon shows, its +5 is counted: that line costs more', (float) $shownCost > (float) $plainCost, true);
+    $check('[SC2] fixture: Gift wrap Yes with Ribbon Red is added and keeps Ribbon (what the add was told: none)', [$shown['line'] > 0, $shown['told'], $stored($shown['line'])], [true, [], [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]]);
+    $check('[SC2] fixture: every line is priced', [$plainCost !== null, $hiddenCost !== null, $shownCost !== null], [true, true, true]);
+    $check('[SC2] ★ the hidden Ribbon\'s price is not added: the line costs what the line with no Ribbon costs', $hiddenCost, $plainCost);
+    $check('[SC2] ★ while Ribbon shows, its +5 is counted: that line costs more', (float) $shownCost > (float) $plainCost, true);
 
     // [SC4]
     $refusedCart = $cart();
     $refused = $add($refusedCart, [$wrapId => $yes, $packagingId => $box]);
-    check(
+    $check(
         '[SC4] ★ a shown required field blocks: Gift wrap Yes with no Ribbon is refused, naming Ribbon, and writes no line',
         [$refused['line'], \in_array(Text::sprintf('COM_ALFA_CART_FIELD_REQUIRED', $names[$ribbonId]), $refused['told'], true), $lineCount($refusedCart)],
         [0, true, 0],
     );
     $noPackaging = $add($refusedCart, [$wrapId => $no]);
-    check(
+    $check(
         '[SC4] ★ a required field with no rule blocks as before: no Packaging is refused, naming Packaging',
         [$noPackaging['line'], \in_array(Text::sprintf('COM_ALFA_CART_FIELD_REQUIRED', $names[$packagingId]), $noPackaging['told'], true), $lineCount($refusedCart)],
         [0, true, 0],
@@ -297,13 +298,13 @@ try {
     $first = $add($editCart, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]);
 
     // Read before the edit: the edit is what takes Ribbon off this line.
-    check(
+    $check(
         '[SC5] fixture: the line of Gift wrap Yes and Ribbon Red is added and keeps Ribbon (what the add was told: none)',
         [$first['line'] > 0, $first['told'], $stored($first['line'])[$ribbonId] ?? null],
         [true, [], $red],
     );
     $edited = $add($editCart, [$wrapId => $no, $ribbonId => $red, $packagingId => $box], $first['line']);
-    check(
+    $check(
         '[SC5] ★ edited to Gift wrap No with Ribbon still sent, the same line keeps no Ribbon and costs what the line with no Ribbon costs',
         [$edited['line'] === $first['line'], $edited['told'], $stored($first['line']), $cost($editCart), $lineCount($editCart)],
         [true, [], [$wrapId => $no, $packagingId => $box], $plainCost, 1],
@@ -314,7 +315,7 @@ try {
     $staleCart = $cart();
     $stale = $add($staleCart, [$wrapId => $yes, $ribbonId => $red, $packagingId => $box]);
     $staleBefore = $cost($staleCart);
-    check(
+    $check(
         '[SC6] fixture: the line of Gift wrap Yes and Ribbon Red is added, keeps Ribbon and costs more than the line with no Ribbon (what the add was told: none)',
         [$stale['line'] > 0, $stale['told'], $stored($stale['line'])[$ribbonId] ?? null, (float) $staleBefore > (float) $plainCost],
         [true, [], $red, true],
@@ -335,8 +336,8 @@ try {
     sort($listed);
     $expectedListed = [$wrapId, $packagingId];
     sort($expectedListed);
-    check('[SC6] ★ the line\'s rows are left as they are: Ribbon is still stored', $stored($stale['line'])[$ribbonId] ?? null, $red);
-    check(
+    $check('[SC6] ★ the line\'s rows are left as they are: Ribbon is still stored', $stored($stale['line'])[$ribbonId] ?? null, $red);
+    $check(
         '[SC6] ★ the cart reads the line without Ribbon: its summary lists Gift wrap and Packaging, it costs what the line with no Ribbon costs, and the cart\'s total is that cost',
         [$listed, $cost($staleCart), sprintf('%.4f', $read->computation->totals()->total()->getAmount())],
         [$expectedListed, $plainCost, $plainCost],
@@ -354,20 +355,20 @@ try {
     $orderFields = array_map('intval', $db->setQuery(
         "SELECT id_item_field FROM `{$p}alfa_order_item_fields` WHERE id_order_item = " . (int) $order['line_ids'][0] . ' ORDER BY id_item_field',
     )->loadColumn() ?: []);
-    check(
+    $check(
         '[SC6] ★ the order holds the line at that cost and with Gift wrap and Packaging, no Ribbon',
         [sprintf('%.4f', $frozen['money']->totalTaxIncl->getAmount()), $orderFields],
         [$plainCost, $expectedListed],
     );
 
     $merged = $add($staleCart, [$wrapId => $yes, $packagingId => $box]);
-    check(
+    $check(
         '[SC6] ★ an add of what the line now is (Gift wrap Yes, Packaging Box) merges into it',
         [$merged['line'] === $stale['line'], $merged['told'], $lineCount($staleCart)],
         [true, [], 1],
     );
 } catch (\Throwable $thrown) {
-    check('the suite ran to its end', \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine(), null);
+    $check('the suite ran to its end', \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine(), null);
 } finally {
     $app->getMessageQueue(true);
 
@@ -378,12 +379,12 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no task of the run\'s orders is in the shop\'s queue, in any state (read on a second connection)', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no task of the run\'s orders is in the shop\'s queue, in any state (read on a second connection)', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 
 echo "\nitem showon cart: {$pass} passed, {$fail} failed\n";
 

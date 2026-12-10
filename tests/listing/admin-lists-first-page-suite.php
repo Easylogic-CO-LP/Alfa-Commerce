@@ -30,7 +30,8 @@
  *         plugin's name, and nothing without an id.
  *
  * Nothing is written to the database: the lists' user state lives in this process's session, FP4 reads the categories
- * and FP5 the run's own Super User.
+ * and FP5 the run's own Super User, made in this process's copies. The process is sealed (harness ProcessSeam) and the
+ * seal refused nothing.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/admin-lists-first-page-suite.php
  *
@@ -56,6 +57,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Field\CategoriesField;
@@ -97,6 +99,9 @@ $app->loadDocument();
 SiteTemplate::pin($app);
 
 $db = $container->get('DatabaseDriver');
+// The seal: the process holds the seam's copies and writes nothing else; FP5's Super User is made in them.
+ProcessSeam::engage($db);
+ProcessSeam::seal();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $input = $app->getInput();
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
@@ -301,6 +306,8 @@ try {
 } catch (Throwable $e) {
     $stopped('FP5', $e);
 }
+
+$check('[FP0] the seal refused nothing: the process wrote only its copies', ProcessSeam::untouched(), []);
 
 echo "\nadmin lists first page: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -151,10 +151,7 @@ $oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -164,7 +161,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 /**
  * The attributes of the first element of that name, each read on its own (a bare one is ''), its value unescaped:
@@ -199,6 +196,10 @@ echo "The last entry of a scope part is never removed silently\n", str_repeat('=
 
 /** Every table's row count, on the second connection, which never counts this process's copies. */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 $runSuperUser = OwnShop::superUser($db, 'scope-guard');
 $before = $census();
@@ -235,7 +236,7 @@ foreach ($groupIds as $candidate) {
     }
 }
 
-check('fixture: groups that may log in to the administrator, as Super Users or by the login alone, one that may not, and one to deny the login',
+$check('fixture: groups that may log in to the administrator, as Super Users or by the login alone, one that may not, and one to deny the login',
     [$loginGroup > 0, $superGroup > 0, $customerGroup > 0, $denyGroup > 0], [true, true, true, true]);
 // [SG13]'s staff: accounts of the run's own, real rows made before the seal, in a group that may log in to the
 // administrator, blocked in it, in a customer's group, in that group and the one [SG13] comes to deny, and in a Super
@@ -265,7 +266,7 @@ try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $now = gmdate('Y-m-d H:i:s');
     $operatorId = $runSuperUser;
-    check('fixture: an operator to delete and save as', $operatorId > 0, true);
+    $check('fixture: an operator to delete and save as', $operatorId > 0, true);
     $app->loadIdentity(new User($operatorId));
 
     /** A row of this run's own, by SQL, and its name in every language table that has one. */
@@ -343,40 +344,40 @@ try {
     $shipOne = $method('shipment', 'one category', ['categories' => [$catLast]]);
     $shipName = 'ALFA SG shipment one category ' . $run;
     $one = $delete('Category', [$catLast]);
-    check('[SG1] ★ the last category a shipping method serves is not deleted', [$one['done'], $one['scope'], $exists('alfa_categories', $catLast)], [false, true, true]);
-    check('[SG1] ★ the refusal is the methods\' sentence and names the method', [str_contains($one['refusal'], $shipName), str_contains($one['refusal'], sprintf('(#%d)', $shipOne))], [true, true]);
-    check('[SG1] ★ the method keeps its category', $rowsOf('alfa_shipment_categories', 'shipment_id', $shipOne, 'category_id'), [$catLast]);
+    $check('[SG1] ★ the last category a shipping method serves is not deleted', [$one['done'], $one['scope'], $exists('alfa_categories', $catLast)], [false, true, true]);
+    $check('[SG1] ★ the refusal is the methods\' sentence and names the method', [str_contains($one['refusal'], $shipName), str_contains($one['refusal'], sprintf('(#%d)', $shipOne))], [true, true]);
+    $check('[SG1] ★ the method keeps its category', $rowsOf('alfa_shipment_categories', 'shipment_id', $shipOne, 'category_id'), [$catLast]);
     $rest = $delete('Category', [$catLast], 'Api');
-    check('[SG1] ★ the REST model refuses it with the same sentence, as text', [$rest['done'], $rest['refusal'] === $one['refusal'], str_contains($rest['refusal'], '<')], [false, true, false]);
+    $check('[SG1] ★ the REST model refuses it with the same sentence, as text', [$rest['done'], $rest['refusal'] === $one['refusal'], str_contains($rest['refusal'], '<')], [false, true, false]);
 
     // [SG2] one of two.
     $catA = $category('a');
     $catB = $category('b');
     $shipTwo = $method('shipment', 'two categories', ['categories' => [$catA, $catB]]);
     $two = $delete('Category', [$catA]);
-    check('[SG2] ★ a category a method serves beside another is deleted', [$two['done'], $two['refusal'], $exists('alfa_categories', $catA)], [true, '', false]);
-    check('[SG2] ★ its row goes and the other stays', $rowsOf('alfa_shipment_categories', 'shipment_id', $shipTwo, 'category_id'), [$catB]);
+    $check('[SG2] ★ a category a method serves beside another is deleted', [$two['done'], $two['refusal'], $exists('alfa_categories', $catA)], [true, '', false]);
+    $check('[SG2] ★ its row goes and the other stays', $rowsOf('alfa_shipment_categories', 'shipment_id', $shipTwo, 'category_id'), [$catB]);
 
     // [SG3] the whole selection.
     $catC = $category('c');
     $catD = $category('d');
     $payTwo = $method('payment', 'two categories', ['categories' => [$catC, $catD]]);
     $together = $delete('Category', [$catC, $catD]);
-    check('[SG3] ★ a payment method\'s only two categories are refused together', [$together['done'], $together['scope'], str_contains($together['refusal'], 'ALFA SG payment two categories ' . $run)], [false, true, true]);
-    check('[SG3] ★ both stay, with their rows', [$exists('alfa_categories', $catC), $exists('alfa_categories', $catD), $rowsOf('alfa_payment_categories', 'payment_id', $payTwo, 'category_id')], [true, true, [$catC, $catD]]);
+    $check('[SG3] ★ a payment method\'s only two categories are refused together', [$together['done'], $together['scope'], str_contains($together['refusal'], 'ALFA SG payment two categories ' . $run)], [false, true, true]);
+    $check('[SG3] ★ both stay, with their rows', [$exists('alfa_categories', $catC), $exists('alfa_categories', $catD), $rowsOf('alfa_payment_categories', 'payment_id', $payTwo, 'category_id')], [true, true, [$catC, $catD]]);
 
     // [SG4] the last manufacturer of a payment method.
     $maker = $manufacturer('last');
     $payMaker = $method('payment', 'one manufacturer', ['manufacturers' => [$maker]]);
     $made = $delete('Manufacturer', [$maker]);
-    check('[SG4] ★ the last manufacturer of a payment method is not deleted, and the refusal names the method',
+    $check('[SG4] ★ the last manufacturer of a payment method is not deleted, and the refusal names the method',
         [$made['done'], $made['scope'], str_contains($made['refusal'], 'ALFA SG payment one manufacturer ' . $run), $rowsOf('alfa_payment_manufacturers', 'payment_id', $payMaker, 'manufacturer_id')], [false, true, true, [$maker]]);
 
     // [SG6] a category not delivered.
     $catNot = $category('not delivered');
     $shipNot = $method('shipment', 'not delivered', ['excluded_categories' => [$catNot]]);
     $notDelivered = $delete('Category', [$catNot]);
-    check('[SG6] ★ a category on a shipping method\'s categories not delivered is not deleted, and the refusal names the method',
+    $check('[SG6] ★ a category on a shipping method\'s categories not delivered is not deleted, and the refusal names the method',
         [$notDelivered['done'], $notDelivered['scope'], str_contains($notDelivered['refusal'], 'ALFA SG shipment not delivered ' . $run), $rowsOf('alfa_shipment_excluded_categories', 'shipment_id', $shipNot, 'category_id')], [false, true, true, [$catNot]]);
 
     // [SG7] a customer group of this run's own (made before the seal): the last group of a discount and of a payment
@@ -427,7 +428,7 @@ try {
         $db->transactionRollback();
     }
 
-    check('[SG7] ★ the guard refuses the group for the discount and the payment method it is the last group of', $guarded, [true, true, ['discount' => $forGroup, 'payment' => $payGroup]]);
+    $check('[SG7] ★ the guard refuses the group for the discount and the payment method it is the last group of', $guarded, [true, true, ['discount' => $forGroup, 'payment' => $payGroup]]);
 
     $asked = static function (int $groupId) use ($app, $db): array|string {
         try {
@@ -442,15 +443,15 @@ try {
         }
     };
     $answer = $asked($group);
-    check('[SG7] ★ the sync plugin answers Joomla\'s event with a refusal', \is_array($answer) ? $answer['refused'] : $answer, true);
-    check('[SG7] ★ the error on the group names the discount and the method and counts the price row',
+    $check('[SG7] ★ the sync plugin answers Joomla\'s event with a refusal', \is_array($answer) ? $answer['refused'] : $answer, true);
+    $check('[SG7] ★ the error on the group names the discount and the method and counts the price row',
         \is_array($answer)
             ? [str_contains($answer['error'], 'ALFA SG discount group ' . $run), str_contains($answer['error'], 'ALFA SG payment one group ' . $run),
                 str_contains($answer['error'], htmlspecialchars(Text::sprintf('COM_ALFA_USERGROUP_DELETE_HAS_PRICE_ROWS', 1, 1), ENT_QUOTES, 'UTF-8'))]
             : $answer,
         [true, true, true]);
     $freeAnswer = $asked($freeGroup);
-    check('[SG7] a group nothing names is not refused', \is_array($freeAnswer) ? [$freeAnswer['refused'], $freeAnswer['error']] : $freeAnswer, [false, '']);
+    $check('[SG7] a group nothing names is not refused', \is_array($freeAnswer) ? [$freeAnswer['refused'], $freeAnswer['error']] : $freeAnswer, [false, '']);
 
     // [SG8] and [SG9] a group and an account that do not exist: ids above every existing one.
     $goneGroup = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}usergroups`")->loadResult();
@@ -458,7 +459,7 @@ try {
     $orphaned = $saveDiscount(['tag' => 'orphaned', 'usergroups' => [$goneGroup], 'users' => [$goneUser]]);
     $shipUser = $method('shipment', 'one customer', ['users' => [$goneUser]]);
     $stillNamed = array_column(RuleScopeGuard::named(db: $db, axis: RuleScopeGuard::AXIS_USER, ids: [$goneUser]), 'id', 'kind');
-    check('[SG8] ★ the discount and the shipping method that name a deleted account are named', $stillNamed, ['discount' => $orphaned, 'shipment' => $shipUser]);
+    $check('[SG8] ★ the discount and the shipping method that name a deleted account are named', $stillNamed, ['discount' => $orphaned, 'shipment' => $shipUser]);
 
     $model = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true]);
     $model->setState('discount.id', $orphaned);
@@ -477,20 +478,20 @@ try {
     };
     $groups = $offered('usergroups');
     $users = $offered('users');
-    check('[SG9] ★ the form offers the deleted group, marked', [$form->getField('usergroups') instanceof ScopeusergroupsField, $groups['texts'][$goneGroup] ?? null], [true, Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneGroup)]);
-    check('[SG9] ★ and the deleted account, marked', $users['texts'][$goneUser] ?? null, Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser));
-    check('[SG9] ★ so a form saved unchanged posts both', [$groups['posted'], $users['posted']], [[$goneGroup], [$goneUser]]);
+    $check('[SG9] ★ the form offers the deleted group, marked', [$form->getField('usergroups') instanceof ScopeusergroupsField, $groups['texts'][$goneGroup] ?? null], [true, Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneGroup)]);
+    $check('[SG9] ★ and the deleted account, marked', $users['texts'][$goneUser] ?? null, Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser));
+    $check('[SG9] ★ so a form saved unchanged posts both', [$groups['posted'], $users['posted']], [[$goneGroup], [$goneUser]]);
 
     $saveDiscount(['id' => $orphaned, 'tag' => 'orphaned', 'usergroups' => $groups['posted'], 'users' => $users['posted']]);
-    check('[SG9] ★ saved with what the form posts, the two parts are stored as they were, never as every one',
+    $check('[SG9] ★ saved with what the form posts, the two parts are stored as they were, never as every one',
         [$rowsOf('alfa_discount_usergroups', 'discount_id', $orphaned, 'usergroup_id'), $rowsOf('alfa_discount_users', 'discount_id', $orphaned, 'user_id')], [[$goneGroup], [$goneUser]]);
     $saveDiscount(['id' => $orphaned, 'tag' => 'orphaned', 'usergroups' => [], 'users' => $users['posted']]);
-    check('[SG9] emptied on purpose, the groups are every group and the customers stay',
+    $check('[SG9] emptied on purpose, the groups are every group and the customers stay',
         [$rowsOf('alfa_discount_usergroups', 'discount_id', $orphaned, 'usergroup_id'), $rowsOf('alfa_discount_users', 'discount_id', $orphaned, 'user_id')], [[0], [$goneUser]]);
 
     // [SG10] a discount's users field drawn for the operator's account and the deleted one, beside an account of this
     // run's own that it must not offer.
-    check('fixture: an account the field must not offer (made before the seal)', $otherUser > 0, true);
+    $check('fixture: an account the field must not offer (made before the seal)', $otherUser > 0, true);
     $picker = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true])->getForm([], false)
         ->getField('users', null, [$operatorId, $goneUser]);
     $counted = $db->getCount();
@@ -505,17 +506,17 @@ try {
         $offered[$value] = [html_entity_decode($text, ENT_QUOTES, 'UTF-8'), str_contains($attributes, 'selected')];
     }
 
-    check('[SG10] ★ a users scope field is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token, from two letters',
+    $check('[SG10] ★ a users scope field is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token, from two letters',
         [$picker instanceof ScopeusersField, $searchOf($element, '~^index\.php\?option=com_alfa&task=users\.search&format=json&[0-9a-f]{32}=1$~')],
         [true, $searchWant]);
-    check('[SG10] ★ it offers All Users, the account the discount holds by name and the deleted one marked, both selected, and no other account',
+    $check('[SG10] ★ it offers All Users, the account the discount holds by name and the deleted one marked, both selected, and no other account',
         $offered,
         [
             0 => [Text::_('COM_ALFA_FORM_USER_ALL'), false],
             $operatorId => [AccountSearch::labels(userIds: [$operatorId])[$operatorId] ?? 'missing', true],
             $goneUser => [Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser), true],
         ]);
-    check('[SG10] the accounts it holds are named with one query, whatever the number of the site\'s accounts', $counted, 1);
+    $check('[SG10] the accounts it holds are named with one query, whatever the number of the site\'s accounts', $counted, 1);
 
     // [SG12] who may search: a user granted exactly the permissions given on com_alfa.
     $granted = static fn (array $permissions): User => new class ($permissions) extends User {
@@ -545,13 +546,13 @@ try {
         }
     }
 
-    check('[SG12] ★ who may edit or who may create in any one of the sections whose forms pick a kind of accounts may search that kind',
+    $check('[SG12] ★ who may edit or who may create in any one of the sections whose forms pick a kind of accounts may search that kind',
         $searchers, array_fill_keys(array_keys($searchers), [true, true]));
     $viewer = $granted([
         ...array_map(static fn (string $section): string => 'alfa.' . $section . '.view', $everySection),
         'alfa.orders.edit', 'alfa.users.edit', 'alfa.users.create',
     ]);
-    check('[SG12] ★ nobody else: a visitor may not, nor a user who views those sections and edits others (orders, customers); one who edits discounts alone may not search the staff; a kind no form picks is searched by nobody',
+    $check('[SG12] ★ nobody else: a visitor may not, nor a user who views those sections and edits others (orders, customers); one who edits discounts alone may not search the staff; a kind no form picks is searched by nobody',
         [
             AccountSearch::permitted(audience: AccountSearch::ALL, user: new User(0)),
             AccountSearch::permitted(audience: AccountSearch::STAFF, user: new User(0)),
@@ -573,9 +574,9 @@ try {
     Access::clearStatics();
     $denied = $searched(AccountSearch::STAFF);
 
-    check('[SG13] ★ the staff search finds the account of a group that may log in to the administrator and the Super User, never the blocked one or the customer; every account search finds all five',
+    $check('[SG13] ★ the staff search finds the account of a group that may log in to the administrator and the Super User, never the blocked one or the customer; every account search finds all five',
         $staffFound, [[$staffA, $staffD, $staffE], [$staffA, $staffB, $staffC, $staffD, $staffE]]);
-    check('[SG13] ★ an account whose other group denies the administrator login is no longer found, as Joomla no longer lets it in',
+    $check('[SG13] ★ an account whose other group denies the administrator login is no longer found, as Joomla no longer lets it in',
         $denied, [$staffA, $staffE]);
 
     $recipients = $factory->createModel('Orderstatus', 'Administrator', ['ignore_request' => true])->getForm([], false)
@@ -593,21 +594,21 @@ try {
     }
 
     $staffLabel = static fn (string $tag): string => $staffRows[$tag]['name'] . ' (' . $staffRows[$tag]['username'] . '), ' . $staffRows[$tag]['email'];
-    check('[SG13] ★ the order status\'s administrator recipients field is Joomla\'s fancy select searching the staff as typed (users.search, audience staff), with the form\'s token, from two letters',
+    $check('[SG13] ★ the order status\'s administrator recipients field is Joomla\'s fancy select searching the staff as typed (users.search, audience staff), with the form\'s token, from two letters',
         [
             $recipients instanceof StaffusersField,
             $searchOf($element, '~^index\.php\?option=com_alfa&task=users\.search&audience=staff&format=json&[0-9a-f]{32}=1$~'),
             $element['placeholder'] ?? null,
         ],
         [true, $searchWant, Text::sprintf('COM_ALFA_STAFF_USERS_SEARCH', AccountSearch::MIN_TERM)]);
-    check('[SG13] ★ it offers the recipients it holds by name and e-mail, the blocked one and the deleted one marked, all selected, and no other account',
+    $check('[SG13] ★ it offers the recipients it holds by name and e-mail, the blocked one and the deleted one marked, all selected, and no other account',
         $offered,
         [
             $staffA => [$staffLabel('a'), true],
             $staffB => [Text::sprintf('COM_ALFA_STAFF_USERS_BLOCKED', $staffLabel('b')), true],
             $goneUser => [Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser), true],
         ]);
-    check('[SG13] the recipients it holds are named with one query', $counted, 1);
+    $check('[SG13] the recipients it holds are named with one query', $counted, 1);
 
     // [SG14] SG13's accounts as recipients: a (staff), b (blocked), c (a customer's group), d (staff by its group, denied
     // by its other one since SG13), e (a Super User), and the deleted one.
@@ -616,7 +617,7 @@ try {
     $counted = $db->getCount();
     $heldOptions = (new \ReflectionMethod($held, 'getOptions'))->invoke($held);
     $counted = $db->getCount() - $counted;
-    check('[SG14] ★ the recipients field marks the ones that can no longer log in to the administrator, by their groups or since another group denies it, beside the blocked and the deleted one; named with one query',
+    $check('[SG14] ★ the recipients field marks the ones that can no longer log in to the administrator, by their groups or since another group denies it, beside the blocked and the deleted one; named with one query',
         [array_column(array_map(static fn (object $option): array => [(int) $option->value, (string) $option->text], $heldOptions), 1, 0), $counted],
         [[
             $staffA => $staffLabel('a'),
@@ -641,18 +642,18 @@ try {
     $wanted = ['send' => [$address('a'), $address('e')], 'skip' => [$address('c') => $staffLabel('c'), $address('d') => $staffLabel('d')]];
     sort($wanted['send']);
     ksort($wanted['skip']);
-    check('[SG14] ★ the status e-mail goes to its staff recipients alone; the ones that can no longer log in to the administrator are named among those it is not sent to; a blocked or a deleted one is neither',
+    $check('[SG14] ★ the status e-mail goes to its staff recipients alone; the ones that can no longer log in to the administrator are named among those it is not sent to; a blocked or a deleted one is neither',
         $resolved, $wanted);
     $tellsStaff = static fn (int $status): int => (int) $db->setQuery(
         'SELECT ' . EmailService::staffRecipientsSql(statusColumn: 't.id') . ' FROM (SELECT ' . $status . ' AS id) AS t',
     )->loadResult();
-    check('[SG14] the one definition of "the status tells staff" counts the staff alone: a status whose recipients are all blocked or without administrator access owes no e-mail',
+    $check('[SG14] the one definition of "the status tells staff" counts the staff alone: a status whose recipients are all blocked or without administrator access owes no e-mail',
         [$tellsStaff($statusBase), $tellsStaff($statusBase + 1)], [1, 0]);
 
     // The e-mail itself: an order of the run's own (in the shop's default currency), the run's status, its recipients a
     // and c, mail off.
     $orderId = (int) $fx->order(lines: [['item_id' => $priced, 'combination_id' => null, 'quantity' => 1]])['order_id'];
-    check('fixture: an order to e-mail about and a status to e-mail for', [$orderId > 0, $ownStatus > 0], [true, true]);
+    $check('fixture: an order to e-mail about and a status to e-mail for', [$orderId > 0, $ownStatus > 0], [true, true]);
     $recipientsOf($ownStatus, [$staffA, $staffC]);
     $sending = static function (array $settled) use ($orderId, $ownStatus): array {
         $reported = [];
@@ -669,9 +670,9 @@ try {
         return $reported;
     };
     $skipUnit = EmailService::UNIT_SKIPPED . 'admin:' . $address('c');
-    check('[SG14] ★ sending, the e-mail first names the recipient without administrator access as not sent to, then attempts the staff one alone (mail is off: nothing is sent)',
+    $check('[SG14] ★ sending, the e-mail first names the recipient without administrator access as not sent to, then attempts the staff one alone (mail is off: nothing is sent)',
         $sending([]), [[$skipUnit, EmailService::OUTCOME_SKIPPED, $staffLabel('c')], ['admin:' . $address('a'), EmailService::OUTCOME_MAIL_OFF, '']]);
-    check('[SG14] once: a run that finds it settled (a retry, a resend) does not name it again',
+    $check('[SG14] once: a run that finds it settled (a retry, a resend) does not name it again',
         $sending([$skipUnit]), [['admin:' . $address('a'), EmailService::OUTCOME_MAIL_OFF, '']]);
 
     // The order's history line the e-mail's run writes for it, then settles the unit; never one of those sent.
@@ -688,7 +689,7 @@ try {
         strpos($runSource, 'self::recordSkipped('),
         strpos($runSource, '$run->unit(unit: $unit, outcome: TaskRun::DONE);'),
     ];
-    check('[SG14] ★ the order\'s history says it in one line naming the recipient; the run writes it, then settles the unit, and lists it never among those sent',
+    $check('[SG14] ★ the order\'s history says it in one line naming the recipient; the run writes it, then settles the unit, and lists it never among those sent',
         [
             \count($entries),
             $context['text']['key'] ?? null,
@@ -702,7 +703,7 @@ try {
         ],
         [1, 'COM_ALFA_ORDER_TASK_EMAIL_SKIPPED', true, true, true, ['admin:' . $address('a')]]);
 } catch (\Throwable $e) {
-    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
+    $check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
@@ -755,15 +756,15 @@ foreach ($pickerSections as $audience => $sections) {
     $answered[$audience] = $sections === $searchedSections;
 }
 
-check('[SG11] ★ every account picker of the forms is the search, with no query and no layout of its own: the users scope fields every account, the recipients the staff',
+$check('[SG11] ★ every account picker of the forms is the search, with no query and no layout of its own: the users scope fields every account, the recipients the staff',
     $pickers,
     [
         ...array_fill_keys(['cartrule:allowedUsers', 'category:allowedUsers', 'discount:users', 'formfield:users', 'item:allowedUsers'], [AccountSearch::ALL, false, '']),
         'orderstatus:admin_recipient_ids' => [AccountSearch::STAFF, false, ''],
         ...array_fill_keys(['payment:users', 'shipment:users', 'tax:users'], [AccountSearch::ALL, false, '']),
     ]);
-check('[SG11] each kind\'s search answers the sections of its forms, and only them', $answered, [AccountSearch::ALL => true, AccountSearch::STAFF => true]);
-check('[SG11] ★ no field of the forms lists the accounts by a query', $listing, []);
+$check('[SG11] each kind\'s search answers the sections of its forms, and only them', $answered, [AccountSearch::ALL => true, AccountSearch::STAFF => true]);
+$check('[SG11] ★ no field of the forms lists the accounts by a query', $listing, []);
 
 // [SG12] the endpoint, and the permissions it asks.
 $searchSource = (string) strstr(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php'), 'public function search(): void');
@@ -772,7 +773,7 @@ $asked = [
     strpos($searchSource, 'AccountSearch::permitted(audience: $audience, user: $app->getIdentity())'),
     strpos($searchSource, 'AccountSearch::search('),
 ];
-check('[SG12] ★ the endpoint (users.search) asks the form\'s token, then the permission, before it answers',
+$check('[SG12] ★ the endpoint (users.search) asks the form\'s token, then the permission, before it answers',
     [!\in_array(false, $asked, true), $asked[0] < $asked[1], $asked[1] < $asked[2]], [true, true, true]);
 $actions = [];
 
@@ -788,12 +789,12 @@ foreach (AccountSearch::SECTIONS as $sections) {
     }
 }
 
-check('[SG12] each of those sections declares its create and edit permissions (access.xml)', $declared, array_fill_keys(array_keys($declared), [true, true]));
+$check('[SG12] each of those sections declares its create and edit permissions (access.xml)', $declared, array_fill_keys(array_keys($declared), [true, true]));
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo "\nscope guard: {$pass} passed, {$fail} failed\n";
 

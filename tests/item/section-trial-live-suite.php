@@ -127,6 +127,10 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
+
 // The identity of the section screen: a Super User of the run's own.
 $runSuperUser = OwnShop::superUser($db, 'section-trial-live');
 $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
@@ -134,10 +138,7 @@ $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($r
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -147,7 +148,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A section's Try on a product, its checks and the template notice\n", str_repeat('=', 70), "\n";
 
@@ -184,7 +185,7 @@ try {
     $used = array_map(static fn (array $section): string => PageSectionPlacement::of((string) ($section['placement'] ?? ''))->value, PageSectionRecords::published(db: $db));
     $places = [PageSectionPlacement::NearAddToCart, PageSectionPlacement::Specifications, PageSectionPlacement::Title, PageSectionPlacement::Price, PageSectionPlacement::ShortDescription];
     $gap = array_values(array_filter($places, static fn (PageSectionPlacement $place): bool => !\in_array($place->value, $used, true)))[0] ?? null;
-    check('fixture: a place no published section of the shop stands at', $gap !== null, true);
+    $check('fixture: a place no published section of the shop stands at', $gap !== null, true);
     $gap ??= PageSectionPlacement::NearAddToCart;
 
     // The run's product page prints the sections under the product and every other place but that one.
@@ -197,7 +198,7 @@ try {
     }
 
     @mkdir(JPATH_SITE . '/' . $pageFolder, 0755, true);
-    check('fixture: the run\'s template has its product page', file_put_contents(JPATH_SITE . '/' . $pageFile, implode("\n", $printed) . "\n") !== false, true);
+    $check('fixture: the run\'s template has its product page', file_put_contents(JPATH_SITE . '/' . $pageFile, implode("\n", $printed) . "\n") !== false, true);
 
     // The catalogue: categories A, B (outside the section) and E (Except in); a product in A, one in B, one in A and E.
     [$catA, $catB, $catE] = [$fx->category(state: 1), $fx->category(state: 1), $fx->category(state: 1)];
@@ -223,7 +224,7 @@ try {
         return ['id' => $id, 'name' => $name];
     };
     [$open, $grouped, $off] = [$carrier('open', 1, 0), $carrier('group', 1, $group), $carrier('off', 0, 0)];
-    check('fixture: the group is not one a visitor who is not logged in holds', \in_array($group, SectionTrialVisitor::of(db: $db, groupId: 0)->getAuthorisedGroups(), false), false);
+    $check('fixture: the group is not one a visitor who is not logged in holds', \in_array($group, SectionTrialVisitor::of(db: $db, groupId: 0)->getAuthorisedGroups(), false), false);
 
     /** The posted section, with its title and body in every language. */
     $posted = static function (string $title, string $body, array $more = []) use ($tags): array {
@@ -260,15 +261,15 @@ try {
     $heading = (string) ((is_file($siteFile) ? parse_ini_file($siteFile) : [])['COM_ALFA_ITEM_SHIPMENT_METHODS'] ?? '');
     $block = $try($posted('', '<p>{ashipping}</p>'), $inA, 0);
     $byName = array_column($block['methods'], null, 'name');
-    check('[TL1] ★ shown, titled with the storefront\'s heading (Shipping methods in en-GB), never its key', [
+    $check('[TL1] ★ shown, titled with the storefront\'s heading (Shipping methods in en-GB), never its key', [
         $block['shown'], $block['reasons'], $block['title'], $app->getLanguage()->getTag() !== 'en-GB' || $heading === 'Shipping methods', trim($block['body']) !== '',
     ], [true, [], $heading, true, true]);
-    check('[TL1] ★ the open method is shown; the unpublished one is left out, told why', [
+    $check('[TL1] ★ the open method is shown; the unpublished one is left out, told why', [
         $byName[$open['name']]['shown'] ?? null,
         $byName[$off['name']] ?? null,
     ], [true, ['kind' => 'shipment', 'name' => $off['name'], 'shown' => false, 'reasons' => [Text::_('COM_ALFA_PAGESECTION_TRIAL_METHOD_UNPUBLISHED')]]]);
     $names = $try($posted('', '<p>{ashipping show=label}</p>'), $inA, 0);
-    check('[TL1] ★ by name the body lists the methods the product can use, and not the unpublished one', [
+    $check('[TL1] ★ by name the body lists the methods the product can use, and not the unpublished one', [
         $names['title'], str_contains($names['body'], $open['name']), str_contains($names['body'], $off['name']),
     ], [$heading, true, false]);
 
@@ -276,9 +277,9 @@ try {
     $reach = $posted('TL reach ' . $run, '<p>TL reach body</p>', ['categories' => [(string) $catA], 'excluded_categories' => [(string) $catE]]);
     $nameA = (string) (RecordPickerPolicy::categoryNames([$catA])[$catA] ?? '');
     $nameE = (string) (RecordPickerPolicy::categoryNames([$catE])[$catE] ?? '');
-    check('fixture: the run\'s categories are named', [str_contains($nameA, $fx->token()), str_contains($nameE, $fx->token())], [true, true]);
+    $check('fixture: the run\'s categories are named', [str_contains($nameA, $fx->token()), str_contains($nameE, $fx->token())], [true, true]);
     $reached = array_map(static fn (int $itemId): array => $try($reach, $itemId, 0), [$inA, $inB, $inAE]);
-    check('[TL2] ★ shown on a product of the category; not on one outside it, nor on one also in Except in, each with its reason', array_map(
+    $check('[TL2] ★ shown on a product of the category; not on one outside it, nor on one also in Except in, each with its reason', array_map(
         static fn (array $answer): array => array_intersect_key($answer, ['shown' => 0, 'reasons' => 0]),
         $reached,
     ), [
@@ -286,12 +287,12 @@ try {
         ['shown' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NOT_IN_BELOW', $nameA)]],
         ['shown' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_EXCLUDED', $nameE)]],
     ]);
-    check('[TL2] ★ shown: the section as it stands; not shown: nothing under the reasons, no title, body, method or note', array_map(
+    $check('[TL2] ★ shown: the section as it stands; not shown: nothing under the reasons, no title, body, method or note', array_map(
         static fn (array $answer): array => [$answer['title'], trim($answer['body']) !== '', $answer['methods'], $answer['notes']],
         $reached,
     ), [['TL reach ' . $run, true, [], []], ['', false, [], []], ['', false, [], []]]);
     $drawnAnswer = static fn (array $answer): string => LayoutHelper::render('pagesection.trial', $answer, null, ['component' => 'com_alfa', 'client' => 1]);
-    check('[TL2] ★ the popup draws the section\'s card when the page shows it, and nothing under the reasons when it does not', [
+    $check('[TL2] ★ the popup draws the section\'s card when the page shows it, and nothing under the reasons when it does not', [
         str_contains($drawnAnswer($reached[0]), 'TL reach body'),
         str_contains($drawnAnswer($reached[1]), 'class="card'),
         str_contains($drawnAnswer($reached[1]), 'TL reach ' . $run),
@@ -310,17 +311,17 @@ try {
     $asGroup = $try($posted('', '<p>{ashipping show=label}</p>'), $inA, $group);
     $both = [$open['name'], $grouped['name']];
     sort($both);
-    check('[TL3] ★ the methods shown are those the storefront offers each visitor, and differ: the group\'s method for the group only', [
+    $check('[TL3] ★ the methods shown are those the storefront offers each visitor, and differ: the group\'s method for the group only', [
         $shownOfRun($asGuest), $storefront(0), $shownOfRun($asGroup), $storefront($group),
         str_contains($asGuest['body'], $grouped['name']), str_contains($asGroup['body'], $grouped['name']),
     ], [[$open['name']], [$open['name']], $both, $both, false, true]);
-    check('[TL3] ★ the guest is told the method is for that group', array_column($asGuest['methods'], 'reasons', 'name')[$grouped['name']] ?? null, [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_GROUPS', $groupTitle)]);
+    $check('[TL3] ★ the guest is told the method is for that group', array_column($asGuest['methods'], 'reasons', 'name')[$grouped['name']] ?? null, [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_GROUPS', $groupTitle)]);
 
     // [TL4] the checks.
     $checks = static fn (string $placement): array => SectionchecksField::checksData(placement: $placement, texts: ['<p>{ashipping ' . $off['id'] . '}</p>']);
     [$under, $left] = [$checks(PageSectionPlacement::Sections->value), $checks($gap->value)];
-    check('[TL4] ★ a text naming the unpublished method is warned of it', array_column($under['warnings'], 'text'), [Text::sprintf('COM_ALFA_PAGESECTION_METHOD_UNPUBLISHED', '{ashipping ' . $off['id'] . '}', $off['name'])]);
-    check('[TL4] ★ the placement changes the answer: the place the page leaves out names the page, the sections under the product nothing', [
+    $check('[TL4] ★ a text naming the unpublished method is warned of it', array_column($under['warnings'], 'text'), [Text::sprintf('COM_ALFA_PAGESECTION_METHOD_UNPUBLISHED', '{ashipping ' . $off['id'] . '}', $off['name'])]);
+    $check('[TL4] ★ the placement changes the answer: the place the page leaves out names the page, the sections under the product nothing', [
         $under['template'], \count($left['template']), str_contains($left['template'][0] ?? '', $pageFile), array_column($left['warnings'], 'text') === array_column($under['warnings'], 'text'),
     ], [[], 1, true, true]);
 
@@ -344,17 +345,17 @@ try {
 
     try {
         $follow();
-        check('fixture: with the run\'s template and no section of the run, nothing is told and no notice stands', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [null, false]);
+        $check('fixture: with the run\'s template and no section of the run, nothing is told and no notice stands', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [null, false]);
         $raised = $pushes();
         $sectionId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['placement' => $gap->value, 'section_key' => 'tl-notice-' . $run]));
-        check('[TL5] ★ a save of a section leaves the notice\'s follow waiting for its commit', [$sectionId > 0, PostCommit::waiting(db: $db, label: SectionTemplateCheck::NOTICE_FOLLOWED)], [true, true]);
+        $check('[TL5] ★ a save of a section leaves the notice\'s follow waiting for its commit', [$sectionId > 0, PostCommit::waiting(db: $db, label: SectionTemplateCheck::NOTICE_FOLLOWED)], [true, true]);
         $follow();
-        check('[TL5] ★ followed, it is raised once, telling the page and the place', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], true, 1]);
+        $check('[TL5] ★ followed, it is raised once, telling the page and the place', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], true, 1]);
         $follow();
-        check('[TL5] ★ a second follow with nothing changed raises nothing', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], 1]);
+        $check('[TL5] ★ a second follow with nothing changed raises nothing', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], 1]);
         $movedId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['id' => $sectionId, 'placement' => PageSectionPlacement::Sections->value, 'section_key' => 'tl-notice-' . $run]));
         $follow();
-        check('[TL5] ★ the section moved under the product withdraws it', [$movedId, ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [$sectionId, null, false]);
+        $check('[TL5] ★ the section moved under the product withdraws it', [$movedId, ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [$sectionId, null, false]);
     } finally {
         TransactionState::rollBackLevel($db);
         PageSectionRecords::forget();
@@ -373,7 +374,7 @@ try {
     $customers = [$superName, '#2147483000'];
     sort($customers, SORT_NATURAL | SORT_FLAG_CASE);
     $plain = $posted('TL access ' . $run, '<p>TL access body</p>');
-    check('[TL6] ★ whose list and whom it holds: its own user groups, its main category\'s by name, its own customers by name', array_map(
+    $check('[TL6] ★ whose list and whom it holds: its own user groups, its main category\'s by name, its own customers by name', array_map(
         static fn (int $itemId): array => array_intersect_key($try($plain, $itemId, 0), ['opened' => 0, 'reasons' => 0]),
         [$ownGroups, $inherits, $ownUsers],
     ), [
@@ -381,7 +382,7 @@ try {
         ['opened' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_CATEGORY_GROUPS', $nameS, $superTitle, 'TL')]],
         ['opened' => false, 'reasons' => [Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_OWN_USERS', implode(', ', $customers), 'TL')]],
     ]);
-    check('[TL6] a Super Users visitor opens the product of its own user groups', $try($plain, $ownGroups, 8)['opened'], true);
+    $check('[TL6] a Super Users visitor opens the product of its own user groups', $try($plain, $ownGroups, 8)['opened'], true);
     $parity = [];
 
     foreach ([0, $group, 8] as $groupId) {
@@ -393,7 +394,7 @@ try {
         }
     }
 
-    check('[TL6] ★ the lists\' answer is the catalogue\'s own: admitted exactly when canSeeItem() admits, 3 visitors x 4 products', array_unique($parity), [true]);
+    $check('[TL6] ★ the lists\' answer is the catalogue\'s own: admitted exactly when canSeeItem() admits, 3 visitors x 4 products', array_unique($parity), [true]);
 
     // [TL7] the language tried.
     $languages = MultilingualHelper::publishedLanguages();
@@ -420,19 +421,19 @@ try {
             $params->set(MultilingualHelper::MISSING_TEXT_OPTION, $option);
         }
 
-        check('[TL7] ★ no text in the language tried, the default\'s not standing in as the Options say: told so, never its variables', [$empty['shown'], $empty['reasons'], $empty['language']], [false, [
+        $check('[TL7] ★ no text in the language tried, the default\'s not standing in as the Options say: told so, never its variables', [$empty['shown'], $empty['reasons'], $empty['language']], [false, [
             Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT', MultilingualHelper::languageName(langCode: $other)),
             Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_NO_TEXT_OPTION', MultilingualHelper::languageName(langCode: $default), Text::_('COM_ALFA_CONFIG_MISSING_TEXT_TRANSLATION_EMPTY')),
         ], MultilingualHelper::languageName(langCode: $other)]);
-        check('[TL7] ★ and the popup does not draw its bare title as if the page showed it (section 164 in English)', [
+        $check('[TL7] ★ and the popup does not draw its bare title as if the page showed it (section 164 in English)', [
             $empty['title'], $empty['body'], str_contains($drawnAnswer($empty), 'TL language ' . $run),
         ], ['', '', false]);
-        check('[TL7] ★ the Options showing the default language: shown with its text; tried in the default language: shown', [
+        $check('[TL7] ★ the Options showing the default language: shown with its text; tried in the default language: shown', [
             $fallen['shown'], str_contains($fallen['body'], 'TL default text ' . $run), $inDefault['shown'], $inDefault['language'],
         ], [true, true, true, MultilingualHelper::languageName(langCode: $default)]);
-        check('[TL7] a text of variables that show nothing is the one blamed on its variables', $try($posted('TL vars ' . $run, '<p>{afield 2147483000}</p>'), $inA, 0, $otherTag)['reasons'], [Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY')]);
-        check('[TL7] the storefront\'s reading is put back: the administrator reads the default language\'s texts again', MultilingualHelper::contentTextFallsBack(), true);
-        check('[TL7] ★ the editor tab\'s language posted (en_gb) is tried when the site has it; one it has not, or none, is the shop\'s default', [
+        $check('[TL7] a text of variables that show nothing is the one blamed on its variables', $try($posted('TL vars ' . $run, '<p>{afield 2147483000}</p>'), $inA, 0, $otherTag)['reasons'], [Text::_('COM_ALFA_PAGESECTION_TRIAL_EMPTY')]);
+        $check('[TL7] the storefront\'s reading is put back: the administrator reads the default language\'s texts again', MultilingualHelper::contentTextFallsBack(), true);
+        $check('[TL7] ★ the editor tab\'s language posted (en_gb) is tried when the site has it; one it has not, or none, is the shop\'s default', [
             SectionTrial::language(posted: $other), SectionTrial::language(posted: $otherTag), SectionTrial::language(posted: 'xx_xx'), SectionTrial::language(posted: ''),
         ], [$other, $other, $default, $default]);
     }
@@ -452,11 +453,11 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; the run\'s template folder is gone', [$counted['moved'], $counted['left'], is_dir(JPATH_SITE . '/templates/' . $template)], [[], [], false]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; the run\'s template folder is gone', [$counted['moved'], $counted['left'], is_dir(JPATH_SITE . '/templates/' . $template)], [[], [], false]);
 
 echo "\nsection trial live: {$pass} passed, {$fail} failed\n";
 

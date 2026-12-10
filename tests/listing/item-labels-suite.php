@@ -88,7 +88,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
-use Alfa\Component\Alfa\Api\View\Items\JsonapiView as ItemsApiView;
 use Alfa\Component\Alfa\Site\Service\Catalog\Label;
 use Alfa\Component\Alfa\Site\Service\Catalog\LabelCorner;
 use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
@@ -139,12 +138,8 @@ $oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -154,7 +149,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A product shows the labels it ticks, each in its corner, and the list filters by them\n", str_repeat('=', 70), "\n";
 
@@ -165,44 +160,43 @@ MultilingualHelper::ensureLangSchema(tableName: '#__alfa_labels', primaryColumnN
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$runSuperUser = OwnShop::superUser($db, 'item-labels');
 $before = $census();
 $defaultKey = MultilingualHelper::normaliseTag(tag: MultilingualHelper::getDefaultLanguageTag());
 $otherKey = $defaultKey === 'en_gb' ? 'el_gr' : 'en_gb';
 
 echo "\nthe corners\n";
-check('[LB1] the four corners read as themselves', array_map(static fn (LabelCorner $c): string => LabelCorner::of($c->value)->value, LabelCorner::cases()), ['top-left', 'top-right', 'bottom-left', 'bottom-right']);
-check('[LB1] an empty, a null and an unknown value are the top left', [LabelCorner::of('')->value, LabelCorner::of(null)->value, LabelCorner::of('middle')->value], ['top-left', 'top-left', 'top-left']);
+$check('[LB1] the four corners read as themselves', array_map(static fn (LabelCorner $c): string => LabelCorner::of($c->value)->value, LabelCorner::cases()), ['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+$check('[LB1] an empty, a null and an unknown value are the top left', [LabelCorner::of('')->value, LabelCorner::of(null)->value, LabelCorner::of('middle')->value], ['top-left', 'top-left', 'top-left']);
 
 echo "\na label from its settings\n";
 $settings = ['name' => [$defaultKey => 'Black Friday', $otherKey => 'Μαύρη Παρασκευή'], 'bg' => ' #000 ', 'color' => '#fff', 'class' => 'bf', 'list_slot' => 'short-description', 'item_slot' => 'title', 'corner' => 'bottom-right'];
 $label = Label::fromSettings(key: '7', kind: Label::KIND_PREDEFINED, settings: $settings);
-check('[LB2] the name is the default language\'s, the colours trimmed, the corner read', [$label->name, $label->bg, $label->color, $label->corner->value], ['Black Friday', '#000', '#fff', 'bottom-right']);
-check('[LB2] a slot the card has not lands in the image; the page keeps its own', [$label->slotFor(true)->value, $label->slotFor(false)->value], ['image', 'title']);
+$check('[LB2] the name is the default language\'s, the colours trimmed, the corner read', [$label->name, $label->bg, $label->color, $label->corner->value], ['Black Friday', '#000', '#fff', 'bottom-right']);
+$check('[LB2] a slot the card has not lands in the image; the page keeps its own', [$label->slotFor(true)->value, $label->slotFor(false)->value], ['image', 'title']);
 $offPage = Label::fromSettings(key: '8', kind: Label::KIND_PREDEFINED, settings: ['item_slot' => ''] + $settings);
-check('[LB2] shown where it has a slot: an empty slot is not shown there, a slot left out is the image', [$label->shownOn(true), $label->shownOn(false), $offPage->shownOn(true), $offPage->shownOn(false), Label::fromSettings('n', Label::KIND_NEW, ['name' => 'New'])->listSlot], [true, true, true, false, 'image']);
-check('[LB2] a label without a name shows nowhere', Label::fromSettings('x', Label::KIND_PREDEFINED, ['name' => ['' => '']])->shownOn(true), false);
-check('[LB2] the product\'s choice puts it in another corner and changes nothing else', [$label->inCorner(LabelCorner::TopRight)->corner->value, $label->inCorner(LabelCorner::TopRight)->name, $label->corner->value], ['top-right', 'Black Friday', 'bottom-right']);
+$check('[LB2] shown where it has a slot: an empty slot is not shown there, a slot left out is the image', [$label->shownOn(true), $label->shownOn(false), $offPage->shownOn(true), $offPage->shownOn(false), Label::fromSettings('n', Label::KIND_NEW, ['name' => 'New'])->listSlot], [true, true, true, false, 'image']);
+$check('[LB2] a label without a name shows nowhere', Label::fromSettings('x', Label::KIND_PREDEFINED, ['name' => ['' => '']])->shownOn(true), false);
+$check('[LB2] the product\'s choice puts it in another corner and changes nothing else', [$label->inCorner(LabelCorner::TopRight)->corner->value, $label->inCorner(LabelCorner::TopRight)->name, $label->corner->value], ['top-right', 'Black Friday', 'bottom-right']);
 $moved = $label->atItemSlot('near-add-to-cart');
-check('[LB2] the product\'s place moves it on the page only: the card keeps the label\'s', [$moved->slotFor(false)->value, $moved->slotFor(true)->value, $label->slotFor(false)->value], ['near-add-to-cart', 'image', 'title']);
+$check('[LB2] the product\'s place moves it on the page only: the card keeps the label\'s', [$moved->slotFor(false)->value, $moved->slotFor(true)->value, $label->slotFor(false)->value], ['near-add-to-cart', 'image', 'title']);
 $movedCard = $offPage->atListSlot('title');
-check('[LB2] the product\'s card place moves it on the card only, and a page place shows a label the page does not show', [$movedCard->slotFor(true)->value, $movedCard->shownOn(false), $offPage->atItemSlot('title')->shownOn(false)], ['title', false, true]);
-check('[LB2] a label sits in the image where it shows there, on a card or on the page, never where it is not shown',
+$check('[LB2] the product\'s card place moves it on the card only, and a page place shows a label the page does not show', [$movedCard->slotFor(true)->value, $movedCard->shownOn(false), $offPage->atItemSlot('title')->shownOn(false)], ['title', false, true]);
+$check('[LB2] a label sits in the image where it shows there, on a card or on the page, never where it is not shown',
     [$label->inImage(), Label::fromSettings('x', Label::KIND_CUSTOM, ['name' => 'x', 'list_slot' => 'title', 'item_slot' => ''])->inImage(), Label::fromSettings('x', Label::KIND_CUSTOM, ['name' => 'x', 'list_slot' => '', 'item_slot' => 'image'])->inImage()],
     [true, false, true]);
-check('[LB2] the REST shape is key, name and corner', $label->toArray(), ['key' => '7', 'name' => 'Black Friday', 'corner' => 'bottom-right']);
+$check('[LB2] the REST shape is key, name and corner', $label->toArray(), ['key' => '7', 'name' => 'Black Friday', 'corner' => 'bottom-right']);
 
 echo "\nthe ticks and the settings a save writes\n";
 $choice = static fn (?string $corner = null, ?string $slot = null, ?string $card = null): array => ['corner' => $corner, 'list_slot' => $card, 'item_slot' => $slot];
-check('[LB3] the form\'s map: a ticked label keeps its corner and its places, one without them sits as the label, an unticked one and a bad id have no row',
+$check('[LB3] the form\'s map: a ticked label keeps its corner and its places, one without them sits as the label, an unticked one and a bad id have no row',
     ItemLabels::posted(labels: [3 => ['on' => '1', 'corner' => 'top-right', 'list_slot' => 'buy-form', 'item_slot' => 'title'], 5 => ['on' => '1', 'corner' => '', 'list_slot' => '', 'item_slot' => ''], 8 => ['corner' => 'top-left'], 'x' => ['on' => '1'], 0 => ['on' => '1']]),
     [3 => $choice('top-right', 'title', 'buy-form'), 5 => $choice()]);
-check('[LB3] a place the card or the page has not for a label is the label\'s own', ItemLabels::posted(labels: [3 => ['on' => '1', 'item_slot' => 'payment-methods', 'list_slot' => 'near-add-to-cart'], 5 => ['on' => '1', 'item_slot' => 'nowhere']]), [3 => $choice(), 5 => $choice()]);
-check('[LB3] a REST list of ids, with the corners and the places sent apart', ItemLabels::posted(labels: [3, '5', 0], corners: ['5' => 'bottom-left', 3 => 'middle'], listSlots: ['5' => 'specifications'], itemSlots: ['3' => 'near-add-to-cart']), [3 => $choice(null, 'near-add-to-cart'), 5 => $choice('bottom-left', null, 'specifications')]);
-check('[LB3] a map of id to corner', ItemLabels::posted(labels: ['3' => 'top-right', '5' => '']), [3 => $choice('top-right'), 5 => $choice()]);
-check('[LB3] the form\'s value from the rows reads back as the same rows', ItemLabels::posted(labels: ItemLabels::formValue([3 => $choice('top-right', 'title', 'title'), 5 => $choice()])), [3 => $choice('top-right', 'title', 'title'), 5 => $choice()]);
-check('[LB3] the New label in its own corner and no own label is no settings column', ItemLabels::settingsPosted(newCorner: '', own: [['name' => [$defaultKey => '']]]), null);
-check('[LB3] the New choice as the column keeps it: empty as the shop, 1 always, 0 never, anything else as the shop',
+$check('[LB3] a place the card or the page has not for a label is the label\'s own', ItemLabels::posted(labels: [3 => ['on' => '1', 'item_slot' => 'payment-methods', 'list_slot' => 'near-add-to-cart'], 5 => ['on' => '1', 'item_slot' => 'nowhere']]), [3 => $choice(), 5 => $choice()]);
+$check('[LB3] a REST list of ids, with the corners and the places sent apart', ItemLabels::posted(labels: [3, '5', 0], corners: ['5' => 'bottom-left', 3 => 'middle'], listSlots: ['5' => 'specifications'], itemSlots: ['3' => 'near-add-to-cart']), [3 => $choice(null, 'near-add-to-cart'), 5 => $choice('bottom-left', null, 'specifications')]);
+$check('[LB3] a map of id to corner', ItemLabels::posted(labels: ['3' => 'top-right', '5' => '']), [3 => $choice('top-right'), 5 => $choice()]);
+$check('[LB3] the form\'s value from the rows reads back as the same rows', ItemLabels::posted(labels: ItemLabels::formValue([3 => $choice('top-right', 'title', 'title'), 5 => $choice()])), [3 => $choice('top-right', 'title', 'title'), 5 => $choice()]);
+$check('[LB3] the New label in its own corner and no own label is no settings column', ItemLabels::settingsPosted(newCorner: '', own: [['name' => [$defaultKey => '']]]), null);
+$check('[LB3] the New choice as the column keeps it: empty as the shop, 1 always, 0 never, anything else as the shop',
     [ItemLabels::newChoice(''), ItemLabels::newChoice(null), ItemLabels::newChoice('1'), ItemLabels::newChoice(0), ItemLabels::newChoice('2'), ItemLabels::newChoice('always')],
     [null, null, ItemLabels::NEW_ALWAYS, ItemLabels::NEW_NEVER, null, null]);
 $posted = ItemLabels::settingsPosted(newCorner: 'bottom-right', own: [
@@ -211,12 +205,12 @@ $posted = ItemLabels::settingsPosted(newCorner: 'bottom-right', own: [
     'own_labels2' => ['name' => [$defaultKey => 'Second'], 'list_slot' => 'near-add-to-cart', 'item_slot' => 'title', 'corner' => 'middle'],
 ]);
 $decoded = ItemLabels::settingsOf($posted);
-check('[LB3] the New label moved, and the own labels in their order with their settings and periods, the nameless row left out',
+$check('[LB3] the New label moved, and the own labels in their order with their settings and periods, the nameless row left out',
     [$decoded['new'], array_column($decoded['own'], 'name'), $decoded['own'][0]['corner'], $decoded['own'][0]['item_slot'], $decoded['own'][0]['publish_down'], $decoded['own'][0]['bg']],
     [['corner' => 'bottom-right'], [[$defaultKey => 'Only here'], [$defaultKey => 'Second']], 'bottom-left', 'near-add-to-cart', '2026-12-31 23:59:59', '#333']);
-check('[LB3] a card place the card has not reads as not shown; an unknown corner as the top left', [$decoded['own'][1]['list_slot'], $decoded['own'][1]['item_slot'], $decoded['own'][1]['corner']], ['', 'title', 'top-left']);
-check('[LB3] a column of nothing reads as the shop shows: the New label in its own corner, no own label', ItemLabels::settingsOf(null), ['new' => ['corner' => ''], 'own' => []]);
-check('[LB3] each own label whose period ends before it starts is refused by its name, one in order is not',
+$check('[LB3] a card place the card has not reads as not shown; an unknown corner as the top left', [$decoded['own'][1]['list_slot'], $decoded['own'][1]['item_slot'], $decoded['own'][1]['corner']], ['', 'title', 'top-left']);
+$check('[LB3] a column of nothing reads as the shop shows: the New label in its own corner, no own label', ItemLabels::settingsOf(null), ['new' => ['corner' => ''], 'own' => []]);
+$check('[LB3] each own label whose period ends before it starts is refused by its name, one in order is not',
     [ItemLabels::refusals(ItemLabels::settingsPosted('', [['name' => [$defaultKey => 'Late'], 'publish_up' => '2026-12-31 00:00:00', 'publish_down' => '2026-12-01 00:00:00'], ['name' => [$defaultKey => 'Fine']]])), ItemLabels::refusals($posted)],
     [[Text::sprintf('COM_ALFA_ITEM_LABEL_PERIOD_END_BEFORE_START', 'Late')], []]);
 
@@ -328,13 +322,13 @@ $params->set(NewProducts::PARAM_FROM, NewProducts::FROM_CREATED);
 Labels::forget();
 
 echo "\nthe New label\n";
-check('[LB4] the New label\'s look while the shop counts no product as new, for a product that always shows it', [Labels::newLabel()->name, Labels::newLabel()->itemSlot], ['Fresh', 'title']);
+$check('[LB4] the New label\'s look while the shop counts no product as new, for a product that always shows it', [Labels::newLabel()->name, Labels::newLabel()->itemSlot], ['Fresh', 'title']);
 $params->set(NewProducts::PARAM_DAYS, 30);
 Labels::forget();
-check('[LB4] the New label as the Options set it', [Labels::newLabel()->name, Labels::newLabel()->bg, Labels::newLabel()->corner->value, Labels::newLabel()->itemSlot], ['Fresh', '#1d4ed8', 'top-right', 'title']);
+$check('[LB4] the New label as the Options set it', [Labels::newLabel()->name, Labels::newLabel()->bg, Labels::newLabel()->corner->value, Labels::newLabel()->itemSlot], ['Fresh', '#1d4ed8', 'top-right', 'title']);
 $params->set(Labels::PARAM_NEW_LABEL, null);
 Labels::forget();
-check('[LB4] until the Options are saved once, the New label is the Options form\'s default', Labels::newLabel()->name, ComponentOptions::defaults()[Labels::PARAM_NEW_LABEL]['name']);
+$check('[LB4] until the Options are saved once, the New label is the Options form\'s default', Labels::newLabel()->name, ComponentOptions::defaults()[Labels::PARAM_NEW_LABEL]['name']);
 $params->set(Labels::PARAM_NEW_LABEL, (object) ['name' => (object) [$defaultKey => 'Fresh'], 'bg' => '#1d4ed8', 'color' => '', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'title', 'corner' => 'top-right']);
 Labels::forget();
 
@@ -344,6 +338,8 @@ $offsetKept = $app->get('offset');
 // sealed.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+$runSuperUser = OwnShop::superUser($db, 'item-labels');
 $category = OwnCatalogue::category($db, name: 'LB category ' . $run);
 
 try {
@@ -416,15 +412,17 @@ try {
         $newColumn[] = $db->setQuery("SELECT new_label FROM `{$p}alfa_items` WHERE id = {$id}")->loadResult();
     }
 
-    // The admin form's values from the rows and the settings, and the REST item's shape of them.
-    $restOf = static function (array $labels): array {
-        $view = new ItemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
+    // The admin form's values from the rows and the settings, and the REST item's shape of them. The REST view by the
+    // name its file has, which the autoloader finds it by (the class is declared JsonApiView).
+    $itemsApiView = 'Alfa\\Component\\Alfa\\Api\\View\\Items\\JsonapiView';
+    $restOf = static function (array $labels) use ($itemsApiView): array {
+        $view = new $itemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
         $prepared = (new \ReflectionMethod($view, 'prepareItem'))->invoke($view, (object) ['labels' => $labels]);
 
         return [$prepared->labels, (array) $prepared->label_corners, (array) $prepared->label_list_slots, (array) $prepared->label_item_slots];
     };
-    $restSettingsOf = static function (object $form): array {
-        $view = new ItemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
+    $restSettingsOf = static function (object $form) use ($itemsApiView): array {
+        $view = new $itemsApiView(['contentType' => 'items', 'base_path' => JPATH_API . '/components/com_alfa']);
         $prepared = (new \ReflectionMethod($view, 'prepareItem'))->invoke($view, (object) [
             'new_label' => $form->new_label, 'new_label_corner' => $form->new_label_corner, 'own_labels' => $form->own_labels,
         ]);
@@ -633,7 +631,7 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     ['bf' => $lBf, 'hot' => $lHot, 'soon' => $lSoon, 'ticked' => $pTicked, 'over' => $pOver, 'later' => $pLater, 'phot' => $pHot,
         'many' => $pMany, 'batchA' => $pBatchA, 'batchB' => $pBatchB] = $result['ids'];
@@ -642,77 +640,77 @@ if (isset($result['error'])) {
     $asLabel = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
 
     echo "\nthe shop's labels\n";
-    check('[LB4] ★ the published labels in their order, the unpublished one offered to tick but not shown, only Black Friday offered as a filter',
+    $check('[LB4] ★ the published labels in their order, the unpublished one offered to tick but not shown, only Black Friday offered as a filter',
         [$result['shop']['published'], $result['shop']['offered'], $result['shop']['filterable']], [[$lBf, $lHot], [$lBf, $lHot, $lSoon], [$lBf]]);
-    check('[LB4] a label reads its name, its state and its settings', [$result['shop']['names'], $result['shop']['hot']], [['LB disposable bf ' . $run, 0], ['bottom-left', false]]);
+    $check('[LB4] a label reads its name, its state and its settings', [$result['shop']['names'], $result['shop']['hot']], [['LB disposable bf ' . $run, 0], ['bottom-left', false]]);
 
     echo "\nthe rows a product keeps\n";
-    check('[LB5] ★ the ticked product keeps Black Friday in the top right and Soon as the label, and its own label in the column',
+    $check('[LB5] ★ the ticked product keeps Black Friday in the top right and Soon as the label, and its own label in the column',
         [$result['stored'][0], ItemLabels::settingsOf($result['stored'][1])['own'][0]['name'] ?? null, ItemLabels::settingsOf($result['stored'][1])['new']],
         [[$lBf => ['corner' => 'top-right', 'list_slot' => null, 'item_slot' => null], $lSoon => $asLabel], [$defaultKey => 'Only here'], ['corner' => '']]);
-    check('[LB5] the product that never shows the New label has no tick', $result['stored'][2], []);
-    check('[LB5] ★ the New choice in its column: NULL as the shop, 0 never, 1 always',
+    $check('[LB5] the product that never shows the New label has no tick', $result['stored'][2], []);
+    $check('[LB5] ★ the New choice in its column: NULL as the shop, 0 never, 1 always',
         array_map(static fn (mixed $value): ?int => $value === null ? null : (int) $value, $result['newColumn']), [null, 0, 1]);
-    check('[LB5] the product ticking nothing keeps only its own label; Bestseller ticked as the label keeps no choice',
+    $check('[LB5] the product ticking nothing keeps only its own label; Bestseller ticked as the label keeps no choice',
         [$result['stored'][4], ItemLabels::settingsOf($result['stored'][5])['own'][0]['corner'] ?? null, $result['stored'][6], $result['stored'][7]], [[], 'bottom-right', [$lHot => $asLabel], null]);
-    check('[LB7] ★ the admin form reads the ticks with their choices, the New choice and the own labels; the REST item states ids, the corners and the places chosen',
+    $check('[LB7] ★ the admin form reads the ticks with their choices, the New choice and the own labels; the REST item states ids, the corners and the places chosen',
         [$result['form']['labels'], $result['form']['rest'], $result['form']['new'], $result['form']['own']],
         [[$lBf => ['on' => 1, 'corner' => 'top-right', 'list_slot' => '', 'item_slot' => ''], $lSoon => ['on' => 1, 'corner' => '', 'list_slot' => '', 'item_slot' => '']], [[$lBf, $lSoon], [$lBf => 'top-right'], [], []], [null, ''], [1, [$defaultKey => 'Only here'], 'bottom-right', 19]]);
-    check('[LB7] ★ the REST item states the New choice (null as the shop, 1 always), the New corner (null as the label) and the own labels with their places and periods (null for no limit)',
+    $check('[LB7] ★ the REST item states the New choice (null as the shop, 1 always), the New corner (null as the label) and the own labels with their places and periods (null for no limit)',
         $result['form']['restSettings'], [[null, null, [[[$defaultKey => 'Only here'], 'bottom-right', 'image', 19, 19]]], [1, null, []]]);
     $newOf = static fn (mixed $value): ?int => $value === null ? null : (int) $value;
-    check('[LB7] ★ a REST write of null sets the New label as the shop, its corner as the label and no own label, where the stored ones were set',
+    $check('[LB7] ★ a REST write of null sets the New label as the shop, its corner as the label and no own label, where the stored ones were set',
         [[$newOf($result['restReset'][0][0]), $result['restReset'][0][1] !== null], [$newOf($result['restReset'][1][0]), $result['restReset'][1][1]]], [[1, true], [null, null]]);
-    check('[LB7] ★ a write in the REST item\'s shape keeps the corner and the places it sent, and the REST item states them back',
+    $check('[LB7] ★ a write in the REST item\'s shape keeps the corner and the places it sent, and the REST item states them back',
         $result['form']['restWrite'], [
             [$lBf => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title'], $lHot => ['corner' => 'top-right', 'list_slot' => 'buy-form', 'item_slot' => 'title']],
             [[$lBf, $lHot], [$lHot => 'top-right'], [$lHot => 'buy-form'], [$lBf => 'title', $lHot => 'title']],
         ]);
 
     echo "\nwhat a product shows\n";
-    check('[LB5] ★ the new product shows the New label, Black Friday in the product\'s corner and its own label, never the unpublished label, on the card and on the page',
+    $check('[LB5] ★ the new product shows the New label, Black Friday in the product\'s corner and its own label, never the unpublished label, on the card and on the page',
         $result['shown']['ticked'], ['card' => ['new@top-right', $bf . '@top-right', 'custom-1@bottom-right'], 'page' => ['new@top-right', $bf . '@top-right', 'custom-1@bottom-right']]);
-    check('[LB5] ★ the product whose own label is over and never shows the New label shows nothing', $result['shown']['over'], ['card' => [], 'page' => []]);
-    check('[LB5] ★ the product made sixty days ago is not new, and its own label has not begun', $result['shown']['later'], ['card' => [], 'page' => []]);
-    check('[LB5] Bestseller shows on the card in its own corner and not on the page', $result['shown']['hot'], ['card' => ['new@top-right', $hot . '@bottom-left'], 'page' => ['new@top-right']]);
-    check('[LB5] ★ the New label always: shown on the product made sixty days ago; never: not shown on the product made today',
+    $check('[LB5] ★ the product whose own label is over and never shows the New label shows nothing', $result['shown']['over'], ['card' => [], 'page' => []]);
+    $check('[LB5] ★ the product made sixty days ago is not new, and its own label has not begun', $result['shown']['later'], ['card' => [], 'page' => []]);
+    $check('[LB5] Bestseller shows on the card in its own corner and not on the page', $result['shown']['hot'], ['card' => ['new@top-right', $hot . '@bottom-left'], 'page' => ['new@top-right']]);
+    $check('[LB5] ★ the New label always: shown on the product made sixty days ago; never: not shown on the product made today',
         [$result['shown']['always'], $result['shown']['never']], [['card' => ['new@top-right'], 'page' => ['new@top-right']], ['card' => [], 'page' => []]]);
-    check('[LB5] ★ with no days the New label goes from the product as the shop, stays on the one that always shows it, and the one that never shows it shows none',
+    $check('[LB5] ★ with no days the New label goes from the product as the shop, stays on the one that always shows it, and the one that never shows it shows none',
         [$result['noDays'], $result['noDaysChoices']], [[$bf . '@top-right', 'custom-1@bottom-right'], [['new@top-right'], []]]);
-    check('[LB5] ★ three days on, the own label is over', $result['later'], [['new@top-right', $bf . '@top-right', 'custom-1@bottom-right'], ['new@top-right', $bf . '@top-right']]);
-    check('[LB5] ★ several own labels: each by its order, the one over left out, the one off the cards on the page only, at its place',
+    $check('[LB5] ★ three days on, the own label is over', $result['later'], [['new@top-right', $bf . '@top-right', 'custom-1@bottom-right'], ['new@top-right', $bf . '@top-right']]);
+    $check('[LB5] ★ several own labels: each by its order, the one over left out, the one off the cards on the page only, at its place',
         $result['many'], ['card' => ['custom-1@image'], 'page' => ['custom-1@image', 'custom-3@buy-form']]);
-    check('[LB5] ★ a label the product moved stands at the product\'s places on the card and on the page',
+    $check('[LB5] ★ a label the product moved stands at the product\'s places on the card and on the page',
         $result['placed'], ['card' => [$bf . '@title'], 'page' => [$bf . '@near-add-to-cart']]);
-    check('[LB5] ★ a label the shop does not show on product pages shows on the page of a product that places it there',
+    $check('[LB5] ★ a label the shop does not show on product pages shows on the page of a product that places it there',
         $result['restShown'], ['card' => [$bf . '@image', $hot . '@buy-form'], 'page' => [$bf . '@title', $hot . '@title']]);
 
     echo "\nthe slots\n";
-    check('[LB6] ★ the card\'s image slot holds one stack per corner: the New label and Black Friday together in the top right, the own label in the bottom right',
+    $check('[LB6] ★ the card\'s image slot holds one stack per corner: the New label and Black Friday together in the top right, the own label in the bottom right',
         $result['image'], [['item.labels', 'top-right', ['new@top-right', $bf . '@top-right']], ['item.labels', 'bottom-right', ['custom-1@bottom-right']]]);
-    check('[LB6] ★ on the page the New label stands in the title slot, in a row without a corner, and the others in the image slot',
+    $check('[LB6] ★ on the page the New label stands in the title slot, in a row without a corner, and the others in the image slot',
         $result['page'], ['title' => [['', ['new@top-right']]], 'image' => [['top-right', [$bf . '@top-right']], ['bottom-right', ['custom-1@bottom-right']]]]);
-    check('[LB6] ★ the moved label: in the near-add-to-cart slot of the page and in the title slot of the card, each without a corner',
+    $check('[LB6] ★ the moved label: in the near-add-to-cart slot of the page and in the title slot of the card, each without a corner',
         $result['placedSlots'], ['page' => ['near-add-to-cart' => [['', [$bf . '@top-left']]]], 'card' => ['title' => [['', [$bf . '@top-left']]]]]);
 
     echo "\nwhat the list pays\n";
-    check('[LB7] ★ the ticks of three products are read in one query, and each product then answers without one', [$result['queries'], $result['three']], [1, [3, 0, 2]]);
+    $check('[LB7] ★ the ticks of three products are read in one query, and each product then answers without one', [$result['queries'], $result['three']], [1, [3, 0, 2]]);
 
     echo "\nthe batch\n";
-    check('[LB9] ★ the batch gives Black Friday and Bestseller beside the title on both products, the one that already showed Black Friday too',
+    $check('[LB9] ★ the batch gives Black Friday and Bestseller beside the title on both products, the one that already showed Black Friday too',
         [$result['batched'][0], $result['batched'][1]], [true, [
             $pBatchA => [$lBf => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title'], $lHot => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title']],
             $pBatchB => [$lBf => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title'], $lHot => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title']],
         ]]);
-    check('[LB9] ★ a later batch that chooses a corner and a card place keeps the page place, and leaves the other label as it was',
+    $check('[LB9] ★ a later batch that chooses a corner and a card place keeps the page place, and leaves the other label as it was',
         [$result['batched'][2], $result['batched'][3]], [true, [$lBf => ['corner' => 'bottom-right', 'list_slot' => 'buy-form', 'item_slot' => 'title'], $lHot => ['corner' => null, 'list_slot' => null, 'item_slot' => 'title']]]);
 
     echo "\na product saved by code\n";
-    check('[LB11] ★ a product saved by code on a site in Europe/Athens keeps its stored dates: publishing and its own label\'s period, only the SKU it was given changes',
+    $check('[LB11] ★ a product saved by code on a site in Europe/Athens keeps its stored dates: publishing and its own label\'s period, only the SKU it was given changes',
         $result['dated'], ['saved', 'LB-' . strtoupper($run) . '-DATED-2', '2026-12-01 10:00:00', '2027-01-31 22:00:00', ['2026-12-02 09:00:00', '2026-12-24 18:00:00']]);
 
     echo "\nthe Products list's chips\n";
-    check('[LB10] ★ the chips of two products are read in one query: the shop\'s labels in their order then the own, the unpublished one and an own label over not shown now',
+    $check('[LB10] ★ the chips of two products are read in one query: the shop\'s labels in their order then the own, the unpublished one and an own label over not shown now',
         [$result['chipQueries'], $result['chips']], [1, [
             $pTicked => [['LB disposable bf ' . $run, true], ['LB disposable soon ' . $run, false], ['Only here', true]],
             $pMany => [['Always', true], ['Over', false], ['Begun', true]],
@@ -721,20 +719,20 @@ if (isset($result['error'])) {
     echo "\nthe filter\n";
 
     if ($result['filtered']['error'] !== null) {
-        check('[LB8] ★ the storefront listing model runs in this process', $result['filtered']['error'], null);
+        $check('[LB8] ★ the storefront listing model runs in this process', $result['filtered']['error'], null);
     } else {
-        check('[LB8] ★ filtered by Black Friday the list holds the product that ticks it and not the others', $result['filtered']['bf'], [$pTicked]);
+        $check('[LB8] ★ filtered by Black Friday the list holds the product that ticks it and not the others', $result['filtered']['bf'], [$pTicked]);
         $either = $result['filtered']['either'];
         sort($either);
-        check('[LB8] ★ filtered by Bestseller, the product that ticks it; by either, both', [$result['filtered']['hot'], $either], [[$pHot], [$pTicked, $pHot]]);
-        check('[LB8] ★ the labels facet offers Black Friday with one product and not the label that filters nothing', $result['filtered']['facet'], [$lBf => ['LB disposable bf ' . $run, 1]]);
-        check('[LB8] ★ the new-arrivals filter keeps the products made today and drops the one made sixty days ago', [\in_array($pTicked, $result['filtered']['new'], true), \in_array($pHot, $result['filtered']['new'], true), \in_array($pLater, $result['filtered']['new'], true)], [true, true, false]);
+        $check('[LB8] ★ filtered by Bestseller, the product that ticks it; by either, both', [$result['filtered']['hot'], $either], [[$pHot], [$pTicked, $pHot]]);
+        $check('[LB8] ★ the labels facet offers Black Friday with one product and not the label that filters nothing', $result['filtered']['facet'], [$lBf => ['LB disposable bf ' . $run, 1]]);
+        $check('[LB8] ★ the new-arrivals filter keeps the products made today and drops the one made sixty days ago', [\in_array($pTicked, $result['filtered']['new'], true), \in_array($pHot, $result['filtered']['new'], true), \in_array($pLater, $result['filtered']['new'], true)], [true, true, false]);
         $chose = $result['filtered']['chose'];
         sort($chose);
         $keptNew = [$pTicked, $result['ids']['always']];
         sort($keptNew);
-        check('[LB8] ★ it counts a product as its New choice says: the one always new is kept though made sixty days ago, the two never new are dropped though made today', $chose, $keptNew);
-        check('[LB8] ★ with no days it keeps the product always new alone', $result['filtered']['choseNoDays'], [$result['ids']['always']]);
+        $check('[LB8] ★ it counts a product as its New choice says: the one always new is kept though made sixty days ago, the two never new are dropped though made today', $chose, $keptNew);
+        $check('[LB8] ★ with no days it keeps the product always new alone', $result['filtered']['choseNoDays'], [$result['ids']['always']]);
     }
 }
 
@@ -742,11 +740,11 @@ echo "\na label not shown automatically\n";
 
 if (isset($result['notShown'])) {
     if ($result['notShown']['error'] !== null) {
-        check('[LB13] ★ the storefront models run in this process', $result['notShown']['error'], null);
+        $check('[LB13] ★ the storefront models run in this process', $result['notShown']['error'], null);
     } else {
-        check('[LB13] ★ the product page: Bestseller, Not shown automatically on pages, is in $item->labels and says it is not drawn by itself; only the New label stands on a slot',
+        $check('[LB13] ★ the product page: Bestseller, Not shown automatically on pages, is in $item->labels and says it is not drawn by itself; only the New label stands on a slot',
             $result['notShown']['page'], ['labels' => [['new', 'Fresh', true], [(string) $result['ids']['hot'], 'LB disposable hot ' . $run, false]], 'slots' => ['new']]);
-        check('[LB13] ★ a card: the own label Begun, off the cards, is in $item->labels and says it is not drawn by itself; only Always stands on a slot',
+        $check('[LB13] ★ a card: the own label Begun, off the cards, is in $item->labels and says it is not drawn by itself; only Always stands on a slot',
             $result['notShown']['card'], ['labels' => [['custom-1', 'Always', true], ['custom-3', 'Begun', false]], 'slots' => ['custom-1']]);
     }
 }
@@ -800,18 +798,18 @@ try {
 }
 
 if ($restDates['error'] !== null) {
-    check('[LB12] ★ the REST API reads a write\'s dates', $restDates['error'], null);
+    $check('[LB12] ★ the REST API reads a write\'s dates', $restDates['error'], null);
 } else {
     echo "  note the API user's time zone: {$restDates['zone']}\n";
-    check('[LB12] ★ a REST write\'s own label periods are read as its publish_up is: with Z or an offset that moment, without one in the API user\'s time zone, a day alone its start',
+    $check('[LB12] ★ a REST write\'s own label periods are read as its publish_up is: with Z or an offset that moment, without one in the API user\'s time zone, a day alone its start',
         $restDates['got'], $restDates['want']);
 }
 
 echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed and no table of the shop\'s was reached: the labels and the products were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed and no table of the shop\'s was reached: the labels and the products were this process\'s copies alone', ProcessSeam::untouched(), []);
 
-echo "\nitem labels: {$pass} passed, {$fail} failed, {$skip} skipped\n";
+echo "\nitem labels: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

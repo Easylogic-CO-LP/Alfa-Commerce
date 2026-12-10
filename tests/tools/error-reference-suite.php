@@ -35,11 +35,15 @@
  *         database user, host, schema and password, the site secret, the mail password, an account, an address's user
  *         and password, Bearer and Basic credentials and named secrets are replaced, the site's folder taken out of a
  *         path, line breaks made spaces, a long text cut at 1,000 characters, a plain text kept as it is.
- *   [X1]  ★ the run left nothing: administrator/logs/com_alfa_errors.php holds its exact bytes again and every other log
- *         of the site its size (a log the run made is deleted), every table holds the rows it held, counted on a second
- *         connection (harness BackgroundTables for the rows the shop writes on its own; the rows of the run's own Super
- *         User, OwnShop, are not counted), no delayed run the run owed is left, and no PHP warning or error was raised
- *         in this process or in any page process.
+ *   [X1]  ★ the run left nothing: the site's administrator/logs/com_alfa_errors.php holds its exact bytes and every
+ *         other log of the site its size (the run's processes write in the run's own log folder); every table of the
+ *         shop's holds the rows it held, counted on a second connection by the shop's prefix; no statement of the run,
+ *         in any of its processes, named a table outside its prefix (IsolatedRun::refused()); and no PHP warning or
+ *         error was raised in this process or in any page process.
+ *
+ * THE RUN. The suite and every page process run on tables of their own (harness IsolatedRun; a page adopts the run
+ * before it reads the database): the run's Super User, the session rows and everything a page writes are the run's,
+ * and the run's log folder holds the lines the pages write. The run's drop takes them, the one end there is.
  *
  * The page processes run with Joomla's debug off, as a live shop does (with debug on, Joomla prints the whole chain of
  * a failure itself). Mail is off in every process. No product is made, so the inventory is judged by the row count
@@ -139,8 +143,10 @@ if (($argv[1] ?? '') === 'child') {
     \define('JPATH_BASE', $cwd . $folder);
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-    CliSessionRow::watch();
+    // On the tables of the run that started this process (IsolatedRun), before anything reads the database: the run's
+    // users, its log folder.
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    IsolatedRun::adopt();
 
     error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
     ini_set('display_errors', '0');
@@ -250,12 +256,10 @@ use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
-CliSessionRow::watch();
 
 // This process's own PHP warnings and errors, kept for [X1]; PHP still handles each as it would.
 $warnings = [];
@@ -272,6 +276,17 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The site's own log folder, as its configuration names it before the run takes the configuration's place.
+$siteLogPath = rtrim((string) ($container->get('config')->get('log_path') ?: JPATH_ADMINISTRATOR . '/logs'), '/\\');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zerrorref', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
@@ -297,10 +312,7 @@ foreach (['db', 'user', 'host', 'password', 'secret', 'smtppass'] as $key) {
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -310,7 +322,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 /**
  * One request in a process of its own (the page process above).
@@ -354,38 +366,41 @@ function er_page(string $client, string $site, string $target, int $viewer, stri
 
 echo "A page that fails with a server error shows a reference and writes one safe line\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's and its files, on the second connection, by the shop's own prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
-// A Super User of the run's own (OwnShop), never a person of the shop: made before the first count.
+// A Super User of the run's own (OwnShop), in the run's users table, never a person of the shop.
 $superUser = OwnShop::superUser($db, 'error-reference');
 $before = $census();
-$since = DelayedRuns::since(db: $db);
 
-// The logs as found: the error log byte for byte, every other log by its size.
+// The run's log folder, which its processes write in (IsolatedRun): the error log the arms read.
 $logPath = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/\\');
 $errorLog = $logPath . '/' . ErrorRecorder::FILE;
-$errorBytes = is_file($errorLog) ? (string) file_get_contents($errorLog) : null;
+
+// The site's own logs as found, which no process of the run writes: the error log byte for byte, every other log by its
+// size.
+$siteErrorLog = $siteLogPath . '/' . ErrorRecorder::FILE;
+$errorBytes = is_file($siteErrorLog) ? (string) file_get_contents($siteErrorLog) : null;
 $logSizes = [];
 
-foreach (glob($logPath . '/*') ?: [] as $file) {
-    if (is_file($file) && $file !== $errorLog) {
+foreach (glob($siteLogPath . '/*') ?: [] as $file) {
+    if (is_file($file) && $file !== $siteErrorLog) {
         $logSizes[$file] = (int) filesize($file);
     }
 }
 
-/** The logs that differ from how they were found, by file name: the error log by its bytes, every other by its size. */
-$logsMoved = static function () use ($logPath, $errorLog, $errorBytes, $logSizes): array {
+/** The site's logs that differ from how they were found, by file name: the error log by its bytes, every other by its size. */
+$logsMoved = static function () use ($siteLogPath, $siteErrorLog, $errorBytes, $logSizes): array {
     clearstatcache();
     $moved = [];
-    $now = is_file($errorLog) ? (string) file_get_contents($errorLog) : null;
+    $now = is_file($siteErrorLog) ? (string) file_get_contents($siteErrorLog) : null;
 
     if ($now !== $errorBytes) {
-        $moved[basename($errorLog)] = 'bytes differ';
+        $moved[basename($siteErrorLog)] = 'bytes differ';
     }
 
-    foreach (glob($logPath . '/*') ?: [] as $file) {
-        if (is_file($file) && $file !== $errorLog && (int) filesize($file) !== ($logSizes[$file] ?? -1)) {
+    foreach (glob($siteLogPath . '/*') ?: [] as $file) {
+        if (is_file($file) && $file !== $siteErrorLog && (int) filesize($file) !== ($logSizes[$file] ?? -1)) {
             $moved[basename($file)] = isset($logSizes[$file]) ? 'size differs' : 'made by the run';
         }
     }
@@ -393,71 +408,9 @@ $logsMoved = static function () use ($logPath, $errorLog, $errorBytes, $logSizes
     return $moved;
 };
 
-// The site's own configuration in memory, as found: [ER7] puts the stand-ins in its place for a while.
+// The site's own configuration in memory, as found: [ER7] puts the stand-ins in its place for a while, and its finally
+// puts the site's values back.
 $configured = new ReflectionProperty(ErrorText::class, 'configured');
-$torn = false;
-
-// The run's traces, whatever ends it: the logs put back, the delayed runs it owed withdrawn, the configuration in
-// memory and ErrorText's reading of it as found.
-$teardown = static function () use (&$torn, $app, $db, $since, $real, $configured, $logPath, $errorLog, $errorBytes, $logSizes): void {
-    if ($torn) {
-        return;
-    }
-
-    $torn = true;
-
-    foreach ($real as $key => $value) {
-        $app->set($key, $value);
-    }
-
-    $configured->setValue(null, null);
-
-    try {
-        if ($errorBytes === null) {
-            is_file($errorLog) && unlink($errorLog);
-        } else {
-            file_put_contents($errorLog, $errorBytes);
-        }
-
-        clearstatcache();
-
-        foreach (glob($logPath . '/*') ?: [] as $file) {
-            if (!is_file($file) || $file === $errorLog) {
-                continue;
-            }
-
-            if (!isset($logSizes[$file])) {
-                unlink($file);
-            } elseif ((int) filesize($file) > $logSizes[$file]) {
-                $handle = fopen($file, 'r+');
-
-                if ($handle !== false) {
-                    ftruncate($handle, $logSizes[$file]);
-                    fclose($handle);
-                }
-            }
-        }
-    } catch (Throwable $e) {
-        echo '  note the logs could not all be put back: ', ErrorText::of($e), "\n";
-    }
-
-    DelayedRuns::withdraw(db: $db, since: $since);
-};
-
-register_shutdown_function($teardown);
-
-if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal')) {
-    pcntl_async_signals(true);
-
-    foreach ([\SIGTERM, \SIGINT] as $signal) {
-        pcntl_signal($signal, static function (int $signo) use ($teardown): void {
-            pcntl_signal(\SIGTERM, \SIG_IGN);
-            pcntl_signal(\SIGINT, \SIG_IGN);
-            $teardown();
-            exit(128 + $signo);
-        });
-    }
-}
 
 $run = bin2hex(random_bytes(4));
 $standins = er_standins($run);
@@ -473,20 +426,20 @@ try {
     // The configured values are read once per request: read again now, with the stand-ins in place.
     $configured->setValue(null, null);
     $text = er_failure($run);
-    check('[ER7] ★ the database user, host and password, the site secret, the mail password, an account, an address\'s user and password, a Bearer credential and a token are replaced, the line break made a space', ErrorText::of($text), er_cleaned($run));
-    check('[ER7] ★ a failure is read by its message alike', ErrorText::of(new RuntimeException($text)), er_cleaned($run));
-    check('[ER7] ★ the schema, where it stands as a word of its own', ErrorText::of("Table 'aerd{$run}.jos_alfa_x' doesn't exist"), "Table '<schema>.jos_alfa_x' doesn't exist");
-    check('[ER7] ★ the server\'s refusal of the account keeps "using password: YES"',
+    $check('[ER7] ★ the database user, host and password, the site secret, the mail password, an account, an address\'s user and password, a Bearer credential and a token are replaced, the line break made a space', ErrorText::of($text), er_cleaned($run));
+    $check('[ER7] ★ a failure is read by its message alike', ErrorText::of(new RuntimeException($text)), er_cleaned($run));
+    $check('[ER7] ★ the schema, where it stands as a word of its own', ErrorText::of("Table 'aerd{$run}.jos_alfa_x' doesn't exist"), "Table '<schema>.jos_alfa_x' doesn't exist");
+    $check('[ER7] ★ the server\'s refusal of the account keeps "using password: YES"',
         ErrorText::of("Access denied for user '{$standins['user']}'@'{$standins['host']}' (using password: YES)"),
         "Access denied for user '<user>'@'<host>' (using password: YES)");
-    check('[ER7] ★ a named key and a Basic credential', ErrorText::of("api_key: aerz{$run} and Basic dXNlcjpwYXNz"), 'api_key: <secret> and Basic <secret>');
-    check('[ER7] ★ the site\'s folder is taken out of a path, the folder itself reads "."',
+    $check('[ER7] ★ a named key and a Basic credential', ErrorText::of("api_key: aerz{$run} and Basic dXNlcjpwYXNz"), 'api_key: <secret> and Basic <secret>');
+    $check('[ER7] ★ the site\'s folder is taken out of a path, the folder itself reads "."',
         ErrorText::of('failed in ' . JPATH_ROOT . DIRECTORY_SEPARATOR . 'administrator/logs, root ' . JPATH_ROOT),
         'failed in administrator/logs, root .');
-    check('[ER7] ★ a text longer than 1,000 characters is cut there', ErrorText::of(str_repeat('x', 1200)), str_repeat('x', 1000) . '...');
-    check('[ER7] ★ a plain text is kept as it is', ErrorText::of('Order 12 could not be saved: the stock is short.'), 'Order 12 could not be saved: the stock is short.');
+    $check('[ER7] ★ a text longer than 1,000 characters is cut there', ErrorText::of(str_repeat('x', 1200)), str_repeat('x', 1000) . '...');
+    $check('[ER7] ★ a plain text is kept as it is', ErrorText::of('Order 12 could not be saved: the stock is short.'), 'Order 12 could not be saved: the stock is short.');
 } catch (Throwable $e) {
-    check('[ER7] ErrorText was asked', $e::class . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
+    $check('[ER7] ErrorText was asked', $e::class . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {
     foreach ($real as $key => $value) {
         $app->set($key, $value);
@@ -554,24 +507,24 @@ $pageLogs = [];
  *
  * @return array{answer: array, reference: string, parts: list<string>}|null
  */
-$fails = static function (string $arm, string $lineArm, string $client, string $folder, string $target, int $viewer) use ($site, $base, $run, $hidden, $linesOf, &$pageLogs): ?array {
+$fails = static function (string $arm, string $lineArm, string $client, string $folder, string $target, int $viewer) use ($site, $base, $run, $hidden, $linesOf, &$pageLogs, $check): ?array {
     $answer = er_page($client, $site, $target, $viewer, $run);
 
     if ($answer === null) {
-        check("[{$arm}] the {$client} request answered", false, true);
+        $check("[{$arm}] the {$client} request answered", false, true);
 
         return null;
     }
 
     $pageLogs[$arm] = [$answer['fatal'], trim($answer['log'])];
     $reference = (string) ($answer['headers'][strtolower(ErrorRecorder::HEADER)] ?? '');
-    check("[{$arm}] ★ the {$client} request fails with 500 and a reference of 16 hexadecimal characters in X-Alfa-Error-Reference",
+    $check("[{$arm}] ★ the {$client} request fails with 500 and a reference of 16 hexadecimal characters in X-Alfa-Error-Reference",
         [$answer['status'], preg_match('/^[0-9a-f]{16}$/', $reference) === 1], [500, true]);
     $lines = $reference === '' ? [] : $linesOf($reference);
-    check("[{$lineArm}] ★ the error log holds one line under that reference", \count($lines), 1);
+    $check("[{$lineArm}] ★ the error log holds one line under that reference", \count($lines), 1);
     $parts = explode(' | ', (string) ($lines[0] ?? ''));
     [$path] = explode('?', $target, 2);
-    check("[{$lineArm}] ★ the line names the client, the address with its secrets hidden, the referrer's host alone, the browser, a hash of the session and the user",
+    $check("[{$lineArm}] ★ the line names the client, the address with its secrets hidden, the referrer's host alone, the browser, a hash of the session and the user",
         \array_slice($parts, 1, 6),
         [
             $client,
@@ -586,25 +539,25 @@ $fails = static function (string $arm, string $lineArm, string $client, string $
 };
 
 /** The error part and its cause, and what the whole line must not hold. */
-$whatFailed = static function (string $arm, array $page) use ($run, $p, $suitePath, $leaks, $standins): void {
+$whatFailed = static function (string $arm, array $page) use ($run, $p, $suitePath, $leaks, $standins, $check): void {
     $parts = $page['parts'];
     $line = implode(' | ', $parts);
     $error = (string) ($parts[7] ?? '');
-    check("[{$arm}] ★ what failed: the class and code, the text made safe on one line, where in Alfa Commerce's code",
+    $check("[{$arm}] ★ what failed: the class and code, the text made safe on one line, where in Alfa Commerce's code",
         preg_match('/^error RuntimeException \(0\): ' . preg_quote(er_cleaned($run), '/') . ' at ' . preg_quote($suitePath, '/') . ':\d+$/', $error) === 1, true);
     $refusal = array_values(array_filter(
         \array_slice($parts, 8),
         static fn (string $part): bool => str_starts_with($part, 'cause ') && str_contains($part, ' sql ') && str_contains($part, '1146'),
     ));
-    check("[{$arm}] ★ its cause, the database's refusal, with the database's error number and the schema replaced",
+    $check("[{$arm}] ★ its cause, the database's refusal, with the database's error number and the schema replaced",
         [\count($refusal) > 0, str_contains((string) ($refusal[0] ?? ''), "'<schema>." . $p . 'alfa_nosuch_' . $run . "'")], [true, true]);
-    check("[{$arm}] ★ the line ends with the memory and the time", preg_match('/^memory [0-9.]+ MB, time [0-9.]+ s$/', (string) end($parts)) === 1, true);
+    $check("[{$arm}] ★ the line ends with the memory and the time", preg_match('/^memory [0-9.]+ MB, time [0-9.]+ s$/', (string) end($parts)) === 1, true);
     $held = array_values(array_filter(
         array_merge(array_values($standins), ['aertokv' . $run, 'aerpwv' . $run, 'aerreftok' . $run, 'aera' . $run, 'aerq' . $run, 'aert' . $run, 'aerk' . $run, $page['answer']['session']]),
         static fn (string $value): bool => $value !== '' && str_contains($line, $value),
     ));
-    check("[{$arm}] ★ the line holds no stand-in, no hidden value of the address or the referrer, and not the session's id", \count($held), 0);
-    check("[{$arm}] ★ the line holds none of the site's own database user, host, schema and password, its secret or its mail password", $leaks($line), []);
+    $check("[{$arm}] ★ the line holds no stand-in, no hidden value of the address or the referrer, and not the session's id", \count($held), 0);
+    $check("[{$arm}] ★ the line holds none of the site's own database user, host, schema and password, its secret or its mail password", $leaks($line), []);
 };
 
 /** Whether a page's body holds anything of what failed. */
@@ -622,9 +575,9 @@ try {
 
     if ($guest !== null) {
         $visitorSentence = $sentence($guest['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE', $guest['reference']);
-        check('[ER1] ★ the page shows the sentence with the reference', str_contains($guest['answer']['body'], htmlspecialchars($visitorSentence, ENT_QUOTES, 'UTF-8')), true);
-        check('[ER1] ★ and nothing of what failed', $tells($guest['answer']['body']), []);
-        check('[ER2] ★ the session is hashed: the page had one', $guest['answer']['session'] !== '', true);
+        $check('[ER1] ★ the page shows the sentence with the reference', str_contains($guest['answer']['body'], htmlspecialchars($visitorSentence, ENT_QUOTES, 'UTF-8')), true);
+        $check('[ER1] ★ and nothing of what failed', $tells($guest['answer']['body']), []);
+        $check('[ER2] ★ the session is hashed: the page had one', $guest['answer']['session'] !== '', true);
         $whatFailed('ER3', $guest);
     }
 
@@ -634,7 +587,7 @@ try {
 
     if ($super !== null) {
         $reason = $sentence($super['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $super['reference'], er_cleaned($run));
-        check('[ER4] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($super['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
+        $check('[ER4] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($super['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
         $whatFailed('ER4', $super);
     }
 
@@ -644,7 +597,7 @@ try {
 
     if ($admin !== null) {
         $reason = $sentence($admin['answer']['language'], 'PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $admin['reference'], er_cleaned($run));
-        check('[ER5] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($admin['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
+        $check('[ER5] ★ the page shows the reference and what failed, cleaned as in the log', str_contains($admin['answer']['body'], htmlspecialchars($reason, ENT_QUOTES, 'UTF-8')), true);
         $whatFailed('ER5', $admin);
     }
 
@@ -653,24 +606,23 @@ try {
     $api = $fails('ER6', 'ER6', 'api', '/api', 'index.php/v1/alfa/items?' . $asked, 0);
 
     if ($api !== null) {
-        check('[ER6] ★ the answer names the reference, as the header does', str_contains($api['answer']['body'], $api['reference']), true);
-        check('[ER6] ★ and nothing of what failed', $tells($api['answer']['body']), []);
+        $check('[ER6] ★ the answer names the reference, as the header does', str_contains($api['answer']['body'], $api['reference']), true);
+        $check('[ER6] ★ and nothing of what failed', $tells($api['answer']['body']), []);
         $whatFailed('ER6', $api);
     }
 } catch (Throwable $e) {
-    check('[ER0] the run reached its arms', $e::class . ': ' . ErrorText::of($e) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
+    $check('[ER0] the run reached its arms', $e::class . ': ' . ErrorText::of($e) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 }
 
 // [X1] The run left nothing.
 echo "\nthe run left nothing\n";
-$teardown();
-check('[X1] ★ the error log holds its exact bytes again, every other log its size, no log of the run is left', $logsMoved(), []);
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$check('[X1] ★ the site\'s error log holds its exact bytes, every other log of the site its size, no log of the run is there: the run wrote in its own folder', $logsMoved(), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-check('[X1] ★ every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[X1] ★ no delayed run of the shop\'s checks that the run owed is left', DelayedRuns::left(db: $db, since: $since), []);
-check('[X1] ★ no PHP warning or error in any page process', array_filter($pageLogs, static fn (array $log): bool => $log !== ['', '']), []);
-check('[X1] ★ no PHP warning or error in this process', $warnings, []);
+$check('[X1] ★ every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[X1] ★ no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[X1] ★ no PHP warning or error in any page process', array_filter($pageLogs, static fn (array $log): bool => $log !== ['', '']), []);
+$check('[X1] ★ no PHP warning or error in this process', $warnings, []);
 
 echo "\nerror reference: {$pass} passed, {$fail} failed\n";
 
