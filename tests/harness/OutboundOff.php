@@ -1,7 +1,8 @@
 <?php
 
 /**
- * TEST ONLY: no webhook's request leaves a test process, whatever the suite does and whatever the runner's gates say.
+ * TEST ONLY: no webhook's request of a test process leaves this machine, whatever the suite does and whatever the
+ * runner's gates say.
  *
  * WHY THIS EXISTS. The shop's outbound feed posts the changes it owes a webhook to the webhook's address. A process of a
  * suite that runs the delivery (the job, Send test, a tick of the runner) would post to whatever address the webhook
@@ -13,12 +14,13 @@
  * delivery (OutboundDelivery's default, which the delivery job and Send test use), and its request is sent by curl_exec()
  * in the Outbound namespace. This file defines curl_exec() in that namespace, which PHP calls in place of the global one
  * for every unqualified call made there: it sends nothing, records the address (OutboundOff::refused()), and answers
- * false, so the client reports no answer (status 0) and the delivery keeps the change owed. One request goes as it is:
- * one whose address is a loopback address written as such (127.0.0.0/8, ::1), which reaches this machine alone and no
- * one else, a suite's own receiver (tests/outbound/receiver-suite.php proves the client against one); the shop's
- * address guard refuses such an address for every real delivery. The address guard's lookup
- * of a name is not a request and is left as it is, and no other namespace's curl is touched (the media fetched by
- * address among them). With a record file, the refusals of every process that names it are kept there together (RECORD,
+ * false, so the client reports no answer (status 0) and the delivery keeps the change owed. The rule is that no request
+ * leaves this machine: a request whose address is a loopback address written as a literal (127.0.0.0/8, ::1) does not
+ * leave it, and goes as it is (a suite's own receiver, as tests/outbound/receiver-suite.php proves the client against;
+ * the shop's address guard refuses such an address for every real delivery). A name is never taken for this machine,
+ * localhost among them: where a name leads is not read here, so a request to one is stopped and recorded as every other
+ * is. The address guard's lookup of a name is not a request and is left as it is, and no other namespace's curl is
+ * touched (the media fetched by address among them). With a record file, the refusals of every process that names it are kept there together (RECORD,
  * in the environment, which the processes a process starts inherit).
  *
  * WHO LOADS IT. Every PHP process of a suite that SuiteRun runs, first (tests/harness/SuiteStart.php), before any class of
@@ -33,8 +35,8 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Outbound {
     /**
-     * In place of curl_exec() for the outbound feed's requests: nothing is sent, the address is recorded; a request to a
-     * loopback address written as such goes as it is.
+     * In place of curl_exec() for the outbound feed's requests: a request that would leave this machine is not sent, its
+     * address recorded; one to a loopback address written as a literal does not leave it, and goes as it is.
      *
      * @param \CurlHandle $handle The request, as WebhookClient::post() made it.
      *

@@ -1,7 +1,8 @@
 <?php
 
 /**
- * NO WEBHOOK'S REQUEST LEAVES A PROCESS OF A SUITE, WHATEVER THE SUITE DOES AND WHATEVER THE RUNNER'S GATES SAY.
+ * NO WEBHOOK'S REQUEST OF A PROCESS OF A SUITE LEAVES THIS MACHINE, WHATEVER THE SUITE DOES AND WHATEVER THE RUNNER'S
+ * GATES SAY.
  *
  * SuiteRun (tests/harness/SuiteRun.php) starts every suite with harness/SuiteStart.php first, and every PHP process the
  * suite starts the same way: OutboundOff (tests/harness/OutboundOff.php) stands in for the request the outbound feed's
@@ -14,8 +15,11 @@
  *         to post)
  *   [OO3] ★ a record file the suite's environment names (OutboundOff::RECORD) keeps the refusals of the suite and of the
  *         process it starts together
- *   [OO4] a request to a loopback address written as such (a suite's own receiver's) goes as it is: it reaches the
- *         address, where nothing listens and the connection is refused, and nothing is recorded
+ *   [OO4] a request to a loopback address written as a literal does not leave this machine (a suite's own receiver's):
+ *         it goes as it is, reaches the address, where nothing listens and the connection is refused, and nothing is
+ *         recorded
+ *   [OO5] ★ a request to a name, localhost among them, is stopped and recorded as every other is: where a name leads is
+ *         not read
  *
  * Each request is for an address that can be reached by no one: a name under .invalid, pinned to 192.0.2.1 (an address
  * set aside for documentation, routed nowhere), so a request let through could still reach no one. Writes only in a
@@ -50,8 +54,9 @@ if (!is_file($docroot . '/administrator/includes/defines.php')) {
 /** The stand-in's function, as PHP finds it for the Outbound namespace's calls. */
 $standIn = 'Alfa\\Component\\Alfa\\Administrator\\Service\\Outbound\\curl_exec';
 
-// ── the script of [OO4] ─────────────────────────────────────────────────────
-// loopback: a webhook's request to a port of this machine where nothing listens.
+// ── the script of [OO4] and [OO5] ───────────────────────────────────────────
+// loopback: a webhook's request to a port of this machine where nothing listens, by its literal address, or by the name
+// localhost with name=1.
 if (isset($options['loopback'])) {
     \define('_JEXEC', 1);
     \define('JPATH_BASE', $docroot . '/administrator');
@@ -59,13 +64,14 @@ if (isset($options['loopback'])) {
     require JPATH_LIBRARIES . '/bootstrap.php';
     \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($repository . '/administrator/src') ? $repository . '/administrator/src' : $repository . '/src');
     $port = (int) $options['loopback'];
+    $host = isset($options['name']) ? 'localhost' : '127.0.0.1';
     $answer = (new \Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookClient())->post(
-        url: 'http://127.0.0.1:' . $port . '/hook',
-        vetted: ['host' => '127.0.0.1', 'port' => $port, 'ip' => '127.0.0.1'],
+        url: 'http://' . $host . ':' . $port . '/hook',
+        vetted: ['host' => $host, 'port' => $port, 'ip' => '127.0.0.1'],
         body: '{"id":1}',
         headers: ['Content-Type' => 'application/json'],
     );
-    echo json_encode(['answer' => [$answer['status'], $answer['error'] !== ''], 'kept' => class_exists('OutboundOff', false) ? OutboundOff::refused() : null]), "\n";
+    echo json_encode(['answer' => [$answer['status'], $answer['error'] !== ''], 'kept' => class_exists('OutboundOff', false) ? array_map(static fn (string $line): string => (string) preg_replace('/, in process \d+$/', '', $line), OutboundOff::refused()) : null], JSON_UNESCAPED_SLASHES), "\n";
     exit(0);
 }
 
@@ -128,7 +134,7 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
     echo "  FAIL {$label}\n    got  " . json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n    want " . json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
 };
 
-echo "No webhook's request leaves a process of a suite\n" . str_repeat('=', 70) . "\n";
+echo "No webhook's request of a process of a suite leaves this machine\n" . str_repeat('=', 70) . "\n";
 
 $root = sys_get_temp_dir() . '/alfa-outbound-off-suite-' . bin2hex(random_bytes(3));
 mkdir($root, 0700);
@@ -192,7 +198,13 @@ $listening = stream_socket_server('tcp://127.0.0.1:0', $code, $message);
 $closed = (int) substr((string) stream_socket_get_name($listening, false), strrpos((string) stream_socket_get_name($listening, false), ':') + 1);
 fclose($listening);
 $run = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'loopback=' . $closed], cwd: $root, timeout: 60);
-$check('[OO4] a request to a loopback address goes as it is: refused there, nothing listening, and nothing recorded', [$run['code'], $first($run['output'])], [0, ['answer' => [0, true], 'kept' => []]]);
+$check('[OO4] a request to a loopback address written as a literal does not leave this machine: it goes as it is, refused there, nothing listening, and nothing recorded', [$run['code'], $first($run['output'])], [0, ['answer' => [0, true], 'kept' => []]]);
+
+// ── OO5 ─────────────────────────────────────────────────────────────────────
+echo "OO5 a request to a name\n";
+$run = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'loopback=' . $closed, 'name=1'], cwd: $root, timeout: 60);
+$check('[OO5] ★ a request to a name, localhost here, is stopped and recorded as every other is: no answer, no connection\'s error', [$run['code'], $first($run['output'])],
+    [0, ['answer' => [0, false], 'kept' => ['a webhook\'s request refused, outbound off: POST http://localhost:' . $closed . '/hook']]]);
 
 echo "\noutbound off: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
