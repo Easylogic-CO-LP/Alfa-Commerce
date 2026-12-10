@@ -529,12 +529,12 @@ $batch = static function (array $commands, array $ids) use ($factory): array {
 try {
     $addOld = $batch(['label_add' => [34]], [$tee]);
     $check('[PS6] ★ adding Old (archived) to Tee: refused, Tee keeps its labels', [$addOld['done'], str_contains($addOld['error'], $marked('Old', 'ARCHIVED')), $labelsOf($tee)], [false, true, [31, 32]]);
-    $setAcme = $batch(['manufacturer_id' => [20]], [$shirt]);
-    $check('[PS6] ★ setting the manufacturer Acme on Shirt: Old maker (archived), which Shirt holds, is kept', [$setAcme['done'], $setAcme['error'], $makersOf($shirt)], [true, '', [20, 22]]);
-    $setOld = $batch(['manufacturer_id' => [22]], [$tee]);
+    $setAcme = $batch(['manufacturer_action' => 'replace', 'manufacturer_id' => [20]], [$shirt]);
+    $check('[PS6] ★ putting the manufacturer Acme in place of Shirt\'s (replace): Old maker (archived), which Shirt holds, is kept', [$setAcme['done'], $setAcme['error'], $makersOf($shirt)], [true, '', [20, 22]]);
+    $setOld = $batch(['manufacturer_action' => 'replace', 'manufacturer_id' => [22]], [$tee]);
     $check('[PS6] ★ setting Old maker on Tee: refused, Tee keeps none', [$setOld['done'], str_contains($setOld['error'], $marked('Old maker', 'ARCHIVED')), $makersOf($tee)], [false, true, []]);
-    $setDraft = $batch(['manufacturer_id' => [21]], [$tee]);
-    $setAcmeOnTee = $batch(['manufacturer_id' => [20]], [$tee]);
+    $setDraft = $batch(['manufacturer_action' => 'replace', 'manufacturer_id' => [21]], [$tee]);
+    $setAcmeOnTee = $batch(['manufacturer_action' => 'replace', 'manufacturer_id' => [20]], [$tee]);
     $check('[PS6] ★ setting Acme on Tee, which holds Draft maker (unpublished, offered): Draft maker replaced, as any set replaces', [$setDraft['done'], $setAcmeOnTee['done'], $makersOf($tee)], [true, true, [20]]);
     $saveItem(['manufacturers' => []] + $stored($tee));
     $setShirts = $batch(['category_id' => [10], 'category_action' => 'replace'], [$shirt]);

@@ -17,6 +17,10 @@
  *   [MO4] ★ a PHP process SuiteRun starts loads every extension this process loads, from every ini file this process
  *         read, and one ini file more, SuiteRun's: PHP's own folder of ini files is kept (on many servers its files
  *         load mysqli)
+ *   [MO5] ★ the loader SuiteStart puts first leaves the next loader working: the first class asked for once Joomla's
+ *         container stands, which a loader after it defines, is found, and MailOff is engaged
+ *   [MO6] ★ a process whose Joomla\CMS\Factory is a suite's stand-in, and one whose container holds no Joomla
+ *         configuration, run to their end under SuiteStart: MailOff is not engaged there, and one line says so, once
  *
  * Each script is a Joomla of its own, booted from the docroot's libraries with a configuration in memory: no database,
  * mail on, and a mailer that would only reach a port nothing listens on, so a message that were let through could still
@@ -54,6 +58,72 @@ if (isset($options['loaded'])) {
     $extensions = get_loaded_extensions();
     sort($extensions);
     echo json_encode(['extensions' => $extensions, 'ini' => array_values(array_filter(array_map('trim', explode(',', (string) php_ini_scanned_files()))))], JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
+}
+
+// ── [MO5]: the first class asked for once Joomla's container stands, which a loader after SuiteStart's defines ───
+if (isset($options['next'])) {
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $docroot . '/administrator');
+    \define('JDEBUG', false);
+    require $docroot . '/administrator/includes/defines.php';
+    require JPATH_LIBRARIES . '/bootstrap.php';
+    class_alias((new class () {
+        public $dbtype = 'sqlite';
+        public $db = ':memory:';
+        public $dbprefix = 'x_';
+        public $mailonline = 1;
+        public $secret = 'mail-off-suite';
+    })::class, 'JConfig');
+    $probe = (string) $options['next'];
+    file_put_contents($probe, "<?php\nfinal class MailOffSuiteNextProbe\n{\n}\n");
+    // The probe's loader right after SuiteStart's, as Joomla's own loader stands after it in a request's process: the
+    // loaders after SuiteStart's are taken off and put back after the probe's.
+    $loaders = spl_autoload_functions();
+    $at = 0;
+
+    foreach ($loaders as $index => $loader) {
+        if ($loader instanceof \Closure && str_ends_with((string) (new ReflectionFunction($loader))->getFileName(), '/harness/SuiteStart.php')) {
+            $at = $index + 1;
+        }
+    }
+
+    $after = \array_slice($loaders, $at);
+    array_map('spl_autoload_unregister', $after);
+    spl_autoload_register(static function (string $class) use ($probe): void {
+        if ($class === 'MailOffSuiteNextProbe') {
+            require $probe;
+        }
+    });
+    array_map('spl_autoload_register', $after);
+    // MailOff and every class it reaches loaded before the container stands, as in a REST request's process: engaging
+    // it then asks PHP for no class of its own, so the probe's is the only class asked for while the loader looks.
+    require_once \dirname(__DIR__) . '/harness/MailOff.php';
+    $container = (new ReflectionMethod(\Joomla\CMS\Factory::class, 'createContainer'))->invoke(null);
+    $container->get('config');
+    \Joomla\CMS\Factory::$container = $container;
+    $found = class_exists('MailOffSuiteNextProbe');
+    echo json_encode(['found' => $found, 'engaged' => $container->get(\Joomla\CMS\Mail\MailerFactoryInterface::class) instanceof \MailOffMailers]) . "\n";
+    exit(0);
+}
+
+// ── [MO6]: a suite's stand-in of Joomla's Factory, and a container with no configuration ───────────────────────
+if (isset($options['standin'])) {
+    if (str_ends_with($options['standin'], '.php')) {
+        // The stand-in a suite that runs without Joomla declares (written by the suite in its own folder, so no tool
+        // reads it for Joomla's): no container of Joomla's.
+        require $options['standin'];
+    } else {
+        \define('_JEXEC', 1);
+        \define('JPATH_BASE', $docroot . '/administrator');
+        require $docroot . '/administrator/includes/defines.php';
+        require JPATH_LIBRARIES . '/bootstrap.php';
+        \Joomla\CMS\Factory::$container = new \Joomla\DI\Container();
+    }
+
+    // Two classes asked for after it: the line is said once.
+    $asked = [class_exists('MailOffSuiteNoSuchClassOne'), class_exists('MailOffSuiteNoSuchClassTwo')];
+    echo json_encode(['ran' => true, 'asked' => $asked, 'engaged' => class_exists('MailOff', false)]) . "\n";
     exit(0);
 }
 
@@ -236,6 +306,29 @@ $check('[MO4] ★ every extension this process loads, every ini file it read, an
     $run['code'], \is_array($there) ? $there['extensions'] : $there, \is_array($there) ? array_values(array_diff($read, $there['ini'])) : null,
     \count($more), basename((string) ($more[0] ?? '')),
 ], [0, $here, [], 1, 'alfa-mail-off.ini']);
+
+// ── MO5 ─────────────────────────────────────────────────────────────────────
+echo "MO5 the loader SuiteStart puts first leaves the next one working\n";
+$next = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'next=' . $root . '/next-probe.php'], cwd: $root, timeout: 60);
+$check('[MO5] ★ the first class asked for once the container stands, which a loader after SuiteStart\'s defines, is found; MailOff engaged', [$next['code'], $first($next['output'])], [
+    0, ['found' => true, 'engaged' => true],
+]);
+
+// ── MO6 ─────────────────────────────────────────────────────────────────────
+echo "MO6 a stand-in Factory, and a container with no configuration\n";
+$standIns = [];
+
+file_put_contents($root . '/stand-in-factory.php', implode("\n", ['<?php', 'namespace Joomla\\CMS;', '', 'final class Factory', '{', '    public static ?object $application = null;', '}', '']));
+
+foreach (['factory' => 'its Joomla\\CMS\\Factory is a stand-in, with no Joomla container', 'container' => 'its container holds no Joomla configuration'] as $mode => $why) {
+    $ran = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'standin=' . ($mode === 'factory' ? $root . '/stand-in-factory.php' : $mode)], cwd: $root, timeout: 60);
+    $lines = array_values(array_filter(explode("\n", trim($ran['output'])), static fn (string $line): bool => str_starts_with($line, 'MailOff was not engaged')));
+    $answer = array_values(array_filter(explode("\n", trim($ran['output'])), static fn (string $line): bool => str_starts_with($line, '{')));
+    $standIns[$mode] = [$ran['code'], json_decode((string) ($answer[0] ?? ''), true), $lines];
+    $wantStandIns[$mode] = [0, ['ran' => true, 'asked' => [false, false], 'engaged' => false], ['MailOff was not engaged in this process: ' . $why . ', so it has no Joomla mailer to stop.']];
+}
+
+$check('[MO6] ★ both run to their end under SuiteStart, MailOff not engaged, one line saying why, once', $standIns, $wantStandIns);
 
 echo "\nmail off: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
