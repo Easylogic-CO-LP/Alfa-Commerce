@@ -12,10 +12,14 @@
  * process the suite starts, its workers and its REST requests among them: SuiteRun names it in an ini file of its own,
  * which PHP_INI_SCAN_DIR adds to PHP's own (tests/harness/SuiteRun.php). It loads OutboundOff
  * (tests/harness/OutboundOff.php) at once, before any class of the product: a webhook's request is then recorded and
- * never sent. It waits for Joomla's container: the first class PHP loads once the container stands, before anything can
- * reach the mailer, engages MailOff (tests/harness/MailOff.php), whose stand-in refuses every message as Joomla does with
- * mail off and records it. A process that never boots Joomla is left as it is but for OutboundOff, which sends nothing
- * there either. A file the server's own configuration prepended before is run first.
+ * never sent. It waits for Joomla's container with Joomla's configuration in it: the first class PHP loads once they
+ * stand, before anything can reach the mailer, engages MailOff (tests/harness/MailOff.php), whose stand-in refuses every
+ * message as Joomla does with mail off and records it. The loader that waits stays registered and answers no class: it
+ * only looks, and once MailOff is engaged it returns at once (a loader that took itself off while PHP was asking it
+ * would make PHP skip the next loader for that class, which then is not found). A process whose Joomla\CMS\Factory is
+ * a suite's stand-in, or whose container holds no configuration, has no Joomla mailer to stop: it says so in one line,
+ * once, and runs on. A process that never boots Joomla is left as it is but for OutboundOff, which sends nothing there
+ * either. A file the server's own configuration prepended before is run first.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -36,12 +40,36 @@ if (PHP_SAPI !== 'cli') {
 
     require_once __DIR__ . '/OutboundOff.php';
 
-    $atContainer = static function () use (&$atContainer): void {
-        if (!class_exists(\Joomla\CMS\Factory::class, false) || \Joomla\CMS\Factory::$container === null) {
+    $engaged = false;
+    $said = false;
+    // Never answers a class: it looks whether Joomla's container stands with its configuration, and engages MailOff
+    // the first time it does; from then on it returns at once. It stays registered (the header).
+    $atContainer = static function () use (&$engaged, &$said): void {
+        if ($engaged || !class_exists(\Joomla\CMS\Factory::class, false)) {
             return;
         }
 
-        spl_autoload_unregister($atContainer);
+        $factory = new \ReflectionClass(\Joomla\CMS\Factory::class);
+        $container = $factory->hasProperty('container') && $factory->getProperty('container')->isStatic()
+            ? $factory->getProperty('container')->getValue()
+            : false;
+
+        if ($container === null) {
+            return;
+        }
+
+        if (!$container instanceof \Joomla\DI\Container || !$container->has('config')) {
+            if (!$said) {
+                $said = true;
+                fwrite(STDERR, 'MailOff was not engaged in this process: ' . ($container === false
+                    ? 'its Joomla\CMS\Factory is a stand-in, with no Joomla container'
+                    : 'its container holds no Joomla configuration') . ', so it has no Joomla mailer to stop.' . "\n");
+            }
+
+            return;
+        }
+
+        $engaged = true;
         require_once __DIR__ . '/MailOff.php';
         MailOff::engage();
     };
