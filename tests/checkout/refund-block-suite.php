@@ -456,6 +456,8 @@ $refundIds = static fn (array $ids): array => array_values(array_intersect($ids,
 
 $page = static function (int $paymentId, string $action, array $extra = []) use ($app, $superId, $db): array {
     $once = bin2hex(random_bytes(8));
+    // The key's claim is read back by its hash, as the product stores it (ActionRegistry::consumeOnceKey()).
+    $hash = hash(algo: 'sha256', data: $once);
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $app->loadIdentity(new User($superId));
 
