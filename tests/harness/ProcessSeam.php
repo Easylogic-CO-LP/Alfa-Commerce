@@ -1522,6 +1522,18 @@ final class ProcessSeam
     }
 
     /**
+     * Whether this process is sealed (seal(), until unseal()): it writes only the tables it holds a copy of.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function sealed(): bool
+    {
+        return self::$sealed;
+    }
+
+    /**
      * The seal ends: from here this process writes the shop's tables again (its teardown, the run's own Super User).
      *
      * @since  2.3.0

@@ -36,6 +36,13 @@
  * change a real user made in the admin while the run ran is printed as an ENV
  * line naming the product, the user and the time; every other change counts.
  *
+ * WHERE IT MAKES THEM. Never in the shop's tables: on a run of the suite's own
+ * tables (harness IsolatedRun) in the run's, under the seal (ProcessSeam::seal(),
+ * the catalogue held by HeldCatalogue or HeldOrders) in this process's copies,
+ * which the suite asks for after the seal, and on a site laid fresh for the run
+ * (harness DisposableSite) in its tables. Anywhere else make() and location()
+ * refuse before they write a row (refusal()).
+ *
  * WHO CALLS IT. A suite that places an order or moves stock:
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
@@ -67,6 +74,8 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/OwnShop.php';
 require_once __DIR__ . '/ShopChanges.php';
+require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/DisposableSite.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
@@ -122,6 +131,7 @@ final class OwnProduct
             throw new \InvalidArgumentException('stock of the run\'s own is a positive quantity');
         }
 
+        self::refuseRealRows(db: $db, what: 'a product');
         self::$before ??= self::start();
         self::queue();
         self::$tags[strtolower($tag)] = true;
@@ -166,9 +176,8 @@ final class OwnProduct
         if ($stock !== null) {
             $locationId = self::makeLocation($db, 'OWNP-' . $tag . '-' . $number);
 
-            if ((new InventoryService())->adjust(itemId: $itemId, combinationId: null, quantityDelta: $stock, locationId: $locationId, sourceType: 'test_fixture', sourceId: $itemId) === null) {
-                throw new \RuntimeException('the stock of the run\'s own was not received');
-            }
+            // Received through the inventory kernel's own adjust(), which throws when it cannot receive it.
+            (new InventoryService())->adjust(itemId: $itemId, combinationId: null, quantityDelta: $stock, locationId: $locationId, sourceType: 'test_fixture', sourceId: $itemId);
         }
 
         return $itemId;
@@ -194,6 +203,7 @@ final class OwnProduct
             throw new \InvalidArgumentException('a location of the run\'s own needs a run tag');
         }
 
+        self::refuseRealRows(db: $db, what: 'a location');
         self::$before ??= self::start();
         self::queue();
 
@@ -304,6 +314,46 @@ final class OwnProduct
         self::$locations = [];
 
         return array_filter($left);
+    }
+
+    /**
+     * Why this process may not make a product or a location here, or null when it may (the header, WHERE IT MAKES
+     * THEM): on a run of its own tables, under the seal, or on a site laid fresh for the run it may; anywhere else a
+     * row it made would be a real row of the shop's.
+     *
+     * @param DatabaseInterface $db The suite's driver.
+     *
+     * @return string|null
+     *
+     * @since  2.3.0
+     */
+    public static function refusal(DatabaseInterface $db): ?string
+    {
+        if (OwnShop::onRun() || ProcessSeam::sealed()) {
+            return null;
+        }
+
+        $fresh = DisposableSite::refusal(root: JPATH_ROOT, database: (string) Factory::getContainer()->get('config')->get('db'), prefix: $db->getPrefix());
+
+        return $fresh === null ? null : 'OwnProduct makes nothing in the shop\'s tables: start a run of the suite\'s own (IsolatedRun) or seal the process first (ProcessSeam::seal()), so what it makes is in the run\'s tables or in this process\'s copies';
+    }
+
+    /**
+     * Refuse, before any row is written, to make a product or a location where it would be a real row of the shop's
+     * (refusal()).
+     *
+     * @param DatabaseInterface $db   The suite's driver.
+     * @param string            $what What was asked for, as the refusal names it.
+     *
+     * @throws \LogicException When this process may not make it here.
+     */
+    private static function refuseRealRows(DatabaseInterface $db, string $what): void
+    {
+        $refusal = self::refusal(db: $db);
+
+        if ($refusal !== null) {
+            throw new \LogicException($what . ' of the run\'s own was refused: ' . $refusal);
+        }
     }
 
     /**
