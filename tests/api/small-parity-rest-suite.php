@@ -1097,7 +1097,7 @@ check('[SP9] a row of each kind the run\'s rows give rise to, left behind, turns
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order', arm: 'SP9'),
+    BackgroundTables::plantedAbout(db: $oracle, left: $runLeft, kind: 'order'),
 ], [[], [], [], []]);
 
 // [SP23] System > Global Check-in over the Alfa tables: com_checkin's own model, on this process's copies of every Alfa

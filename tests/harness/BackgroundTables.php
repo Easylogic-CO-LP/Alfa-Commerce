@@ -563,21 +563,20 @@ final class BackgroundTables
 
     /**
      * planted() of a single of no user (created_by 0) in the shop's queue about the first record of the kind given that
-     * the run made (aboutRun()): the proof that a task about a record of the run's is the run's, whoever queued it.
-     * When the run made no record of the kind (a shop with nothing to make it from), no task can be about one: nothing
-     * is planted, a note under the arm says so, and the answer is empty. An id 0 names nothing, so a row about one
-     * would prove nothing and fail the check.
+     * the run made (aboutRun()): the proof that a task about a record of the run's is the run's, whoever queued it. The
+     * suite makes that record itself (an order of its own, OwnProduct::make() for a product to place it with), so the
+     * row is always planted; a run that made none has nothing to prove it with, and the answer says so, failing the
+     * check.
      *
      * @param DatabaseInterface $db The connection the row is written on, as planted() asks.
      * @param callable(): array<string, mixed> $left The suite's check, as planted() asks.
      * @param string $kind A kind a task names a record by (ShopChanges::SUBJECTS).
-     * @param string $arm The suite's arm, for the note.
      *
-     * @return array<string, string> As planted().
+     * @return array<string, string> As planted(); for a run that made no record of the kind, its table with why.
      *
      * @throws \InvalidArgumentException When no task names a record by that kind.
      */
-    public static function plantedAbout(DatabaseInterface $db, callable $left, string $kind, string $arm): array
+    public static function plantedAbout(DatabaseInterface $db, callable $left, string $kind): array
     {
         if (!isset(ShopChanges::SUBJECTS[$kind])) {
             throw new \InvalidArgumentException('a task names a record by ' . implode(', ', array_keys(ShopChanges::SUBJECTS)) . ', not by ' . $kind);
@@ -586,9 +585,7 @@ final class BackgroundTables
         $record = self::subjects()[$kind][0] ?? 0;
 
         if ($record === 0) {
-            echo '  note [', $arm, '] the run made no ', $kind, ', so no task can be about one: no single about the run\'s ', $kind, ' is planted', "\n";
-
-            return [];
+            return ['#__' . self::QUEUE => 'not planted: the run made no ' . $kind . ' for a task to be about'];
         }
 
         $now = gmdate('Y-m-d H:i:s');
