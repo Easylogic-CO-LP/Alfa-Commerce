@@ -52,13 +52,14 @@
  *         a names job is about and which country a regions job is about.
  *   [PS1] ★ no file of the installed extension names the source of the list or its licence, nor a locale code of it.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables); no row of the shop's changed (ProcessSeam::untouched()).
  *
  * Fixtures: places of this run's own with the codes ISO keeps for users (QS to QZ), a list of the suite's own written
  * the way the package and the CDN files are written, in a folder of the system's temporary directory removed at the
- * end, its downloads answered by the suite. Everything is written inside the fixture transaction and rolled back; the
- * list's meta rows, the background jobs it asks for and every real place the suite's list does not name (marked
- * retired inside the transaction) roll back with it.
+ * end, its downloads answered by the suite. The places, their name tables and their tree, and the runner's tables,
+ * are this process's own copies (harness ProcessSeam) from before the fixtures: the run's places are made there, and
+ * the list's meta rows, the background jobs it asks for and every place of the shop's the suite's list does not name
+ * (marked retired) are written there alone. Everything else is written inside the fixture transaction and rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-import-suite.php
  *
@@ -100,6 +101,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -208,6 +210,10 @@ $region = static fn (string $key, string $parent, int $level, string $code, stri
 $runSuperUser = OwnShop::superUser($db, 'places-import');
 $before = $census();
 $fx = new InventoryFixtures(db: $db, token: 'PI' . $run, superUserId: $runSuperUser);
+// The places, their name tables and their tree, this process's copies, with the runner's tables (its own rows, where
+// the list's release is kept, and its queue): the import retires every place of the shop's its list does not name, and
+// it does so there alone. The name tables are listed before any copy exists: a listing never shows a copy.
+ProcessSeam::engage($db, 'alfa_places', 'alfa_places_tree', ...array_keys(ProcessSeam::languageTables($db, 'alfa_places')));
 $fx->begin();
 
 try {
@@ -301,7 +307,8 @@ try {
     /** What the list writes in each language until that language's names job ends: its English. */
     $english = static fn (string $en): array => array_fill_keys($suffixes, $en);
 
-    // The version the shop applied before the suite's list: so the "since" rule is read against a known version.
+    // The version the shop applied before the suite's list, in the copy of the runner's rows: so the "since" rule is read
+    // against a known version.
     $db->setQuery(
         'INSERT INTO ' . $db->quoteName('#__alfa_meta') . " (name, value) VALUES ('places.release', " . $db->quote('{"version":"2026.11.1","applied":"2026-11-30 00:00:00"}') . ')'
         . ' ON DUPLICATE KEY UPDATE value = VALUES(value)',
@@ -671,6 +678,7 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[T1] the suite\'s lists left the temporary directory', is_dir($tmp), false);
+check('[T1] no shop row was changed: the places and the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nplaces import: {$pass} passed, {$fail} failed\n";
 
