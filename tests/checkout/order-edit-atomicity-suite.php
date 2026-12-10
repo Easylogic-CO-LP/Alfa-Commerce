@@ -26,8 +26,22 @@
  * the run's own, in this process's copies of the status tables
  * (harness/OwnStatuses.php): a quiet one the orders open in and one that
  * auto-issues into the suite's own document series, both notifying nobody; no
- * shop status is read or written. The series is a fixture of the suite's own,
- * removed in the teardown along with every document it produced.
+ * shop status is read or written. The series is a fixture of the suite's own.
+ *
+ * It runs on tables of its own (harness/IsolatedRun.php): every table its
+ * orders reach is laid under the run's prefix before anything reads the
+ * database, the configuration the product reads with the shop's rows and every
+ * table of people's or orders' data empty, and all of them are dropped at the
+ * run's end, on exit or on an error; a run stopped harder leaves them, and the
+ * next run of this suite drops them. Its actor, the actor's group and the
+ * group's grants on the component are the run's own, in the run's tables
+ * (harness/OwnShop.php). Every statement of this process passes the run's
+ * guard: one that names a table of the shop's is refused before it runs and
+ * counted at the end; the concurrent writer's connection names the run's
+ * tables. No process of the run reaches the mailer (MailOff, engaged by the
+ * run). At the end every table of the shop's is counted against its count
+ * before the first fixture, on a connection of the census's own and by the
+ * shop's prefix (harness/BackgroundTables.php).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -49,7 +63,13 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+// The run's tables, before anything reads the database: every process of the run is on them from here on.
+$isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zoea', settings: []);
+$isolatedRun->heldOrders();
+$isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
@@ -65,11 +85,6 @@ use Joomla\CMS\User\User;
 use Joomla\Database\Exception\ExecutionFailureException;
 use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
-
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -93,23 +108,18 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// The run's own Super User (OwnShop), made before the seam holds its copies: the fixtures act as it, never as a person
-// of the shop.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
-$runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
+// The census: every table of the shop's, on a connection of the census's own and by the shop's prefix, before the first
+// fixture and after the last section. The run's tables are not among them.
+$shopPrefix = (string) IsolatedRun::site();
+$censusDb = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $shopPrefix);
+$censusBefore = $census();
 
-// 2026-10-05 (SUITE-HAZARD-2): this run's groups and their grants on the com_alfa asset are written to this
-// process's own copy of the assets and usergroups tables, never to the shop's
-// (tests/harness/ProcessSeam.php).
+// The run's own Super User (OwnShop): the fixtures act as it, never as a person of the shop.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-ProcessSeam::engage($db, 'assets', 'usergroups');
-// Every table's row count, before the first row of the run's own, on a connection of the census's own (it reads the
-// shop's tables, never this process's copies): a table the shop writes on its own is left out, and the rows of the
-// run's own users (BackgroundTables).
-$censusDb = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
-$censusBefore = $census();
+$runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 
 // A CONCURRENT WRITER NEEDS ITS OWN CONNECTION. Writing through $db while
 // Transition holds a transaction on it does not simulate another process: the
@@ -289,67 +299,39 @@ final class Recorder implements QueryMonitorInterface
 
 echo "One admin save is one act, and the buyer settles first\n", str_repeat('=', 70), "\n\n";
 
-$created = ['orders' => [], 'series' => [], 'userinfo' => [], 'users' => [], 'groups' => []];
+$created = ['orders' => [], 'series' => [], 'userinfo' => []];
 $run = bin2hex(random_bytes(4));
 
 // ── an actor allowed to move orders ─────────────────────────────────────────
 // H.4.1 made a status change its own permission, now alfa.orders.edit.state, and
 // every save needs alfa.orders.edit, so a suite about status changes needs someone
-// who holds both. They are written for real, for this suite's own group only, and
-// only that group is removed again.
-// 2026-10-05 (SUITE-HAZARD-2): the group is stored in this process's copy of the group
-// tree, never the shop's (storing one rebuilds the whole nested set); the seam throws
-// rather than answer an id that is not positive.
-// The same actor voids a document the suite issued (section 8d), and a void asks the
-// actor for Sales Documents: Change State, alfa.documents.edit.state, so the group
-// holds that too.
-$group = (object) ['id' => ProcessSeam::group('Alfa atomicity actor ' . $run, 1)];
-$created['groups'][] = (int) $group->id;
-
-$actorRow = (object) [
-    'name' => 'Alfa Atomicity Actor',
-    'username' => 'alfa.atomicity.' . $run,
-    'email' => $run . '@example.test',
-    'password' => '', 'block' => 0, 'sendEmail' => 0,
-    'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'authProvider' => '',
-];
-$db->insertObject('#__users', $actorRow, 'id');
-$created['users'][] = (int) $actorRow->id;
-$db->setQuery(
-    'INSERT INTO `' . $p . 'user_usergroup_map` (user_id, group_id) VALUES ('
-    . (int) $actorRow->id . ', ' . (int) $group->id . ')',
-)->execute();
+// who holds both. The same actor voids a document the suite issued (section 8d),
+// and a void asks the actor for Sales Documents: Change State,
+// alfa.documents.edit.state, so the group holds that too. The group and the actor
+// are the run's own (OwnShop), and the grants are written to the component's asset
+// in the run's tables, for that group alone.
+$groupId = OwnShop::group($db, 'order-edit-atomicity');
+$actorId = OwnShop::account($db, 'order-edit-atomicity', [$groupId]);
 
 $asset = $db->setQuery("SELECT id, rules FROM `{$p}assets` WHERE name = 'com_alfa'")->loadAssoc();
-$rulesBefore = (string) ($asset['rules'] ?? '{}');
-$rules = json_decode($rulesBefore, true) ?: [];
+$rules = json_decode((string) ($asset['rules'] ?? '{}'), true) ?: [];
 
 foreach (['alfa.orders.edit', 'alfa.orders.edit.state', 'alfa.documents.edit.state'] as $action) {
-    $rules[$action][(string) $group->id] = 1;
+    $rules[$action][(string) $groupId] = 1;
 }
 
-ProcessSeam::update('assets', ['rules' => json_encode($rules)], ['id' => (int) $asset['id']]);
+$db->setQuery("UPDATE `{$p}assets` SET rules = " . $db->quote((string) json_encode($rules)) . ' WHERE id = ' . (int) ($asset['id'] ?? 0))->execute();
 \Joomla\CMS\Access\Access::clearStatics();
-$check('[SH1] the grants are in force in this process only: no shop row changed', ProcessSeam::untouched(), []);
+$check('[SH1] the actor holds the grants: edit an order, change its status, change a document\'s state', [
+    \Joomla\CMS\Access\Access::check($actorId, 'alfa.orders.edit', 'com_alfa'),
+    \Joomla\CMS\Access\Access::check($actorId, 'alfa.orders.edit.state', 'com_alfa'),
+    \Joomla\CMS\Access\Access::check($actorId, 'alfa.documents.edit.state', 'com_alfa'),
+], [true, true, true]);
 
-$actorId = (int) $actorRow->id;
 $app->loadIdentity(new User($actorId));
 
-// ── high-water marks: ownership without whole-table counting ────────────────
-$mark = static fn (string $table): int => (int) $db->setQuery(
-    "SELECT COALESCE(MAX(id), 0) FROM `{$p}{$table}`",
-)->loadResult();
-
-$marks = [];
-
-// The notices the run raises are this process's copy of the bells (ProcessSeam) and go with it.
-foreach (['alfa_documents', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_inventory_operations'] as $table) {
-    $marks[$table] = $mark($table);
-}
-
-$since = static fn (string $table): int => (int) $db->setQuery(
-    "SELECT COUNT(*) FROM `{$p}{$table}` WHERE id > " . (int) $marks[$table],
-)->loadResult();
+// The highest address id before the run's own: an address a save mints is counted above it.
+$marks = ['alfa_user_info' => (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult()];
 
 // 2026-10-06 (owner ruling): a suite never sells a shop product, so the
 // product is this run's own: plain, managing no stock, published for half
@@ -1554,129 +1536,19 @@ try {
     $check('an actor without the orders change-state permission still cannot move an order', $denied['ok'], false);
     $check('…and the order did not move', OrderModel::persistedStatus($fresh['order']), $plain);
 } finally {
-    // ── teardown, fixture-owned only ────────────────────────────────────────
-    foreach ($created['orders'] as $id) {
-        foreach (['alfa_order_activity_log' => 'id_order', 'alfa_order_items' => 'id_order',
-                  'alfa_order_downloads' => 'id_order', 'alfa_document_items' => 'id_document',
-                  'alfa_order_payments' => 'id_order', 'alfa_order_shipments' => 'id_order'] as $table => $column) {
-            if ($column === 'id_document') {
-                continue;
-            }
-
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE `{$column}` = " . (int) $id)->execute();
-        }
-
-        foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order = " . (int) $id)->loadColumn() as $docId) {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . (int) $docId)->execute();
-
-            // A void journals its reverse_restore operation even when there is
-            // nothing to reverse, and that row is sourced on the DOCUMENT — the
-            // order-sourced sweep below would never see it.
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = " . (int) $docId,
-            )->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . (int) $docId)->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . (int) $id)->execute();
-
-        // The work the order's changes owed after their commit, with the order.
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $id)->execute();
-    }
-
-    // Address rows: only those this suite created, and only while nothing
-    // points at them.
-    foreach ($created['userinfo'] as $id) {
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_user_info` WHERE id = " . (int) $id
-            . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o
-                 WHERE o.id_address_delivery = " . (int) $id . " OR o.id_address_invoice = " . (int) $id . ')',
-        )->execute();
-    }
-
-    // Rows the forks minted are this suite's too. 2026-10-05: they are read off by
-    // this run's tag, which every name and email the run writes carries (and only
-    // above the mark taken before it started, and only while nothing references
-    // them), and deleted by their ids: never every new row above the mark, which
-    // takes rows other sessions write meanwhile.
-    $forked = array_values(array_filter(array_map('intval', $db->setQuery(
-        "SELECT id FROM `{$p}alfa_user_info` WHERE id > " . (int) $marks['alfa_user_info']
-        . ' AND (name LIKE ' . $db->quote('%' . $run . '%') . ' OR email LIKE ' . $db->quote('%' . $run . '%') . ')'
-        . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o
-             WHERE o.id_address_delivery = `{$p}alfa_user_info`.id OR o.id_address_invoice = `{$p}alfa_user_info`.id)
-           AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_cart` c
-             WHERE c.id_user_info_delivery = `{$p}alfa_user_info`.id OR c.id_user_info_invoice = `{$p}alfa_user_info`.id)",
-    )->loadColumn() ?: []), static fn (int $id): bool => $id > 0));
-
-    if ($forked !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $forked) . ')')->execute();
-    }
-
+    // ── the end: the run's tables go with the run ───────────────────────────
     $app->loadIdentity(new User(0));
 
-    foreach ($created['users'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . (int) $id)->execute();
-        $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . (int) $id)->execute();
-    }
+    echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'])))), '; user_info=', implode(',', array_unique(array_map('intval', (array) ($created['userinfo'])))), '; series=', implode(',', array_unique(array_map('intval', (array) ($created['series'])))), '; group=', $groupId, '; actor=', $actorId, "\n";
 
-    $restore = json_decode((string) $db->setQuery(
-        "SELECT rules FROM `{$p}assets` WHERE id = " . (int) $asset['id'],
-    )->loadResult(), true) ?: [];
-
-    foreach (['alfa.orders.edit', 'alfa.orders.edit.state', 'alfa.documents.edit.state'] as $action) {
-        foreach ($created['groups'] as $groupId) {
-            unset($restore[$action][(string) $groupId]);
-        }
-
-        if (($restore[$action] ?? null) === []) {
-            unset($restore[$action]);
-        }
-    }
-
-    // Byte for byte when nothing else changed meanwhile: json_encode() would turn an
-    // empty '{}' into '[]'. Otherwise objects, the shape Joomla's Rules writes.
-    $restoredJson = $restore == (json_decode($rulesBefore, true) ?: []) ? $rulesBefore : json_encode($restore, JSON_FORCE_OBJECT);
-
-    ProcessSeam::update('assets', ['rules' => $restoredJson], ['id' => (int) $asset['id']]);
-
-    foreach ($created['groups'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}usergroups` WHERE id = " . (int) $id)->execute();
-    }
-
-    \Joomla\CMS\Access\Access::clearStatics();
-
-    $check('the component asset rules are exactly as they were',
-        json_decode((string) $db->setQuery(
-            "SELECT rules FROM `{$p}assets` WHERE id = " . (int) $asset['id'],
-        )->loadResult(), true) ?: [], json_decode($rulesBefore, true) ?: []);
-
-    foreach ($created['series'] as $id) {
-        $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $id)->execute();
-    }
-
-    $fx->teardown();
-
-    echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'])))), '; user_info=', implode(',', array_unique(array_map('intval', (array) ($created['userinfo'])))), '; users=', implode(',', array_unique(array_map('intval', (array) ($created['users'])))), '; series=', implode(',', array_unique(array_map('intval', (array) ($created['series'])))), '; seam_groups=', implode(',', array_unique(array_map('intval', (array) ($created['groups'])))), "\n";
-
-    $residue = [];
-
-    foreach (array_keys($marks) as $table) {
-        $left = $since($table);
-
-        if ($left !== 0) {
-            $residue[$table] = $left;
-        }
-    }
-
-    $check('the suite left nothing of its own behind', $residue, []);
-    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    $check('no statement of the run named a table of the shop\'s (each refused before it ran)', IsolatedRun::refused(), []);
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $shopPrefix);
     BackgroundTables::say(judged: $counted, arm: 'census');
-    $check('every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    $check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $created['orders']), []);
+    $check('every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    $check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $censusDb, orderIds: $created['orders']), []);
 }
 
-$check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH2] no row under the copies changed: the run\'s statuses lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\n", "order edit atomicity: {$pass} passed, {$fail} failed\n";
 
