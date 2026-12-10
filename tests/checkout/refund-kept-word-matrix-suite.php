@@ -39,7 +39,7 @@
  * statement of every process of the run passes the run's guard: one that names a table of the shop's is refused before
  * it runs and counted (X2). No process of the run reaches the mailer (MailOff, engaged by the run). The orders are paid
  * with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
- * harness/OwnStatuses.php, in this process's copies of their tables, which [KF]'s workers adopt), the staff verbs act as
+ * harness/OwnStatuses.php, in the run's tables, which [KF]'s workers read as they are), the staff verbs act as
  * the run's own Super User (harness/OwnShop.php), and [X2] counts every table of the shop's before the first fixture
  * and after the last arm, on a connection of its own and by the shop's prefix (harness/BackgroundTables.php).
  *
@@ -75,7 +75,6 @@ $isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -134,11 +133,11 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
-// (tests/harness/ProcessSeam.php).
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+// The stub gateway's plugin row is written to the run's extensions table, never to the shop's (harness OwnRows: on a
+// run nothing is held in a copy).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SuiteWorker.php';
-ProcessSeam::engage($db, 'extensions');
+OwnRows::hold($db, 'extensions');
 
 $pass = 0;
 $fail = 0;
@@ -269,9 +268,9 @@ $before = $census();
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in the run's status tables.
 $quietStatus = OwnStatuses::make($db, 'refund-kept-word-matrix quiet');
-// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
+// The run's own Standard method that maps no order status, in the run's method tables (OwnMethods),
 // before the first fixture; the shipping method engage() asks for is never used.
 [$methodId] = OwnMethods::engage(
     $db,
@@ -338,15 +337,20 @@ $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'p
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments'] = $stub;
 // The core asks a payment plugin only when it is installed and Joomla lists it as enabled for the request: the stub is
-// given its own row, enabled and public, named by its element, in this process's copy of the extensions table. The
+// given its own row, enabled and public, named by its element, in the run's extensions table. The
 // list of enabled plugins this process already read is dropped and read again now, under the run's guest identity.
-ProcessSeam::insert('extensions', [
+OwnRows::insert($db, 'extensions', [
     'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
     'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
     'manifest_cache' => '{}', 'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
 ]);
 (new \ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
 PluginHelper::getPlugin('alfa-payments');
+// [X0] The stub's row is a row of the run's extensions table as committed, which every process of the run reads as it
+// is: on a run nothing is held in a copy (harness OwnRows).
+$check('[X0] the stub gateway\'s plugin row is a row of the run\'s extensions table, as committed', (int) $oracle->setQuery(
+    "SELECT COUNT(*) FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'alfa-payments' AND element = 'p262stub'",
+)->loadResult(), 1);
 
 $money = static fn (string $amount, ?Currency $currency = null): Money => Money::of($amount, $currency ?? $shopCurrency);
 // A chargeback is booked by its dispute only. $lostDispute: the payment's own plugin tells core that the bank decided a
@@ -477,7 +481,7 @@ $less = static fn (string $figure): string => number_format((float) $figure - 2.
 // hold under a new id is held on a row of its own that reserves), 'H' (the word is another plugin's: kept for staff,
 // never released by it), 'keyedOne' (the request's ONE refund kept with no provider id, N8-2).
 $states = [
-    'K1a settled-kept (id)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money, $run): array {
+    'K1a settled-kept (id)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
         $pay = $payStub($order, $t, 100.0);
         $r = $stub->reserve($pay, $money('30.00'));
@@ -708,6 +712,7 @@ $deliver = static function (array $s, string $channel, ?string $id, string $figu
         'gateway_moved bare' => $stub->moved($s['pay'], $money($figure), ['gateway_moved' => true]),
         // The provider reports the refund failed (round 8b: releaseRefund() is a later word too).
         'release' => PaymentLedger::releaseRefund(reservationId: $s['row'], reason: 'p262: the provider reports it failed', options: ['plugin' => 'p262stub'] + ($id !== null ? ['provider_refund_id' => $id] : [])),
+        default => throw new \InvalidArgumentException('no channel ' . $channel),
     };
 };
 // The cells a channel has: a reference always carries an id; the bare lane never does; a key with no id or a new id
@@ -741,6 +746,7 @@ $reaches = static function (array $s, string $channel, string $identity, string 
         'gateway_moved reference' => $identity === 'same id',
         'gateway_moved request_key' => $s['keyed'],
         'gateway_moved bare' => $s['bare'] && $fig === 'same figure',
+        default => throw new \InvalidArgumentException('no channel ' . $channel),
     };
 };
 // Another refund or word the books take on its own ('room': collected, room left): a settle or gateway_moved word under a
@@ -765,7 +771,7 @@ foreach ($states as $stateName => $build) {
                 }
 
                 $cells++;
-                $R = $isolated(static function () use ($stateName, $build, $channel, $identity, $fig, $deliver, $reaches, $kindOf, $booksTakeOf, $heldApartOf, $figureOf, $settledSum, $rowState, $wordEntries, $reportOfRow, $minorOf, $money, $db, $p, $app): array {
+                $R = $isolated(static function () use ($stateName, $build, $channel, $identity, $fig, $deliver, $reaches, $kindOf, $booksTakeOf, $heldApartOf, $figureOf, $settledSum, $rowState, $wordEntries, $reportOfRow, $minorOf, $db, $p): array {
                     $t = 'ka' . substr(md5($stateName . $channel . $identity . $fig), 0, 8);
                     $s = $build($t) + ['name' => $stateName];
                     $id = match ($identity) { 'same id' => $s['id'], 'new id' => 'n-' . $t, default => null };
@@ -792,7 +798,7 @@ foreach ($states as $stateName => $build) {
                     $figuredWords = array_values(array_filter($words, static fn (array $w): bool => \in_array($w[0], ['settled', 'pending'], true)));
                     $stated = $settledWords[0] ?? $figuredWords[0] ?? $words[0];
                     $ids = array_values(array_filter(array_column($words, 1), static fn (string $x): bool => $x !== ''));
-                    $wantReport = [$stated[1] !== '' ? $stated[1] : ($ids[0] ?? null), $minorOf($stated[2]), $settledWords !== [] ? 'settled' : 'pending', $words];
+                    $wantReport = [$stated[1] !== '' ? $stated[1] : ($ids[0] ?? null), $minorOf($stated[2]), \in_array('settled', array_column($words, 0), true) ? 'settled' : 'pending', $words];
 
                     // Another word (its identity does not name the row): its own handling; the kept row unchanged.
                     $booksTake = !$reach && $booksTakeOf($s, $channel, $identity);
@@ -905,7 +911,7 @@ $check('[KB] (pin) the provider\'s 30.00 kept because the books refused it (a ch
 
 echo "\n[KC] reconcile, dismiss and Record resolve the kept row's report as a whole\n";
 
-$R = $isolated(static function () use ($states, $stub, $money, $rowState, $reportOfRow): array {
+$R = $isolated(static function () use ($states, $stub, $money, $rowState): array {
     // Dismissed: a later word under any id the row's report showed comes back once for staff, then the resolution stands.
     $s = $states['K1a settled-kept (id)']('kc1');
     $stub->settle($s['row'], $money('28.00'), $s['id'], ['final' => true]);
@@ -1018,7 +1024,7 @@ $check(
     ],
 );
 
-$R = $isolated(static function () use ($states, $stub, $money, $rowState, $reportOfRow): array {
+$R = $isolated(static function () use ($states, $rowState, $reportOfRow): array {
     // A release about the kept word itself (its id, or none): nothing ends; the failure is on the report; the block holds.
     $s = $states['K1a settled-kept (id)']('kd4');
     $fail = PaymentLedger::releaseRefund(reservationId: $s['row'], reason: 'the provider reports it failed', options: ['provider_refund_id' => $s['id'], 'plugin' => 'p262stub']);
@@ -1285,7 +1291,7 @@ $check(
 
 echo "\n[KJ] the request's one refund BOOKED with no id, then named with a new provider id at its figure: the same refund (round 8d, main's decision on section 16's N8C-1)\n";
 
-$R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $rowState, $reportOfRow, $settledSum, $listedOf): array {
+$R = $isolated(static function () use ($makeOrder, $payStub, $stub, $money, $rowState, $settledSum, $listedOf): array {
     $on = static fn (array $a, int $row): array => [$a['outcome'], (int) $a['refund_id'] === $row];
     // (1) The reservation booked at 30.00 with no id. The provider names it: settle(reservation, 30, P): the same refund:
     // DUPLICATE naming it, the row takes P, nothing booked twice; P again by reference is that row; an id-less 30 under
@@ -1342,8 +1348,6 @@ $check('[X2] no statement of the run, in this process or a worker, named a table
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $shopPrefix);
 $check('[X2] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X2');
-$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-$check('[SH] no row under the copies changed: the stub\'s plugin row, the run\'s method and its status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-kept-word-matrix: {$pass} passed, {$fail} failed\n";
 

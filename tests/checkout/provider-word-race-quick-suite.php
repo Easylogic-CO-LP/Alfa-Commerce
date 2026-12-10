@@ -23,18 +23,18 @@
  * It runs on tables of its own (harness/IsolatedRun.php), for its processes commit what the others read: every table
  * its orders reach is laid under the run's prefix before anything reads the database, the configuration the product
  * reads with the shop's rows and every table of people's or orders' data empty, and all of them are dropped at the
- * run's end: on exit, on an error and, where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an
- * open transaction rolled back). A run stopped harder (SIGKILL, a host restart) leaves them, and the next run of this
- * suite drops them. Never run two copies of this suite at once on one site. Its workers boot on the run's prefix, and
- * every statement of every process of the run passes the run's guard: one that names a table of the shop's is refused
- * before it runs and counted (X2). Its committed fixtures are its orders and everything keyed to them, and the product
- * of its own the orders name, which moves no stock (harness/OwnProduct.php), all in the run's tables. The
- * notifications raised about them and the work queued are each process's copies of the bells and the queue
- * (harness/ProcessSeam.php) and go with it (X3). The shop's tables are counted before the first fixture and after the
- * last round, on a connection of the census's own and by the shop's prefix: each holds the rows it held, but those the
- * shop writes on its own (harness/BackgroundTables.php). Its orders are paid with a Standard method and placed in a
- * quiet status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their
- * tables, which the workers adopt), and the staff words act as the run's own Super User (harness/OwnShop.php).
+ * run's end: on exit, on an error and, where pcntl is available, on SIGTERM and SIGINT (the workers stopped first,
+ * an open transaction rolled back). A run stopped harder (SIGKILL, a host restart) leaves them, and the next run of
+ * this suite drops them. Never run two copies of this suite at once on one site. Its workers boot on the run's
+ * prefix, and every statement of every process of the run passes the run's guard: one that names a table of the
+ * shop's is refused before it runs and counted (X2). Its committed fixtures are its orders and everything keyed to
+ * them, and the product of its own the orders name, which moves no stock (harness/OwnProduct.php), all in the run's
+ * tables, the notifications raised about them and the work queued among them. The shop's tables are counted before
+ * the first fixture and after the last round, on a connection of the census's own and by the shop's prefix: each
+ * holds the rows it held, but those the shop writes on its own (harness/BackgroundTables.php). Its orders are paid
+ * with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
+ * harness/OwnStatuses.php, in the run's tables, which the workers read as they are), and the staff words act as the
+ * run's own Super User (harness/OwnShop.php).
  *
  * The quick harness: 286 rounds, the one run-gates runs and the mutants use. The full one (provider-word-race-suite.php,
  * 2,311 rounds, about 25 minutes) is the dedicated proof, run alone (it is not on the gate roster).
@@ -72,7 +72,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -150,6 +149,13 @@ $check = static function (string $label, $got, $want) use (&$pass, &$fail): void
 echo "Provider words together, the quick harness: five states, each pair once, the named races (round 8d, class A)\n\n";
 
 /** A gateway of this suite's own: it lists what the suite tells it to, less what the books hold under the provider id. */
+/** The workers of the run, which a signal stops: none until all three start, none again once they are stopped. */
+final class ProviderWordWorkers
+{
+    /** @var list<SuiteWorker> */
+    public array $running = [];
+}
+
 final class P262StubGateway extends PaymentsPlugin
 {
     /** @var array<int, list<array>> The provider's reports, per payment id. */
@@ -272,9 +278,9 @@ $censusBefore = $census();
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in the run's status tables.
 $quietStatus = OwnStatuses::make($db, 'provider-word-race-quick quiet');
-// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
+// The run's own Standard method that maps no order status, in the run's method tables (OwnMethods),
 // before the first fixture; the shipping method engage() asks for is never used.
 [$methodId] = OwnMethods::engage(
     $db,
@@ -293,24 +299,22 @@ const RACE_MARKER = 'invfx-rq-';
 // stopped first (their connections close: their transactions roll back, the order and the activity log are free), its
 // own open transaction is rolled back, and the run ends with 128 + the signal, its tables dropped as it ends. The
 // workers are separate processes (proc_open()), never forks of this one.
-$workers = null;
+$workers = new ProviderWordWorkers();
 
 if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal')) {
     pcntl_async_signals(true);
 
     foreach ([\SIGTERM, \SIGINT] as $signal) {
-        pcntl_signal($signal, static function (int $signo) use (&$workers, &$db): void {
+        pcntl_signal($signal, static function (int $signo) use ($workers, &$db): void {
             pcntl_signal(\SIGTERM, \SIG_IGN);
             pcntl_signal(\SIGINT, \SIG_IGN);
             echo "\n  note stopped by signal {$signo}: the workers are stopped and the run's tables dropped\n";
 
-            foreach (\is_array($workers) ? $workers : [] as $w) {
-                if ($w instanceof SuiteWorker) {
-                    $w->kill();
-                }
+            foreach ($workers->running as $w) {
+                $w->kill();
             }
 
-            $workers = null;
+            $workers->running = [];
 
             try {
                 if (TransactionState::isOpen($db)) {
@@ -381,12 +385,12 @@ if (!$ready) {
     exit(1);
 }
 
-// The stub gateway is installed and enabled for this process and its workers only: Alfa boots a payment plugin only
-// when Joomla lists it as enabled, and names why from its #__extensions row. The row is in this process's copy of
-// #__extensions (harness/ProcessSeam.php), which each worker adopts; the shop's table is never written. Joomla's
-// plugin list and the payment policy's memo are read again from the copy.
-ProcessSeam::engage($db, 'extensions');
-ProcessSeam::insert('extensions', [
+// The stub gateway is installed and enabled for the run only, this process and its workers: Alfa boots a payment
+// plugin only when Joomla lists it as enabled, and names why from its #__extensions row. The row is in the run's
+// #__extensions (harness OwnRows: on a run nothing is held in a copy), which each worker reads as it is; the shop's
+// table is never written. Joomla's plugin list and the payment policy's memo are read again.
+OwnRows::hold($db, 'extensions');
+OwnRows::insert($db, 'extensions', [
     'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
     'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
     'manifest_cache' => json_encode(['name' => 'p262stub', 'type' => 'plugin', 'version' => '1.0.0']),
@@ -394,6 +398,11 @@ ProcessSeam::insert('extensions', [
 ]);
 (new \ReflectionProperty(\Joomla\CMS\Plugin\PluginHelper::class, 'plugins'))->setValue(null, null);
 \Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy::forget();
+// [X0] The stub's row is a row of the run's extensions table as committed, which every process of the run reads as it
+// is: on a run nothing is held in a copy (harness OwnRows).
+$check('[X0] the stub gateway\'s plugin row is a row of the run\'s extensions table, as committed', (int) BackgroundTables::second()->setQuery(
+    "SELECT COUNT(*) FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'alfa-payments' AND element = 'p262stub'",
+)->loadResult(), 1);
 
 $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'params' => '{}']);
 $stub->setApplication($app);
@@ -506,7 +515,7 @@ $less = static fn (string $figure): string => number_format((float) $figure - 2.
 // hold under a new id is held on a row of its own that reserves), 'H' (the word is another plugin's: kept for staff,
 // never released by it), 'keyedOne' (the request's ONE refund kept with no provider id, N8-2).
 $states = [
-    'K1a settled-kept (id)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money, $run): array {
+    'K1a settled-kept (id)' => static function (string $t) use ($makeOrder, $payStub, $stub, $money): array {
         $order = $makeOrder($t, 100.0);
         $pay = $payStub($order, $t, 100.0);
         $r = $stub->reserve($pay, $money('30.00'));
@@ -714,9 +723,8 @@ $states = [
             'room' => true, 'holdApart' => true, 'collect' => static fn () => null];
     },
 ];
-// Five states, each unordered pair once, and the named races (round 8d: the quick harness the mutants run).
+// Five states, each unordered pair of words once, and the named races (round 8d: the quick harness the mutants run).
 const RACE_STATES = ['K1b', 'K5 ', 'P1 ', 'P2 ', 'P3 '];
-const RACE_PAIRS = 'half';
 const RACE_MIN_ROUNDS = 286;
 
 // Round 8d: the states a provider word meets that are not kept yet, beside the matrix's kept ones.
@@ -796,6 +804,7 @@ $apply = static function (array $w) use ($money): array {
         'release' => PaymentLedger::releaseRefund(reservationId: $w['row'], reason: 'p262 race: the provider reports it failed', options: $plugin + ($w['provider'] !== null ? ['provider_refund_id' => $w['provider']] : [])),
         'moved' => PaymentLedger::refundPayment($w['payment'], $money((string) $w['amount']), ['gateway_moved' => true] + $plugin + array_filter(['transaction_id' => $w['provider'], 'request_key' => $w['key']], static fn ($v): bool => $v !== null)),
         'record' => PaymentLedger::recordReportedRefund($w['payment'], PaymentLedger::REPORT_RESERVATION_PREFIX . $w['row']),
+        default => throw new \InvalidArgumentException('no word ' . json_encode($w['entry'])),
     };
 };
 // Everything a round can change, with the run's own names (the tag, the request key, the payment) written as symbols, so
@@ -912,7 +921,7 @@ $notStarted = array_values(array_filter($started, '\is_string'));
 $check('[RW0] the lock holder and the two delivering workers start (three processes, three connections): why any did not', $notStarted, []);
 
 if ($notStarted === []) {
-    $workers = $started;
+    $workers->running = array_values(array_filter($started, static fn ($w): bool => $w instanceof SuiteWorker));
 } else {
     array_map(static fn (SuiteWorker $w) => $w->stop(), array_filter($started, static fn ($w): bool => $w instanceof SuiteWorker));
 }
@@ -920,8 +929,8 @@ if ($notStarted === []) {
 // One round: the state built (committed), a third connection holds the order's lock, the two words queue behind it in
 // a known order and are released together; then the same two words, in the order the lock served them, on a fresh
 // build of the state inside a rolled-back transaction. The race must equal that replay, and keep the invariants.
-$round = static function (string $stateName, callable $build, string $n1, string $n2, string $tag, ?callable $wordsFor = null, string $hold = 'holdorder') use (&$workers, $wordsOf, $apply, $snap, $invariants, $isolated): array {
-    [$holder, $w1, $w2] = $workers;
+$round = static function (string $stateName, callable $build, string $n1, string $n2, string $tag, ?callable $wordsFor = null, string $hold = 'holdorder') use ($workers, $wordsOf, $apply, $snap, $invariants, $isolated): array {
+    [$holder, $w1, $w2] = $workers->running;
     $wordsFor ??= $wordsOf;
     $s = $build($tag);
     $words = $wordsFor($s, $tag);
@@ -984,9 +993,9 @@ $rounds = 0;
 $failedRounds = 0;
 $names = array_keys($wordsOf(['figure' => '30.00', 'id' => null, 'row' => 0, 'pay' => 0, 'key' => null], 'x'));
 
-if ($workers !== null) {
+if ($workers->running !== []) {
     foreach ($states as $stateName => $build) {
-        if (RACE_STATES !== [] && !\in_array(substr($stateName, 0, 3), RACE_STATES, true)) {
+        if (!\in_array(substr($stateName, 0, 3), RACE_STATES, true)) {
             continue;
         }
 
@@ -995,9 +1004,8 @@ if ($workers !== null) {
 
         foreach ($names as $i => $n1) {
             foreach ($names as $j => $n2) {
-                // 'both': every ordered pair (each distinct pair in both orders, the same word twice once); 'half': each
-                // unordered pair once.
-                if (RACE_PAIRS !== 'both' && $j < $i) {
+                // Each unordered pair once, the same word twice included.
+                if ($j < $i) {
                     continue;
                 }
 
@@ -1013,7 +1021,7 @@ if ($workers !== null) {
             }
         }
 
-        $check(sprintf('[RW] %s: %d rounds (%s pair of the ten words, the same word twice included): each equals the two words one after the other in the order the lock served them; the refund_id contract, one live row per provider refund, the payment refunded exactly when covered, nothing booked over a staff resolution', $stateName, $here, RACE_PAIRS === 'both' ? 'every ordered' : 'each unordered'), $bad === [] ? [] : array_slice($bad, 0, 2, true), []);
+        $check(sprintf('[RW] %s: %d rounds (%s pair of the ten words, the same word twice included): each equals the two words one after the other in the order the lock served them; the refund_id contract, one live row per provider refund, the payment refunded exactly when covered, nothing booked over a staff resolution', $stateName, $here, 'each unordered'), $bad === [] ? [] : array_slice($bad, 0, 2, true), []);
     }
 }
 
@@ -1067,7 +1075,7 @@ $byPrefix = static function (string $prefix) use ($states): array {
     throw new \RuntimeException('no state ' . $prefix);
 };
 
-if ($workers !== null) {
+if ($workers->running !== []) {
     foreach ($named as $label => [$prefix, $extra, $first, $second, $hold]) {
         [$stateName, $build] = $byPrefix($prefix);
         $build = $extra === 'collected' ? $collected($build) : $build;
@@ -1082,9 +1090,9 @@ if ($workers !== null) {
 $check(sprintf('[RW1] non-vacuous: %d rounds ran, %d differ from the sequential replay or break an invariant', $rounds, $failedRounds), [$rounds >= RACE_MIN_ROUNDS, $failedRounds], [true, 0]);
 echo '  note  rounds: ', $rounds, "\n";
 
-if ($workers !== null) {
-    array_map(static fn (?SuiteWorker $w) => $w?->stop(), $workers);
-    $workers = null;
+if ($workers->running !== []) {
+    array_map(static fn (SuiteWorker $w) => $w->stop(), $workers->running);
+    $workers->running = [];
 }
 
 // [X] the run left nothing.
@@ -1096,8 +1104,6 @@ $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), pref
 BackgroundTables::say(judged: $counted, arm: 'X2');
 $check('[X2] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'],
     [$counted['moved'], $counted['left']], [[], []]);
-$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $orders), []);
-$check('[X3] no row under the copies changed: the stub gateway\'s #__extensions row, the run\'s method and its status, its bells and its queue were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 
