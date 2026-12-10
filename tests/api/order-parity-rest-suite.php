@@ -162,7 +162,7 @@ $owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fie
 // The run's products, kept after the teardown for [OP11].
 $runItems = [];
 $torn = false;
-$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $defaults, $receiptType, $logSince, $api): void {
+$teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languages, $fieldNames, $logSince, $api): void {
     if ($torn) {
         return;
     }
