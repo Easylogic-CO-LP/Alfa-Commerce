@@ -71,8 +71,9 @@
  * Super Users group is OwnShop's too: the group that user is in.
  *
  * ORDER STATUSES. A fixture order is put in a status of the run's own
- * (OwnStatuses::make(), in this process's copy of the status table), which
- * the suite makes before its first fixture; never in one of the shop's.
+ * (OwnStatuses::make(), in this process's copy of the status table or the
+ * run's, OwnStatuses::ours()), which the suite makes before its first
+ * fixture; never in one of the shop's.
  *
  * ADDRESSES. A customer's address (alfa_user_info) is a table no copy can
  * hold (ProcessSeam::OWN_CONNECTIONS), so address() makes one only where the
@@ -117,6 +118,7 @@ require_once __DIR__ . '/DisposableSite.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/HeldOrders.php';
 require_once __DIR__ . '/HeldRules.php';
+require_once __DIR__ . '/OwnStatuses.php';
 
 final class InventoryFixtures
 {
@@ -1769,8 +1771,8 @@ final class InventoryFixtures
             throw new \InvalidArgumentException('InventoryFixtures: order #' . $orderId . ' is not a fixture of this run.');
         }
 
-        // The run's own statuses live in this process's copy of the status table, numbered above the run's base.
-        $own = ProcessSeam::holds('alfa_orders_statuses') && $statusId > ProcessSeam::base() && (int) $this->db->setQuery(
+        // A status of the run's own is one OwnStatuses made in this process, in its copies or on its run.
+        $own = OwnStatuses::ours($statusId) && (int) $this->db->setQuery(
             'SELECT COUNT(*) FROM ' . $this->db->quoteName('#__alfa_orders_statuses')
             . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $statusId . ' AND ' . $this->db->quoteName('state') . ' = 1',
         )->loadResult() === 1;

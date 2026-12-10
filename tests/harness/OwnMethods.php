@@ -10,13 +10,16 @@
  * shop's method rows to suit the run would change every visitor's checkout while
  * it runs.
  *
- * WHAT IT DOES. It holds the method tables, their names and their scope pivots in
- * this process's own copies (tests/harness/ProcessSeam.php), with the taxes a
+ * WHAT IT DOES. Off a run it holds the method tables, their names and their scope
+ * pivots in this process's own copies (tests/harness/ProcessSeam.php), with the taxes a
  * shipping method's charge carries (alfa_shipment_taxes), the categories a
  * shipping method does not deliver (alfa_shipment_excluded_categories) and the
  * taxes a payment method's fee carries (alfa_payment_fee_taxes): every table
  * the method's model writes on a save (tables(), read against the models'
- * code by tests/setup/own-methods-suite.php [OM6]). Every shop method is
+ * code by tests/setup/own-methods-suite.php [OM6]). On a run of its own tables
+ * (harness IsolatedRun) those tables are already the process's own and nothing
+ * is held: the rows are written in the run's tables (harness OwnRows, the one
+ * rule of the kits). Every shop method is
  * unpublished there, and one payment method and one shipping method of the
  * run's own are written there, open to every category (unless it names its
  * own), manufacturer, place, group and user, each named in every language
@@ -24,10 +27,10 @@
  * Shipping tax is Fixed (its own rules: the taxes it names, none unless it names
  * some). A method of the run's own delivers every category it serves and
  * carries no fee tax; a suite that needs either writes the rows in the copies.
- * The product's own queries read the copies, so the run's carts and
- * orders are offered exactly these two; every other process, the shop's visitors
- * included, reads the real tables, which are never written. The copies go when
- * the connection closes.
+ * The product's own queries read the copies, or the run's tables, so the run's
+ * carts and orders are offered exactly these two; off a run every other process,
+ * the shop's visitors included, reads the real tables, which are never written.
+ * The copies go when the connection closes, a run's tables with the run.
  *
  * A METHOD OF THE RUN'S OWN is given as an array:
  *   - 'type'       the plugin; 'name' its name in every language; 'params' its
@@ -81,6 +84,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -113,8 +117,12 @@ final class OwnMethods
      */
     private static array $names = [];
 
+    /** @var DatabaseInterface|null The driver engage() wrote with: the methods added after it are written with it. */
+    private static ?DatabaseInterface $db = null;
+
     /**
-     * Hold the method tables in this process's copies and offer one method of each kind of the run's own.
+     * Hold the method tables in this process's copies (on a run, nothing: OwnRows) and offer one method of each kind of
+     * the run's own.
      *
      * @param DatabaseInterface $db       The process's driver.
      * @param array             $payment  The payment method, as the header describes a method of the run's own.
@@ -135,14 +143,15 @@ final class OwnMethods
             array_push($tables, ...array_keys($names[$kind]));
         }
 
-        ProcessSeam::engage($db, ...$tables);
+        OwnRows::hold($db, ...$tables);
         self::$names = $names;
+        self::$db = $db;
         $ids = [];
 
         foreach (['payment' => $payment, 'shipment' => $shipment] as $kind => $method) {
-            // Every shop method is unpublished in this process's copy, and only there.
-            ProcessSeam::update('alfa_' . $kind . 's', ['state' => 0], []);
-            $ids[] = self::make(kind: $kind, method: $method);
+            // Every shop method is unpublished in this process's copy or the run's table, and only there.
+            OwnRows::update($db, 'alfa_' . $kind . 's', ['state' => 0], []);
+            $ids[] = self::make(db: $db, kind: $kind, method: $method);
         }
 
         return $ids;
@@ -190,7 +199,7 @@ final class OwnMethods
     }
 
     /**
-     * One more shipping method of the run's own, in this process's copies.
+     * One more shipping method of the run's own, in this process's copies or the run's tables.
      *
      * @param array $method The method, as the header describes a method of the run's own.
      *
@@ -202,15 +211,17 @@ final class OwnMethods
      */
     public static function shipment(array $method): int
     {
-        if (!isset(self::$names['shipment'])) {
+        $db = self::$db;
+
+        if ($db === null || !isset(self::$names['shipment'])) {
             throw new \LogicException('OwnMethods::shipment() adds to the methods engage() holds; engage() has not run');
         }
 
-        return self::make(kind: 'shipment', method: $method);
+        return self::make(db: $db, kind: 'shipment', method: $method);
     }
 
     /**
-     * One more payment method of the run's own, in this process's copies.
+     * One more payment method of the run's own, in this process's copies or the run's tables.
      *
      * @param array $method The method, as the header describes a method of the run's own.
      *
@@ -222,25 +233,28 @@ final class OwnMethods
      */
     public static function payment(array $method): int
     {
-        if (!isset(self::$names['payment'])) {
+        $db = self::$db;
+
+        if ($db === null || !isset(self::$names['payment'])) {
             throw new \LogicException('OwnMethods::payment() adds to the methods engage() holds; engage() has not run');
         }
 
-        return self::make(kind: 'payment', method: $method);
+        return self::make(db: $db, kind: 'payment', method: $method);
     }
 
     /**
-     * Write one method of the run's own in this process's copies: its row, its name in every language table, the 0
-     * row of every scope but the categories it names, and a row of each rule it names.
+     * Write one method of the run's own in this process's copies or the run's tables (OwnRows): its row, its name in
+     * every language table, the 0 row of every scope but the categories it names, and a row of each rule it names.
      *
-     * @param string $kind   'payment' or 'shipment'.
-     * @param array  $method The method, as the header describes a method of the run's own.
+     * @param DatabaseInterface $db     The driver engage() wrote with.
+     * @param string            $kind   'payment' or 'shipment'.
+     * @param array             $method The method, as the header describes a method of the run's own.
      *
      * @return int Its id.
      *
      * @since  2.3.0
      */
-    private static function make(string $kind, array $method): int
+    private static function make(DatabaseInterface $db, string $kind, array $method): int
     {
         if (trim((string) ($method['type'] ?? '')) === '' || trim((string) ($method['name'] ?? '')) === '') {
             throw new \InvalidArgumentException('a method of the run\'s own needs a type and a name');
@@ -284,7 +298,7 @@ final class OwnMethods
             $methodRow['shipping_tax_mode'] = 'fixed';
         }
 
-        $id = ProcessSeam::insert('alfa_' . $kind . 's', $methodRow);
+        $id = OwnRows::insert($db, 'alfa_' . $kind . 's', $methodRow);
 
         foreach (self::$names[$kind] as $table => $columns) {
             $row = ['id_' . $kind => $id, 'name' => (string) $method['name']];
@@ -293,21 +307,21 @@ final class OwnMethods
                 $row['description'] = '';
             }
 
-            ProcessSeam::link($table, $row);
+            OwnRows::link($db, $table, $row);
         }
 
         // Open to everybody: the 0 row of every scope it does not name; a scope it names holds the ids it names (none,
         // when it names an empty list).
         foreach (self::PIVOTS[$kind] as $pivot => $column) {
             foreach (\array_key_exists($pivot, $method) ? $named[$pivot] : [0] as $value) {
-                ProcessSeam::link('alfa_' . $kind . '_' . $pivot, [$kind . '_id' => $id, $column => $value]);
+                OwnRows::link($db, 'alfa_' . $kind . '_' . $pivot, [$kind . '_id' => $id, $column => $value]);
             }
         }
 
         // Its own rules: a row of each it names.
         foreach (self::RULES[$kind] as $rule => $column) {
             foreach ($named[$rule] as $value) {
-                ProcessSeam::link('alfa_' . $kind . '_' . $rule, [$kind . '_id' => $id, $column => $value]);
+                OwnRows::link($db, 'alfa_' . $kind . '_' . $rule, [$kind . '_id' => $id, $column => $value]);
             }
         }
 
