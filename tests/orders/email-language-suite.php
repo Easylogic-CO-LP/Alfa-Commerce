@@ -24,8 +24,9 @@
  *
  * Joomla's libraries and a stand-in application whose language records each language the component's words are
  * loaded in: nothing reaches a database, nothing is sent. The arms that write Greek (M1, M3, the first of M5, M6) need
- * Joomla's Greek administrator language (el-GR) installed on the docroot: Joomla loads no language it has not
- * installed, and the e-mail falls back to the application's. On a docroot without it they are skipped, with the reason.
+ * Joomla's Greek administrator pack (el-GR) installed on the docroot, known by its metadata (harness Languages): Joomla
+ * loads no language it has not installed, and the e-mail falls back to the application's; the folder alone, which the
+ * package's own Greek files make, is no sign of it. On a docroot without the pack they are skipped, with the reason.
  *
  *   php tests/orders/email-language-suite.php joomla=/path/to/a/joomla/docroot
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/email-language-suite.php
@@ -88,7 +89,6 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
-use Joomla\CMS\Language\LanguageHelper;
 
 /**
  * The application's language, recording each language the component's words are loaded in. A pack's words are marked
@@ -152,8 +152,10 @@ final class EmailLanguageSuiteApplication
 $pass = 0;
 $fail = 0;
 $skipped = 0;
-// Joomla's Greek administrator language on this docroot: the arms that write Greek need it (the header).
-$greekPack = LanguageHelper::exists('el-GR', JPATH_ADMINISTRATOR);
+// Joomla's Greek administrator pack on this docroot, known by its metadata, not by its folder (harness Languages): the
+// arms that write Greek need it (the header).
+require_once \dirname(__DIR__) . '/harness/Languages.php';
+$greekPack = Languages::packInstalled('el-GR');
 /** An arm that writes Greek, run when the Greek administrator language is installed, else skipped with the reason. */
 $greekArm = static function (string $label, callable $arm) use ($greekPack, &$skipped): void {
     if ($greekPack) {
@@ -163,7 +165,7 @@ $greekArm = static function (string $label, callable $arm) use ($greekPack, &$sk
     }
 
     $skipped++;
-    echo "  SKIP  {$label}: Joomla's Greek administrator language (el-GR) is not installed on this docroot, so no e-mail can be written in Greek here\n";
+    echo "  SKIP  {$label}: Joomla's Greek administrator pack (el-GR) is not installed on this docroot (its metadata is not there), so no e-mail can be written in Greek here\n";
 };
 $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {

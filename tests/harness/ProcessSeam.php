@@ -276,6 +276,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/BackgroundTables.php';
 require_once __DIR__ . '/CliSessionRow.php';
 require_once __DIR__ . '/ProcessEnd.php';
+require_once __DIR__ . '/OwnFolders.php';
 require_once __DIR__ . '/RowSums.php';
 require_once __DIR__ . '/ShopChanges.php';
 
@@ -297,6 +298,9 @@ final class ProcessSeam
 {
     /** The environment variable a child reads the seam from. */
     public const ENV = 'ALFA_TEST_SEAM';
+
+    /** The word the copies' folders are named by (ownFolders()). */
+    public const FOLDERS = 'zseam';
 
     /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, the receivers that work goes to, its bells (see the header). */
     public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_outbound_consumers', 'alfa_notifications'];
@@ -523,10 +527,45 @@ final class ProcessSeam
 
         if ($first) {
             self::markReadStart();
+            self::ownFolders();
         }
 
         self::release();
         self::export();
+    }
+
+    /**
+     * The copies' upload folder and download store (harness OwnFolders), as a run has its own: made under the site's
+     * tmp at the first engage, unless this process has its folders already, and named in the component's settings of
+     * the copy of Joomla's extensions, through the seam's own write, so a process that adopts the copies takes them too.
+     * The media code and the store of purchased files then write and delete there, never in the shop's folders.
+     * Removed at this process's end, however it ends but by SIGKILL; a leftover of a process the word left, older than
+     * the tables of kept rows are kept (RowSums::KEPT), is removed by the next one (several sealed processes may run at
+     * once).
+     *
+     * @throws \RuntimeException When a folder cannot be made, or the copy holds no row of the component.
+     *
+     * @since  2.3.0
+     */
+    private static function ownFolders(): void
+    {
+        if (OwnFolders::upload() === null) {
+            OwnFolders::make(word: self::FOLDERS, prefix: self::FOLDERS . bin2hex(random_bytes(3)) . '_', olderThan: RowSums::KEPT);
+        }
+
+        $db = self::$db;
+        $component = $db->setQuery(
+            'SELECT params FROM ' . $db->quoteName('#__extensions') . " WHERE type = 'component' AND element = 'com_alfa'",
+        )->loadResult();
+
+        if ($component === null) {
+            throw new \RuntimeException('the copy of the extensions holds no row of the component: the copies\' folders cannot be named');
+        }
+
+        $settings = json_decode((string) $component, true);
+        self::update('extensions', ['params' => (string) json_encode(OwnFolders::settings(settings: \is_array($settings) ? $settings : []))], ['type' => 'component', 'element' => 'com_alfa']);
+        // Joomla's components read again, from the copy.
+        self::refresh('extensions');
     }
 
     /**

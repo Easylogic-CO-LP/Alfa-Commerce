@@ -103,6 +103,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/MailOff.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/ProcessEnd.php';
+require_once __DIR__ . '/OwnFolders.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Component\ComponentHelper;
@@ -1037,26 +1038,9 @@ final class IsolatedRun
      */
     public static function folderOf(string $prefix, string $kind = 'media'): string
     {
-        return 'tmp/' . $prefix . $kind;
+        return OwnFolders::of(prefix: $prefix, kind: $kind);
     }
 
-    /**
-     * A folder removed with everything in it; nothing when it is not there.
-     *
-     * @param  string  $folder  The folder's path.
-     */
-    private static function removeTree(string $folder): void
-    {
-        if (!is_dir($folder)) {
-            return;
-        }
-
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-        }
-
-        rmdir($folder);
-    }
 
     /**
      * The run's upload folder and download store made under the site's tmp, an earlier run's of the word removed first,
@@ -1068,21 +1052,13 @@ final class IsolatedRun
      */
     private static function makeFolders(string $word, string $prefix): void
     {
-        foreach (['media', 'downloads'] as $kind) {
-            foreach (glob(JPATH_ROOT . '/tmp/' . $word . '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]_' . $kind, GLOB_ONLYDIR) ?: [] as $left) {
-                self::removeTree($left);
-            }
+        try {
+            OwnFolders::make(word: $word, prefix: $prefix);
+        } catch (\RuntimeException $e) {
+            self::stop('The run cannot make its folders: ' . $e->getMessage() . '.');
         }
 
         self::$folders = $prefix;
-
-        foreach ([JPATH_ROOT . '/' . self::uploadFolder(), (string) self::downloadStore()] as $folder) {
-            if (!is_dir($folder) && !mkdir($folder, 0755, true) && !is_dir($folder)) {
-                self::stop('The run cannot make its folder ' . $folder . '.');
-            }
-
-            self::atEnd('the run\'s folder ' . $folder, static fn () => self::removeTree($folder));
-        }
     }
 
     /**
@@ -1091,7 +1067,7 @@ final class IsolatedRun
      */
     public static function uploadFolder(): ?string
     {
-        return self::$folders === null ? null : self::folderOf(prefix: self::$folders);
+        return self::$folders === null ? null : OwnFolders::upload();
     }
 
     /**
@@ -1100,7 +1076,7 @@ final class IsolatedRun
      */
     public static function downloadStore(): ?string
     {
-        return self::$folders === null ? null : rtrim(JPATH_ROOT, '/') . '/' . self::folderOf(prefix: self::$folders, kind: 'downloads');
+        return self::$folders === null ? null : OwnFolders::store();
     }
 
     /**
@@ -1114,15 +1090,12 @@ final class IsolatedRun
      */
     public static function components(array $records): void
     {
-        if (self::$folders === null) {
+        if (self::uploadFolder() === null) {
             throw new \LogicException('IsolatedRun::components(): no run is on; start() first');
         }
 
         $alfa = $records['com_alfa'] ?? new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']);
-        $settings = $alfa->getParams()->toArray();
-        $settings['media_save_location'] = self::uploadFolder();
-        $settings['downloads_storage_path'] = self::downloadStore();
-        $alfa->setParams(json_encode($settings));
+        $alfa->setParams(json_encode(OwnFolders::settings(settings: $alfa->getParams()->toArray())));
         $records['com_alfa'] = $alfa;
         (new \ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, $records);
     }
