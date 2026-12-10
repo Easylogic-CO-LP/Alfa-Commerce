@@ -87,12 +87,11 @@
  *          changes or locks one names, and a locking read's; a name inside a string is none; a plain read and a
  *          temporary table made LIKE another or dropped reach none, one made from a SELECT what it reads; a process
  *          that holds no copy cannot be sealed
- *   [PS14] ★ a sealed process: a write to a table it holds, to a temporary table of its own and to a real table of the
- *          run's own it makes with made() (created, a column added, a row written) runs, and made() of a table that
- *          exists already is refused by the server; a write to a table it does not hold, a locking read of one, a write
- *          to a table it holds that reads one (under the write's locks), and the same write under a monitor of its own
- *          are refused before they run, the shop's table holding what it held, and untouched() counts each, naming the
- *          table
+ *   [PS14] ★ a sealed process: a write to a table it holds and to a temporary table of its own runs; a table made
+ *          among the shop's (CREATE TABLE under the shop's prefix), a write to a table it does not hold, a locking read
+ *          of one, a write to a table it holds that reads one (under the write's locks), and the same write under a
+ *          monitor of its own are refused before they run, the shop's tables holding what they held, and untouched()
+ *          counts each, naming the table. A process's own tables are under a run's prefix, never the shop's
  *   [PS15] ★ a process whose session nothing started seals itself, and its sealed work asks for the session first (a
  *          user state): it runs and untouched() counts nothing; the session's row is in the process's own copy of
  *          #__session (harness DefaultSeal), and the shop's #__session holds none of it
@@ -299,11 +298,10 @@ if (($options['child'] ?? '') === 'stray') {
 }
 
 // [PS14]'s process: it holds the runner's tables, seals itself, and tries a write to a table it holds, a temporary table
-// of its own, a real table of the run's own it makes (made()) and one that exists already, a write to a table it does
-// not hold, a locking read of one, a write to a table it holds that reads one, and the same write under a monitor of its
-// own;
-// it answers what each did, what the shop's table held before and after (census connection) and what untouched()
-// counted.
+// of its own, a table made among the shop's, a write to a table it does not hold, a locking read of one, a write to a
+// table it holds that reads one, and the same write under a monitor of its own; it answers what each did, what the
+// shop's table held before and after (census connection), whether the table it tried to make is there, and what
+// untouched() counted.
 // [PS21]'s process: it holds the catalogue's copies and seals itself, makes a product of its own there and saves an
 // image of it as the product form saves a dropped file; it answers where the media code and the store work, where the
 // file is, and the copies' folders.
@@ -364,19 +362,13 @@ if (($options['child'] ?? '') === 'sealed') {
         'held' => $try('INSERT INTO ' . $db->quoteName($p . 'alfa_meta') . " (name, value) VALUES ('ps14.sealed', 'held')"),
         'temporary' => $try('CREATE TEMPORARY TABLE ' . $db->quoteName($p . 'alfa_ps14_scratch') . ' (id INT)') . ', '
             . $try('INSERT INTO ' . $db->quoteName($p . 'alfa_ps14_scratch') . ' (id) VALUES (1)'),
-        'made' => (static function () use ($db, $p, $try): string {
-            ProcessSeam::made('#__alfa_ps14_made' . getmypid(), '(id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB');
-
-            return 'ran, ' . $try('ALTER TABLE ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()) . ' ADD COLUMN note VARCHAR(10) NULL') . ', '
-                . $try('INSERT INTO ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()) . " (id, note) VALUES (1, 'made')");
-        })(),
-        'existing' => (static function (): string {
+        'made' => (static function () use ($db, $p): string {
             try {
-                ProcessSeam::made('#__alfa_action_once', '(id INT NOT NULL PRIMARY KEY)');
+                $db->setQuery('CREATE TABLE ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()) . ' (id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB')->execute();
 
-                return 'made';
-            } catch (\Throwable) {
-                return 'refused';
+                return 'ran';
+            } catch (\RuntimeException $e) {
+                return str_starts_with($e->getMessage(), 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_ps14_made' . getmypid() . ',') ? 'refused' : 'failed: ' . $e->getMessage();
             }
         })(),
         'outside' => $try($claim),
@@ -401,8 +393,8 @@ if (($options['child'] ?? '') === 'sealed') {
         }, static fn (): string => $try($claim)),
     ];
     ProcessSeam::unseal();
-    $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()))->execute();
     $said['real'] = [$held, $real()];
+    $said['left'] = \count($census->setQuery('SHOW TABLES LIKE ' . $census->quote($p . 'alfa\\_ps14\\_made' . getmypid()))->loadColumn() ?: []);
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
@@ -1423,13 +1415,13 @@ if (!$installed) {
 
     $counted = array_map('strval', (array) ($answer['counted'] ?? []));
     $real = (array) ($answer['real'] ?? []);
-    $check('[PS14] ★ sealed: a write to a table it holds, to a temporary table of its own and to a real table of the run\'s own made with made() runs, and made() of a table that exists is refused; a write to a table it does not hold, a locking read of one, a write to a table it holds that reads one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
-        $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['made'] ?? null, $answer['existing'] ?? null,
+    $check('[PS14] ★ sealed: a write to a table it holds and to a temporary table of its own runs; a table made among the shop\'s, a write to a table it does not hold, a locking read of one, a write to a table it holds that reads one and the same write under a monitor of its own are refused before they run, the shop\'s tables holding what they held and no table made there; untouched() counts each refusal, naming the table', [
+        $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['made'] ?? null,
         $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['read under a write'] ?? null, $answer['monitored'] ?? null,
-        \count($real) === 2 && $real[0] === $real[1],
+        \count($real) === 2 && $real[0] === $real[1], $answer['left'] ?? null,
         \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_action_once, '))),
         \count($counted),
-    ], ['ran', 'ran, ran', 'ran, ran, ran', 'refused', 'refused', 'refused', 'refused', 'refused', true, 4, 4]);
+    ], ['ran', 'ran, ran', 'refused', 'refused', 'refused', 'refused', 'refused', true, 0, 4, 5]);
 
     // [PS15] In a process of its own, whose session nothing started before it sealed itself.
     echo "PS15 sealed work that asks for the session first runs\n";

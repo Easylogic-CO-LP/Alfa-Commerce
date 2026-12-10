@@ -21,7 +21,8 @@
  * process's script and the statement's first 160 characters, on the error output and, where the runner names one
  * (RECORD), in the suite's record, which the runner prints under the suite's line (SEAL). What a connection may write
  * is the one rule, lets(): a temporary table made on that connection (the session's copy among them), a table of the
- * run the process is on, and on the seam's connection what the seam holds there (ProcessSeam). ProcessSeam's own seal
+ * run the process is on, and on the seam's connection what the seam holds there (ProcessSeam); never a table made
+ * among the shop's, which a process that dies leaves behind. ProcessSeam's own seal
  * ends with unseal(); this one does not end.
  *
  * EVERY CONNECTION. A process opens more connections to the site's database than Joomla's own: a second connection to
@@ -339,7 +340,7 @@ final class DefaultSeal
      * temporary table made on it (its copy of #__session among them), every table of the run the process is on, and,
      * on the run's own connection while it lays its tables from the shop's, the shop's tables it reads
      * (IsolatedRun::laying()); the seam's connection owns what the seam holds there (ProcessSeam::holding()): its copies
-     * while it copies and after, the tables it made and its own table. Build 88: the seal refused a run's own users and
+     * while it copies and after, and its own table. A table made among the shop's is no connection's. Build 88: the seal refused a run's own users and
      * session tables, and its drop, and the session row at a process's end.
      *
      * @param object $connection The connection the statement runs on.
@@ -371,7 +372,7 @@ final class DefaultSeal
 
         $prefix = $seam['prefix'];
 
-        return $seam['copying'] || $table === $prefix . 'alfa_process_seam' || isset($seam['temporary'][$table]) || isset($seam['made'][$table])
+        return $seam['copying'] || $table === $prefix . 'alfa_process_seam' || isset($seam['temporary'][$table])
             || (str_starts_with($table, $prefix) && isset($seam['tables'][substr($table, \strlen($prefix))]));
     }
 
