@@ -13,16 +13,20 @@
  *        description, meta texts and the rest do not.
  *   [F2] what counts, for a discount rule: its row but the badge (places, colours, class, corner), the filter switch,
  *        the legacy text and the housekeeping, and its eight scopes; its names do not.
- *   [F3] ★ on the shop's own records, inside a transaction that is rolled back: a description or a badge changed
+ *   [F3] ★ on the shop's own records, in this process's own copies of their tables: a description or a badge changed
  *        leaves the facts equal (no rebuild); a name, an alias, a state, a value or a scope row changed makes them
  *        differ (a rebuild).
  *   [F4] the manufacturer, category and discount rule saves rebuild only when the facts differ (or the category owes
  *        its products their new days); a new record is rebuilt as before. The lists' quick renames of a manufacturer
  *        or a category rebuild only when the name changed.
  *   [T1] every record touched is as it was, read on a second connection; every table holds exactly the rows it held,
- *        but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
+ *        but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left;
+ *        no row of the shop's changed (ProcessSeam::untouched()).
  *
- * Writes only inside a transaction that is rolled back.
+ * Writes nothing of the shop's. The manufacturer and category tables with their name tables, and the discount rule
+ * tables with the price contexts and the index the shop derives from them (harness HeldRules), are this process's own
+ * copies (harness ProcessSeam) from F3 on: F3 changes the shop's records there alone, and the copies go when the
+ * connection closes.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/catalogue-facts-suite.php
  *
@@ -47,6 +51,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -129,9 +134,14 @@ $counts = $census();
 
 // ── F3 ──────────────────────────────────────────────────────────────────────
 echo "F3 the shop's own records\n";
-$db->transactionStart();
 
 try {
+    // The records' tables, this process's copies: every change below reaches them alone. The name tables are listed
+    // before any copy exists: a listing never shows a copy.
+    $named = [...array_keys(ProcessSeam::languageTables($db, 'alfa_manufacturers')), ...array_keys(ProcessSeam::languageTables($db, 'alfa_categories'))];
+    ProcessSeam::engage($db, 'alfa_manufacturers', 'alfa_categories', ...$named);
+    HeldRules::engage($db, 'discount');
+
     $run = static function (string $sql) use ($db): void {
         $db->setQuery($sql)->execute();
     };
@@ -174,8 +184,6 @@ try {
     }
 } catch (Throwable $e) {
     $stopped('F3', $e);
-} finally {
-    $db->transactionRollback();
 }
 
 // ── F4 ──────────────────────────────────────────────────────────────────────
@@ -200,6 +208,7 @@ $check('[T1] every record touched is as it was (second connection)', $snapshot($
 $counted = BackgroundTables::judge(before: $counts, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held (' . \count($counts) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed: the records were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ncatalogue facts: {$pass} passed, {$fail} failed\n";
 

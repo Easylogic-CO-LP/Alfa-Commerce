@@ -59,6 +59,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
+require_once __DIR__ . '/BackgroundTables.php';
 
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -73,10 +74,14 @@ final class OwnShop
      * The tables a user of the run's has rows in, without the prefix, by the column that names the user: what remove()
      * takes away, and what a census does not count of the run's users. The shop's queue names by created_by who queued
      * a single or a job: what a request or a write as the run's user owed the background is the run's, in any state.
+     * remove() also takes the tasks about a record the run made, whoever queued them (BackgroundTables::aboutRun()).
      *
      * @var array<string, string>
      */
-    public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', 'alfa_tasks' => 'created_by', 'users' => 'id'];
+    public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', self::QUEUE => 'created_by', 'users' => 'id'];
+
+    /** The shop's queue, without the site's prefix. */
+    private const QUEUE = 'alfa_tasks';
 
     /** @var array<int, string> The users this run made and has not removed, each 'super' or 'customer'. */
     private static array $users = [];
@@ -210,7 +215,9 @@ final class OwnShop
     /**
      * Remove one user this run made, with its group links, its profile rows, the action log rows it wrote and the
      * singles and jobs it queued, in any state (the shop's runner may have run them on the run's rows; the rows they
-     * leave are the run's).
+     * leave are the run's), and the singles and jobs about a record the run made, whoever queued them: a task the
+     * shop's work queued about the run's order with no user names the run by its subject alone
+     * (BackgroundTables::aboutRun(), read as ShopChanges::namesRun() reads a task).
      *
      * A user the run did not make is never touched.
      *
@@ -229,11 +236,18 @@ final class OwnShop
             $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $userId)->execute();
         }
 
+        $about = BackgroundTables::aboutRun(db: $db);
+
+        if ($about !== '') {
+            $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . self::QUEUE) . ' WHERE ' . $about)->execute();
+        }
+
         unset(self::$users[$userId]);
     }
 
     /**
-     * Remove every user this run made and has not removed, and say what of them is still there.
+     * Remove every user this run made and has not removed, and say what of them is still there, the tasks about a
+     * record the run made counted with the queue's.
      *
      * @param DatabaseInterface $db The suite's driver.
      *
@@ -248,9 +262,11 @@ final class OwnShop
         }
 
         $left = [];
+        $about = BackgroundTables::aboutRun(db: $db);
 
         foreach ($ids === [] ? [] : self::TABLES as $table => $column) {
-            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $ids) . ')')->loadResult();
+            $where = $db->quoteName($column) . ' IN (' . implode(',', $ids) . ')' . ($table === self::QUEUE && $about !== '' ? ' OR ' . $about : '');
+            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $where)->loadResult();
 
             if ($count > 0) {
                 $left['#__' . $table] = $count;

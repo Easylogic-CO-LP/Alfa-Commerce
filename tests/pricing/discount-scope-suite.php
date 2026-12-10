@@ -12,9 +12,10 @@
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models inside one transaction that
  * is rolled back: products as the item screen saves them (two with their own New choice), rules through the discount
- * model, variant rows and three creation dates by SQL. The shop's own discount rules are switched off inside that
- * transaction, so the engine prices the fixtures by the run's rules alone (a rule of the shop's set to "only this"
- * would otherwise be the one rule it applies) and they come back with the rollback.
+ * model, variant rows and three creation dates by SQL. The rule tables are this process's own copies (harness
+ * HeldRules, ProcessSeam), with the price contexts and the index the shop derives from them, and the shop's own rules
+ * are switched off there, so the engine prices the fixtures by the run's rules alone (a rule of the shop's set to
+ * "only this" would otherwise be the one rule it applies); no rule of the shop's is written, not for a moment.
  *
  *   [SC1] ★ a rule naming products reaches the named product and not another of its category.
  *   [SC2] ★ a product the rule excludes, and a product in a category it excludes, are not reached; the others are.
@@ -93,7 +94,8 @@
  *         writes on its own meanwhile (harness BackgroundTables: the runner's queue and rows, the bells, the price
  *         index, its contexts and their sets, Joomla's logs), where no row of the run's products, rules, rules'
  *         reach, or price context and its set is left; the read of the context and its set finds them while the
- *         transaction holds them.
+ *         transaction holds them (in this process's copies, harness HeldRules); no row of the shop's changed
+ *         (ProcessSeam::untouched()).
  *
  * Fixtures: products and rules of this run's own in two published categories of the shop (read, not written). The run
  * needs those two categories; it says so and stops otherwise.
@@ -150,6 +152,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -202,6 +205,9 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 
 $runSuperUser = OwnShop::superUser($db, 'discount-scope');
 $before = $census();
+// The rules, this process's own copies from here, the shop's switched off there: the arms judge the run's rules.
+HeldRules::engage($db, 'discount');
+HeldRules::quiet('discount');
 
 $super = $runSuperUser;
 $operator = new User($super);
@@ -375,9 +381,6 @@ $result = ['error' => 'not run'];
 $db->transactionStart();
 
 try {
-    // The shop's own rules, switched off inside the transaction: the arms judge the run's rules, and a rule of the
-    // shop's that reaches the fixtures' category, set to "only this", would be the one rule the engine applies.
-    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE state = 1")->execute();
     $params->set(NewProducts::PARAM_DAYS, 0);
     $params->set(NewProducts::PARAM_FROM, NewProducts::FROM_CREATED);
 
@@ -1212,6 +1215,7 @@ BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] the read of the run\'s price context and its set finds them while the transaction holds them',
     isset($result['error']) ? 'the readings stopped first' : $contextHeld, array_combine(array_map(static fn (string $table): string => $p . $table, array_keys(array_filter($runContext))), array_map('count', array_filter($runContext))));
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$moved, $counted['left']], [[], []]);
+check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ndiscount scope: {$pass} passed, {$fail} failed\n";
 

@@ -35,9 +35,11 @@
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
  *
- * The shop's queue keeps the singles and jobs of everyone. A run's own there are those its ids name (rowsOf()), and a
- * suite judges them; every other row made while the run ran is printed as the environment (others()), never counted
- * and never removed, so a follow-up job of the run's that its ids do not name is seen and not hidden.
+ * The shop's queue keeps the singles and jobs of everyone. A run's own there are those its ids name, and those about a
+ * record the run made, whoever queued them: a task names the record it is about by its subject_type and subject_id,
+ * read as ShopChanges::namesRun() reads them (ShopChanges::SUBJECTS, the records FixtureIds holds; aboutRun()). A
+ * suite judges them (rowsOf()); every other row made while the run ran is printed as the environment (others()),
+ * never counted and never removed, so a follow-up job of the run's that nothing of it names is seen and not hidden.
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
  *   $oracle = BackgroundTables::second();
@@ -59,6 +61,9 @@
 PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
+
+require_once __DIR__ . '/FixtureIds.php';
+require_once __DIR__ . '/ShopChanges.php';
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
@@ -157,8 +162,9 @@ final class BackgroundTables
 
     /**
      * The rows of a run still in these tables, counted by the ids that name them: for each table that has one of the
-     * columns given, how many rows hold one of the run's ids there. A table with none of the run's rows is left out,
-     * so an empty answer is a clean run. A column that names a row of any kind (ANY_KIND) is not read.
+     * columns given, how many rows hold one of the run's ids there; in the shop's queue also every task about a record
+     * the run made, whoever queued it (aboutRun()). A table with none of the run's rows is left out, so an empty answer
+     * is a clean run. A column that names a row of any kind (ANY_KIND) is not read.
      *
      * @param DatabaseInterface $db A connection that reads what is committed (the census's second connection).
      * @param string $prefix The site's table prefix.
@@ -169,10 +175,20 @@ final class BackgroundTables
     public static function rowsOf(DatabaseInterface $db, string $prefix, array $ids): array
     {
         [$ids, $columns] = self::named(db: $db, prefix: $prefix, ids: $ids, tables: self::NAMES);
+        $about = self::aboutRun(db: $db);
         $left = [];
+
+        if ($about !== '') {
+            $columns[$prefix . self::QUEUE] ??= [];
+        }
 
         foreach ($columns as $table => $named) {
             $where = array_map(static fn (string $column): string => $db->quoteName($column) . ' IN (' . implode(',', $ids[$column]) . ')', $named);
+
+            if ($table === $prefix . self::QUEUE && $about !== '') {
+                $where[] = $about;
+            }
+
             $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE ' . implode(' OR ', $where))->loadResult();
 
             if ($count > 0) {
@@ -252,6 +268,49 @@ final class BackgroundTables
     }
 
     /**
+     * The condition that names the rows of the shop's queue about a record the run made, whoever queued them: a task
+     * names the record it is about by its kind (subject_type) and its id (subject_id), read as ShopChanges::namesRun()
+     * reads them, by the kinds ShopChanges::SUBJECTS holds and the records FixtureIds holds of each. A task about the
+     * run's order is the run's even when no user queued it (created_by 0). Empty when the run recorded no such record.
+     *
+     * @param DatabaseInterface $db The connection the condition is read on, for its quoting.
+     */
+    public static function aboutRun(DatabaseInterface $db): string
+    {
+        $terms = [];
+
+        foreach (self::subjects() as $kind => $records) {
+            $terms[] = '(' . $db->quoteName('subject_type') . ' = ' . $db->quote($kind) . ' AND ' . $db->quoteName('subject_id') . ' IN (' . implode(',', $records) . '))';
+        }
+
+        return implode(' OR ', $terms);
+    }
+
+    /**
+     * The records the run made that a task can be about, by the kind a task names them by: ShopChanges::SUBJECTS read
+     * against FixtureIds, positive ids without repeats, a kind with none left out.
+     *
+     * @return array<string, list<int>>
+     */
+    private static function subjects(): array
+    {
+        $subjects = [];
+
+        foreach (ShopChanges::SUBJECTS as $kind => $table) {
+            $records = array_values(array_unique(array_filter(
+                array_map('intval', array_filter(FixtureIds::of($table), 'ctype_digit')),
+                static fn (int $id): bool => $id > 0,
+            )));
+
+            if ($records !== []) {
+                $subjects[$kind] = $records;
+            }
+        }
+
+        return $subjects;
+    }
+
+    /**
      * Where the shop's queue stands as a run's window opens: its highest id, read on the connection given. Every row
      * after it was made while the run ran (ids only grow). A suite reads it before its first write and gives it to
      * others() at its end.
@@ -264,11 +323,12 @@ final class BackgroundTables
     }
 
     /**
-     * The rows of the shop's queue made since the run's window opened that none of the run's ids names, one line each:
-     * the row's id, its kind (single or job, and its handler), its scope and the user that queued it. Nothing proves
-     * such a row the run's, so it is never counted and never removed: say() prints it as the environment, so a single
-     * or a job the run gave rise to, if one ever appears there, is seen and not hidden. The ids are read as rowsOf()
-     * reads them, so the same ids give each row made meanwhile either to the run's check or to these lines.
+     * The rows of the shop's queue made since the run's window opened that none of the run's ids names and that are
+     * about no record the run made (aboutRun()), one line each: the row's id, its kind (single or job, and its
+     * handler), its scope and the user that queued it. Nothing proves such a row the run's, so it is never counted and
+     * never removed: say() prints it as the environment, so a single or a job the run gave rise to, if one ever appears
+     * there, is seen and not hidden. The ids and the records are read as rowsOf() reads them, so each row made
+     * meanwhile goes either to the run's check or to these lines.
      *
      * @param DatabaseInterface $db A connection that reads what is committed (the census's second connection).
      * @param string $prefix The site's table prefix.
@@ -282,10 +342,11 @@ final class BackgroundTables
         $queue = $prefix . self::QUEUE;
         [$ids, $columns] = self::named(db: $db, prefix: $prefix, ids: $ids, tables: [self::QUEUE]);
         $named = $columns[$queue] ?? [];
+        $subjects = self::subjects();
         $lines = [];
 
         foreach ($db->setQuery(
-            'SELECT ' . implode(', ', $db->quoteName(array_values(array_unique(['id', 'type', 'handler', 'scope_key', 'created_by', ...$named]))))
+            'SELECT ' . implode(', ', $db->quoteName(array_values(array_unique(['id', 'type', 'handler', 'subject_type', 'subject_id', 'scope_key', 'created_by', ...$named]))))
             . ' FROM ' . $db->quoteName($queue) . ' WHERE ' . $db->quoteName('id') . ' > ' . $after . ' ORDER BY ' . $db->quoteName('id'),
         )->loadAssocList() ?: [] as $row) {
             foreach ($named as $column) {
@@ -294,8 +355,12 @@ final class BackgroundTables
                 }
             }
 
+            if (\in_array((int) $row['subject_id'], $subjects[(string) $row['subject_type']] ?? [], true)) {
+                continue;
+            }
+
             $lines[] = '#__' . self::QUEUE . ' row ' . (int) $row['id'] . ': ' . $row['type'] . ' ' . $row['handler'] . ', scope_key ' . ($row['scope_key'] ?? 'none')
-                . ', created_by ' . (int) $row['created_by'] . ', made while the run ran and named by none of its ids: not counted, not removed';
+                . ', created_by ' . (int) $row['created_by'] . ', made while the run ran, named by none of its ids and about no record it made: not counted, not removed';
         }
 
         return $lines;

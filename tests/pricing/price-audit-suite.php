@@ -17,9 +17,11 @@
  * before the save refused it) inside one transaction that is rolled back. The report is read inside that transaction
  * by the check's job (PriceAuditJob::chunk(), run chunk by chunk in this process from a checkpoint, two rows a chunk, so
  * every piece of the check crosses a chunk) and read back from the store (PriceAuditStore), as the page, the tile and
- * the bell read it; the SQL and the engine runs are the job's. The shop's own discount rules are switched off inside
- * that transaction, so the run's products are priced by the run's rules alone (a rule of the shop's set to "only this"
- * would otherwise be the one rule the engine applies) and they come back with the rollback.
+ * the bell read it; the SQL and the engine runs are the job's. The discount and tax tables are this process's own
+ * copies (harness HeldRules, ProcessSeam), with the price contexts and the index the shop derives from them, and the
+ * shop's own discount rules are switched off there, so the run's products are priced by the run's rules alone (a rule
+ * of the shop's set to "only this" would otherwise be the one rule the engine applies); no rule of the shop's is
+ * written, not for a moment.
  *
  *   [PE1] ★ RulePeriod::status() judges a period as the engine does: an end equal to the clock is still active, a
  *         start equal to the clock has begun, empty and null dates are open ends.
@@ -65,7 +67,7 @@
  *   [T1]  nothing of the run outlived the rollback, by the ids it knows: a row of its products, rules or tax found on
  *         a second connection is a failure, removed and named; no row of them is in a table the shop writes on its
  *         own meanwhile (harness BackgroundTables); and every other table holds exactly the rows it held, and no
- *         table of the run is left.
+ *         table of the run is left; no row of the shop's changed (ProcessSeam::untouched()).
  *
  * Fixtures: products, discounts and taxes of this run's own, in two published categories and one published
  * manufacturer of the shop (read, not written). The run needs those three to exist; it says so and stops otherwise.
@@ -128,6 +130,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -333,13 +336,15 @@ $result = ['error' => 'not run'];
 // copy), of the runner's own rows, where the check keeps its result, and of the notifications, which start empty
 // (ProcessSeam). Every ask, run, state and stored row below is of this run's jobs.
 ProcessSeam::engage($db);
+// The rules, this process's copies too, the shop's discount rules switched off there: the arms judge what the run's
+// rules give, and a rule of the shop's that reaches the fixtures' categories, set to "only this", would be the one rule
+// the engine applies. The run's discounts and tax are saved in the copies.
+HeldRules::engage($db, 'discount');
+HeldRules::engage($db, 'tax');
+HeldRules::quiet('discount');
 $db->transactionStart();
 
 try {
-    // The shop's own rules, switched off inside the transaction: the arms judge what the run's rules give, and a rule of
-    // the shop's that reaches the fixtures' categories, set to "only this", would be the one rule the engine applies.
-    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE state = 1")->execute();
-
     // The rules: D1 40% on category A for the manufacturer, combining; D2 30% on category A, compounding; D3 only this,
     // on category A, not started yet; D4 10% on category B, ended. T1 24% on category B, not started yet.
     $d1 = $saveRule('discount', ['tag' => 'D1', 'value' => '40', 'is_amount' => 0, 'behavior' => 1, 'apply_before_tax' => 1, 'categories' => [$catA], 'manufacturers' => [$manufacturer]]);
@@ -837,6 +842,7 @@ check('[T1] no row of the run\'s products, rules or taxes is in a table the shop
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row was changed: the runner\'s tables, the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprice audit: {$pass} passed, {$fail} failed\n";
 

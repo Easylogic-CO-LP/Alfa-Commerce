@@ -425,7 +425,7 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn, 
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
     // every DELETE above.
     $sweep(static function () use ($db, $since): void {
-        DelayedRuns::withdraw(db: $db, since: $since);
+        DelayedRuns::withdraw(db: $db, since: $since, seam: true);
     });
 
     // Only a sweep that ran to the end may stop the shutdown re-entry from

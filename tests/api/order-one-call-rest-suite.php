@@ -25,8 +25,9 @@
  *
  * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
- * run's user, in any state, and a job of the run's user written there for a moment, on the census's connection, turns
- * it red.
+ * run's user, nor one about the run's orders whoever queued it (a task names its record by subject_type and
+ * subject_id, BackgroundTables::aboutRun()), in any state; a job of the run's user and a single of no user about the
+ * run's order, each written there for a moment on the census's connection, turn it red.
  * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
  * (BackgroundTables::others()): nothing proves it the run's.
  *
@@ -97,8 +98,10 @@
  *          the action log, which the count leaves out; the run's column is gone from the customers' table; every
  *          inventory table reads as it did; no delayed run of the shop's checks the run's writes owed is left; no shop
  *          row was changed: the run's statuses, methods, tax and currencies lived in this process's copies of their
- *          tables and in its requests', which adopt them; a search word of the run's product and a line of the run's
- *          user, each left behind for a moment, turn it red
+ *          tables and in its requests', which adopt them; no single or job the run's user queued, or about the run's
+ *          orders whoever queued it, is left in the shop's queue; a search word of the run's product, a line of the
+ *          run's user, a job the run's user queued and a single of no user about the run's order, each left behind for
+ *          a moment, turn it red
  *
  * Not proved here, each proved elsewhere: an update changes only the fields it sends (order-parity-rest-suite OP12),
  * filter[changed_since] on the orders (order-api-coupons-sync-suite S1), meta.reconciliation on the orders
@@ -129,6 +132,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
@@ -250,7 +254,7 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
     $logs[] = $answer['log'];
 
     if ($method === 'POST' && $route === 'v1/alfa/orders' && (int) ($answer['json']['data']['id'] ?? 0) > 0) {
-        $owned['orders'][] = (int) $answer['json']['data']['id'];
+        $owned['orders'][] = FixtureIds::id('alfa_orders', (int) $answer['json']['data']['id']);
     }
 
     if (preg_match('#^v1/alfa/orders/(\d+)#', $route, $match) === 1 || ($method === 'POST' && $route === 'v1/alfa/orders' && (int) ($answer['json']['data']['id'] ?? 0) > 0)) {
@@ -301,6 +305,8 @@ $teardown = static function () use (&$owned, $db, $p, $orderTables, $logSince, $
         array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_orders` WHERE customer_note LIKE " . $db->quote('%' . $run . '%')
             . ' OR customer_name LIKE ' . $db->quote('%' . $run . '%'))->loadColumn() ?: []),
     ))));
+    // Each is the run's record: a task about it is the run's at the end check, whoever queued it (BackgroundTables::aboutRun()).
+    FixtureIds::record('alfa_orders', ...$orders);
 
     if ($orders !== []) {
         $list = implode(',', $orders);
@@ -364,7 +370,7 @@ $teardown = static function () use (&$owned, $db, $p, $orderTables, $logSince, $
 
     // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
     // started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 };
 register_shutdown_function($teardown);
 
@@ -973,8 +979,9 @@ try {
 
 // [OC20]
 check('[OC20] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
-// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
+// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
+// environment (others()), never counted, never removed.
 $runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'OC20', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
@@ -987,8 +994,8 @@ check('[OC20] no shop row was changed: the run\'s statuses, methods, tax and cur
 // process and its requests held as copies: the run's user's lines in the action log (and a price context of it, which
 // none of its writes makes).
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
-check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
+check('[OC20] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued or about the run\'s orders, in any state, in the shop\'s queue', $runLeft(), []);
+check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue, a single of no user about the run\'s order', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => $runItem]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
@@ -996,7 +1003,10 @@ check('[OC20] a row of each kind the run\'s rows give rise to, left behind, turn
     BackgroundTables::planted(db: $oracle, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], [], []]);
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'subject_type' => 'order', 'subject_id' => (int) (FixtureIds::of('alfa_orders')[0] ?? 0)]]),
+], [[], [], [], []]);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
 

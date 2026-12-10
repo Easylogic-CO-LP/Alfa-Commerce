@@ -35,6 +35,11 @@
  *   [TC9] ★ a row the run plants (plant()) is recorded and known as the run's (wasPlanted()) by its key, whatever it
  *         holds since, or by the number its table gave it for a key of one column it did not name; another key,
  *         another table, a key of two columns it did not name are not; uproot() takes it away by its key
+ *   [TC10] ★ a task about a record the run made is the run's whoever queued it, the shop's work with no user
+ *          (created_by 0) too, as ShopChanges::namesRun() reads a task (SUBJECTS, the records FixtureIds holds):
+ *          rowsOf() counts it, with no ids too, and others() prints no line of it; a task about another order, or
+ *          about a record of another kind with the run's order's id, is not the run's; planted() proves it with such a
+ *          task of no user
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -231,8 +236,8 @@ echo "TC6 a run's rows in the tables the census leaves out\n";
 
 /**
  * Tables in memory with their columns and rows: information_schema answers which of the tables named have the columns
- * named, COUNT(*) counts by a WHERE of column IN lists joined by OR, an insert adds a row and a DELETE takes away the
- * rows a WHERE of column = value joined by AND names.
+ * named, COUNT(*) counts by a WHERE of column IN lists and of a task's subject (its kind and its ids) joined by OR, an
+ * insert adds a row and a DELETE takes away the rows a WHERE of column = value joined by AND names.
  */
 final class LeftRows extends MysqliDriver
 {
@@ -287,9 +292,16 @@ final class LeftRows extends MysqliDriver
             return 'not a count by ids';
         }
 
-        preg_match_all('/`(\w+)` IN \(([0-9,]+)\)/', $m[2], $terms, PREG_SET_ORDER);
+        preg_match_all("/\\(`subject_type` = '(\\w+)' AND `subject_id` IN \\(([0-9,]+)\\)\\)/", $m[2], $subjects, PREG_SET_ORDER);
+        preg_match_all('/`(\w+)` IN \(([0-9,]+)\)/', (string) preg_replace("/\\(`subject_type` = '\\w+' AND `subject_id` IN \\([0-9,]+\\)\\)/", '', $m[2]), $terms, PREG_SET_ORDER);
 
-        return (string) \count(array_filter($this->tables[$m[1]]['rows'] ?? [], static function (array $row) use ($terms): bool {
+        return (string) \count(array_filter($this->tables[$m[1]]['rows'] ?? [], static function (array $row) use ($terms, $subjects): bool {
+            foreach ($subjects as [, $kind, $ids]) {
+                if ((string) ($row['subject_type'] ?? '') === $kind && \in_array((int) ($row['subject_id'] ?? 0), array_map('intval', explode(',', $ids)), true)) {
+                    return true;
+                }
+            }
+
             foreach ($terms as [, $column, $ids]) {
                 if (\in_array((int) ($row[$column] ?? 0), array_map('intval', explode(',', $ids)), true)) {
                     return true;
@@ -423,7 +435,7 @@ $queue = static fn (): LeftRows => new LeftRows([
 $window = $queue();
 $window->tables['ab1_alfa_tasks']['rows'] = array_values(array_filter($window->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => (int) $row['id'] <= 2));
 $opened = BackgroundTables::opens(db: $window);
-$queued = static fn (int $id, string $kind, string $scope, int $user): string => "#__alfa_tasks row {$id}: {$kind}, scope_key {$scope}, created_by {$user}, made while the run ran and named by none of its ids: not counted, not removed";
+$queued = static fn (int $id, string $kind, string $scope, int $user): string => "#__alfa_tasks row {$id}: {$kind}, scope_key {$scope}, created_by {$user}, made while the run ran, named by none of its ids and about no record it made: not counted, not removed";
 $runner = $queued(3, 'job stock.effects.drain', 'stock.effects.drain:all', 0);
 $person = $queued(5, 'single notice', 'none', 7);
 ob_start();
@@ -459,6 +471,40 @@ $check('[TC9] ★ a planted row is known by its key, whatever it holds since; by
     BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['lang', 'id'], key: 'en_gb/' . $planting->insertid()),
     $planting->tables['ab1_alfa_action_once']['rows'],
 ], [true, true, false, false, false, []]);
+
+// ── TC10 ────────────────────────────────────────────────────────────────────
+echo "TC10 a task about a record the run made\n";
+// The run made order 41 (FixtureIds). Made while it ran, beside the rows of TC8: a single the shop's work queued about
+// order 41 with no user (7), one about another order, 43 (8), and one about a document whose id is 41 (9).
+FixtureIds::record('alfa_orders', 41);
+$about = static function () use ($queue): LeftRows {
+    $db = $queue();
+    $db->tables['ab1_alfa_tasks']['rows'] = [...$db->tables['ab1_alfa_tasks']['rows'],
+        ['id' => 7, 'type' => 'single', 'handler' => 'order.status_email', 'subject_type' => 'order', 'subject_id' => 41, 'scope_key' => null, 'created_by' => 0, 'created_at' => '2026-12-10 09:00:04'],
+        ['id' => 8, 'type' => 'single', 'handler' => 'order.status_email', 'subject_type' => 'order', 'subject_id' => 43, 'scope_key' => null, 'created_by' => 0, 'created_at' => '2026-12-10 09:00:05'],
+        ['id' => 9, 'type' => 'single', 'handler' => 'notice', 'subject_type' => 'document', 'subject_id' => 41, 'scope_key' => null, 'created_by' => 0, 'created_at' => '2026-12-10 09:00:06'],
+    ];
+
+    return $db;
+};
+// A queue with nothing of the run's: the rows from before the window, the runner's job, and the tasks about order 43
+// and about document 41.
+$quiet = $about();
+$quiet->tables['ab1_alfa_tasks']['rows'] = array_values(array_filter($quiet->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => \in_array((int) $row['id'], [1, 2, 3, 8, 9], true)));
+$check('[TC10] ★ a task about the run\'s order 41 is the run\'s whoever queued it, a person (5) or the shop\'s work with no user (7): rowsOf() counts them beside the run\'s user\'s (4, 6), and with no ids too; others() prints the runner\'s job and the tasks about order 43 and about document 41 alone; the condition reads the kind and the id together; planted() proves the check with a task of no user about order 41', [
+    BackgroundTables::rowsOf(db: $about(), prefix: 'ab1_', ids: ['user_id' => [501], 'created_by' => [501]]),
+    BackgroundTables::rowsOf(db: $about(), prefix: 'ab1_', ids: []),
+    BackgroundTables::others(db: $about(), prefix: 'ab1_', after: $opened, ids: ['user_id' => [501], 'created_by' => [501]]),
+    BackgroundTables::aboutRun(db: $about()),
+    BackgroundTables::planted(db: $quiet, left: static fn (): array => BackgroundTables::rowsOf(db: $quiet, prefix: 'ab1_', ids: ['created_by' => [501]]),
+        rows: ['#__alfa_tasks' => ['id' => 10, 'type' => 'single', 'handler' => 'notice', 'subject_type' => 'order', 'subject_id' => 41, 'created_by' => 0]]),
+], [
+    ['ab1_alfa_tasks' => 4],
+    ['ab1_alfa_tasks' => 2],
+    [$runner, $queued(8, 'single order.status_email', 'none', 0), $queued(9, 'single notice', 'none', 0)],
+    "(`subject_type` = 'order' AND `subject_id` IN (41))",
+    [],
+]);
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

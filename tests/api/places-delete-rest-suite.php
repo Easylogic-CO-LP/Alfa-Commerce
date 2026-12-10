@@ -198,8 +198,9 @@ try {
 }
 
 // [PR3]
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
-// meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
+// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
+// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
+// environment (others()), never counted, never removed.
 $runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'PR3', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));

@@ -520,7 +520,7 @@ $teardown = static function () use ($since, $db, $p, &$created, $langTables, $ta
     ItemFieldsHelper::clearCache();
 
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 
     // Raised only after the whole sweep ran: a sweep that died half-way is
     // retried in full by the shutdown re-entry.
