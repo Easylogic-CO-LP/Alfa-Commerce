@@ -339,7 +339,7 @@ try {
         \count($saidOnScreen), array_column(MediaUrls::refusals(), 'pointer'), $prepared, array_column($gallery($linked), 1),
     ], [1, ['/media/2/url', '/media/3/url'], [], [$longUrl]]);
 } finally {
-    $fx->rollback();
+    $fx->end();
 }
 
 foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {

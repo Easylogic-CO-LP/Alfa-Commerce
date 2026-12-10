@@ -254,7 +254,7 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+    $fx->end();
 }
 
 // [BS7] the task and the script.

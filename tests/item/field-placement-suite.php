@@ -541,7 +541,7 @@ try {
 
     check('[FP9] the switch back to selling online says nothing about the fields, the size field among them', $said, []);
 } finally {
-    $fx->rollback();
+    $fx->end();
 }
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);

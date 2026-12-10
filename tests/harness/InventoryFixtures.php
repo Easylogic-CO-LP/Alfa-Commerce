@@ -15,30 +15,45 @@
  * existed) is staged here, on rows this helper created or adopted and on
  * nothing else.
  *
+ * THE COPIES AND THE SEAL. begin() holds the shop's catalogue, orders and
+ * rules in this process's own copies (harness HeldOrders, which holds the
+ * catalogue with them, and HeldRules for the taxes and the discounts), once a
+ * process, and seals the work (ProcessSeam::seal()): from there every fixture
+ * row, and every row the code under test writes, is a row of the copies, which
+ * no other process sees, and a statement that would reach a table no copy
+ * holds is refused before it runs and counted. No transaction is opened: the
+ * kernel's own transactions, and the work that runs after their commit, run
+ * as they do in the shop. end() lifts the seal, removes the addresses made
+ * for the work (address()) and reads, in this one place for every suite,
+ * whether the run changed a row of the shop's or wrote outside its copies
+ * (ProcessSeam::untouched()): it throws, naming each, when it did. Nothing is
+ * rolled back; the copies, with the run's rows, go with the connection.
+ *
  * LIFETIME. The constructor registers the teardown as a shutdown function
  * before any row exists and, where pcntl is available, on SIGTERM and SIGINT,
- * so a fatal, an exit or a stopped gate run still removes the fixtures.
- * teardown() is idempotent and id-scoped; residue() reports what is left and
- * is read after every transaction has closed. Only the process that built the
- * helper tears down: a forked worker inherits the shutdown function and the
- * signal handlers, and its exit must never remove the parent's fixtures. A
- * worker stopped by SIGTERM or SIGINT dies of the signal itself, without
- * PHP's shutdown.
+ * so a fatal, an exit or a stopped gate run still ends the seal and removes
+ * the addresses. A suite that never calls begin() writes its fixtures to the
+ * shop's own tables, and the teardown removes them: it is idempotent and
+ * id-scoped; residue() reports what is left in the shop's tables (read on a
+ * second connection once the copies hold the run's rows) and is read after
+ * every transaction has closed. Only the process that built the helper tears
+ * down: a forked worker inherits the shutdown function and the signal
+ * handlers, and its exit must never remove the parent's fixtures. A worker
+ * stopped by SIGTERM or SIGINT dies of the signal itself, without PHP's
+ * shutdown.
  *
  * VISIBILITY. Fixture items are unpublished unless a suite says otherwise.
  * An enabled location, a published category, a claimable stock-effect
- * obligation or a fixture order out of the trash exists only inside the
- * helper's own transaction (begin()), because committed it would be live: an
- * enabled location takes part in every product's stock, a live drain would
- * claim the obligation, and an order out of the trash is listed in the back
- * office and counted as open, completed or cancelled. commit() refuses while
- * any of them remains. Committed storefront fixtures are restricted to the
- * Super Users group through restrictToGroup(). A fixture tax or catalogue
- * discount is published only once its scope to a fixture category exists,
- * so it prices that category's fixture products and nothing else; a fixture
- * coupon applies only to a cart that holds its code, which carries this
- * run's token. Both may be committed, for suites that place orders outside
- * the fixture transaction.
+ * obligation or a fixture order out of the trash is made only after begin(),
+ * in the copies, because in the shop's tables it would be live: an enabled
+ * location takes part in every product's stock, a live drain would claim the
+ * obligation, and an order out of the trash is listed in the back office and
+ * counted as open, completed or cancelled. Storefront fixtures a suite writes
+ * without begin() are restricted to the Super Users group through
+ * restrictToGroup(). A fixture tax or catalogue discount is published only
+ * once its scope to a fixture category exists, so it prices that category's
+ * fixture products and nothing else; a fixture coupon applies only to a cart
+ * that holds its code, which carries this run's token.
  *
  * OWNERSHIP. A recorded id counts as this run's row only while that row is
  * absent or still carries this run's marker (sku, title, reference, category
@@ -60,10 +75,10 @@
  * (OwnStatuses::make(), in this process's copy of the status table), which
  * the suite makes before its first fixture; never in one of the shop's.
  *
- * TRANSACTIONS. The kernel nests in an outer transaction through savepoints.
- * A non-savepoint transaction started inside begin() commits it implicitly
- * and leaves the connection in autocommit. Every write that is safe only
- * inside begin(), and rollback() and commit(), detect that and refuse.
+ * ADDRESSES. A customer's address (alfa_user_info) is a table no copy can
+ * hold (ProcessSeam::OWN_CONNECTIONS): address() makes one of the run's own
+ * as a real row, before begin(), for the run's orders to name; the seal
+ * refuses one made after. end() and the teardown remove them.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -97,6 +112,8 @@ use Joomla\Database\DatabaseInterface;
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/OwnShop.php';
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/HeldOrders.php';
+require_once __DIR__ . '/HeldRules.php';
 
 final class InventoryFixtures
 {
@@ -130,15 +147,8 @@ final class InventoryFixtures
     /** Outbox states a staged obligation may take. */
     private const OUTBOX_STATUSES = ['pending', 'claimed', 'applied', 'failed', 'refused'];
 
-    /** Outbox states that are neither claimable nor stranded, so they may be committed. */
+    /** Outbox states that are neither claimable nor stranded, so they may be staged in the shop's own tables. */
     private const OUTBOX_STATUSES_COMMITTABLE = ['claimed', 'refused'];
-
-    /** Outbox states a drain claims; a 'claimed' row joins them once its claim is stale. */
-    private const OUTBOX_STATUSES_CLAIMABLE = ['pending', 'failed'];
-
-    /** Why a command is refused once the fixture transaction was ended underneath it. */
-    private const ENDED_UNDERNEATH = 'InventoryFixtures: the fixture transaction was already ended (a non-savepoint transaction'
-        . ' inside begin() commits it); its rows are committed and teardown() removes them.';
 
     /** Reservation states a raw reservation may take. */
     private const RESERVATION_STATES = ['active', 'fulfilled', 'released', 'expired', 'cancelled'];
@@ -236,7 +246,17 @@ final class InventoryFixtures
 
     private int $sequence = 0;
 
-    private bool $inTransaction = false;
+    /** Whether the work is sealed: after begin(), before end(). */
+    private bool $begun = false;
+
+    /** Whether this process holds the copies begin() made: every fixture row after it is a row of the copies. */
+    private bool $held = false;
+
+    /** Whether this fixture wrote a row to the shop's own tables (a write before any begin()). */
+    private bool $shopRows = false;
+
+    /** @var list<int> The run's addresses (address()), real rows of the shop's, removed at end() or by the teardown. */
+    private array $addresses = [];
 
     private bool $torn = false;
 
@@ -255,8 +275,6 @@ final class InventoryFixtures
     private array $categories = [];
 
     private int $defaultCategory = 0;
-
-    private bool $defaultCategoryInTransaction = false;
 
     /** @var array<int, string> Item fields: id => the marker in its params. */
     private array $fields = [];
@@ -501,105 +519,110 @@ final class InventoryFixtures
     }
 
     // =========================================================================
-    //  Transaction
+    //  The seal
     // =========================================================================
 
     /**
-     * Open the fixture transaction. Kernel commands nest in it as savepoints.
+     * Hold the shop's catalogue, orders and rules in this process's own copies, once a process, and seal the work
+     * (the header, THE COPIES AND THE SEAL). No transaction is opened.
      *
      * @return void
      *
-     * @throws \LogicException When the fixture transaction or any other one is already open:
-     *                         a second START TRANSACTION would commit it implicitly.
+     * @throws \LogicException When the work is already sealed, when a transaction is open (the copies are made
+     *                         outside one), or when this fixture already wrote rows to the shop's own tables: the
+     *                         copies would shadow them, and nothing would remove them.
      *
-     * @since  1.10.0
+     * @since  2.3.0
      */
     public function begin(): void
     {
-        if ($this->inTransaction) {
-            throw new \LogicException('InventoryFixtures: begin() inside the fixture transaction.');
+        if ($this->begun) {
+            throw new \LogicException('InventoryFixtures: begin() after begin(), before end().');
         }
 
         $depth = $this->driverDepth();
 
         if ($depth !== null && $depth > 0) {
-            throw new \LogicException('InventoryFixtures: another transaction is open; starting one would commit it.');
+            throw new \LogicException('InventoryFixtures: begin() inside a transaction; the copies are made outside one.');
         }
 
-        $this->db->transactionStart();
-        $this->inTransaction = true;
-        $this->touched();
+        if ($this->shopRows) {
+            throw new \LogicException('InventoryFixtures: begin() after fixtures written to the shop\'s own tables; the copies would shadow them. Call begin() first.');
+        }
+
+        if (!$this->held) {
+            HeldOrders::engage($this->db);
+            HeldRules::engage($this->db, 'tax');
+            HeldRules::engage($this->db, 'discount');
+            $this->held = true;
+        }
+
+        ProcessSeam::seal();
+        $this->begun = true;
     }
 
     /**
-     * Roll the fixture transaction back.
+     * End the sealed work: the seal is lifted, the run's addresses are removed, and what the run did to the shop is
+     * read, in this one place for every suite. The copies keep the run's rows until the process ends; nothing is
+     * rolled back.
      *
      * @return void
      *
-     * @throws \LogicException When no fixture transaction is open, or when it was ended
-     *                         underneath (its rows are then committed; teardown() removes them).
+     * @throws \LogicException   When begin() did not run.
+     * @throws \RuntimeException When the run changed a row of the shop's or wrote outside its copies, each named
+     *                           (ProcessSeam::untouched()).
      *
-     * @since  1.10.0
+     * @since  2.3.0
      */
-    public function rollback(): void
+    public function end(): void
     {
-        $this->assertOpenTransaction(command: 'rollback()');
-        $this->assertTransactionAlive();
-
-        $this->inTransaction = false;
-        $this->db->transactionRollback();
-        $this->realignDepth();
-        $this->discardAnnounced();
-        $this->forgetTransactionScoped();
-    }
-
-    /**
-     * Commit the fixture transaction, for fixtures that must outlive it (a
-     * location disabled after stock was staged at it, for example).
-     *
-     * @return void
-     *
-     * @throws \LogicException When no fixture transaction is open, when it was ended underneath
-     *                         (checked first, so rows already committed are never reported as
-     *                         refused), or when a fixture location is still enabled, a fixture
-     *                         category still published, a fixture obligation claimable or a
-     *                         fixture order out of the trash (nothing is committed and the
-     *                         transaction stays open).
-     *
-     * @since  1.10.0
-     */
-    public function commit(): void
-    {
-        $this->assertOpenTransaction(command: 'commit()');
-        $this->assertTransactionAlive();
-
-        $visible = $this->visibleFixtures();
-
-        if ($visible !== []) {
-            throw new \LogicException(
-                'InventoryFixtures: commit() refused while fixtures would be live on the shop: ' . implode('; ', $visible)
-                . '. Disable, unpublish, settle or trash them, or roll back.',
-            );
+        if (!$this->begun) {
+            throw new \LogicException('InventoryFixtures: end() without begin().');
         }
 
-        $this->inTransaction = false;
-        $this->defaultCategoryInTransaction = false;
-        $this->db->transactionCommit();
+        $this->begun = false;
+        ProcessSeam::unseal();
+        $this->removeAddresses();
+        $touched = ProcessSeam::untouched();
 
-        // What the kernel announced inside the fixture transaction stands now.
-        if ($this->db instanceof DatabaseDriver) {
-            PostCommit::flush(db: $this->db);
+        if ($touched !== []) {
+            throw new \RuntimeException('InventoryFixtures: the run reached the shop: ' . implode('; ', $touched));
         }
     }
 
     /**
-     * @return bool Whether the fixture transaction is open.
+     * @return bool Whether the work is sealed: after begin(), before end().
      *
-     * @since  1.10.0
+     * @since  2.3.0
      */
-    public function inTransaction(): bool
+    public function begun(): bool
     {
-        return $this->inTransaction;
+        return $this->begun;
+    }
+
+    /**
+     * A customer's address of the run's own, a real row of the shop's (the header, ADDRESSES), made before begin() for
+     * the run's orders to name (id_address_delivery, id_address_invoice).
+     *
+     * @param array<string, mixed> $columns The address's columns.
+     *
+     * @return int The address's id.
+     *
+     * @throws \LogicException While the work is sealed: the seal refuses the table.
+     *
+     * @since  2.3.0
+     */
+    public function address(array $columns): int
+    {
+        if ($this->begun) {
+            throw new \LogicException('InventoryFixtures: an address is made before begin(); no copy holds alfa_user_info, and the seal refuses it.');
+        }
+
+        $row = (object) $columns;
+        $this->db->insertObject('#__alfa_user_info', $row, 'id');
+        $this->addresses[] = (int) $row->id;
+
+        return (int) $row->id;
     }
 
     // =========================================================================
@@ -822,13 +845,13 @@ final class InventoryFixtures
 
     /**
      * A disposable category, named in every language table and marked in its
-     * meta data. A published one exists only inside begin().
+     * meta data. A published one is made only after begin(), in the copies.
      *
      * @param int $state The category state.
      *
      * @return int The category id.
      *
-     * @throws \LogicException When a published category is asked for outside begin().
+     * @throws \LogicException When a published category is asked for before begin().
      *
      * @since  1.10.0
      */
@@ -1240,14 +1263,14 @@ final class InventoryFixtures
 
     /**
      * A disposable, non-default location with a marker title. An enabled one
-     * exists only inside begin().
+     * is made only after begin(), in the copies.
      *
      * @param string $title Suffix for the marker title (may be empty).
      * @param int    $state 1 enabled, 0 disabled.
      *
      * @return int The location id.
      *
-     * @throws \LogicException When an enabled location is asked for outside begin().
+     * @throws \LogicException When an enabled location is asked for before begin().
      *
      * @since  1.10.0
      */
@@ -1274,7 +1297,7 @@ final class InventoryFixtures
 
     /**
      * Set a fixture location's state directly (no projection is moved). Used
-     * to disable a location after stock was staged at it inside begin().
+     * to disable a location after stock was staged at it.
      *
      * @param int $locationId A location made by location().
      * @param int $state      1 enabled, 0 disabled.
@@ -1282,8 +1305,8 @@ final class InventoryFixtures
      * @return void
      *
      * @throws \InvalidArgumentException On a location this helper did not make.
-     * @throws \LogicException           When enabling outside begin() or after the fixture transaction
-     *                                   was ended underneath (disabling is always allowed).
+     * @throws \LogicException           When enabling before begin(), in the shop's own tables (disabling is
+     *                                   always allowed).
      *
      * @since  1.10.0
      */
@@ -1664,8 +1687,7 @@ final class InventoryFixtures
      * @return int The outbox row id.
      *
      * @throws \InvalidArgumentException On an order that is not a fixture or an unknown status.
-     * @throws \LogicException           On a claimable status outside begin(), or once the fixture
-     *                                   transaction was ended underneath.
+     * @throws \LogicException           On a claimable status before begin(), in the shop's own tables.
      *
      * @since  1.10.0
      */
@@ -1680,11 +1702,9 @@ final class InventoryFixtures
         }
 
         if (!\in_array($status, self::OUTBOX_STATUSES_COMMITTABLE, true)) {
-            $this->assertTransactionAlive();
-
-            if (!$this->inTransaction) {
+            if (!$this->held) {
                 throw new \LogicException(
-                    'InventoryFixtures: a "' . $status . '" obligation is claimable; it is staged only inside begin().',
+                    'InventoryFixtures: a "' . $status . '" obligation is claimable; it is staged only after begin(), in this process\'s copies.',
                 );
             }
         }
@@ -1758,8 +1778,7 @@ final class InventoryFixtures
      * trashed and its status is neither a cancellation nor a completion): the status's kind is the suite's, made with
      * OwnStatuses::make(). A status of the shop is refused, so no arm depends on how the merchant set up his statuses.
      * The order row is set directly: no transition runs, so no stock effect, document or e-mail follows. A non-trashed
-     * order is live in the back office, so this happens only inside begin() and goes with its rollback; commit()
-     * refuses while the order is out of the trash.
+     * order is live in the back office, so this happens only after begin(), in this process's copies.
      *
      * @param int $orderId  A fixture order.
      * @param int $statusId A published status of the run's own (OwnStatuses::make()).
@@ -1768,7 +1787,7 @@ final class InventoryFixtures
      *
      * @throws \InvalidArgumentException On an order that is not a fixture, or a status that is not a published one of
      *                                   the run's own.
-     * @throws \LogicException           Outside begin(), or once the fixture transaction was ended underneath.
+     * @throws \LogicException           Before begin(), in the shop's own tables.
      *
      * @since  2.3.0
      */
@@ -1788,11 +1807,9 @@ final class InventoryFixtures
             throw new \InvalidArgumentException('InventoryFixtures: order status #' . $statusId . ' is not a published status of the run\'s own (OwnStatuses::make()).');
         }
 
-        $this->assertTransactionAlive();
-
-        if (!$this->inTransaction) {
+        if (!$this->held) {
             throw new \LogicException(
-                'InventoryFixtures: orderStatus() takes an order out of the trash only inside begin(); committed it would be live in the back office.',
+                'InventoryFixtures: orderStatus() takes an order out of the trash only after begin(), in this process\'s copies; in the shop\'s tables it would be live in the back office.',
             );
         }
 
@@ -2569,6 +2586,9 @@ final class InventoryFixtures
      * Rows carrying this run's markers are included even when no adopt() call
      * recorded them. A no-op in any process other than the one that built the
      * helper (a forked worker's exit leaves the parent's fixtures alone).
+     * Once begin() made the copies, every fixture row is in them and goes with
+     * the connection: the teardown ends the seal, if end() did not, and
+     * removes the run's addresses, and nothing more.
      *
      * @return array<string, int> Rows removed per table (empty when there was nothing left).
      *
@@ -2577,6 +2597,18 @@ final class InventoryFixtures
     public function teardown(): array
     {
         if ($this->torn || self::processId() !== $this->pid) {
+            return [];
+        }
+
+        if ($this->held) {
+            if ($this->begun) {
+                $this->begun = false;
+                ProcessSeam::unseal();
+            }
+
+            $this->removeAddresses();
+            $this->torn = true;
+
             return [];
         }
 
@@ -2608,6 +2640,7 @@ final class InventoryFixtures
             $this->note(message: $table . ' #' . implode(', #', $ids) . ' no longer carry this run\'s marker; left untouched.');
         }
 
+        $step('addresses', fn () => $this->removeAddresses());
         $step('ledger references', fn () => $this->collectLedgerReferences(owned: $owned));
         $step('ledger', fn () => $this->sweepLedger(owned: $owned));
         $step('orders', fn () => $this->sweepOrders(owned: $owned));
@@ -2636,7 +2669,10 @@ final class InventoryFixtures
      * scope and name rows (and the carts and orders still holding a fixture
      * coupon), archived combinations also under "#__alfa_item_combinations
      * (archived)", plus "excluded <table>" for recorded ids whose row no
-     * longer carries this run's marker. Empty when clean.
+     * longer carries this run's marker, and the run's addresses not yet
+     * removed. Once begin() made the copies, the shop's own tables are read on a
+     * second connection: the copies hold the run's rows, and they never reach
+     * the shop. Empty when clean.
      *
      * @return array<string, array<int, int>>
      *
@@ -2656,9 +2692,10 @@ final class InventoryFixtures
         $this->tableList = null;
         $owned = $this->owned();
         $found = [];
+        $shop = $this->held ? BackgroundTables::second() : $this->db;
 
         foreach ($this->residueQueries(owned: $owned) as $table => $sql) {
-            $ids = array_values(array_unique(array_map('intval', $this->db->setQuery($sql)->loadColumn() ?: [])));
+            $ids = array_values(array_unique(array_map('intval', $shop->setQuery($sql)->loadColumn() ?: [])));
 
             if ($ids !== []) {
                 sort($ids);
@@ -2668,6 +2705,10 @@ final class InventoryFixtures
 
         foreach ($owned['excluded'] as $table => $ids) {
             $found['excluded ' . $table] = $ids;
+        }
+
+        if ($this->addresses !== []) {
+            $found['#__alfa_user_info'] = $this->addresses;
         }
 
         return $found;
@@ -2688,8 +2729,6 @@ final class InventoryFixtures
     private function closeTransaction(): void
     {
         $depth = $this->driverDepth();
-        $this->inTransaction = false;
-        $this->forgetTransactionScoped();
 
         if ($depth === 0) {
             return;
@@ -4186,9 +4225,8 @@ final class InventoryFixtures
      *
      * @return void
      *
-     * @throws \LogicException When state 1 is asked for outside the fixture transaction, or after
-     *                         that transaction was ended underneath. Disabling (state 0) is always
-     *                         allowed: it only takes a fixture out of the shop.
+     * @throws \LogicException When state 1 is asked for before begin(), in the shop's own tables. Disabling
+     *                         (state 0) is always allowed: it only takes a fixture out of the shop.
      *
      * @since  1.10.0
      */
@@ -4198,55 +4236,11 @@ final class InventoryFixtures
             return;
         }
 
-        $this->assertTransactionAlive();
-
-        if (!$this->inTransaction) {
+        if (!$this->held) {
             throw new \LogicException(
-                'InventoryFixtures: an ' . $what . ' is created only inside begin(); committed it would be live on the shop.',
+                'InventoryFixtures: an ' . $what . ' is created only after begin(), in this process\'s copies; in the shop\'s tables it would be live.',
             );
         }
-    }
-
-    /**
-     * @param string $command The command asking.
-     *
-     * @return void
-     *
-     * @throws \LogicException When the fixture transaction is not open.
-     *
-     * @since  1.10.0
-     */
-    private function assertOpenTransaction(string $command): void
-    {
-        if (!$this->inTransaction) {
-            throw new \LogicException('InventoryFixtures: ' . $command . ' without begin().');
-        }
-    }
-
-    /**
-     * Detect a fixture transaction ended underneath: a non-savepoint
-     * transaction started inside begin() (a projection sync, for example)
-     * commits it, and the connection then runs in autocommit, so a write that
-     * is safe only inside begin() would be committed at once. The helper then
-     * leaves the transaction state; what was written before is committed and
-     * the teardown removes it.
-     *
-     * @return void
-     *
-     * @throws \LogicException When the fixture transaction was ended underneath.
-     *
-     * @since  1.10.0
-     */
-    private function assertTransactionAlive(): void
-    {
-        if (!$this->inTransaction || $this->driverDepth() !== 0) {
-            return;
-        }
-
-        $this->inTransaction = false;
-        $this->forgetTransactionScoped();
-
-        throw new \LogicException(self::ENDED_UNDERNEATH);
     }
 
     /**
@@ -4361,77 +4355,6 @@ final class InventoryFixtures
         if (trim($name) === '') {
             throw new \InvalidArgumentException('InventoryFixtures: ' . $caller . ' takes a name.');
         }
-    }
-
-    /**
-     * Fixture locations still enabled, fixture categories still published,
-     * fixture orders out of the trash (orderStatus(), or production code
-     * saving a fixture order), and stock-effect obligations of fixture orders
-     * a drain could claim (pending or failed, or claimed at a real time, which
-     * turns claimable once stale), whoever wrote them: the helper, or
-     * production code enqueuing for a fixture order.
-     *
-     * @return string[] One entry per kind, empty when nothing would be live.
-     *
-     * @since  1.10.0
-     */
-    private function visibleFixtures(): array
-    {
-        $visible = [];
-
-        foreach (['#__alfa_inventory_locations' => $this->locations, '#__alfa_categories' => $this->categories] as $table => $recorded) {
-            $list = $this->inList(ids: array_keys($recorded));
-
-            if ($list === null) {
-                continue;
-            }
-
-            $ids = $this->db->setQuery(
-                'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName($table)
-                . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $list . ') AND ' . $this->db->quoteName('state') . ' = 1',
-            )->loadColumn() ?: [];
-
-            if ($ids !== []) {
-                $visible[] = $table . ' #' . implode(', #', $ids);
-            }
-        }
-
-        $orders = $this->inList(ids: array_keys($this->orders));
-
-        if ($orders !== null) {
-            // Open, completed or cancelled wherever an order's state decides it; trashed is -2.
-            $ids = $this->db->setQuery(
-                'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_orders')
-                . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $orders . ')'
-                . ' AND COALESCE(' . $this->db->quoteName('state') . ', 1) <> -2',
-            )->loadColumn() ?: [];
-
-            if ($ids !== []) {
-                $visible[] = '#__alfa_orders #' . implode(', #', $ids);
-            }
-        }
-
-        $outbox = $this->inList(ids: array_keys($this->outbox));
-        $scope = array_filter([
-            $orders !== null ? $this->db->quoteName('order_id') . ' IN (' . $orders . ')' : null,
-            $outbox !== null ? $this->db->quoteName('id') . ' IN (' . $outbox . ')' : null,
-        ]);
-
-        if ($scope !== []) {
-            $ids = $this->db->setQuery(
-                'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_inventory_effect_outbox')
-                . ' WHERE (' . implode(' OR ', $scope) . ')'
-                . ' AND (' . $this->db->quoteName('status') . ' IN (' . $this->quotedList(values: self::OUTBOX_STATUSES_CLAIMABLE) . ')'
-                . ' OR (' . $this->db->quoteName('status') . " = 'claimed' AND "
-                . $this->db->quoteName('claimed_at') . ' < ' . $this->db->quote(self::NEVER_CLAIMABLE_AT) . '))',
-            )->loadColumn() ?: [];
-
-            if ($ids !== []) {
-                $visible[] = '#__alfa_inventory_effect_outbox #' . implode(', #', $ids);
-            }
-        }
-
-        return $visible;
     }
 
     // =========================================================================
@@ -5089,29 +5012,14 @@ final class InventoryFixtures
     {
         if ($this->defaultCategory === 0) {
             $this->defaultCategory = $this->category(state: 0);
-            $this->defaultCategoryInTransaction = $this->inTransaction;
         }
 
         return $this->defaultCategory;
     }
 
     /**
-     * Forget cached rows that lived only inside a transaction that ended.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function forgetTransactionScoped(): void
-    {
-        if ($this->defaultCategoryInTransaction) {
-            $this->defaultCategory = 0;
-            $this->defaultCategoryInTransaction = false;
-        }
-    }
-
-    /**
-     * A write after a completed teardown makes the next teardown run again.
+     * A write after a completed teardown makes the next teardown run again; a write before any begin() is a row of
+     * the shop's own tables, which begin() then refuses to shadow.
      *
      * @return void
      *
@@ -5120,6 +5028,24 @@ final class InventoryFixtures
     private function touched(): void
     {
         $this->torn = false;
+        $this->shopRows = $this->shopRows || !$this->held;
+    }
+
+    /**
+     * Remove the run's addresses (address()) from the shop's table.
+     *
+     * @return void
+     *
+     * @since  2.3.0
+     */
+    private function removeAddresses(): void
+    {
+        if ($this->addresses !== []) {
+            $this->db->setQuery(
+                'DELETE FROM ' . $this->db->quoteName('#__alfa_user_info') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . implode(',', $this->addresses) . ')',
+            )->execute();
+            $this->addresses = [];
+        }
     }
 
     /**
@@ -5277,9 +5203,9 @@ final class InventoryFixtures
     }
 
     /**
-     * The fixture transaction was rolled back: what the kernel announced inside it
-     * (its AFTER events and success lines, held until the outermost commit) is
-     * discarded with it, and never reaches a later arm ({@see PostCommit}).
+     * The open transaction the teardown found was rolled back: what the kernel
+     * announced inside it (its AFTER events and success lines, held until the
+     * outermost commit) is discarded with it ({@see PostCommit}).
      *
      * @return void
      *

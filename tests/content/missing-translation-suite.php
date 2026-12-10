@@ -430,7 +430,7 @@ try {
     $after7 = $read($other);
     check('[MT7] ★ and the other language then reads the new default text, never a copy of the old one', [$after7['name'], $after7['meta']], [$mainName . ' renamed', 'Main meta renamed']);
 } finally {
-    $fx->rollback();
+    $fx->end();
 
     if ($stored === null) {
         $params->remove(MultilingualHelper::MISSING_TEXT_OPTION);

@@ -61,7 +61,9 @@
  * four variants (one unpublished), two with and without details,
  * and five choice fields scoped to the category, three of them informational, with the values the products carry, and
  * for [AF13] a product of four variants made of two more fields, one of them informational; all
- * written inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved.
+ * written in this process's copies of the catalogue and the orders (InventoryFixtures::begin()), the work sealed: a
+ * statement that would reach a table no copy holds is refused and counted, and no row of the shop's is written. Nothing
+ * is rolled back, and no shop stock is read or moved.
  * The visitor is a guest. [AF7] reads in a second content language when the site has one, else in the default.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/field-variables-suite.php
@@ -100,7 +102,6 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\TextCodesEvent;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductDetails;
 use Joomla\CMS\Application\SiteApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\LanguageHelper;
@@ -372,25 +373,17 @@ try {
         )->execute();
     }
 
-    $params = ComponentHelper::getParams('com_alfa');
-    $cacheCategories = $params->get('cache_categories');
-    $params->set('cache_categories', 0);
-
-    try {
-        $onPage('com_alfa', 'item', $own);
-        $page = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($own);
-        $view = $factory->createView('Item', 'Site', 'Html');
-        $view->setDocument($app->getDocument());
-        (function () use ($page): void {
-            $this->item = $page;
-            $this->params = new Registry();
-            $this->category_id = 0;
-            $this->_prepareDocument();
-        })->call($view);
-        $described = (string) $app->getDocument()->getDescription();
-    } finally {
-        $cacheCategories === null ? $params->remove('cache_categories') : $params->set('cache_categories', $cacheCategories);
-    }
+    $onPage('com_alfa', 'item', $own);
+    $page = $factory->createModel('Item', 'Site', ['ignore_request' => true])->getItem($own);
+    $view = $factory->createView('Item', 'Site', 'Html');
+    $view->setDocument($app->getDocument());
+    (function () use ($page): void {
+        $this->item = $page;
+        $this->params = new Registry();
+        $this->category_id = 0;
+        $this->_prepareDocument();
+    })->call($view);
+    $described = (string) $app->getDocument()->getDescription();
 
     check(
         '[AF6] ★ the product page with no meta description of its own describes itself with its short description\'s words: no token, no markup, none of the values a token shows',
@@ -671,7 +664,7 @@ try {
         '<p>{aitem ' . $other . '}</p><p>Colour: </p><p></p>',
     );
 } finally {
-    $fx->rollback();
+    $fx->end();
 }
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);

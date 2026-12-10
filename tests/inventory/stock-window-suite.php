@@ -500,7 +500,7 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+    $fx->end();
 }
 
 // [SW1] [SW2] [SW8] the sources.

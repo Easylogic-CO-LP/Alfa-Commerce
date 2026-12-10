@@ -719,7 +719,7 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+    $fx->end();
     Access::clearStatics();
 }
 

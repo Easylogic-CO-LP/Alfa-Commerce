@@ -1162,11 +1162,12 @@ $arm = static function (string $id, string $title, callable $body) use ($fx, $ap
         $fail++;
         echo "  FAIL [{$id}] threw " . \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine() . "\n";
     } finally {
-        if ($fx->inTransaction()) {
+        if ($fx->begun()) {
             try {
-                $fx->rollback();
+                $fx->end();
             } catch (\Throwable $e) {
-                echo "  NOTE [{$id}] the fixture transaction could not be rolled back: {$e->getMessage()}\n";
+                $fail++;
+                echo "  FAIL [{$id}] the sealed work did not end clean: {$e->getMessage()}\n";
             }
         }
 

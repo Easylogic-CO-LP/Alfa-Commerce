@@ -19,7 +19,7 @@
  *          one also in a published category and the one in no category; with Shown all of them.
  *   [UC4]  ★ the search (the listing's model searching the run's word): the same, as the list. It answers from the
  *          shop's own word index, chosen in the request's Options (an installed engine holds none of the run's rows),
- *          the run's products' words written inside the fixture transaction.
+ *          the run's products' words written in this process's copies.
  *   [UC5]  ★ a module (the catalogue module's products tab of the run's manufacturer): the same, as the list.
  *   [UC6]  the Spotlight codes of a text ({aitem ID}, {acategory all show=products}) follow the list too: proved by
  *          Alfa Commerce Spotlight's own suite, since the core draws no such code.
@@ -46,11 +46,12 @@
  * the run's own; products of the run, published and not tracking stock, each of the manufacturer: the control in P,
  * one only in X, one in X (its main category) and in M, one only in C, one in no category, one only in G with its own
  * group list Public, and an unpublished one in P; each priced 10; a guest cart holding a line of the control, of the
- * one only in X and of the unpublished one. All written inside the fixture transaction and rolled back. Nothing
- * survives the run and no shop stock is read or moved. The choice is set in the request's Options only, never saved.
- * The search words of the run's products are written by the shop's own word index inside the same transaction.
- * The visitor is a guest, with the guest group, but for [UC2]'s editor. The categories' cache is not used while the
- * run's categories are read (they are rolled back).
+ * one only in X and of the unpublished one. All written in this process's copies of the catalogue and the orders
+ * (InventoryFixtures::begin()), the work sealed: a statement that would reach a table no copy holds is refused and
+ * counted, and no row of the shop's is written. Nothing is rolled back, and no shop stock is read or moved. The choice
+ * is set in the request's Options only, never saved. The search words of the run's products are written by the shop's
+ * own word index, in the same copies.
+ * The visitor is a guest, with the guest group, but for [UC2]'s editor.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/unpublished-category-products-suite.php
  *
@@ -171,7 +172,7 @@ $input->set('id', 1);
 
 $params = ComponentHelper::getParams('com_alfa');
 $option = CatalogAccessPolicy::CATEGORY_RULE_OPTION;
-$kept = ['cache_categories' => $params->get('cache_categories'), $option => $params->get($option), 'search_engine' => $params->get('search_engine')];
+$kept = [$option => $params->get($option), 'search_engine' => $params->get('search_engine')];
 
 /** The choice, in the request's Options only; nothing remembered from the other one. */
 $choose = static function (string $choice) use ($params, $option): void {
@@ -187,8 +188,6 @@ $word = strtolower('UC' . $run);
 $fx->begin();
 
 try {
-    // The categories' cache is never filled with this run's categories, which are rolled back.
-    $params->set('cache_categories', 0);
     $params->remove($option);
     CategoryHelper::clearCache();
 
@@ -245,7 +244,7 @@ try {
     CategoryHelper::clearCache();
 
     // [UC4] The search answers from the shop's own word index, chosen in the request's Options: an installed engine
-    // holds none of the run's rows. The run's products' words are written here, inside the fixture transaction.
+    // holds none of the run's rows. The run's products' words are written here, in the copies.
     $params->set('search_engine', '');
     (new WordIndexProjection())->syncItemsOrFail([$control, $only, $both, $under, $none, $guestOnly, $draft]);
     WordIndex::forget();
@@ -519,7 +518,7 @@ try {
         [['hidden', ['hidden', 'shown']], false, true],
     );
 } finally {
-    $fx->rollback();
+    $fx->end();
 
     foreach ($kept as $key => $value) {
         $value === null ? $params->remove($key) : $params->set($key, $value);

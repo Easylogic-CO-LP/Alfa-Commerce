@@ -482,7 +482,7 @@ try {
     MultilingualHelper::setContentLanguage(null);
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+    $fx->end();
     PlaceTree::forget();
 }
 

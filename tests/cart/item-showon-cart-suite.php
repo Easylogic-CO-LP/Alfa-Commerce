@@ -371,7 +371,7 @@ try {
     check('the suite ran to its end', \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine(), null);
 } finally {
     $app->getMessageQueue(true);
-    $fx->rollback();
+    $fx->end();
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
     DelayedRuns::withdraw(db: $db, since: $since);
 }
