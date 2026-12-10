@@ -25,7 +25,7 @@
  * in the same file (RECORD, in the environment).
  *
  * WHO CALLS IT. Every PHP process of a suite that SuiteRun runs, as soon as
- * Joomla's container stands (tests/harness/MailOffAtStart.php): the suites
+ * Joomla's container stands (tests/harness/SuiteStart.php): the suites
  * and the workers they start never need to. A REST request of ApiCall engages
  * it in its own process (tests/harness/ApiCallWorker.php), and IsolatedRun
  * with its run's record. A suite run by hand outside SuiteRun calls it once,

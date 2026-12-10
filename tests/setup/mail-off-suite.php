@@ -3,7 +3,7 @@
 /**
  * NO PHP PROCESS OF A SUITE REACHES THE MAILER, WHATEVER THE SUITE DOES ABOUT MAIL.
  *
- * SuiteRun (tests/harness/SuiteRun.php) starts every suite with harness/MailOffAtStart.php first, and every PHP
+ * SuiteRun (tests/harness/SuiteRun.php) starts every suite with harness/SuiteStart.php first, and every PHP
  * process the suite starts the same way: MailOff (tests/harness/MailOff.php) is engaged as soon as Joomla's container
  * stands.
  *
