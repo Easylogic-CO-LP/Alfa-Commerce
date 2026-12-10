@@ -16,14 +16,14 @@
  * from the configuration, and is never defined here (a suite that defined it after
  * Joomla printed a warning under maximum error reporting, which broke its session).
  * It detaches the DebugMonitor attached when it is called. Called where it is meant
- * to be (right after framework.php, or by watch() as soon as the container exists),
+ * to be (right after framework.php, as soon as the container exists),
  * that is Joomla's own: a monitor a suite sets itself, to count or refuse statements
  * (some suites use a DebugMonitor of their own), is armed after this step and so is
  * never touched. Called later, it would detach any DebugMonitor attached then.
  *
- * WHO CALLS IT. CliSessionRow::watch(), the step the suites that start a session
- * take as soon as the container exists, calls it. Every other suite, gate and
- * runner calls it once, right after Joomla's includes/framework.php:
+ * WHO CALLS IT. Under the runner the default seal's watch drops the debug monitor
+ * of the site's driver itself (harness DefaultSeal). A worker, a gate or a suite
+ * started apart calls this once, right after Joomla's includes/framework.php:
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
  *   \DebugMonitorOff::apply();
@@ -61,9 +61,9 @@ final class DebugMonitorOff
 
         $db = Factory::getContainer()->get('DatabaseDriver');
 
+        // Under the default seal's watch (harness DefaultSeal), the watch dropped the debug monitor already.
         if (!$db->getMonitor() instanceof DebugMonitor) {
-            // Under the default seal's watch (harness DefaultSeal), the debug monitor is the watch's to drop.
-            return class_exists('DefaultSeal', false) && DefaultSeal::dropDebug($db);
+            return false;
         }
 
         $db->setMonitor(null);

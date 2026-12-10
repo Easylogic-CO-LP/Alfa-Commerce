@@ -1182,8 +1182,8 @@ final class IsolatedRun
     /**
      * Work for the run's end, done in the process that started the run alone, after everything else that process does
      * at its end and however it ends but by SIGKILL (harness ProcessEnd): after every shutdown function a suite
-     * registers and the work the harness's helpers queue for their own end (OwnShop, OwnProduct, ProcessSeam,
-     * CliSessionRow), whose statements still find the run's tables; after a failure's exit, an uncaught exception, a
+     * registers and the work the harness's helpers queue for their own end (OwnShop, OwnProduct, ProcessSeam), whose
+     * statements still find the run's tables; after a failure's exit, an uncaught exception, a
      * fatal error, a shutdown function that exits or throws, and SIGTERM, SIGINT or SIGHUP. A process forked from the
      * run's does nothing here: the run is its parent's. A run SIGKILL stopped is swept by the next run of its word.
      *

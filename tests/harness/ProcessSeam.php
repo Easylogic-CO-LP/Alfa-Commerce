@@ -240,11 +240,10 @@
  * exists already, one of the shop's, is refused by the server and never
  * becomes the run's; the suite drops it. The refusal is thrown, and untouched() counts it even when the code that ran it
  * caught it, naming the tables, so a table the suite forgot to hold is named
- * the first time its work reaches it. seal() starts the process's session
- * first, when nothing has started it: Joomla starts it the first time work
- * asks for it (a user state, a model's messages, a form token, a list model's
- * state) and records it as a row of #__session, which the seal would refuse.
- * That row is the process's own and goes when the process ends (CliSessionRow).
+ * the first time its work reaches it. The process's session row (Joomla
+ * records one in #__session the first time work asks for the session) is in
+ * the default seal's copy of #__session, the process's own, sealed or not
+ * (harness DefaultSeal).
  *
  * WHO CALLS IT. A suite, once its container exists and before its first
  * fixture, names the tables it needs to change:
@@ -274,7 +273,6 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/BackgroundTables.php';
-require_once __DIR__ . '/CliSessionRow.php';
 require_once __DIR__ . '/Components.php';
 require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/ProcessEnd.php';
@@ -1554,16 +1552,8 @@ final class ProcessSeam
             throw new \LogicException('the seam seals a process that holds copies: engage() first');
         }
 
-        // The process's session, started now if nothing started it yet: sealed work would start it the first time it
-        // asks for it, and the start writes its row in #__session, which the seal refuses. Its row is the process's
-        // own, removed when the process ends (CliSessionRow).
-        $session = Factory::$application?->getSession();
-
-        if ($session !== null && !$session->isStarted()) {
-            CliSessionRow::watch();
-            $session->start();
-        }
-
+        // The process's session starts when its work asks for it, sealed or not: its row is in the default seal's copy of
+        // #__session, the process's own (harness DefaultSeal), which lets() names.
         self::$sealed = true;
     }
 
@@ -1580,7 +1570,8 @@ final class ProcessSeam
     }
 
     /**
-     * The seal ends: from here this process writes the shop's tables again (its teardown, the run's own Super User).
+     * The seam's seal ends: from here this process writes what it holds and its own as before, and the default seal
+     * (harness DefaultSeal), which does not end, still refuses every table of the shop's it does not own.
      *
      * @since  2.3.0
      */
@@ -1609,10 +1600,10 @@ final class ProcessSeam
      * Whether a statement of this process may write a table by the seal's rule: what the process owns. That is a table
      * it holds a copy of, a table it made (made()) or a temporary table it made, the seam's own table, any while the
      * seam copies a table, every table of the run it is on (a run's driver names its own tables alone, dropped with
-     * it, and the run's guard keeps the shop's out, IsolatedRun), and its session row (#__session, the row Joomla
-     * writes as the process starts its session, which CliSessionRow removes by its id at the end). The one rule, which
-     * the seal (guard()) and the record of the default seal (DefaultSeal) read. Build 88: the seal refused a run's own
-     * users and session tables, and its drop, and the shop's session row at a process's end.
+     * it, and the run's guard keeps the shop's out, IsolatedRun), and its session row (#__session, which the default
+     * seal holds as the process's own copy). The one rule, which the seam's seal (guard()) and the default seal
+     * (DefaultSeal) read. Build 88: the seal refused a run's own users and session tables, and its drop, and the
+     * session row at a process's end.
      *
      * @param string $table The table, with the prefix of the seam's driver.
      *
