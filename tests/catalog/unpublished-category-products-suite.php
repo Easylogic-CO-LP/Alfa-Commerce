@@ -168,16 +168,6 @@ $input->set('option', 'com_content');
 $input->set('view', 'article');
 $input->set('id', 1);
 
-$params = ComponentHelper::getParams('com_alfa');
-$option = CatalogAccessPolicy::CATEGORY_RULE_OPTION;
-$kept = [$option => $params->get($option), 'search_engine' => $params->get('search_engine')];
-
-/** The choice, in the request's Options only; nothing remembered from the other one. */
-$choose = static function (string $choice) use ($params, $option): void {
-    $params->set($option, $choice);
-    CategoryHelper::clearCache();
-};
-
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'UC' . $run);
@@ -187,6 +177,19 @@ $endRefused = '';
 $fx->begin();
 // The run's own Super User, made by begin() in this process's copies now that the work is sealed.
 $runSuperUser = $fx->operator();
+
+// The Options the run sets in memory are set on the component's record as the copies left it: making them reads the
+// component's settings anew from the copy of the extensions (ProcessSeam), and a record taken before is no longer the
+// one the product reads (build 88).
+$params = ComponentHelper::getParams('com_alfa');
+$option = CatalogAccessPolicy::CATEGORY_RULE_OPTION;
+$kept = [$option => $params->get($option), 'search_engine' => $params->get('search_engine')];
+
+/** The choice, in the request's Options only; nothing remembered from the other one. */
+$choose = static function (string $choice) use ($params, $option): void {
+    $params->set($option, $choice);
+    CategoryHelper::clearCache();
+};
 
 try {
     $params->remove($option);

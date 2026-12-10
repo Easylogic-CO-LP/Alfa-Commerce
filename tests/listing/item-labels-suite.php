@@ -308,6 +308,13 @@ $keys = static fn (array $labels): array => array_map(static fn (Label $label): 
 $places = static fn (array $labels, bool $isListing): array => array_map(static fn (Label $label): string => $label->key . '@' . $label->slotFor($isListing)->value, $labels);
 $ownRow = static fn (string $name, string $from = '', string $to = '', array $more = []): array => $more + ['name' => [$defaultKey => $name], 'bg' => '#333', 'color' => '#fff', 'class' => '', 'list_slot' => 'image', 'item_slot' => 'image', 'corner' => 'bottom-right', 'publish_up' => $from, 'publish_down' => $to];
 
+// Every table the labels' and the products' saves write, this process's copies from here (HeldCatalogue), the work
+// sealed. First: the copies give the component its settings anew from the copy of the extensions (ProcessSeam), so
+// the Options the run sets in memory are set on that record, after it (build 88: set before, they were lost, and the
+// New label went from LB5 to LB8).
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+
 $params = ComponentHelper::getParams('com_alfa');
 $kept = ['days' => $params->get(NewProducts::PARAM_DAYS), 'from' => $params->get(NewProducts::PARAM_FROM), 'new' => $params->get(Labels::PARAM_NEW_LABEL)];
 $restore = static function () use ($params, $kept): void {
@@ -334,10 +341,6 @@ Labels::forget();
 
 $result = ['error' => 'not run'];
 $offsetKept = $app->get('offset');
-// Every table the labels' and the products' saves write, this process's copies from here (HeldCatalogue), the work
-// sealed.
-HeldCatalogue::engage($db);
-ProcessSeam::seal();
 
 $runSuperUser = OwnShop::superUser($db, 'item-labels');
 $category = OwnCatalogue::category($db, name: 'LB category ' . $run);
