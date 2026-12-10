@@ -38,8 +38,17 @@
  * (harness ProcessSeam): no visitor is ever priced by them. Arm 13 stands the
  * shop's own taxes aside in those copies, so two combining rules of the run
  * are the only ones a cart meets, and the label the shop quotes for them, wider
- * than one catalogue name, is sold through real checkout. No shop tax row is
- * written, and the teardown proves it.
+ * than one catalogue name, is sold through real checkout.
+ *
+ * Its carts, orders, products, categories and places are this process's
+ * copies too (harness HeldOrders, OwnCatalogue, HeldPlaces): the products sell
+ * from a category of the run's own to a country of the run's own, and the
+ * direct order of arm 14 stands in a status of the run's own (OwnStatuses). The sales are placed by a registered customer of the
+ * run's own (OwnShop), whose address is made before the seal by the very call
+ * the placement makes, so the placement finds it identical and keeps it: the
+ * seam cannot hold the customers' details. From the seal on, a statement that
+ * would write a table the process holds no copy of is refused and counted, and
+ * the teardown proves no shop row changed.
  *
  * Run from the site root as the site user.
  *
@@ -68,6 +77,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
+use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
@@ -110,6 +120,11 @@ MailOff::engage();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -292,26 +307,21 @@ check('   the fixture MPN exceeds the old 40 characters', \strlen($mpn), 60);
 check('   and the fixture SKU the old 64', \strlen($sku), 100);
 
 // ── the fixture product ─────────────────────────────────────────────────────
-// Built on the category the demo's item 2519 sells from: the point of the
-// fixture is the identifiers, so everything else about it has to be ordinary.
-// The run's own methods serve every category and every place.
+// Built on a published category of the run's own, sold to a place of the
+// run's own (below): the point of the fixture is the identifiers, so everything
+// else about it has to be ordinary. The run's own methods serve every category
+// and every place.
+$run = strtolower(bin2hex(random_bytes(4)));
 $currency = Currency::getDefault();
 $currencyId = (int) $currency->getId();
-$category = (int) $db->setQuery("SELECT id_category_default FROM `{$p}alfa_items` WHERE id = 2519")->loadResult();
-$deliveryPlace = 84;
+$category = 0;
 $quantity = 3;
-$details = ['name' => 'Identifier', 'epitheto' => 'Snapshot', 'email' => 'identifier-snapshot@example.test',
-    'tilefono' => '+306900000002', 'country' => $deliveryPlace];
 
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 $carts = [];
 $orders = [];
 $createdItems = [];
-$createdPrices = [];
 $createdNameTables = [];
 $createdTaxes = [];
-$createdCategories = [];
-$createdCategoryNameTables = [];
 $createdAddresses = [];
 $itemId = 0;
 
@@ -352,192 +362,48 @@ $censusDb = BackgroundTables::second();
 $censusOf = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
 $census = $censusOf();
 
-check('3. the fixture category is the one a served product sells from', $category > 0, true);
-
 // ── teardown, registered before the first fixture row ───────────────────────
-// Placement COMMITS, so a fatal between here and the end would leave real rows
-// on a live shop. The cleanup is a shutdown function as well as a finally: it
-// is idempotent, every row it removes is addressed by an id this run recorded,
-// and it never touches a row that was here first.
+// What the run writes is this process's copies and goes with the connection.
+// The teardown ends the seal and removes the run's two addresses from the
+// shop's table; the customer goes with the run's users (OwnShop). It is a
+// shutdown function as well as a call at the end, and idempotent, registered
+// before the first real row.
 $torn = false;
 
-$teardown = static function () use (
-    $db,
-    $observer,
-    $p,
-    $censusOf,
-    $census,
-    $userInfoMark,
-    $taxNameTables,
-    &$torn,
-    &$orders,
-    &$carts,
-    &$createdItems,
-    &$createdPrices,
-    &$createdNameTables,
-    &$createdTaxes,
-    &$createdCategories,
-    &$createdCategoryNameTables,
-    &$createdAddresses,
-    &$itemId
-): void {
+$teardown = static function () use ($db, $observer, $p, $censusOf, $census, &$torn, &$orders, &$carts, &$createdItems, &$createdAddresses): void {
     if ($torn) {
         return;
     }
 
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
+    ProcessSeam::unseal();
     $sweepFailed = false;
-    $guarded = static function (callable $statement) use (&$sweepFailed): void {
+    $addresses = array_values(array_unique(array_filter(array_map('intval', $createdAddresses))));
+
+    if ($addresses !== []) {
         try {
-            $statement();
+            $db->setQuery('DELETE FROM `' . $p . 'alfa_user_info` WHERE id IN (' . implode(',', $addresses) . ')')->execute();
         } catch (\Throwable $e) {
             $sweepFailed = true;
             echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
         }
-    };
+    }
 
-    // The address ids live on the order rows, so they are read before those
-    // rows go; an address is this run's only when it is BOTH named by one of
-    // these orders AND newer than the mark taken at the start.
+    // Nothing of the run in the shop's tables, read on a connection that sees them: its carts, orders and products
+    // were this process's copies.
     $ownedOrders = array_values(array_filter(array_unique(array_map('intval', $orders))));
-    $ownedAddresses = array_values(array_filter(array_map('intval', $createdAddresses)));
-
-    if ($ownedOrders !== []) {
-        $orderList = implode(',', $ownedOrders);
-        $ownedAddresses = array_merge($ownedAddresses, array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$orderList})
-             UNION
-             SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$orderList})",
-        )->loadColumn() ?: []))));
-    }
-
-    foreach ($ownedOrders as $orderId) {
-
-        foreach (['alfa_order_downloads', 'alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments',
-            'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule', 'alfa_order_item_fields',
-            'alfa_order_contributions'] as $table) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
-        }
-
-        // The work the order's changes owed after their commit, with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
-    }
-
-    if ($ownedOrders !== []) {
-        $guarded(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_inventory_operations`
-              WHERE source_type = 'order' AND source_id IN (" . implode(',', $ownedOrders) . ")",
-        )->execute());
-    }
-
-    $ownedAddresses = array_values(array_unique(array_filter(
-        $ownedAddresses,
-        static fn ($addressId): bool => (int) $addressId > $userInfoMark,
-    )));
-
-    if ($ownedAddresses !== []) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_user_info` WHERE id IN (' . implode(',', $ownedAddresses) . ')')->execute());
-    }
-
-    foreach (array_unique($carts) as $cartId) {
-        $guarded(static fn () => $db->setQuery("DELETE f FROM `{$p}alfa_cart_item_fields` f INNER JOIN `{$p}alfa_cart_items` ci ON ci.id = f.id_cart_item WHERE ci.id_cart = " . (int) $cartId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = " . (int) $cartId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart_coupons` WHERE id_cart = " . (int) $cartId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = " . (int) $cartId)->execute());
-    }
-
-    // The tax rules, rows of this process's copies, go before the categories
-    // they are scoped to, so no rule is ever left pointing at a category that
-    // has gone.
-    $ownedTaxes = array_values(array_unique(array_map('intval', $createdTaxes)));
-
-    if ($ownedTaxes !== []) {
-        foreach ($taxNameTables as $table) {
-            $guarded(static fn () => ProcessSeam::delete($table, ['id_tax' => $ownedTaxes]));
-        }
-
-        $guarded(static fn () => ProcessSeam::delete('alfa_tax_categories', ['tax_id' => $ownedTaxes]));
-        $guarded(static fn () => ProcessSeam::delete('alfa_taxes', ['id' => $ownedTaxes]));
-    }
-
-    // The catalogue fixture goes back out in the order it went in: the rows
-    // that point at the product first, then the product itself. Each list is
-    // guarded because the teardown also covers a death before anything was
-    // written, and each row is addressed by an id this suite recorded.
-    foreach (array_unique($createdNameTables) as $table) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE id_item = ' . (int) $itemId)->execute());
-    }
-
-    foreach (array_unique($createdPrices) as $id) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE id = " . (int) $id)->execute());
-    }
-
-    foreach (array_unique($createdItems) as $id) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE item_id = " . (int) $id)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE item_id = " . (int) $id)->execute());
-
-        foreach (array_unique($createdNameTables) as $table) {
-            $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE id_item = ' . (int) $id)->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id = " . (int) $id)->execute());
-    }
-
-    $ownedCategories = array_values(array_unique(array_map('intval', $createdCategories)));
-
-    if ($ownedCategories !== []) {
-        $categoryList = implode(',', $ownedCategories);
-
-        foreach (array_unique($createdCategoryNameTables) as $table) {
-            $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_category IN ({$categoryList})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE category_id IN ({$categoryList})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_categories` WHERE id IN ({$categoryList})")->execute());
-    }
-
-    if ($carts !== []) {
-        check('the suite left no cart behind',
-            (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_cart` WHERE id IN (' . implode(',', array_map('intval', array_unique($carts))) . ')')->loadResult(), 0);
-    }
-
-    if ($ownedOrders !== []) {
-        check('and no order behind',
-            (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_orders` WHERE id IN (' . implode(',', $ownedOrders) . ')')->loadResult(), 0);
-        check('nor an order line',
-            (int) $db->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_order_items` WHERE id_order IN (' . implode(',', $ownedOrders) . ')')->loadResult(), 0);
-    }
-
-    if ($createdItems !== []) {
-        $itemList = implode(',', array_map('intval', array_unique($createdItems)));
-        check('nor the fixture product',
-            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items` WHERE id IN ({$itemList})")->loadResult(), 0);
-        check('nor its price row',
-            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_prices` WHERE item_id IN ({$itemList})")->loadResult(), 0);
-        check('nor its category link',
-            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_items_categories` WHERE item_id IN ({$itemList})")->loadResult(), 0);
-    }
-
-    if ($ownedTaxes !== []) {
-        check('nor a tax rule of its own',
-            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_taxes` WHERE id IN (" . implode(',', $ownedTaxes) . ')')->loadResult(), 0);
-        check('nor the scope row that bound it',
-            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tax_categories` WHERE tax_id IN (" . implode(',', $ownedTaxes) . ')')->loadResult(), 0);
-    }
-
-    if ($ownedCategories !== []) {
-        check('nor the category it scoped them to',
-            (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_categories` WHERE id IN (" . implode(',', $ownedCategories) . ')')->loadResult(), 0);
-    }
+    $in = static fn (array $ids): string => implode(',', array_map('intval', $ids !== [] ? array_unique($ids) : [0]));
+    check('no cart, order or product of the run is in the shop\'s tables, and its addresses are removed', [
+        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_cart` WHERE id IN (' . $in($carts) . ')')->loadResult(),
+        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_orders` WHERE id IN (' . $in($ownedOrders) . ')')->loadResult(),
+        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_items` WHERE id IN (' . $in($createdItems) . ')')->loadResult(),
+        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_user_info` WHERE id IN (' . $in($addresses) . ')')->loadResult(),
+    ], [0, 0, 0, 0]);
 
     // The independent answer: every table, counted the same way before and after.
     $counted = BackgroundTables::judge(before: $census, after: $censusOf(), prefix: $p);
     BackgroundTables::say(judged: $counted, arm: 'census');
     check('and every table holds exactly the rows it held (' . \count($census) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    check('no shop row changed: the tax rules and the shop\'s taxes set aside lived in this process only', ProcessSeam::untouched(), []);
+    check('no shop row changed, and nothing written outside this process\'s copies: the carts, orders, catalogue and tax rules, and the shop\'s taxes set aside, lived in this process only', ProcessSeam::untouched(), []);
     check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $ownedOrders), []);
 
     // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
@@ -545,6 +411,48 @@ $teardown = static function () use (
 };
 
 register_shutdown_function($teardown);
+
+// ── the place the sales go to, the run's own ────────────────────────────────
+// A published country in this process's copies of the places (harness
+// HeldPlaces), with codes no country holds and a name in every content
+// language, made before the address that names it.
+HeldPlaces::engage($db);
+$deliveryPlace = ProcessSeam::insert('alfa_places', ['code2' => 'QS', 'code3' => 'QSI', 'subdivision_code' => null, 'currency_id' => 0,
+    'parent_id' => 0, 'state' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'source_key' => null]);
+
+foreach (array_keys(ProcessSeam::languageTables($db, 'alfa_places')) as $table) {
+    ProcessSeam::link($table, ['id_place' => $deliveryPlace, 'name' => 'identifier-snapshot ' . $run]);
+}
+
+// A telephone number of the run's own too: a merchant may mark the field unique, and a placement of a registered
+// customer is refused when another customer's details hold the value.
+$details = ['name' => 'Identifier', 'epitheto' => 'Snapshot', 'email' => 'identifier-snapshot.' . $run . '@example.test',
+    'tilefono' => '+3069' . sprintf('%08d', random_int(0, 99999999)), 'country' => $deliveryPlace];
+
+// ── the run's real rows, all before the seal ────────────────────────────────
+// The shopper: a registered customer of the run's own (OwnShop). Its address is
+// made here by the call the placement makes (UserInfoHelper::insertOrComplete()),
+// so each placement finds it identical and keeps it, writing no address: the
+// seam cannot hold the customers' details. The address arm 14's direct order
+// names is made here too.
+$customerId = OwnShop::customer($db, 'identifier-snapshot');
+$customer = new User($customerId);
+$subject = CartSubject::shopper($customer);
+$app->loadIdentity($customer);
+$createdAddresses[] = UserInfoHelper::insertOrComplete(userId: $customerId, data: $details);
+$directAddress = (object) ['id_user' => 0, 'name' => 'Tax Label Snapshot', 'email' => 'tax-label-snapshot.' . $run . '@example.test'];
+$db->insertObject('#__alfa_user_info', $directAddress, 'id');
+$createdAddresses[] = (int) $directAddress->id;
+
+// The carts, the orders and the catalogue they reach, in this process's copies; every real row of the run's is made,
+// so from here the process writes only its copies.
+HeldOrders::engage($db);
+ProcessSeam::seal();
+
+$category = OwnCatalogue::category($db, name: 'identifier-snapshot ' . $run);
+// The status arm 14's direct orders stand in: published, mailing nobody and issuing nothing (OwnStatuses).
+$quiet = OwnStatuses::make($db, 'identifier-snapshot quiet');
+check('3. the fixture category is the run\'s own, published', (int) $db->setQuery("SELECT state FROM `{$p}alfa_categories` WHERE id = " . $category)->loadResult(), 1);
 
 try {
     $item = (object) [
@@ -571,7 +479,6 @@ try {
         'currency_id' => $currencyId, 'usergroup_id' => 0, 'user_id' => 0, 'country_id' => 0,
         'state' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0];
     $db->insertObject('#__alfa_items_prices', $price, 'id');
-    $createdPrices[] = (int) $price->id;
 
     // The name lives in the per-language tables, so the row goes into every one
     // of them and nothing here depends on which tag this request resolved to.
@@ -601,7 +508,7 @@ try {
     // ── the cart ────────────────────────────────────────────────────────────
     $cartRow = (object) [
         'id_payment' => 0, 'id_shipment' => 0, 'id_user_info_delivery' => 0, 'id_user_info_invoice' => 0,
-        'id_currency' => $currencyId, 'id_customer' => 0,
+        'id_currency' => $currencyId, 'id_customer' => $customerId,
         'added' => gmdate('Y-m-d H:i:s'), 'updated' => gmdate('Y-m-d H:i:s'),
         'recognize_key' => bin2hex(random_bytes(32)),
     ];
@@ -612,7 +519,7 @@ try {
     $line = (object) ['id_cart' => $cartId, 'id_item' => $itemId, 'id_combination' => null, 'quantity' => $quantity];
     $db->insertObject('#__alfa_cart_items', $line, 'id');
 
-    $cart = CartInternals::open($cartId, CartSubject::ambient());
+    $cart = CartInternals::open($cartId, $subject);
     $cart->computation->bindDeliveryPlace($deliveryPlace);
     $shipment = (int) (array_key_first($cart->computation->methods()->shipments()) ?? 0);
     $cart->rows->chooseShipment($shipment);
@@ -648,7 +555,7 @@ try {
     // ── the placement ───────────────────────────────────────────────────────
     $app->getMessageQueue(true);
 
-    $placement = new OrderPlacement(PlacementCart::named($cartId, CartSubject::ambient()), new User(0));
+    $placement = new OrderPlacement(PlacementCart::named($cartId, $subject), null, $subject);
     $emitted = new Emitted();
     $placed = ProcessSeam::monitored($db, $emitted, static fn (): bool => $placement->place(new PlacementCommand(
         delivery: $details,
@@ -763,36 +670,14 @@ try {
     };
 
     $makeTaxedItem = static function (string ...$taxNames) use (
-        $db, $p, $category, $currencyId, $taxNameTables,
-        &$createdItems, &$createdPrices, &$createdNameTables,
-        &$createdCategories, &$createdCategoryNameTables, &$createdTaxes
+        $db, $p, $run, $category, $currencyId, $taxNameTables,
+        &$createdItems, &$createdNameTables, &$createdTaxes
     ): array {
         $stamp = gmdate('Y-m-d H:i:s');
 
-        // Unpublished: the scope category exists to bind a rule to, and must
-        // not appear anywhere a shopper looks while it does.
-        $scopeRow = (object) ['parent_id' => 0, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}',
-            'state' => 0, 'modified' => $stamp, 'ordering' => 0];
-        $db->insertObject('#__alfa_categories', $scopeRow, 'id');
-        $scope = (int) $scopeRow->id;
-        $createdCategories[] = $scope;
-
-        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa_categories\\_%'")->loadColumn() as $table) {
-            if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
-                continue;
-            }
-
-            $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
-
-            if (!\in_array('id_category', $columns, true) || !\in_array('name', $columns, true)) {
-                continue;
-            }
-
-            $scopeName = (object) ['id_category' => $scope, 'name' => 'Tax label fixture ' . $scope,
-                'alias' => 'tax-label-fixture-' . $scope];
-            $db->insertObject($table, $scopeName);
-            $createdCategoryNameTables[] = $table;
-        }
+        // Unpublished, the run's own (OwnCatalogue): the scope category exists to bind a rule to, and must not appear
+        // anywhere a shopper looks while it does.
+        $scope = OwnCatalogue::category($db, name: 'Tax label fixture ' . $run . ' ' . \count($createdItems), published: false);
 
         $item = (object) ['id_category_default' => $category, 'sku' => 'ALFA-TAXLABEL-' . $scope,
             'quantity_min' => 1, 'quantity_step' => 1,
@@ -801,8 +686,8 @@ try {
         $id = (int) $item->id;
         $createdItems[] = $id;
 
-        // Two categories: the carrier-served one the shop already sells from,
-        // and the suite's own, which is what the fixture rule is scoped to.
+        // Two categories of the run's own: the served one the products sell
+        // from, and the scope, which is what the fixture rule is scoped to.
         // insertObject() takes its object by reference, so each one needs a variable.
         $servedLink = (object) ['item_id' => $id, 'category_id' => $category];
         $db->insertObject('#__alfa_items_categories', $servedLink);
@@ -813,7 +698,6 @@ try {
             'currency_id' => $currencyId, 'usergroup_id' => 0, 'user_id' => 0, 'country_id' => 0,
             'state' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0];
         $db->insertObject('#__alfa_items_prices', $price, 'id');
-        $createdPrices[] = (int) $price->id;
 
         foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa_items\\_%'")->loadColumn() as $table) {
             if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
@@ -863,10 +747,10 @@ try {
 
     // One sale, driven the way a shopper drives it, reporting both what the
     // cart quoted and what the placement did with it.
-    $sell = static function (int $sellable) use ($db, $p, $currencyId, $deliveryPlace, $details, $app, &$carts, &$orders): array {
+    $sell = static function (int $sellable) use ($db, $currencyId, $deliveryPlace, $details, $app, $subject, $customerId, &$carts, &$orders): array {
         $cartRow = (object) [
             'id_payment' => 0, 'id_shipment' => 0, 'id_user_info_delivery' => 0, 'id_user_info_invoice' => 0,
-            'id_currency' => $currencyId, 'id_customer' => 0,
+            'id_currency' => $currencyId, 'id_customer' => $customerId,
             'added' => gmdate('Y-m-d H:i:s'), 'updated' => gmdate('Y-m-d H:i:s'),
             'recognize_key' => bin2hex(random_bytes(32)),
         ];
@@ -877,7 +761,7 @@ try {
         $cartLine = (object) ['id_cart' => $cartId, 'id_item' => $sellable, 'id_combination' => null, 'quantity' => 1];
         $db->insertObject('#__alfa_cart_items', $cartLine, 'id');
 
-        $cart = CartInternals::open($cartId, CartSubject::ambient());
+        $cart = CartInternals::open($cartId, $subject);
         $cart->computation->bindDeliveryPlace($deliveryPlace);
         $shipment = (int) (array_key_first($cart->computation->methods()->shipments()) ?? 0);
         $cart->rows->chooseShipment($shipment);
@@ -893,7 +777,7 @@ try {
 
         $app->getMessageQueue(true);
 
-        $placement = new OrderPlacement(PlacementCart::named($cartId, CartSubject::ambient()), new User(0));
+        $placement = new OrderPlacement(PlacementCart::named($cartId, $subject), null, $subject);
         $placed = $placement->place(new PlacementCommand(
             delivery: $details,
             paymentMethodId: $payment,
@@ -1062,57 +946,40 @@ try {
     // and the admin shell alike. Driven through the public create(), with a
     // label longer than any catalogue name, it is the proof that a label never
     // costs the sale and is stored whole.
-    $quiet = (int) $db->setQuery(
-        "SELECT id FROM `{$p}alfa_orders_statuses`
-          WHERE state = 1 AND is_cancelled = 0 AND notify_customer = 0
-            AND issues_delivery_note = 0 AND COALESCE(issues_doc_rules, '') = ''
-            AND grants_downloads = 0 AND requires_paid = 0
-          ORDER BY id ASC",
-        0,
-        1,
-    )->loadResult();
-
-    check('14. a quiet status exists to write a direct order into', $quiet > 0, true);
+    check('14. the direct orders stand in a quiet status of the run\'s own', $quiet > 0, true);
 
     $overLabel = $label(403);
-    $direct = static fn (string $taxName): array => ['order' => 0, 'error' => 'no quiet status'];
+    $address = $directAddress;
+    $direct = static function (string $taxName) use ($quiet, $itemId, $address, &$orders): array {
+        try {
+            $created = OrderCreator::create(draft: [
+                'id_user' => 0,
+                'customer_name' => 'Tax Label Snapshot',
+                'customer_email' => (string) $address->email,
+                'id_order_status' => $quiet,
+                'id_address_delivery' => (int) $address->id,
+                'id_address_invoice' => (int) $address->id,
+                'source' => 'admin',
+                'created_by' => 0,
+                'actor_name' => 'Identifier snapshot suite',
+                'deduct_stock' => false,
+                'lines' => [[
+                    'id_item' => $itemId,
+                    'quantity' => 1,
+                    'total_price_tax_excl' => 10.0,
+                    'total_price_tax_incl' => 12.4,
+                    'tax_rate' => 24.0,
+                    'tax_name' => $taxName,
+                ]],
+            ]);
 
-    if ($quiet > 0) {
-        $address = (object) ['id_user' => 0, 'name' => 'Tax Label Snapshot', 'email' => 'tax-label-snapshot@example.test'];
-        $db->insertObject('#__alfa_user_info', $address, 'id');
-        $createdAddresses[] = (int) $address->id;
+            $orders[] = (int) $created->orderId;
 
-        $direct = static function (string $taxName) use ($quiet, $itemId, $address, &$orders): array {
-            try {
-                $created = OrderCreator::create(draft: [
-                    'id_user' => 0,
-                    'customer_name' => 'Tax Label Snapshot',
-                    'customer_email' => (string) $address->email,
-                    'id_order_status' => $quiet,
-                    'id_address_delivery' => (int) $address->id,
-                    'id_address_invoice' => (int) $address->id,
-                    'source' => 'admin',
-                    'created_by' => 0,
-                    'actor_name' => 'Identifier snapshot suite',
-                    'deduct_stock' => false,
-                    'lines' => [[
-                        'id_item' => $itemId,
-                        'quantity' => 1,
-                        'total_price_tax_excl' => 10.0,
-                        'total_price_tax_incl' => 12.4,
-                        'tax_rate' => 24.0,
-                        'tax_name' => $taxName,
-                    ]],
-                ]);
-
-                $orders[] = (int) $created->orderId;
-
-                return ['order' => (int) $created->orderId, 'error' => ''];
-            } catch (\Throwable $refused) {
-                return ['order' => 0, 'error' => $refused->getMessage()];
-            }
-        };
-    }
+            return ['order' => (int) $created->orderId, 'error' => ''];
+        } catch (\Throwable $refused) {
+            return ['order' => 0, 'error' => $refused->getMessage()];
+        }
+    };
 
     $logged = [];
     $whole = $direct($boundaryLabel);

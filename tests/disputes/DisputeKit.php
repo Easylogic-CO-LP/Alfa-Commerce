@@ -20,6 +20,13 @@
  * of their tables, which the REST requests adopt (ApiCallWorker); the kit's shipping method ($carrier) is there too. No
  * shop status or method is read or written.
  *
+ * A suite that runs in this process alone asks for its orders held (new DisputeKit(name, held: true)): its orders,
+ * their money rows, disputes, history and action log rows, and the kit's product, are then this process's copies
+ * (harness/HeldOrders.php) and go with the connection, and the process is sealed from the moment the customer is made:
+ * a statement that would write a table it holds no copy of is refused and counted. The teardown then removes only the
+ * customer, the one real row of the run's. The REST suites do not ask for it: their requests run in other processes,
+ * which never see this process's copies of the orders.
+ *
  * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
  * User whose API token is on (or none yet: the call makes one for the run and removes it).
  *
@@ -55,6 +62,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatus
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
@@ -147,8 +155,11 @@ final class DisputeKit
      * @param string $name The suite's name, printed above its checks and on its closing line.
      * @param float|null $stock Null: the kit's product tracks no stock. A quantity: it tracks stock, this much received
      *                          at a location of the run's own, removed with the product.
+     * @param bool $held True: the suite runs in this process alone, and its orders and product are this process's
+     *                   copies, sealed once the customer is made. False: the orders are real rows, removed by their
+     *                   ids, for the suites whose requests run in other processes.
      */
-    public function __construct(public readonly string $name, ?float $stock = null)
+    public function __construct(public readonly string $name, ?float $stock = null, public readonly bool $held = false)
     {
         $app = Factory::getApplication();
         $this->db = Factory::getContainer()->get('DatabaseDriver');
@@ -164,11 +175,9 @@ final class DisputeKit
         $this->oracle = BackgroundTables::second();
         $this->before = $this->census();
 
-        try {
-            // Made from nothing the shop holds (OwnProduct).
-            $this->item = OwnProduct::make(db: $this->db, tag: 'DK' . $this->run, stock: $stock);
-        } catch (\Throwable $e) {
-            echo '  note [0] the product of the run\'s own was not made: ', $e->getMessage(), "\n";
+        if ($held) {
+            // The orders and what follows them, with the catalogue they reach, in this process's copies.
+            HeldOrders::engage($this->db);
         }
 
         // The run's own status and methods, in this process's copies, outside a transaction and before the first order;
@@ -195,6 +204,18 @@ final class DisputeKit
 
         if ($this->memberMade > 0) {
             $this->db->setQuery("INSERT INTO `{$this->p}user_usergroup_map` (user_id, group_id) VALUES ({$this->memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
+        }
+
+        if ($held) {
+            // Every real row of the run's is made: from here the process writes only its copies.
+            ProcessSeam::seal();
+        }
+
+        try {
+            // Made from nothing the shop holds (OwnProduct).
+            $this->item = OwnProduct::make(db: $this->db, tag: 'DK' . $this->run, stock: $stock);
+        } catch (\Throwable $e) {
+            echo '  note [0] the product of the run\'s own was not made: ', $e->getMessage(), "\n";
         }
 
         echo $name, "\n", str_repeat('=', 70), "\n\n";
@@ -233,7 +254,9 @@ final class DisputeKit
         $counted = BackgroundTables::judge(before: $this->before, after: $this->census(), prefix: $this->p);
         $this->check('[census] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
         BackgroundTables::say(judged: $counted, arm: 'census');
-        $this->check('[census] no shop row changed: the run\'s status and methods were this process\'s copies alone', ProcessSeam::untouched(), []);
+        $this->check($this->held
+            ? '[census] no shop row changed, and nothing written outside this process\'s copies: the run\'s orders, product, status and methods were this process\'s copies alone'
+            : '[census] no shop row changed: the run\'s status and methods were this process\'s copies alone', ProcessSeam::untouched(), []);
         $this->check('[census] the run\'s customer is gone, with its credit rows, its addresses and its group', $this->memberMade <= 0 ? [] : array_filter([
             'alfa_customer_credit_transactions' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_customer_credit_transactions` WHERE id_user = " . $this->memberMade),
             'alfa_customer_credit_accounts' => $this->countOf("SELECT COUNT(*) FROM `{$this->p}alfa_customer_credit_accounts` WHERE id_user = " . $this->memberMade),
@@ -302,7 +325,7 @@ final class DisputeKit
             // so none may be in the shop's.
             'alfa_tasks' => (int) $this->oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE {$tasks}")->loadResult(),
             'alfa_notifications' => (int) $this->oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $keys) . ") OR {$notices}")->loadResult(),
-            'action_logs' => (int) $db->setQuery(
+            'action_logs' => (int) $this->oracle->setQuery(
                 "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'",
             )->loadResult(),
         ]);
@@ -507,13 +530,19 @@ final class DisputeKit
             echo '  teardown: rollback: ', $e->getMessage(), "\n";
         }
 
+        ProcessSeam::unseal();
         $orders = array_values(array_unique(array_filter(array_map('intval', $this->owned['orders']))));
+        $list = implode(',', $orders);
 
         if ($orders !== []) {
-            $list = implode(',', $orders);
             $disputes = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})")->loadColumn() ?: []);
             $payments = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_order_payments` WHERE id_order IN ({$list})")->loadColumn() ?: []);
             $this->gone = ['disputes' => $disputes, 'payments' => $payments];
+        }
+
+        // Held, the orders and everything about them, their one-time keys among them, are this process's copies and go
+        // with the connection.
+        if ($orders !== [] && !$this->held) {
             $exec("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND message_language_key LIKE 'COM_ALFA_ACTIONLOG_DISPUTE_%'");
             $exec("DELETE FROM `{$p}alfa_order_disputes` WHERE id_order IN ({$list})");
 
@@ -534,7 +563,7 @@ final class DisputeKit
             }
         }
 
-        foreach ($this->owned['once'] as [$userId, $hash]) {
+        foreach ($this->held ? [] : $this->owned['once'] as [$userId, $hash]) {
             $exec("DELETE FROM `{$p}alfa_action_once` WHERE id_user = " . (int) $userId . ' AND key_hash = ' . $db->quote($hash));
         }
 

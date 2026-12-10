@@ -23,7 +23,20 @@
  *         stopped by an error, leaves no table of its own; the run holds Joomla's tables, empty, and none of the
  *         component's it did not make
  *
- * IR1 to IR3 read the package's install SQL, no database is reached; IR4 runs only on a site (SKIP elsewhere).
+ * A run whose processes work together holds the shop's tables it needs under its prefix, as the shop has them, and its
+ * workers boot on that prefix; in each of its processes a statement naming a table outside the prefix is refused.
+ *
+ *   [IR5] ★ on a site's MySQL: a worker of the run holds a lock on the run's own order while a second one queues
+ *         behind it until the first commits; a statement naming the shop's orders, in the run's process and in a
+ *         worker, is refused and counted for the run; a worker booted on the shop's tables (the run's entry taken from
+ *         its environment) is refused before it runs anything; no table of the run is left
+ *   [IR6] a shop table as SHOW CREATE TABLE gives it, laid in the run: its name, the table its key references and the
+ *         key's name under the run's prefix, nothing else changed
+ *   [IR7] the guard's reading of a statement: a table named as written, in backquotes, in any case, or as a whole
+ *         string, and no other word or part of a string
+ *
+ * IR1 to IR3, IR6 and IR7 read the package's install SQL and the harness, no database is reached; IR4 and IR5 run only
+ * on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -54,13 +67,29 @@ if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($inst
     exit(2);
 }
 
+// [IR5]'s run boots the site as a suite does, for the workers it starts; every other part reaches Joomla through
+// bootstrap.php alone.
+$lock = isset($options['lock']);
 \define('_JEXEC', 1);
-\define('JPATH_BASE', $docroot . '/administrator');
-require $docroot . '/administrator/includes/defines.php';
-require JPATH_LIBRARIES . '/bootstrap.php';
+\define('JPATH_BASE', $lock ? $docroot : $docroot . '/administrator');
+
+if ($lock) {
+    $_SERVER['HTTP_HOST'] = 'localhost';
+    $_SERVER['REQUEST_URI'] = '/';
+    $_SERVER['SCRIPT_NAME'] = '/index.php';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    require $docroot . '/includes/defines.php';
+    require $docroot . '/includes/framework.php';
+} else {
+    require $docroot . '/administrator/includes/defines.php';
+    require JPATH_LIBRARIES . '/bootstrap.php';
+}
+
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($repository . '/administrator/src') ? $repository . '/administrator/src' : $repository . '/src');
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
+use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\Mysqli\MysqliDriver;
 
@@ -88,6 +117,71 @@ if (isset($options['child'])) {
         throw new RuntimeException('the run stops here, as [IR4] asks');
     }
 
+    exit(0);
+}
+
+// [IR5]'s run, in a process of its own booted as a suite is: the orders as the shop has them, an order of the run's own,
+// two workers on its lock, the statements and the worker the guard refuses. What it saw is printed for the suite.
+if ($lock) {
+    require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
+    $site = (string) Factory::getContainer()->get('config')->get('dbprefix');
+    $run = IsolatedRun::start(docroot: $docroot, installed: true, word: 'zirlock', settings: []);
+    $run->heldOrders();
+    $run->siteTables();
+    $ldb = $run->db;
+    $ldb->setQuery('INSERT INTO `#__alfa_orders` (`id_currency`, `modified`, `created`) VALUES (0, UTC_TIMESTAMP(), UTC_TIMESTAMP())')->execute();
+    $order = (int) $ldb->insertid();
+    $workerFile = JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RefundStartWorker.php';
+    $said = ['prefix' => $ldb->getPrefix(), 'order' => $order > 0];
+
+    try {
+        $first = SuiteWorker::start(file: $workerFile, arguments: ['0']);
+        $second = SuiteWorker::start(file: $workerFile, arguments: ['0']);
+        $first->send(['op' => 'holdorder', 'order' => $order, 'seconds' => 2]);
+        $held = $first->read();
+        $second->send(['op' => 'holdorder', 'order' => $order, 'seconds' => 0]);
+        // The second one's "held" comes once the first commits.
+        $queued = $second->read();
+        $heldAt = microtime(true);
+        $released = $first->read();
+        $second->read();
+        $first->send(['op' => 'count', 'table' => $site . 'alfa_orders']);
+        $counted = $first->read();
+        $first->stop();
+        $second->stop();
+        $said['lock'] = [
+            'first' => $held['phase'] ?? ($held['error'] ?? '?'),
+            'second' => $queued['phase'] ?? ($queued['error'] ?? '?'),
+            'asked while held' => (float) ($queued['t0'] ?? INF) < (float) ($released['t1'] ?? 0),
+            'waited' => $heldAt - (float) ($queued['t0'] ?? $heldAt) >= 1.0,
+        ];
+        $said['worker statement'] = str_contains((string) ($counted['error'] ?? ''), 'isolated run refused') ? 'refused' : ($counted['outcome'] ?? '?');
+    } catch (RuntimeException $e) {
+        $said['lock'] = 'the workers did not start: ' . $e->getMessage();
+    }
+
+    try {
+        $ldb->setQuery('SELECT COUNT(*) FROM ' . $ldb->quoteName($site . 'alfa_orders'))->loadResult();
+        $said['statement'] = 'ran';
+    } catch (RuntimeException $e) {
+        $said['statement'] = str_contains($e->getMessage(), 'isolated run refused') ? 'refused' : $e->getMessage();
+    }
+
+    // The mutation: a worker that boots on the shop's tables, its environment without the run.
+    $entry = (string) getenv(IsolatedRun::ENV);
+    putenv(IsolatedRun::ENV);
+
+    try {
+        SuiteWorker::start(file: $workerFile, arguments: ['0'])->stop();
+        $said['shop worker'] = 'started';
+    } catch (RuntimeException $e) {
+        $said['shop worker'] = str_contains($e->getMessage(), 'booted on the shop\'s tables, not on the run\'s: refused') ? 'refused' : $e->getMessage();
+    } finally {
+        putenv(IsolatedRun::ENV . '=' . $entry);
+    }
+
+    $said['refused'] = \count(IsolatedRun::refused());
+    echo json_encode($said, JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }
 
@@ -215,6 +309,59 @@ if ($site === null || !$site->onSite) {
         'dies' => [false, 1, 0, false, []],
     ]);
 }
+
+// ── IR5 ─────────────────────────────────────────────────────────────────────
+echo "IR5 two processes of a run on one order's lock, and the guard\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR5] the run's processes on MySQL need a site: run the installed copy\n";
+} else {
+    $process = proc_open([PHP_BINARY, __FILE__, 'lock=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($process);
+    $saw = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
+    $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($saw['prefix'] ?? '') !== '' && str_starts_with($table, $saw['prefix'])));
+
+    if (($saw['prefix'] ?? '') === '') {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
+    }
+
+    unset($saw['prefix']);
+    $check('[IR5] ★ the second worker queued behind the first one\'s lock on the run\'s order; the shop\'s orders named in the run\'s process and in a worker refused, both counted; a worker on the shop\'s tables refused; no table of the run left',
+        [$code, $saw, $left],
+        [0, [
+            'order' => true,
+            'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
+            'worker statement' => 'refused',
+            'statement' => 'refused',
+            'shop worker' => 'refused',
+            'refused' => 2,
+        ], []]);
+}
+
+// ── IR6 ─────────────────────────────────────────────────────────────────────
+echo "IR6 a shop table laid in the run\n";
+$shopCreate = "CREATE TABLE `jos_alfa_cart_coupons` (\n  `id_cart` int(11) unsigned NOT NULL,\n  `code` varchar(64) NOT NULL DEFAULT 'jos_alfa_cart',\n"
+    . "  KEY `idx_cart` (`id_cart`),\n  CONSTRAINT `fk_cart_coupons_cart` FOREIGN KEY (`id_cart`) REFERENCES `jos_alfa_cart` (`id`) ON DELETE CASCADE\n"
+    . ") ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+$laid = $mysql->replacePrefix(IsolatedRun::laid(statement: $shopCreate, site: 'jos_', run: $prefix));
+$check('[IR6] the table, the table its key references and the key\'s name under the run\'s prefix; the shop\'s default value, the key and the options as they were',
+    $laid,
+    str_replace(['CREATE TABLE `jos_', 'REFERENCES `jos_', 'CONSTRAINT `'], ['CREATE TABLE `' . $prefix, 'REFERENCES `' . $prefix, 'CONSTRAINT `' . $prefix], $shopCreate));
+
+// ── IR7 ─────────────────────────────────────────────────────────────────────
+echo "IR7 the guard's reading of a statement\n";
+$shopTables = ['jos_alfa_orders' => true, 'jos_users' => true];
+$check('[IR7] ★ a table named as written, in backquotes, in another case, as a whole string; a string that only holds a name, a column, the run\'s own table: none', [
+    IsolatedRun::outside(sql: 'SELECT COUNT(*) FROM jos_alfa_orders', tables: $shopTables),
+    IsolatedRun::outside(sql: 'UPDATE `jos_alfa_orders` o JOIN JOS_USERS u ON u.id = o.id_user SET o.note = 1', tables: $shopTables),
+    IsolatedRun::outside(sql: "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_NAME = 'jos_users'", tables: $shopTables),
+    IsolatedRun::outside(sql: "SELECT * FROM `{$prefix}alfa_orders` WHERE note = 'it''s jos_alfa_orders' AND email = \"x\\\" jos_users\"", tables: $shopTables),
+    IsolatedRun::outside(sql: "SELECT jos_alfa_orders_total FROM `{$prefix}jos_users`", tables: $shopTables),
+], [['jos_alfa_orders'], ['jos_alfa_orders', 'jos_users'], ['jos_users'], [], []]);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

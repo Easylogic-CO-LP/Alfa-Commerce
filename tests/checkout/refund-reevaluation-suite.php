@@ -36,12 +36,13 @@
  * cancelled allowed and re-evaluated; no other door (the REST settle verb, the ledger's
  * update(), its bookkeeping write, the builder, a gateway's compare-and-set) lets it through.
  *
- * Every arm that writes runs inside a transaction that is rolled back. The fixture orders
- * carry the leak census's mark (invfx-...@invalid); the customer is the run's own (OwnShop::customer(), made before
- * the first count) and removed on every exit path. The two payment methods are the run's own in this process's copies of
- * the method tables (harness/OwnMethods.php), the three order statuses in its copies of the
- * status tables (harness/OwnStatuses.php), and the staff
- * verbs act as the run's own Super User (harness/OwnShop.php), made before the first count.
+ * The run's orders, their payments, the wallet's entries and its product live in this process's copies of their
+ * tables (harness/HeldOrders.php, harness/ProcessSeam.php), and the process is sealed while the orders are made and the
+ * arms run: a statement that would write a table it holds no copy of is refused and counted ([SH]). Every arm that
+ * writes runs inside a transaction that is rolled back, over the copies. The customer is the run's own
+ * (OwnShop::customer(), made before the first count and the seal) and removed on every exit path. The two payment
+ * methods are the run's own (harness/OwnMethods.php), the three order statuses too (harness/OwnStatuses.php), and the
+ * staff verbs act as the run's own Super User (harness/OwnShop.php), made before the first count.
  * [X1] counts every table of the site on a connection of its own
  * (harness/BackgroundTables.php). The Greek texts are read from the file the package ships: from the
  * package itself when the run names it (ALFA_PACKAGE: the package zip, or the folder it was
@@ -187,82 +188,27 @@ $itemId = 0;
 // of any table; never a person of the shop.
 $superId = OwnShop::superUser($db, 'refund-reevaluation');
 
-$standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
-
-// Teardown, registered before the first fixture row.
-$torn = false;
 $orders = [];
 // The wallet customer: a customer of the run's own (OwnShop), made before the first count, taken away with the run.
 $memberMade = OwnShop::customer($db, 'refund-reevaluation');
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-$walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
-// When the run began: a committed write of an order's facts owes the shop's reconciliation check a delayed run that no
-// id of the run names, and the teardown withdraws those owed since then (DelayedRuns).
+// When the run began: a write of an order's facts owes the shop's reconciliation check a delayed run, queued in this
+// process's copy of the queue; the shop's queue must hold none of the run's at the end (DelayedRuns).
 $since = DelayedRuns::since(db: $db);
 
-$teardown = static function () use (&$db, &$p, &$orders, &$memberMade, &$userInfoMark, &$walletMark, &$standardLogTable, &$torn, $since): void {
-    if ($torn) {
-        return;
-    }
-
-    $failed = false;
-    $guarded = static function (callable $statement) use (&$failed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $owned = array_values(array_unique(array_map('intval', $orders)));
-    $addresses = [];
-
-    if ($owned !== []) {
-        $list = implode(',', $owned);
-        $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-             UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-        )->loadColumn() ?: []), static fn (int $id): bool => $id > $userInfoMark));
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $t) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-        $keys = implode(',', array_map(static fn (int $id): string => $db->quote('order:' . $id), $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_notifications` WHERE dedup_key IN ({$keys})")->execute());
-
-        if ($standardLogTable !== '') {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$standardLogTable}` WHERE id_order IN ({$list})")->execute());
-        }
-
-        // The work the orders' changes owed after their commit, in any state, goes with the orders.
-        $guarded(static fn () => OrderTasks::remove(db: $db, orderIds: $owned));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
-    }
-
-    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
-    $guarded(static fn () => OwnProduct::cleanup(db: $db));
-
-    if ($addresses !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
-    }
+// What the run writes is in the copies and goes with the process; the teardown ends the seal and removes what the
+// customer may hold in the shop's tables beside its account, which goes with the run's users (OwnShop).
+$teardown = static function () use (&$db, &$p, &$memberMade): void {
+    ProcessSeam::unseal();
 
     if ($memberMade > 0) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberMade} AND id > {$walletMark}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberMade}")->execute());
-        // Its addresses by its id: the account is this run's alone, so every address it holds is the run's.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id_user = {$memberMade}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id_user = {$memberMade}")->execute());
-        // The account itself, its group link and what it queued go with the run's users (OwnShop).
+        foreach (['alfa_user_info', 'alfa_users'] as $table) {
+            try {
+                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_user = {$memberMade}")->execute();
+            } catch (\Throwable $e) {
+                echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
+            }
+        }
     }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since, seam: true));
-
-    $torn = !$failed;
 };
 
 register_shutdown_function($teardown);
@@ -271,6 +217,10 @@ register_shutdown_function($teardown);
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
+
+// The orders, their payments, documents, wallets and stock, with the catalogue they reach, in this process's copies.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
+HeldOrders::engage($db);
 
 // The run's three quiet statuses (OwnStatuses), in this process's copies, outside any transaction.
 $startStatus = OwnStatuses::make($db, 'Refund re-evaluation start ' . $run);
@@ -303,6 +253,9 @@ $mappedMethod = OwnMethods::payment([
     'type' => 'standard', 'name' => 'Refund re-evaluation mapped ' . $run, 'state' => 0,
     'params' => ['status_on_refunded' => (string) $refundedStatus, 'status_on_completed' => (string) $completedStatus],
 ]);
+
+// Every real row of the run's is made: from here the process writes only its copies.
+ProcessSeam::seal();
 
 $makeOrder = static function (string $tag, int $methodId, int $userId = 0) use ($run, $itemId, $startStatus, $shopCurrency, &$orders): int {
     $made = OrderCreator::create(draft: [
@@ -829,10 +782,10 @@ $teardown();
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $orders), []);
+$check('[X1] no task of the run\'s orders is left in the shop\'s queue, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('[SH] no shop row was changed: the run\'s three statuses and its two payment methods lived in this process only', ProcessSeam::untouched(), []);
+$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is in the shop\'s queue', DelayedRuns::left(db: $oracle, since: $since), []);
+$check('[SH] no shop row was changed, and nothing written outside this process\'s copies: the orders, their payments, the wallet\'s entries, the run\'s three statuses and its two payment methods lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 
