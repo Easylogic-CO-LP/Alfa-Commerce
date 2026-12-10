@@ -239,11 +239,8 @@ $created = [];
 
 // The wallet member of [6]-[6c]: an account of the run's own (OwnShop). A Super User, because the operator arms ask
 // core.admin of it, in the site's own groups, never named by number: the one Joomla puts a user who registers in, and
-// Super Users. The customer profile the customer screen reads is written for it.
+// Super Users. The customer profile the customer screen reads is OwnShop's, written as a save leaves it.
 $memberId = OwnShop::account($db, 'payment-amount member', array_values(array_unique([OwnShop::registeredGroup(), OwnShop::superUsersGroup(db: $db)])));
-
-$memberProfile = (object) ['id_user' => $memberId, 'note' => ''];
-$db->insertObject('#__alfa_users', $memberProfile, 'id');
 
 /**
  * Place one order and answer with what it came to and what was asked for.
