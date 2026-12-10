@@ -19,9 +19,12 @@
  *         type no plugin has, it is refused.
  *   [PS5] the shop's records whose stored type is not an installed plugin of its group, counted (a note).
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables); no row of the shop's changed and nothing was written outside this
+ *         process's copies (ProcessSeam::untouched()).
  *
- * Fixtures: records of this run's own, written inside one transaction that is rolled back.
+ * Fixtures: records of this run's own, in this process's copies of the method tables (harness OwnMethods) and of the
+ * catalogue's, the item fields among them (harness HeldCatalogue), the saves sealed (ProcessSeam::seal()): a save that
+ * reaches a table no copy holds is refused and named. Nothing is rolled back; the copies go with the connection.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/admin/plugin-type-save-suite.php
  *
@@ -58,6 +61,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -261,12 +266,21 @@ $restSave = static function (string $kind, array $body) use ($app, $apiApp, $api
     }
 };
 
-// The texts' language tables, before the transaction: a save that finds one missing makes it, and DDL is not rolled back.
+// The texts' language tables, before the copies: a save that finds one missing makes it, and a copy is made of the
+// tables there are.
 foreach (['alfa_payments' => ['id_payment', ['name']], 'alfa_shipments' => ['id_shipment', ['name']], 'alfa_form_fields' => ['id_formfield', ['name', 'field_label']]] as $table => [$key, $fields]) {
     MultilingualHelper::ensureLangSchemaForData(tableName: '#__' . $table, primaryColumnName: $key, data: $texts($fields, 'PT'));
 }
 
-$db->transactionStart();
+// The method tables and the catalogue's in this process's copies, then the seal. OwnMethods offers a method of each kind
+// of the run's own there; the counts below are read before and after each save, so they do not change what is proven.
+OwnMethods::engage(
+    $db,
+    payment: ['type' => $kinds['payments']['installed'] ?? 'standard', 'name' => 'PT payment ' . $run, 'params' => []],
+    shipment: ['type' => $kinds['shipments']['installed'] ?? 'standard', 'name' => 'PT shipment ' . $run, 'params' => []],
+);
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     // ── PS1 / PS2 the edit screen ───────────────────────────────────────────
@@ -332,7 +346,7 @@ try {
         skip('[PS4] no payment method was saved in PS2 to keep its type');
     } else {
         $gone = 'gone' . $run;
-        $db->setQuery("UPDATE `{$p}alfa_payments` SET type = " . $db->quote($gone) . " WHERE id = {$methodId}")->execute();
+        ProcessSeam::update('alfa_payments', ['type' => $gone], ['id' => $methodId]);
         $again = static fn (string $type): array => ['id' => $methodId, 'state' => 0, 'type' => $type] + $texts(['name'], "PT payments kept {$run}");
         $kept = $formSave('payments', $again($gone));
         $changed = $formSave('payments', $again('other' . $run));
@@ -344,7 +358,7 @@ try {
         );
     }
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 // ── PS5 the shop's own records ───────────────────────────────────────────────
@@ -368,6 +382,7 @@ foreach ($stray as $table => $found) {
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nplugin type save: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 

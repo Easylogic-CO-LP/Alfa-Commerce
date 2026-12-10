@@ -83,16 +83,22 @@
  *          names before its SET and a DELETE before its WHERE, every table a statement that changes or locks one
  *          names, and a locking read's; a plain read and a temporary table reach none; a process that holds no copy
  *          cannot be sealed
- *   [PS14] ★ a sealed process: a write to a table it holds and to a temporary table of its own runs; a write to a
- *          table it does not hold, a locking read of one, and the same write under a monitor of its own are refused
- *          before they run, the shop's table holding what it held, and untouched() counts each, naming the table
+ *   [PS14] ★ a sealed process: a write to a table it holds, to a temporary table of its own and to a real table of the
+ *          run's own it makes with made() (created, a column added, a row written) runs, and made() of a table that
+ *          exists already is refused by the server; a write to a table it does not hold, a locking read of one, and
+ *          the same write under a monitor of its own are refused before they run, the shop's table holding what it
+ *          held, and untouched() counts each, naming the table
  *   [PS15] ★ a process whose session nothing started seals itself, and its sealed work asks for the session first (a
  *          user state): it runs and untouched() counts nothing, as seal() started the session, and wrote its row in
  *          #__session, before the seal (without that start, the row's INSERT is refused and counted)
+ *   [PS16] ★ a sealed process fills a cache group as the product's own caches do (caching asked for whatever the
+ *          site's setting): the entry is kept in a folder of the process's own, in files, read back from there; the
+ *          categories' cache the product keeps, made before the seam, is made again there; the group reaches none of
+ *          the site's cache folders, and the process's folder is gone once it has ended
  *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14 and PS15 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
- * repository.
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15 and PS16 run only on a site (the installed copy), where the seam has
+ * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/process-seam-suite.php
@@ -154,8 +160,11 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSecretVault;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
+use Joomla\CMS\Cache\CacheControllerFactoryInterface;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseDriver;
@@ -219,7 +228,8 @@ if (($options['child'] ?? '') === 'stray') {
 }
 
 // [PS14]'s process: it holds the runner's tables, seals itself, and tries a write to a table it holds, a temporary table
-// of its own, a write to a table it does not hold, a locking read of one, and the same write under a monitor of its own;
+// of its own, a real table of the run's own it makes (made()) and one that exists already, a write to a table it does
+// not hold, a locking read of one, and the same write under a monitor of its own;
 // it answers what each did, what the shop's table held before and after (census connection) and what untouched()
 // counted.
 if (($options['child'] ?? '') === 'sealed') {
@@ -243,6 +253,21 @@ if (($options['child'] ?? '') === 'sealed') {
         'held' => $try('INSERT INTO ' . $db->quoteName($p . 'alfa_meta') . " (name, value) VALUES ('ps14.sealed', 'held')"),
         'temporary' => $try('CREATE TEMPORARY TABLE ' . $db->quoteName($p . 'alfa_ps14_scratch') . ' (id INT)') . ', '
             . $try('INSERT INTO ' . $db->quoteName($p . 'alfa_ps14_scratch') . ' (id) VALUES (1)'),
+        'made' => (static function () use ($db, $p, $try): string {
+            ProcessSeam::made('#__alfa_ps14_made' . getmypid(), '(id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB');
+
+            return 'ran, ' . $try('ALTER TABLE ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()) . ' ADD COLUMN note VARCHAR(10) NULL') . ', '
+                . $try('INSERT INTO ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()) . " (id, note) VALUES (1, 'made')");
+        })(),
+        'existing' => (static function (): string {
+            try {
+                ProcessSeam::made('#__alfa_action_once', '(id INT NOT NULL PRIMARY KEY)');
+
+                return 'made';
+            } catch (\Throwable) {
+                return 'refused';
+            }
+        })(),
         'outside' => $try($claim),
         'locked' => $try('SELECT id_user FROM ' . $db->quoteName($p . 'alfa_action_once') . ' LIMIT 1 FOR UPDATE'),
         'monitored' => ProcessSeam::monitored($db, new class () implements QueryMonitorInterface {
@@ -263,6 +288,7 @@ if (($options['child'] ?? '') === 'sealed') {
         }, static fn (): string => $try($claim)),
     ];
     ProcessSeam::unseal();
+    $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($p . 'alfa_ps14_made' . getmypid()))->execute();
     $said['real'] = [$held, $real()];
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
@@ -288,6 +314,44 @@ if (($options['child'] ?? '') === 'session') {
         $said['work'] = 'refused: ' . mb_substr($e->getMessage(), 0, 160);
     }
 
+    ProcessSeam::unseal();
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS16]'s process: the categories' cache the product keeps is made before the seam, as a page makes it; then, sealed,
+// it fills a cache group of the run's own twice as the product's caches do (caching asked for whatever the site's
+// setting). It answers where the site keeps its cache, where each cache is kept now, what the callback ran and what
+// untouched() counted.
+if (($options['child'] ?? '') === 'cache') {
+    $group = (string) ($options['group'] ?? '');
+    ComponentHelper::getParams('com_alfa')->set('cache_categories', 1);
+    $categories = new \ReflectionMethod(CategoryHelper::class, 'getCacheController');
+    $site = (string) $app->get('cache_path', JPATH_CACHE);
+    $said = ['categories' => [($categories->invoke(null)?->options['cachebase'] ?? null) === $site]];
+    ProcessSeam::engage($db);
+    ProcessSeam::seal();
+    $ran = 0;
+    $callback = static function () use (&$ran): string {
+        $ran++;
+
+        return 'ps16';
+    };
+    $cache = Factory::getContainer()->get(CacheControllerFactoryInterface::class)
+        ->createCacheController('callback', ['defaultgroup' => $group, 'lifetime' => 60, 'caching' => true]);
+    $answers = [$cache->get($callback, [], 'ps16.entry'), $cache->get($callback, [], 'ps16.entry')];
+    $own = ProcessSeam::cacheFolder();
+    $said['categories'][] = ($categories->invoke(null)?->options['cachebase'] ?? null) === $own;
+    $said += [
+        'site' => $site,
+        'folder' => $own,
+        'kept' => [$own !== '' && $own !== $site, $cache->options['cachebase'] === $own, $cache->options['storage'], is_dir($own . '/' . $group)],
+        'answers' => $answers,
+        'ran' => $ran,
+    ];
     ProcessSeam::unseal();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
@@ -689,6 +753,7 @@ if (!$installed) {
     echo "  SKIP [PS11] the seam's own watch needs a site: run the installed copy\n";
     echo "  SKIP [PS14] a sealed process and the shop's tables need a site: run the installed copy\n";
     echo "  SKIP [PS15] a sealed process's session needs a site: run the installed copy\n";
+    echo "  SKIP [PS16] a sealed process's cache needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1014,12 +1079,13 @@ if (!$installed) {
 
     $counted = array_map('strval', (array) ($answer['counted'] ?? []));
     $real = (array) ($answer['real'] ?? []);
-    $check('[PS14] ★ sealed: a write to a table it holds and to a temporary table of its own runs; a write to a table it does not hold, a locking read of one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
-        $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['monitored'] ?? null,
+    $check('[PS14] ★ sealed: a write to a table it holds, to a temporary table of its own and to a real table of the run\'s own made with made() runs, and made() of a table that exists is refused; a write to a table it does not hold, a locking read of one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
+        $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['made'] ?? null, $answer['existing'] ?? null,
+        $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['monitored'] ?? null,
         \count($real) === 2 && $real[0] === $real[1],
         \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_action_once, '))),
         \count($counted),
-    ], ['ran', 'ran, ran', 'refused', 'refused', 'refused', true, 3, 3]);
+    ], ['ran', 'ran, ran', 'ran, ran, ran', 'refused', 'refused', 'refused', 'refused', true, 3, 3]);
 
     // [PS15] In a process of its own, whose session nothing started before it sealed itself.
     echo "PS15 sealed work that asks for the session first runs\n";
@@ -1039,6 +1105,30 @@ if (!$installed) {
     $check('[PS15] ★ a process whose session nothing started (not by holding the copies either) seals itself; its sealed work asks for the session (a user state) and runs, and untouched() counts nothing: seal() started the session, and its row, before the seal', [
         $answer['before'] ?? null, $answer['engaged'] ?? null, $answer['work'] ?? null, $answer['counted'] ?? null,
     ], [false, false, 'sealed', []]);
+
+    // [PS16] In a process of its own, so the folder it keeps its cache in is removed when it ends.
+    echo "PS16 a sealed process keeps its cache in a folder of its own\n";
+    $group = 'com_alfa.ps16-' . bin2hex(random_bytes(4));
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=cache', 'group=' . $group], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $answer = json_decode((string) end($lines), true) ?: [];
+
+    if ($answer === []) {
+        echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
+    }
+
+    // The site's cache folders: the site's and the administrator's, and the one its configuration names.
+    $siteFolders = array_values(array_unique(array_filter([JPATH_SITE . '/cache', JPATH_ADMINISTRATOR . '/cache', (string) ($answer['site'] ?? '')])));
+    $reached = array_values(array_filter($siteFolders, static fn (string $folder): bool => file_exists($folder . '/' . $group)));
+    $check('[PS16] ★ sealed, a cache group filled as the product\'s caches fill one is kept in the process\'s own folder, in files, and read back from there; the categories\' cache made before the seam is made again there; the group reaches none of the site\'s cache folders, the process\'s folder is gone once it ended, and untouched() counts nothing', [
+        $answer['categories'] ?? null, $answer['kept'] ?? null, $answer['answers'] ?? null, $answer['ran'] ?? null,
+        $reached, isset($answer['folder']) && $answer['folder'] !== '' && !file_exists((string) $answer['folder']), $answer['counted'] ?? null,
+    ], [[true, true], [true, true, 'file', true], ['ps16', 'ps16'], 1, [], true, []]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

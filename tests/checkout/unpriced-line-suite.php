@@ -12,19 +12,25 @@
  *   [U1] ★ through the seam (a hydrated line whose price is gone when buildOrderDraft() freezes it): the placement is
  *        refused with the unavailable line's failure, naming the product, and the shopper is shown its sentence
  *   [U2] ★ nothing is written: no order, no order line, payment, shipment or history, no address; the cart and its
- *        line are as they were; no stock moved (every table of the site as it was, read on a second connection)
+ *        line are as they were; no stock moved (every table as this process reads it, its copies and the shop's own
+ *        tables, as it was)
  *   [U3] the orders log names the line's product and combination, at error level
- *   [U4] nothing of the run is left once its fixtures are removed: every table holds exactly the rows it held before
- *        the run's first row, read on a second connection, but those the shop writes on its own meanwhile (harness
- *        BackgroundTables), and no table of the run is left
+ *   [U4] nothing of the run is left: every table holds exactly the rows it held before the run's first row, read on a
+ *        second connection, but those the shop writes on its own meanwhile (harness BackgroundTables), and no table of
+ *        the run is left; no row of the shop's changed and nothing was written outside this process's copies
+ *        (ProcessSeam::untouched())
  *
  * THE SEAM. A placement whose three checks before the order pass (the line is priced when they run, so they would)
  * and whose buildOrderDraft() takes the price off the cart's hydrated line before the freeze reads it: a line that
- * lost its price between the checks and the order. Everything from the transaction on is the placement's own code.
+ * lost its price between the checks and the order. The guest's address is the run's own, made before the seal (no copy
+ * can hold the addresses), and the placement's saveUserInfo() answers it in place of writing the posted one. Everything
+ * else from the transaction on is the placement's own code.
  *
  * Fixtures: a product of this run's own (InventoryFixtures: published for half an hour, priced, managing no stock, in
- * no category) and a guest cart of this run's own holding one line of it, removed by id on every exit path. No shop
- * product is sold and no shop stock is read or moved. Mail is off.
+ * no category) and a guest cart of this run's own holding one line of it, in this process's copies of the catalogue
+ * and the orders (InventoryFixtures, HeldOrders), the work sealed (ProcessSeam::seal()): a statement that would reach a
+ * table no copy holds is refused and named. The address is a real row of the run's own, removed after the seal
+ * (InventoryFixtures::address()). No shop product is sold and no shop stock is read or moved. Mail is off.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/unpriced-line-suite.php
  *
@@ -53,8 +59,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
 use Alfa\Component\Alfa\Site\Service\Checkout\PlacementCart;
@@ -109,13 +115,21 @@ function check(string $label, $got, $want): void
 }
 
 /**
- * The placement as the storefront runs it, its three checks before the order passed, with the price taken off the
- * cart's hydrated lines when buildOrderDraft() freezes them.
+ * The placement as the storefront runs it, its three checks before the order passed, the guest's address the run's own,
+ * with the price taken off the cart's hydrated lines when buildOrderDraft() freezes them.
  */
 final class PriceLostAtFreeze extends OrderPlacement
 {
     /** @var list<array{item: int, combination: int, name: string}> The lines whose price was taken off. */
     public array $stripped = [];
+
+    /** @var int The run's own address, made before the seal: answered in place of saving the posted one. */
+    public int $address = 0;
+
+    protected function saveUserInfo(array $data): object
+    {
+        return (object) ['id' => $this->address];
+    }
 
     protected function validateOrderPrerequisites(): bool
     {
@@ -146,95 +160,98 @@ final class PriceLostAtFreeze extends OrderPlacement
 echo "A checkout line with no price is a refusal\n", str_repeat('=', 70), "\n";
 
 // Every table of the site, counted on the second connection without the rows of the run's own users
-// (BackgroundTables::rows()): before the run's first row [U4], and around the placement [U2].
+// (BackgroundTables::rows()): before the run's first row and at its end [U4].
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $runBefore = $census();
 
-// When the run began: a placement that commits owes the shop's reconciliation check a delayed run that no id of the run
-// names. This one is refused and rolls back with what it owed; the teardown withdraws those owed since then all the
-// same (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 // The run's own Super User (OwnShop): the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'unpriced-line');
 $fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)), superUserId: $runSuperUser);
-// In no category: the harness's own is unpublished, and a product all of whose categories are unpublished is hidden
-// (Products of an unpublished category), its line unavailable before the freeze is reached.
-$itemId = $fx->item(columns: [
-    'state' => 1, 'manage_stock' => 0, 'is_virtual' => 0, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
-    'publish_up' => gmdate('Y-m-d H:i:s', time() - 60), 'publish_down' => gmdate('Y-m-d H:i:s', time() + 1800),
-    'id_category_default' => 0,
-]);
-$fx->price(itemId: $itemId, combinationId: null, value: 30.0);
+// The guest's details, and their address: a real row of the run's own, written as the placement writes a guest's (its
+// columns only), made before the seal and removed after it.
+$delivery = ['name' => 'Unpriced', 'epitheto' => 'Line', 'email' => 'test@easylogic.gr', 'tilefono' => '+306900000000'];
+$addressId = $fx->address(['id_user' => 0] + UserInfoHelper::normalizeFieldValues($delivery, 0));
+// The catalogue and the orders in this process's copies, then the seal: the product, the cart and what the placement
+// writes are written there.
+$fx->begin();
+$reached = '';
 
-$cart = (object) [
-    'id_payment' => 0, 'id_shipment' => 0, 'id_user_info_delivery' => 0, 'id_user_info_invoice' => 0,
-    'id_currency' => (int) Currency::getDefault()->getId(), 'id_customer' => 0,
-    'added' => gmdate('Y-m-d H:i:s'), 'updated' => gmdate('Y-m-d H:i:s'), 'recognize_key' => bin2hex(random_bytes(32)),
-];
-$db->insertObject('#__alfa_cart', $cart, 'id');
-$cartId = (int) $cart->id;
-$line = (object) ['id_cart' => $cartId, 'id_item' => $itemId, 'id_combination' => null, 'quantity' => 2];
-$db->insertObject('#__alfa_cart_items', $line, 'id');
-$lineId = (int) $line->id;
+try {
+    // In no category: the harness's own is unpublished, and a product all of whose categories are unpublished is hidden
+    // (Products of an unpublished category), its line unavailable before the freeze is reached.
+    $itemId = $fx->item(columns: [
+        'state' => 1, 'manage_stock' => 0, 'is_virtual' => 0, 'quantity_min' => 1, 'quantity_step' => 1, 'weight' => 0,
+        'publish_up' => gmdate('Y-m-d H:i:s', time() - 60), 'publish_down' => gmdate('Y-m-d H:i:s', time() + 1800),
+        'id_category_default' => 0,
+    ]);
+    $fx->price(itemId: $itemId, combinationId: null, value: 30.0);
 
-// Registered after the fixtures' own teardown, so at shutdown it runs after it; called before [U4] as well.
-$dropCart = static function () use ($db, $p, $cartId, $since): void {
+    $cart = (object) [
+        'id_payment' => 0, 'id_shipment' => 0, 'id_user_info_delivery' => 0, 'id_user_info_invoice' => 0,
+        'id_currency' => (int) Currency::getDefault()->getId(), 'id_customer' => 0,
+        'added' => gmdate('Y-m-d H:i:s'), 'updated' => gmdate('Y-m-d H:i:s'), 'recognize_key' => bin2hex(random_bytes(32)),
+    ];
+    $db->insertObject('#__alfa_cart', $cart, 'id');
+    $cartId = (int) $cart->id;
+    $line = (object) ['id_cart' => $cartId, 'id_item' => $itemId, 'id_combination' => null, 'quantity' => 2];
+    $db->insertObject('#__alfa_cart_items', $line, 'id');
+    $lineId = (int) $line->id;
+    echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}, address {$addressId}\n";
+
+    // What a placement writes, counted before and after as this process reads every table: its copies (the order and
+    // its parts, the cart, the stock) and the shop's own tables (the addresses).
+    $here = static fn (): array => BackgroundTables::census(db: $db, prefix: $p);
+    $logFile = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/') . '/com_alfa_orders.php';
+    $logSize = is_file($logFile) ? (int) filesize($logFile) : 0;
+    $before = $here();
+
+    $app->getMessageQueue(true);
+    $placement = new PriceLostAtFreeze(PlacementCart::named($cartId, CartSubject::ambient()), new User(0));
+    $placement->address = $addressId;
+    $placed = $placement->place(new PlacementCommand(
+        delivery: $delivery,
+        billing: [],
+        paymentMethodId: 0,
+        shipmentMethodId: 0,
+    ));
+    $counted = BackgroundTables::judge(before: $before, after: $here(), prefix: $p);
+    $named = ($placement->stripped[0]['name'] ?? '') !== '' ? $placement->stripped[0]['name'] : '#' . $itemId;
+
+    // [U1]
+    check('[U1] ★ the seam reached the freeze with the run\'s line, its price taken off', array_map(static fn (array $row): int => $row['item'], $placement->stripped), [$itemId]);
+    check('[U1] ★ the placement is refused with the unavailable line\'s failure, naming the product', [$placed, $placement->getFailures()], [false, [['code' => 'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', 'params' => ['line' => $named]]]]);
+    check('[U1] ★ the shopper is shown its sentence, as a warning', array_map(
+        static fn (array $message): array => [(string) $message['message'], (string) $message['type']],
+        $app->getMessageQueue(true),
+    ), [[Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $named), 'warning']]);
+
+    // [U2]
+    BackgroundTables::say(judged: $counted, arm: 'U2');
+    check('[U2] ★ nothing is written: no order, line, payment, shipment, history or address; the cart and its line kept; no stock moved (' . \count($before) . ' tables read as this process reads them)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    check('[U2] the cart\'s line is as it was', array_map('intval', (array) $db->setQuery("SELECT id_item, quantity FROM `{$p}alfa_cart_items` WHERE id = {$lineId}")->loadRow()), [$itemId, 2]);
+
+    // [U3]
+    $logged = is_file($logFile) ? (string) file_get_contents($logFile, false, null, $logSize) : '';
+    check('[U3] the orders log names the line\'s product and combination, at error level', (bool) preg_match(
+        '/ERROR.*A cart line reached the order with no price: product #' . $itemId . ', combination #0\./',
+        $logged,
+    ), true);
+} catch (\Throwable $e) {
+    check('the fixtures and the placement', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'run');
+} finally {
     try {
-        $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = {$cartId}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = {$cartId}")->execute();
-    } finally {
-        // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last,
-        // and even when a delete above failed.
-        DelayedRuns::withdraw(db: $db, since: $since);
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $reached = $e->getMessage();
     }
-};
-register_shutdown_function($dropCart);
-echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}\n";
-
-// What a placement writes, counted before and after: every table of the site (the order and its parts, the address,
-// the cart, the stock).
-$logFile = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/') . '/com_alfa_orders.php';
-$logSize = is_file($logFile) ? (int) filesize($logFile) : 0;
-$before = $census();
-
-$app->getMessageQueue(true);
-$placement = new PriceLostAtFreeze(PlacementCart::named($cartId, CartSubject::ambient()), new User(0));
-$placed = $placement->place(new PlacementCommand(
-    delivery: ['name' => 'Unpriced', 'epitheto' => 'Line', 'email' => 'test@easylogic.gr', 'tilefono' => '+306900000000'],
-    billing: [],
-    paymentMethodId: 0,
-    shipmentMethodId: 0,
-));
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$named = ($placement->stripped[0]['name'] ?? '') !== '' ? $placement->stripped[0]['name'] : '#' . $itemId;
-
-// [U1]
-check('[U1] ★ the seam reached the freeze with the run\'s line, its price taken off', array_map(static fn (array $row): int => $row['item'], $placement->stripped), [$itemId]);
-check('[U1] ★ the placement is refused with the unavailable line\'s failure, naming the product', [$placed, $placement->getFailures()], [false, [['code' => 'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', 'params' => ['line' => $named]]]]);
-check('[U1] ★ the shopper is shown its sentence, as a warning', array_map(
-    static fn (array $message): array => [(string) $message['message'], (string) $message['type']],
-    $app->getMessageQueue(true),
-), [[Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $named), 'warning']]);
-
-// [U2]
-BackgroundTables::say(judged: $counted, arm: 'U2');
-check('[U2] ★ nothing is written: no order, line, payment, shipment, history or address; the cart and its line kept; no stock moved (' . \count($before) . ' tables read on a second connection)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[U2] the cart\'s line is as it was', array_map('intval', (array) $db->setQuery("SELECT id_item, quantity FROM `{$p}alfa_cart_items` WHERE id = {$lineId}")->loadRow()), [$itemId, 2]);
-
-// [U3]
-$logged = is_file($logFile) ? (string) file_get_contents($logFile, false, null, $logSize) : '';
-check('[U3] the orders log names the line\'s product and combination, at error level', (bool) preg_match(
-    '/ERROR.*A cart line reached the order with no price: product #' . $itemId . ', combination #0\./',
-    $logged,
-), true);
+}
 
 // [U4]
-$fx->teardown();
-$dropCart();
 $left = BackgroundTables::judge(before: $runBefore, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $left, arm: 'U4');
 check('[U4] nothing of the run is left: every table holds exactly the rows it held before its first row (' . \count($runBefore) . ' read on a second connection), and no table of this run is left' . $left['which'], [$left['moved'], $left['left']], [[], []]);
+check('[U4] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo str_repeat('=', 70), "\nunpriced line: {$pass} passed, {$fail} failed\n";
 

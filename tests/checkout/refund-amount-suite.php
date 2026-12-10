@@ -25,7 +25,12 @@
  * customer got back, the order's status and its activity log, plus a second
  * database connection that proves the per-arm rollback really isolates.
  *
- * Every row it creates is removed on every exit path, and it censuses itself.
+ * Its orders, their payments, the wallet's entries and its product live in this
+ * process's copies of their tables (harness/HeldOrders.php, harness/ProcessSeam.php),
+ * and the process is sealed while they are made and the arms run: a statement that
+ * would write a table it holds no copy of is refused and counted ([X1]). Its wallet
+ * customer is a real user of its own, made before the seal and removed on every
+ * exit path, and it censuses itself.
  *
  * Run against a real install, as the site user:
  *
@@ -77,7 +82,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Database\ParameterType;
 use Joomla\Input\Input;
 use Joomla\Session\SessionInterface;
@@ -172,8 +176,7 @@ $activityCount = static fn (int $orderId): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId,
 )->loadResult();
 
-// The shipped standard plugin keeps its own log table, which its partial-refund arm writes: the teardown removes the
-// run's rows there, and the census counts it with every other table.
+// The shipped standard plugin keeps its own log table, which its partial-refund arm writes (held with the orders).
 $standardLogTable = (string) $db->setQuery("SHOW TABLES LIKE '{$p}alfa_payments_standard_logs'")->loadResult();
 
 // ── census: every table of the site, on a connection of the census's own ────
@@ -182,6 +185,11 @@ $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
+
+// The orders, their payments, documents, wallets and stock, with the catalogue they reach, in this process's copies,
+// the shipped standard plugin's log table among them.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
+HeldOrders::engage($db);
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
@@ -218,181 +226,26 @@ $threeDecimalId  = (int) $db->setQuery(
 $superId = OwnShop::superUser($db, 'refund-amount');
 
 // ── teardown, registered before the first fixture row ───────────────────────
-// PHP runs neither the rest of the script nor a `finally` on exit() or a fatal,
-// and this suite places real orders and moves real wallet money — both COMMIT.
-// Registered here, called explicitly at the normal end so the census still sees
-// a clean table; the flag makes the second call a no-op.
-$torn                  = false;
-$created               = ['orders' => []];
-$creditRowIds          = [];
-$creditAccountsCreated = [];
-$creditUsers           = [];
-$onceClaims            = [];
-$shopDefaultNumber     = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 978);
-$userInfoMark          = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-$walletMark            = (int) $db->setQuery(
-    "SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`",
-)->loadResult();
+// What the run writes is in the copies and goes with the process. The teardown ends the seal, puts back the shop's
+// currency the arms switch in this request's Options, and removes the wallet customer from the shop's tables; the
+// run's Super User goes with the run's users (OwnShop). Called explicitly at the normal end and as a shutdown function.
+$created            = ['orders' => []];
+$onceClaims         = [];
+$shopDefaultNumber  = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 978);
 
-$teardown = static function () use (
-    &$db,
-    &$p,
-    &$created,
-    &$creditRowIds,
-    &$creditAccountsCreated,
-    &$creditUsers,
-    &$shopDefaultNumber,
-    &$userInfoMark,
-    &$walletMark,
-    &$standardLogTable,
-    &$onceClaims,
-    &$superId,
-    &$memberMade,
-    &$torn
-): void {
-    if ($torn) {
-        return;
-    }
-
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
-    $sweepFailed = false;
-    $guarded = static function (callable $statement) use (&$sweepFailed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $sweepFailed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    // A process-global in-memory Registry value: neither the rollback wrapper
-    // nor the row census can put it back, so it is restored explicitly.
+$teardown = static function () use (&$db, &$p, &$memberMade, $shopDefaultNumber): void {
+    ProcessSeam::unseal();
     ComponentHelper::getParams('com_alfa')->set('default_currency', $shopDefaultNumber);
 
-    $ownedOrders = array_values(array_unique(array_map('intval', $created['orders'] ?? [])));
-
-    // COLLECTED WHILE THE ORDERS STILL EXIST: the address ids live ON the order
-    // row, so reading them after the orders are gone returns nothing.
-    $ownedAddresses = [];
-
-    if ($ownedOrders !== []) {
-        $list = implode(',', $ownedOrders);
-        $ownedAddresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-             UNION
-             SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-        )->loadColumn() ?: [])));
-    }
-
-    foreach ($ownedOrders as $orderId) {
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments',
-            'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . $orderId)->execute());
-        }
-
-        // The work the order's changes owed after their commit, with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute());
-    }
-
-    if ($ownedOrders !== [] && $standardLogTable !== '') {
-        // The shipped plugin's own log rows, by order: a net for a run that
-        // stops inside an arm (2026-10-06, PDO-FIX: the plugin path no longer
-        // commits inside the arm's transaction).
-        $guarded(static fn () => $db->setQuery(
-            "DELETE FROM `{$standardLogTable}` WHERE id_order IN (" . implode(',', $ownedOrders) . ')',
-        )->execute());
-    }
-
-    if ($ownedOrders !== []) {
-        // Stock audit rows carry the order that caused them.
-        $guarded(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_inventory_operations`
-              WHERE source_type = 'order' AND source_id IN (" . implode(',', $ownedOrders) . ')',
-        )->execute());
-    }
-
-    // The run's product, after the orders that named it: its rows, its stock ledger and its location, by their ids.
-    $guarded(static fn () => OwnProduct::cleanup(db: $db));
-
-    // OWNERSHIP IS THE INTERSECTION OF TWO FACTS. "Named on an order I created"
-    // alone deletes a shopper's pre-existing address (UserInfoHelper REUSES it);
-    // "newer than my mark" alone deletes a concurrent run's row.
-    $ownedAddresses = array_values(array_filter(
-        $ownedAddresses,
-        static fn ($addressId): bool => (int) $addressId > $userInfoMark,
-    ));
-
-    if ($ownedAddresses !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $ownedAddresses) . ')')->execute());
-    }
-
-    // Wallet rows by the ids recorded when they were written, plus a safety net
-    // scoped to BOTH this run's customers and its mark — never a bare mark, and
-    // never a row belonging to a customer this run never touched.
-    $ours = array_map('intval', $creditRowIds);
-
-    foreach (array_unique(array_map('intval', $creditUsers)) as $userId) {
-        $ours = array_merge($ours, array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_customer_credit_transactions`
-              WHERE id_user = {$userId} AND id > {$walletMark}",
-        )->loadColumn() ?: []));
-    }
-
-    $ours = array_values(array_unique(array_filter($ours)));
-
-    if ($ours !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id IN ("
-            . implode(',', $ours) . ')')->execute());
-    }
-
-    foreach (array_unique(array_map('intval', $creditUsers)) as $userId) {
-        if (\in_array($userId, array_map('intval', $creditAccountsCreated), true)) {
-            // Only when this run opened the account.
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = " . $userId)->execute());
-
-            continue;
-        }
-
-        // Deleting transactions leaves the cached balance stale: put it back to
-        // the arithmetic truth of the rows that remain.
-        $guarded(static fn () => $db->setQuery(
-            "UPDATE `{$p}alfa_customer_credit_accounts`
-                SET balance = COALESCE((SELECT SUM(amount) FROM `{$p}alfa_customer_credit_transactions`
-                                         WHERE id_user = {$userId}), 0)
-              WHERE id_user = " . $userId,
-        )->execute());
-    }
-
-    // The one-time keys this run presented, by the Super User's id and the key
-    // hash (added 2026-09-26: a used key is a claim row). A claim made inside a
-    // rolled-back arm is already gone; since 2026-10-06 (PDO-FIX) that is every
-    // claim, the plugin path's included, and this is the net for a run that stops.
-    foreach ($onceClaims as $hash) {
-        $userId = $superId;
-        $query  = $db->createQuery()
-            ->delete($db->quoteName('#__alfa_action_once'))
-            ->where($db->quoteName('id_user') . ' = :user')
-            ->where($db->quoteName('key_hash') . ' = :hash')
-            ->bind(':user', $userId, ParameterType::INTEGER)
-            ->bind(':hash', $hash);
-        $guarded(static fn () => $db->setQuery(query: $query)->execute());
-    }
-
-    // 2026-10-09 (final gate, Lane DEMO): the disposable wallet member, by its recorded id, after its
-    // wallet rows and credit account above: its group link, then the user.
     if ($memberMade > 0) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . (int) $memberMade)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = " . (int) $memberMade)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . (int) $memberMade)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . (int) $memberMade)->execute());
+        foreach (['alfa_user_info' => 'id_user', 'alfa_users' => 'id_user', 'user_usergroup_map' => 'user_id', 'users' => 'id'] as $table => $column) {
+            try {
+                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE {$column} = " . (int) $memberMade)->execute();
+            } catch (\Throwable $e) {
+                echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
+            }
+        }
     }
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
-    $torn = !$sweepFailed;
 };
 
 register_shutdown_function($teardown);
@@ -410,6 +263,9 @@ $memberId = $memberMade;
 if ($memberMade > 0) {
     $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$memberMade}, " . OwnShop::registeredGroup() . ")")->execute();
 }
+
+// Every real row of the run's is made: from here the process writes only its copies.
+ProcessSeam::seal();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'ras' . bin2hex(random_bytes(4)));
@@ -468,28 +324,11 @@ $makeOrder = static function (int $currencyId, float $unitPrice) use (
 $payFromWallet = static function (int $orderId, float $amount) use (
     $db,
     $p,
-    $memberId,
-    &$creditRowIds,
-    &$creditAccountsCreated,
-    &$creditUsers
+    $memberId
 ): int {
-    $hadAccount = (int) $db->setQuery(
-        "SELECT COUNT(*) FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = " . $memberId,
-    )->loadResult() > 0;
-
-    $creditUsers[] = $memberId;
-
-    $entry = CustomerCreditLedger::credit($memberId, $amount, note: 'refund-amount-suite: fixture top-up');
-    $creditRowIds[] = (int) $entry->id;
-
-    if (!$hadAccount) {
-        $creditAccountsCreated[] = $memberId;
-    }
-
+    CustomerCreditLedger::credit($memberId, $amount, note: 'refund-amount-suite: fixture top-up');
     $order = $db->setQuery("SELECT * FROM `{$p}alfa_orders` WHERE id = " . $orderId)->loadObject();
-    // spendOnOrder() answers {entry: the wallet's debit row, payment_id}: the debit is recorded by its own id.
-    $spend = CustomerCreditLedger::spendOnOrder($order, $amount);
-    $creditRowIds[] = (int) ($spend->entry->id ?? 0);
+    CustomerCreditLedger::spendOnOrder($order, $amount);
 
     return (int) $db->setQuery(
         "SELECT id FROM `{$p}alfa_order_payments`
@@ -577,38 +416,25 @@ $check(
 );
 
 // ── [X0] the rollback wrapper really holds ─────────────────────────────────
-// Proved BEFORE any arm depends on it, with an oracle that is not the wrapper:
-// a second connection sees only what has really been committed.
-$observer = (new DatabaseFactory())->getDriver($app->get('dbtype'), [
-    'host'     => $app->get('host'),
-    'user'     => $app->get('user'),
-    'password' => $app->get('password'),
-    'database' => $app->get('db'),
-    'prefix'   => $app->get('dbprefix'),
-]);
-$committedRefunds = static fn (int $paymentId): int => (int) $observer->setQuery(
-    "SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_refunded_payment = " . $paymentId,
-)->loadResult();
+// Proved BEFORE any arm depends on it. The payments are this connection's copies, which no other connection sees, so
+// the proof is the wrapper's own: what an arm writes is there inside it and gone once it rolls back.
 
 $db->transactionStart(false);
-$insideRows     = ['visible' => -1, 'committed' => -1];
+$insideRows     = -1;
 
 try {
     // A PARTIAL refund: the proof must not depend on the null/remainder semantics the arms
     // below test, or a broken remainder rule reads as a broken wrapper and stops the run.
     PaymentLedger::refundPayment($creditPaymentId, $half, ['reason' => 'refund-amount-suite: wrapper proof']);
-    $insideRows = [
-        'visible'   => $refundFacts($creditPaymentId)['rows'],
-        'committed' => $committedRefunds($creditPaymentId),
-    ];
+    $insideRows = $refundFacts($creditPaymentId)['rows'];
 } finally {
     $db->transactionRollback(false);
 }
 
-$check('[X0] a write inside the wrapper is visible here and NOT committed', $insideRows, ['visible' => 1, 'committed' => 0]);
+$check('[X0] a write inside the wrapper is visible here', $insideRows, 1);
 $check('[X0] …and the rollback removes it', $refundFacts($creditPaymentId)['rows'], 0);
 
-if ($insideRows !== ['visible' => 1, 'committed' => 0] || $refundFacts($creditPaymentId)['rows'] !== 0) {
+if ($insideRows !== 1 || $refundFacts($creditPaymentId)['rows'] !== 0) {
     echo "\n  the per-arm isolation is broken; refusing to report on arms that would silently commit\n";
     $teardown();
 
@@ -1736,7 +1562,7 @@ $teardown();
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 $check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no shop row changed: the run\'s methods and status were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[X1] no shop row changed, and nothing written outside this process\'s copies: the orders, their payments, the wallet\'s entries, the run\'s methods and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
 $check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders']), []);
 $check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 

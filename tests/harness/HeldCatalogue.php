@@ -15,7 +15,11 @@
  * manufacturers and the labels with theirs, the media, the shop's search tables, and the inventory's tables, which a
  * product's stock figures and the switch of its stock tracking write; beside them (BESIDE) Joomla's action log, which a
  * model's save writes, the SKU index (alfa_skus), which a product's or a variant's SKU writes (SkuIndex::keep()), and
- * the shipping methods, which a product that names some reads under a shared lock (ItemShipments). A suite whose
+ * the shipping methods, which a product that names some reads under a shared lock (ItemShipments); and the tables of
+ * the plugins of Alfa's groups that are enabled (PLUGIN_GROUPS), which a save reaches through the plugins' events. A
+ * plugin's tables are read from the site's listing by the name Joomla gives the plugin, plg_<group>_<element> with the
+ * group's hyphens as underscores: a table of that name or beginning with it and an underscore (plugin()). No plugin is
+ * named here. A suite whose
  * product names methods of the run's own makes them with OwnMethods, which holds their names and scopes too, before
  * the seal and in either order with this kit. Holding the prices holds what the shop derives from them too
  * (ProcessSeam::DERIVATIONS): the group sets, the price contexts and the index, whole. The product's own queries read
@@ -68,6 +72,9 @@ final class HeldCatalogue
      */
     public const BESIDE = ['action_logs', 'alfa_skus', 'alfa_shipments'];
 
+    /** The plugin groups whose enabled plugins' tables are held: Alfa's own group and every group beginning alfa-. */
+    public const PLUGIN_GROUPS = '/^alfa(-[a-z0-9]+)*$/';
+
     /**
      * Hold every table of the catalogue the site lists, and what a save writes beside it, in this process's copies.
      *
@@ -80,21 +87,43 @@ final class HeldCatalogue
         $prefix = $db->getPrefix();
         // Listed before any copy exists of them: a listing never shows a copy.
         $listed = $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $prefix) . '%'))->loadColumn() ?: [];
-        $tables = self::tables(listed: array_map('strval', $listed), prefix: $prefix);
+        $plugins = array_values(array_filter(
+            $db->setQuery("SELECT `folder`, `element` FROM `#__extensions` WHERE `type` = 'plugin' AND `enabled` = 1 AND `folder` LIKE 'alfa%'")->loadRowList() ?: [],
+            static fn (array $row): bool => preg_match(self::PLUGIN_GROUPS, (string) $row[0]) === 1,
+        ));
+        $tables = self::tables(
+            listed: array_map('strval', $listed),
+            prefix: $prefix,
+            plugins: array_map(static fn (array $row): string => self::plugin(group: (string) $row[0], element: (string) $row[1]), $plugins),
+        );
         ProcessSeam::engage($db, ...$tables);
 
         return $tables;
     }
 
     /**
-     * The tables engage() holds, from the site's listing: those of a family and those beside it, without the prefix.
+     * The name Joomla gives a plugin, which its tables are named after: plg_<group>_<element>, the group's hyphens as
+     * underscores.
      *
-     * @param list<string> $listed The site's tables, each with the prefix.
-     * @param string       $prefix The site's table prefix.
+     * @param string $group   The plugin's group (#__extensions.folder).
+     * @param string $element The plugin's element.
+     */
+    public static function plugin(string $group, string $element): string
+    {
+        return 'plg_' . str_replace('-', '_', $group) . '_' . $element;
+    }
+
+    /**
+     * The tables engage() holds, from the site's listing: those of a family, those beside it and those of the plugins
+     * named, without the prefix.
+     *
+     * @param list<string> $listed  The site's tables, each with the prefix.
+     * @param string       $prefix  The site's table prefix.
+     * @param list<string> $plugins The enabled plugins of Alfa's groups, each by the name plugin() gives it.
      *
      * @return list<string>
      */
-    public static function tables(array $listed, string $prefix): array
+    public static function tables(array $listed, string $prefix, array $plugins = []): array
     {
         $held = [];
 
@@ -107,8 +136,9 @@ final class HeldCatalogue
             $ofFamily = array_filter(self::FAMILIES, static fn (string $family): bool => str_ends_with($family, '_')
                 ? str_starts_with($name, $family)
                 : $name === $family || str_starts_with($name, $family . '_'));
+            $ofPlugin = array_filter($plugins, static fn (string $plugin): bool => $name === $plugin || str_starts_with($name, $plugin . '_'));
 
-            if ($ofFamily !== [] || \in_array($name, self::BESIDE, true)) {
+            if ($ofFamily !== [] || $ofPlugin !== [] || \in_array($name, self::BESIDE, true)) {
                 $held[] = $name;
             }
         }

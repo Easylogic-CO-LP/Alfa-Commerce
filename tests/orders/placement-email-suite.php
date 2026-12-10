@@ -34,11 +34,12 @@
  * sent by the release itself: its e-mail is left to the background), the second with it off. The orders start in an
  * initial status of the run's own and their e-mails are owed for another status of the run's own, which tells the
  * customer with the shipped texts and names no staff, so a recipient other than test@easylogic.gr is never written to;
- * the shop's statuses are unpublished and hold no role beside them (harness OwnStatuses, in this process's copies). Every row written
- * about the orders is removed before the census: their history. Their singles and the notices they raise (the staff
- * notice a failed single raises among them) are this process's copies of the queue and the bells (harness ProcessSeam):
- * the shop's runner, a cron or a visitor never takes them, the shop's notices are never touched, and they go with the
- * connection. No shop stock is touched.
+ * the shop's statuses are unpublished and hold no role beside them (harness OwnStatuses, in this process's copies). The
+ * orders, their history and the action log are this process's copies too (harness HeldOrders), and the process is
+ * sealed while they are written and released: a statement that would write a table it holds no copy of is refused and
+ * counted ([T1]). Their singles and the notices they raise (the staff notice a failed single raises among them) are
+ * this process's copies of the queue and the bells (harness ProcessSeam): the shop's runner, a cron or a visitor never
+ * takes them, the shop's notices are never touched, and they go with the connection. No shop stock is touched.
  * Mail is off for the run, but for the first release, unless --mail is given AND the site sends mail: only then is the
  * e-mail really sent, to test@easylogic.gr alone.
  *
@@ -273,6 +274,12 @@ $release = static function (bool $mail) use ($db, $hold, &$held, $mailOn, $sends
     }
 };
 
+// The orders, their history and what follows them, with the catalogue they reach, in this process's copies; from here
+// the process writes only its copies.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
+HeldOrders::engage($db);
+ProcessSeam::seal();
+
 try {
     // E0 and E1: the placement and the policies
     $placement = SourceFile::read(JPATH_SITE . '/components/com_alfa/src/Service/Checkout/OrderPlacement.php');
@@ -396,11 +403,7 @@ try {
         $mailOn($sendsMail);
     }
 
-    foreach ($orders as $orderId) {
-        $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = {$orderId}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
-    }
+    ProcessSeam::unseal();
 }
 
 $counted = BackgroundTables::judge(before: $opening, after: $census(), prefix: $p);
@@ -416,7 +419,7 @@ if ($runOrders !== []) {
     $left = [
         'tasks about the run\'s orders in the shop\'s queue' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$list})")->loadResult(),
         'notifications about the run\'s orders in the shop\'s bells' => OrderNotifications::left($oracle, $runOrders),
-        'action log rows of the run\'s orders' => (int) $db->setQuery(
+        'action log rows of the run\'s orders in the shop\'s action log' => (int) $oracle->setQuery(
             "SELECT COUNT(*) FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND log_date >= " . $db->quote($began),
         )->loadResult(),
     ];
@@ -429,7 +432,7 @@ if ($runOrders !== []) {
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held, no table of this run is left, and none of the run\'s own rows is left in the tables the shop writes meanwhile' . $counted['which'],
     [$counted['moved'], $counted['left'], $residue], [[], [], []]);
-$check('[T1] no shop row changed: the run\'s statuses, and the shop\'s unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] no shop row changed, and nothing written outside this process\'s copies: the run\'s orders and their history, its statuses, and the shop\'s unpublished, were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\n", $pass, ' passed, ', $fail, " failed\n";
 exit($fail > 0 ? 1 : 0);

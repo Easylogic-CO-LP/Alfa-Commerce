@@ -21,6 +21,10 @@
  *   update    row, order, status: a staff status change through PaymentLedger::update()
  *   holdorder order, seconds: holds the order's row lock (SELECT ... FOR UPDATE) that long, then commits; answers
  *             {phase: held} once it holds it
+ *   count     table: the rows of a table named in full, its prefix with it (isolated-run-suite [IR5]: the shop's own,
+ *             which the guard of the run this process is on refuses)
+ *   mail      subject: a message to test@easylogic.gr through the container's mailer, as the product sends one
+ *             (isolated-run-suite [IR5]: the run's processes reach no mailer): answers its outcome, sent or why not
  *   notices   keys, prefixes: each key's notification, and each one whose key begins with a prefix
  *             (NotificationHelper::keys()), as it stands in this process's copies of the bells and the queue
  *             (JournalNotices::row(), null for none), which the suite never reads: answers {rows: {key: row|null}}
@@ -49,6 +53,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+// On the tables of the run that started this process, if one did (IsolatedRun), before anything reads the database.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+IsolatedRun::adopt();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/JournalNotices.php';
@@ -106,7 +113,7 @@ $answer = static function (array $out): void {
     fflush(STDOUT);
 };
 
-echo json_encode(['ready' => true, 'seam' => ProcessSeam::adoption()]), "\n";
+echo json_encode(['ready' => true, 'seam' => ProcessSeam::adoption(), 'isolated' => IsolatedRun::adoption()]), "\n";
 fflush(STDOUT);
 
 while (($line = fgets(STDIN)) !== false) {
@@ -247,6 +254,25 @@ while (($line = fgets(STDIN)) !== false) {
             case 'revive':
                 $ok = PaymentLedger::update((int) $in['row'], ['id_order' => (int) $in['order'], 'transaction_status' => 'refunded']);
                 $out['outcome'] = $ok ? 'saved' : 'refused';
+
+                break;
+
+            case 'count':
+                $out['id'] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName((string) $in['table']))->loadResult();
+                $out['outcome'] = 'counted';
+
+                break;
+
+            case 'mail':
+                try {
+                    $mailer = Factory::getContainer()->get(\Joomla\CMS\Mail\MailerFactoryInterface::class)->createMailer();
+                    $mailer->addRecipient('test@easylogic.gr');
+                    $mailer->setSubject((string) $in['subject']);
+                    $mailer->setBody('isolated run');
+                    $out['outcome'] = $mailer->Send() === false ? 'not sent' : 'sent';
+                } catch (\Joomla\CMS\Mail\Exception\MailDisabledException) {
+                    $out['outcome'] = 'refused';
+                }
 
                 break;
 

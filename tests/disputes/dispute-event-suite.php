@@ -13,8 +13,10 @@
  *      its history that the order no longer exists, and nothing done: the order's timeline, payments, downloads, stock
  *      obligations, notices and other tasks read as before, and no status or dispute listener is called
  *
- * The listeners are closures of the run's own on the shared dispatcher, there only for this process. Run where the
- * disputes suites run (tests/disputes, with DisputeKit.php), as the site user, from the site's root:
+ * The suite runs in this process alone, so its orders, their disputes, tasks and history are this process's copies
+ * (DisputeKit held), sealed while the arms run: a statement that would write a table it holds no copy of is refused and
+ * counted. The listeners are closures of the run's own on the shared dispatcher, there only for this process. Run where
+ * the disputes suites run (tests/disputes, with DisputeKit.php), as the site user, from the site's root:
  *
  *   php administrator/components/com_alfa/tests/disputes/dispute-event-suite.php
  *
@@ -50,7 +52,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 
-$k = new DisputeKit('dispute-event');
+$k = new DisputeKit('dispute-event', held: true);
 $db = $k->db;
 $p = $k->p;
 

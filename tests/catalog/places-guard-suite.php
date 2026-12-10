@@ -29,11 +29,18 @@
  *         that has none, and a new shop's country column has its key from the install SQL (the code that does it,
  *         read).
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed and
+ *         nothing was written outside this process's copies (ProcessSeam::untouched()).
  *
- * Fixtures: trashed places of this run's own, customer addresses holding them in the first place column of the
- * addresses, and trashed orders pointing at those addresses, all written inside the fixture transaction and rolled
- * back. No order, address or place of the shop is read for a count or changed.
+ * Fixtures: trashed places of this run's own, in this process's copies of the places (harness HeldPlaces); customer
+ * addresses holding them in the first place column of the addresses, real rows of the run's own made before the seal
+ * and removed after it (InventoryFixtures::address()), since no copy can hold the addresses; trashed orders pointing at
+ * those addresses, in this process's copies of the orders (harness InventoryFixtures), the work sealed
+ * (ProcessSeam::seal()). No order, address or place of the shop is read for a count or changed.
+ *
+ * The delete's guard reads the addresses under a lock (AddressPlaces::holdersOf()), which no copy can serve: under the
+ * seal it is refused and named, so [PG1] to [PG5] await a run on a prefix of its own (harness IsolatedRun); [PG8] and
+ * [PG6] run before them, so they are read meanwhile.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-guard-suite.php
  *
@@ -70,6 +77,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -149,7 +157,34 @@ $runSuperUser = OwnShop::superUser($db, 'places-guard');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'PG' . $run, superUserId: $runSuperUser);
+// The places in this process's copies.
+HeldPlaces::engage($db);
+$columns = AddressPlaces::columns(db: $db);
+$column = (string) ($columns[0] ?? 'country');
+
+/** A trashed country of this run's own, named in the language the refusal is read in: the list deletes from the trash. */
+$place = static function (string $label) use ($db, $run): array {
+    $name = 'ALFA PG place ' . $label . ' ' . $run;
+    $row = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => -2, 'currency_id' => 0, 'ordering' => 0];
+    $db->insertObject('#__alfa_places', $row, 'id');
+    $named = (object) ['id_place' => (int) $row->id, 'name' => $name];
+    $db->insertObject('#__alfa_places_' . \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getCurrentLanguageTag(), $named);
+
+    return [(int) $row->id, '#' . (int) $row->id . ' ' . $name];
+};
+
+/** A customer's address of this run's own holding a place: a real row, made before the seal and removed after it. */
+$address = static fn (int $placeId): int => $fx->address(['id_user' => 0, 'name' => 'ALFA PG customer ' . $run, $column => $placeId]);
+
+// [PG1]'s places, and the addresses that hold them; then the fixtures' copies and the seal.
+[$ordered, $orderedLabel] = $place('ordered');
+$delivery = $address($ordered);
+$invoice = $address($ordered);
+[$saved, $savedLabel] = $place('saved address');
+$savedAddress = $address($saved);
+[$free, ] = $place('free');
 $fx->begin();
+$reached = '';
 
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -158,30 +193,8 @@ try {
     check('fixture: an operator to delete as', $operatorId > 0, true);
     $app->loadIdentity(new User($operatorId));
 
-    $columns = AddressPlaces::columns(db: $db);
     check('fixture: the addresses have a place column (the country field\'s, or another place field\'s)', $columns !== [], true);
-    $column = (string) ($columns[0] ?? 'country');
     $currencyId = (int) $db->setQuery("SELECT MIN(id) FROM `{$p}alfa_currencies`")->loadResult();
-
-    /** A trashed country of this run's own, named in the language the refusal is read in: the list deletes from the trash. */
-    $place = static function (string $label) use ($db, $run): array {
-        $name = 'ALFA PG place ' . $label . ' ' . $run;
-        $row = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => -2, 'currency_id' => 0, 'ordering' => 0];
-        $db->insertObject('#__alfa_places', $row, 'id');
-        $named = (object) ['id_place' => (int) $row->id, 'name' => $name];
-        $db->insertObject('#__alfa_places_' . \Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::getCurrentLanguageTag(), $named);
-
-        return [(int) $row->id, '#' . (int) $row->id . ' ' . $name];
-    };
-
-    /** A customer's address of this run's own holding a place. */
-    $address = static function (int $placeId) use ($db, $column, $run): int {
-        $row = (object) ['id_user' => 0, 'name' => 'ALFA PG customer ' . $run];
-        $row->{$column} = $placeId;
-        $db->insertObject('#__alfa_user_info', $row, 'id');
-
-        return (int) $row->id;
-    };
 
     /** A trashed order of this run's own with its delivery and invoice addresses. */
     $order = static function (int $delivery, int $invoice) use ($db, $now, $currencyId, $run): int {
@@ -234,109 +247,6 @@ try {
             static fn (string $key): bool => !$language->hasKey($key),
         )),
         []);
-
-    // [PG1] the counts.
-    [$ordered, $orderedLabel] = $place('ordered');
-    $delivery = $address($ordered);
-    $invoice = $address($ordered);
-    $firstOrder = $order($delivery, $invoice);
-    $secondOrder = $order($delivery, $delivery);
-    [$saved, $savedLabel] = $place('saved address');
-    $savedAddress = $address($saved);
-    [$free, ] = $place('free');
-
-    $statements = new PlacesGuardStatements();
-    $held = ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered]));
-
-    check('[PG1] ★ the counts: 2 orders and 2 addresses for the ordered place, no order and 1 address for the saved one, nothing for the free one',
-        $held,
-        [$ordered => ['addresses' => 2, 'orders' => 2], $saved => ['addresses' => 1, 'orders' => 0]]);
-    $freeStatements = new PlacesGuardStatements();
-    $none = ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free]));
-
-    $reads = static fn (array $sent): array => array_values(array_filter($sent, static fn (string $sql): bool => (bool) preg_match('/^\s*SELECT\b/i', $sql) && str_contains($sql, $p . 'alfa_user_info')));
-    $probes = $reads($freeStatements->sent);
-    check('[PG1] ★ an unused place: nothing, decided by one locked probe a place column and no count',
-        [$none, \count($probes), \count(array_filter($probes, static fn (string $sql): bool => (bool) preg_match('/LIMIT 1 FOR UPDATE$/', trim($sql)))),
-            \count(array_filter($freeStatements->sent, static fn (string $sql): bool => stripos($sql, 'COUNT(') !== false))],
-        [[], \count($columns), \count($columns), 0]);
-
-    // [PG2] a place orders use.
-    $one = $delete([$ordered]);
-    check('[PG2] ★ a place orders use is not deleted', [$one['done'], $one['refused'], $exists('alfa_places', $ordered)], [false, true, true]);
-    check('[PG2] ★ the refusal names it with 2 orders and 2 customer addresses and says to unpublish it instead',
-        $one['plain'], $refusal([[$orderedLabel, 2, 2]]));
-    check('[PG2] the back office reads the same sentence, the place\'s name escaped', $one['html'], $refusal([[htmlspecialchars($orderedLabel, ENT_QUOTES, 'UTF-8'), 2, 2]]));
-    check('[PG2] its addresses and orders stay as they were',
-        [$exists('alfa_user_info', $delivery), $exists('alfa_user_info', $invoice), $exists('alfa_orders', $firstOrder), $exists('alfa_orders', $secondOrder),
-            (int) $db->setQuery('SELECT ' . $db->quoteName($column) . " FROM `{$p}alfa_user_info` WHERE id = {$delivery}")->loadResult()],
-        [true, true, true, true, $ordered]);
-
-    // [PG3] a place only a saved address uses.
-    $only = $delete([$saved]);
-    check('[PG3] ★ a place only a customer\'s saved address uses is not deleted, and the refusal counts that address alone',
-        [$only['done'], $only['refused'], $exists('alfa_places', $saved), $exists('alfa_user_info', $savedAddress), $only['plain']],
-        [false, true, true, true, $refusal([[$savedLabel, 0, 1]])]);
-
-    // [PG5] a used place and an unused one, together.
-    [$spare, ] = $place('spare');
-    $together = $delete([$spare, $saved]);
-    check('[PG5] ★ a selection of a used place and an unused one deletes neither, and names the used one only',
-        [$together['done'], $exists('alfa_places', $spare), $exists('alfa_places', $saved), $together['plain']],
-        [false, true, true, $refusal([[$savedLabel, 0, 1]])]);
-
-    // [PG4] an unused place.
-    $gone = $delete([$free]);
-    check('[PG4] ★ an unused place is deleted', [$gone['done'], $gone['refused'], $exists('alfa_places', $free)], [true, false, false]);
-
-    // [PG6] no permission.
-    $app->loadIdentity(new User(0));
-    $guest = $delete([$saved]);
-    $app->loadIdentity(new User($operatorId));
-    check('[PG6] a user who may not delete places is told so, never the counts',
-        [$guest['done'], $guest['plain'], $exists('alfa_places', $saved)], [false, Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'), true]);
-
-    // [PG7] the reads are on keys.
-    $keys = [];
-
-    foreach (['alfa_user_info', 'alfa_orders'] as $table) {
-        foreach ($db->setQuery("SHOW KEYS FROM `{$p}{$table}`")->loadAssocList() ?: [] as $key) {
-            if ((int) $key['Seq_in_index'] === 1) {
-                $keys[$table][strtolower((string) $key['Column_name'])][] = (string) $key['Key_name'];
-            }
-        }
-    }
-
-    check('[PG7] ★ each place column of the addresses has a key that starts with it',
-        array_values(array_filter($columns, static fn (string $name): bool => !isset($keys['alfa_user_info'][strtolower($name)]))), []);
-    check('[PG7] the orders\' delivery and invoice address columns have theirs',
-        [isset($keys['alfa_orders']['id_address_delivery']), isset($keys['alfa_orders']['id_address_invoice'])], [true, true]);
-
-    // Each statement the guard sent: every access to the addresses or the orders may use a key of the column it narrows by.
-    $unkeyed = [];
-    $explained = 0;
-
-    foreach ($reads($statements->sent) as $sql) {
-        $explained++;
-
-        foreach ($db->setQuery('EXPLAIN ' . preg_replace('/\s+FOR UPDATE\s*$/', '', trim($sql)))->loadAssocList() ?: [] as $step) {
-            $table = (string) ($step['table'] ?? '');
-
-            if ($table === '' || $table[0] === '<') {
-                continue;
-            }
-
-            $usable = array_filter(explode(',', (string) ($step['possible_keys'] ?? '')));
-            $wanted = $table === 'o' ? array_merge($keys['alfa_orders']['id_address_delivery'] ?? [], $keys['alfa_orders']['id_address_invoice'] ?? [])
-                : array_merge(...array_map(static fn (string $name): array => $keys['alfa_user_info'][strtolower($name)] ?? [], $columns));
-
-            if (array_intersect($usable, $wanted) === []) {
-                $unkeyed[] = $table . ': ' . substr(trim($sql), 0, 120);
-            }
-        }
-    }
-
-    check('[PG7] ★ every statement the guard sent on the addresses and the orders can use a key (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
 
     // [PG8] the place form.
     $xml = simplexml_load_string(SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/place.xml'));
@@ -395,12 +305,115 @@ try {
     if (!str_contains($html, 'id="jform_name_')) {
         echo '    the screen answered: ', substr(trim(strip_tags($html)), 0, 300), "\n";
     }
+
+    // [PG6] no permission.
+    $app->loadIdentity(new User(0));
+    $guest = $delete([$saved]);
+    $app->loadIdentity(new User($operatorId));
+    check('[PG6] a user who may not delete places is told so, never the counts',
+        [$guest['done'], $guest['plain'], $exists('alfa_places', $saved)], [false, Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'), true]);
+
+    // [PG1] the counts: the orders on the addresses made before the seal.
+    $firstOrder = $order($delivery, $invoice);
+    $secondOrder = $order($delivery, $delivery);
+
+    $statements = new PlacesGuardStatements();
+    $held = ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered]));
+
+    check('[PG1] ★ the counts: 2 orders and 2 addresses for the ordered place, no order and 1 address for the saved one, nothing for the free one',
+        $held,
+        [$ordered => ['addresses' => 2, 'orders' => 2], $saved => ['addresses' => 1, 'orders' => 0]]);
+    $freeStatements = new PlacesGuardStatements();
+    $none = ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free]));
+
+    $reads = static fn (array $sent): array => array_values(array_filter($sent, static fn (string $sql): bool => (bool) preg_match('/^\s*SELECT\b/i', $sql) && str_contains($sql, $p . 'alfa_user_info')));
+    $probes = $reads($freeStatements->sent);
+    check('[PG1] ★ an unused place: nothing, decided by one locked probe a place column and no count',
+        [$none, \count($probes), \count(array_filter($probes, static fn (string $sql): bool => (bool) preg_match('/LIMIT 1 FOR UPDATE$/', trim($sql)))),
+            \count(array_filter($freeStatements->sent, static fn (string $sql): bool => stripos($sql, 'COUNT(') !== false))],
+        [[], \count($columns), \count($columns), 0]);
+
+    // [PG2] a place orders use.
+    $one = $delete([$ordered]);
+    check('[PG2] ★ a place orders use is not deleted', [$one['done'], $one['refused'], $exists('alfa_places', $ordered)], [false, true, true]);
+    check('[PG2] ★ the refusal names it with 2 orders and 2 customer addresses and says to unpublish it instead',
+        $one['plain'], $refusal([[$orderedLabel, 2, 2]]));
+    check('[PG2] the back office reads the same sentence, the place\'s name escaped', $one['html'], $refusal([[htmlspecialchars($orderedLabel, ENT_QUOTES, 'UTF-8'), 2, 2]]));
+    check('[PG2] its addresses and orders stay as they were',
+        [$exists('alfa_user_info', $delivery), $exists('alfa_user_info', $invoice), $exists('alfa_orders', $firstOrder), $exists('alfa_orders', $secondOrder),
+            (int) $db->setQuery('SELECT ' . $db->quoteName($column) . " FROM `{$p}alfa_user_info` WHERE id = {$delivery}")->loadResult()],
+        [true, true, true, true, $ordered]);
+
+    // [PG3] a place only a saved address uses.
+    $only = $delete([$saved]);
+    check('[PG3] ★ a place only a customer\'s saved address uses is not deleted, and the refusal counts that address alone',
+        [$only['done'], $only['refused'], $exists('alfa_places', $saved), $exists('alfa_user_info', $savedAddress), $only['plain']],
+        [false, true, true, true, $refusal([[$savedLabel, 0, 1]])]);
+
+    // [PG5] a used place and an unused one, together.
+    [$spare, ] = $place('spare');
+    $together = $delete([$spare, $saved]);
+    check('[PG5] ★ a selection of a used place and an unused one deletes neither, and names the used one only',
+        [$together['done'], $exists('alfa_places', $spare), $exists('alfa_places', $saved), $together['plain']],
+        [false, true, true, $refusal([[$savedLabel, 0, 1]])]);
+
+    // [PG4] an unused place.
+    $gone = $delete([$free]);
+    check('[PG4] ★ an unused place is deleted', [$gone['done'], $gone['refused'], $exists('alfa_places', $free)], [true, false, false]);
+
+    // [PG7] the reads are on keys.
+    $keys = [];
+
+    foreach (['alfa_user_info', 'alfa_orders'] as $table) {
+        foreach ($db->setQuery("SHOW KEYS FROM `{$p}{$table}`")->loadAssocList() ?: [] as $key) {
+            if ((int) $key['Seq_in_index'] === 1) {
+                $keys[$table][strtolower((string) $key['Column_name'])][] = (string) $key['Key_name'];
+            }
+        }
+    }
+
+    check('[PG7] ★ each place column of the addresses has a key that starts with it',
+        array_values(array_filter($columns, static fn (string $name): bool => !isset($keys['alfa_user_info'][strtolower($name)]))), []);
+    check('[PG7] the orders\' delivery and invoice address columns have theirs',
+        [isset($keys['alfa_orders']['id_address_delivery']), isset($keys['alfa_orders']['id_address_invoice'])], [true, true]);
+
+    // Each statement the guard sent: every access to the addresses or the orders may use a key of the column it narrows by.
+    $unkeyed = [];
+    $explained = 0;
+
+    foreach ($reads($statements->sent) as $sql) {
+        $explained++;
+
+        foreach ($db->setQuery('EXPLAIN ' . preg_replace('/\s+FOR UPDATE\s*$/', '', trim($sql)))->loadAssocList() ?: [] as $step) {
+            $table = (string) ($step['table'] ?? '');
+
+            if ($table === '' || $table[0] === '<') {
+                continue;
+            }
+
+            $usable = array_filter(explode(',', (string) ($step['possible_keys'] ?? '')));
+            $wanted = $table === 'o' ? array_merge($keys['alfa_orders']['id_address_delivery'] ?? [], $keys['alfa_orders']['id_address_invoice'] ?? [])
+                : array_merge(...array_map(static fn (string $name): array => $keys['alfa_user_info'][strtolower($name)] ?? [], $columns));
+
+            if (array_intersect($usable, $wanted) === []) {
+                $unkeyed[] = $table . ': ' . substr(trim($sql), 0, 120);
+            }
+        }
+    }
+
+    check('[PG7] ★ every statement the guard sent on the addresses and the orders can use a key (' . $explained . ' explained)', [$explained > 0, $unkeyed], [true, []]);
+
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $reached = $e->getMessage();
+    }
 }
 
 // [PG9] the keys of the place columns, where they are made.
@@ -422,6 +435,7 @@ check('[PG9] the installation keys every place column without a key, after the k
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo "\nplaces guard: {$pass} passed, {$fail} failed\n";
 

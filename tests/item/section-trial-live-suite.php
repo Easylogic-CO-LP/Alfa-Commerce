@@ -431,7 +431,7 @@ try {
         ], [$other, $other, $default, $default]);
     }
 } finally {
-    $fx->rollback();
+    $fx->end();
     $pin->setValue(null, null);
     PageSectionRecords::forget();
     @unlink(JPATH_SITE . '/' . $pageFile);

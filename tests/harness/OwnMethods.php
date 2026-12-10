@@ -12,13 +12,19 @@
  *
  * WHAT IT DOES. It holds the method tables, their names and their scope pivots in
  * this process's own copies (tests/harness/ProcessSeam.php), with the taxes a
- * shipping method's charge carries (alfa_shipment_taxes): every shop method is
+ * shipping method's charge carries (alfa_shipment_taxes), the categories a
+ * shipping method does not deliver (alfa_shipment_excluded_categories) and the
+ * taxes a payment method's fee carries (alfa_payment_fee_taxes): every table
+ * the method's model writes on a save (tables(), read against the models'
+ * code by tests/setup/own-methods-suite.php [OM6]). Every shop method is
  * unpublished there, and one payment method and one shipping method of the
  * run's own are written there, open to every category (unless it names its
  * own), manufacturer, place, group and user, each named in every language
  * table; the shipping method's
  * Shipping tax is Fixed (its own rules: the taxes it names, none unless it names
- * some). The product's own queries read the copies, so the run's carts and
+ * some). A method of the run's own delivers every category it serves and
+ * carries no fee tax; a suite that needs either writes the rows in the copies.
+ * The product's own queries read the copies, so the run's carts and
  * orders are offered exactly these two; every other process, the shop's visitors
  * included, reads the real tables, which are never written. The copies go when
  * the connection closes.
@@ -88,6 +94,12 @@ final class OwnMethods
         'shipment' => ['taxes' => 'tax_id'],
     ];
 
+    /** Per kind: the tables of a method's own lists the model writes and a method of the run's own holds no row of, table suffix. */
+    private const LISTS = [
+        'payment'  => ['fee_taxes'],
+        'shipment' => ['excluded_categories'],
+    ];
+
     /**
      * Per kind, the per-language name tables engage() found, with their columns: empty until it ran.
      *
@@ -109,17 +121,12 @@ final class OwnMethods
     public static function engage(DatabaseInterface $db, array $payment, array $shipment): array
     {
         $names = [];
-        $tables = [];
+        $tables = self::tables();
 
         // The name tables are listed before any copy exists: a listing never shows a copy.
         foreach (['payment', 'shipment'] as $kind) {
-            $tables[] = 'alfa_' . $kind . 's';
             $names[$kind] = ProcessSeam::languageTables($db, 'alfa_' . $kind . 's');
             array_push($tables, ...array_keys($names[$kind]));
-
-            foreach ([...array_keys(self::PIVOTS[$kind]), ...array_keys(self::RULES[$kind])] as $suffix) {
-                $tables[] = 'alfa_' . $kind . '_' . $suffix;
-            }
         }
 
         ProcessSeam::engage($db, ...$tables);
@@ -133,6 +140,29 @@ final class OwnMethods
         }
 
         return $ids;
+    }
+
+    /**
+     * The tables engage() holds beside the methods' name tables, without the prefix: each kind's method table, its scope
+     * pivots, its own rules and its own lists.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function tables(): array
+    {
+        $tables = [];
+
+        foreach (['payment', 'shipment'] as $kind) {
+            $tables[] = 'alfa_' . $kind . 's';
+
+            foreach ([...array_keys(self::PIVOTS[$kind]), ...array_keys(self::RULES[$kind]), ...self::LISTS[$kind]] as $suffix) {
+                $tables[] = 'alfa_' . $kind . '_' . $suffix;
+            }
+        }
+
+        return $tables;
     }
 
     /**

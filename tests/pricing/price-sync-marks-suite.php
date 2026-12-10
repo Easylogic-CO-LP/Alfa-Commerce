@@ -14,17 +14,19 @@
  * catalogue rebuild job.
  *
  * Fixtures: one chunk of products and one more (the writer's chunk is 50 products), written through the item screen's
- * model inside one transaction that is rolled back. A query monitor on the connection watches the writer's lock asks
- * (one GET_LOCK statement per chunk): at the second it reads the marks on the same connection and stops the writer with
- * an exception, the way a request dying between chunks stops it.
+ * model in a published category of the run's own (harness OwnCatalogue), all in this process's copies of the catalogue
+ * and of what the shop derives from its prices (harness HeldCatalogue), the work sealed (ProcessSeam::seal()): a
+ * statement that would reach a table no copy holds is refused and named. Nothing is rolled back. A query monitor on the
+ * connection watches the writer's lock asks (one GET_LOCK statement per chunk): at the second it reads the marks on the
+ * same connection and stops the writer with an exception, the way a request dying between chunks stops it.
  *
  *   [M1] ★ when the second chunk asks its locks, the first chunk's products are written and no longer marked, and
  *          the product of the second chunk is still marked: marked before the first chunk, cleared chunk by chunk.
  *   [M2] ★ after the interrupted write the product left is still owed: its mark stands.
  *   [M3]   a write that runs to its end clears every mark and reports nothing pending.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *          own meanwhile (harness BackgroundTables), and no table of the run is left; nothing of the run's products
- *          outlived the rollback, in those tables either.
+ *          own meanwhile (harness BackgroundTables), and no table of the run is left; nothing of the run's products is
+ *          in the shop's tables, in those tables either; no row of the shop's changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-sync-marks-suite.php
  */
@@ -40,7 +42,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
@@ -52,6 +53,8 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
@@ -112,12 +115,8 @@ $before = $census();
 $super = $runSuperUser;
 $app->loadIdentity(new User($super));
 
-$category = (int) $db->setQuery("SELECT c.id FROM `{$p}alfa_categories` c WHERE c.state = 1 ORDER BY c.id", 0, 1)->loadResult();
-
-if ($category <= 0) {
-    echo "\nThe shop needs one published category for the fixtures.\n\nprice sync marks: {$pass} passed, " . ($fail + 1) . " failed\n";
-    exit(1);
-}
+// The category the products live in: the run's own, made in the copies once they are held (below).
+$category = 0;
 
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
 $named = static function (string $base, string $alias) use ($tags): array {
@@ -158,7 +157,7 @@ $saveItem = static function (array $data) use ($app, $itemModel, $itemController
 };
 
 /** A published product of this run with one price row. */
-$product = static function (int $n) use ($saveItem, $named, $run, $category): int {
+$product = static function (int $n) use ($saveItem, $named, $run, &$category): int {
     return $saveItem([
         'id' => 0, 'state' => 1, 'sku' => 'PM-' . strtoupper($run) . '-' . $n,
         'id_category_default' => $category, 'categories' => [$category], 'manufacturers' => [],
@@ -172,8 +171,8 @@ $product = static function (int $n) use ($saveItem, $named, $run, $category): in
 
 /**
  * Watches the writer's lock asks on the connection. At the second GET_LOCK statement (the second chunk's) it reads, on
- * the same connection and inside the same transaction, which of the run's products are still marked and how many of
- * the first chunk's have index rows, then stops the writer with an exception.
+ * the same connection, its copies and the writer's own transaction, which of the run's products are still marked and
+ * how many of the first chunk's have index rows, then stops the writer with an exception.
  */
 final class LockWatch implements QueryMonitorInterface
 {
@@ -219,7 +218,10 @@ final class LockWatch implements QueryMonitorInterface
 
 $result = ['error' => 'not run'];
 $runIds = [];
-$db->transactionStart();
+// The catalogue and what the shop derives from its prices, this process's copies from here, the work sealed.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+$category = OwnCatalogue::category($db, name: 'PM category ' . $run);
 
 try {
     for ($n = 1; $n <= 51; $n++) {
@@ -230,9 +232,10 @@ try {
     $firstChunk = \array_slice($runIds, 0, 50);
     $last = $runIds[50];
 
-    // The saves left their marks and deferred their rebuilds to the commit, which never comes here: cleared first, so
-    // what the arms read is the writer's own marking.
+    // Each save committed and left its mark, or its rebuilt index rows, as its work policy has it: both cleared first, in
+    // the copies, so what the arms read is the writer's own marking and writing.
     $db->setQuery("UPDATE `{$p}alfa_items` SET projection_dirty_at = NULL WHERE id IN (" . implode(',', $runIds) . ')')->execute();
+    ProcessSeam::delete('alfa_items_price_index', ['item_id' => $runIds]);
     PriceDataLoader::forgetLoaded();
 
     $watch = new LockWatch(connection: $db->getConnection(), prefix: $p, itemIds: $runIds, firstChunk: $firstChunk);
@@ -263,8 +266,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    // Closed through TransactionState: the work the saves deferred to their commit goes with the transaction.
-    TransactionState::rollBackLevel(db: $db);
+    ProcessSeam::unseal();
 }
 
 if (isset($result['error'])) {
@@ -319,13 +321,14 @@ foreach (array_keys($moved) as $table) {
     }
 }
 
-check('[T1] ★ nothing of the run outlived the rollback, by the ids it knows (a row found is removed and named)', $outlived, []);
+check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's products whether their count moved or not.
 check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
-// Every other table as it was, counted again once what outlived the rollback is removed.
+// Every other table as it was, counted again once what left the copies is removed.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nprice sync marks: {$pass} passed, {$fail} failed\n";
 

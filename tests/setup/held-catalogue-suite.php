@@ -8,7 +8,8 @@
  *   [HC1] ★ from a site's listing it holds every table of a family (the products and every table named after them,
  *         the variants, options and field values, the categories, the manufacturers and the labels with theirs, the
  *         media, the search tables, the inventory's tables) and beside them Joomla's action log, the SKU index and the
- *         shipping methods, of the site's prefix alone, and nothing else
+ *         shipping methods, of the site's prefix alone, and nothing else; and the tables of the enabled plugins of
+ *         Alfa's groups, by the name Joomla gives a plugin, and no other plugin's or group's
  *   [HC2] ★ every catalogue table the product's code names is of a family; the SKU index SkuIndex writes, the shipping
  *         methods ItemShipments locks and every table the inventory's code names are held; holding the catalogue holds
  *         what the shop derives from its prices: the group sets, the price contexts and the index
@@ -17,8 +18,11 @@
  *         then saved again with another SKU and its stock tracking switched on with an opening figure, runs; the SKU
  *         index, the product's methods and its stock read back from the copies; untouched() counts nothing, every
  *         table of the shop holds the rows it held, and the shop's products table never holds the run's product
+ *   [HC4] ★ on a site: a table planted under the name of an enabled plugin of Alfa's groups is held, a row written
+ *         to it reaches the copy alone, and the shop's list of tables is as it was once the planted table is dropped
  *
- * HC1 and HC2 read the code and a listing; HC3 runs only on a site (the installed copy) and SKIPs in the repository.
+ * HC1 and HC2 read the code and a listing; HC3 and HC4 run only on a site (the installed copy) and SKIP in the
+ * repository.
  *
  *   php tests/setup/held-catalogue-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/held-catalogue-suite.php
@@ -76,6 +80,7 @@ require_once \dirname(__DIR__) . '/harness/MailOff.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -121,6 +126,18 @@ $check('[HC1] ★ every table of a family, Joomla\'s action log, the SKU index a
     'alfa_items', 'alfa_items_categories', 'alfa_items_el_gr', 'alfa_items_en_gb', 'alfa_items_price_index', 'alfa_items_prices',
     'alfa_labels', 'alfa_labels_en_gb', 'alfa_manufacturers', 'alfa_manufacturers_el_gr', 'alfa_media', 'alfa_search_words',
     'alfa_shipments', 'alfa_skus',
+]);
+$plugins = [HeldCatalogue::plugin(group: 'alfa-search', element: 'x'), HeldCatalogue::plugin(group: 'alfa', element: 'base')];
+$check('[HC1] ★ the tables of the enabled plugins of Alfa\'s groups, by the name Joomla gives a plugin: not another plugin\'s whose name begins alike, not a disabled one\'s, not another group\'s, not another site\'s', [
+    HeldCatalogue::tables(listed: [
+        'jos_plg_alfa_search_x', 'jos_plg_alfa_search_x_terms', 'jos_plg_alfa_search_x_postings', 'jos_plg_alfa_base_state',
+        'jos_plg_alfa_search_xy_terms', 'jos_plg_alfa_search_off_terms', 'jos_plg_system_x_terms', 'jos_plg_alfa_searchx_terms',
+        'abc_plg_alfa_search_x_terms',
+    ], prefix: 'jos_', plugins: $plugins),
+    array_map(static fn (string $group): bool => preg_match(HeldCatalogue::PLUGIN_GROUPS, $group) === 1, ['alfa', 'alfa-search', 'alfa-payments', 'alfasearch', 'system', 'content']),
+], [
+    ['plg_alfa_base_state', 'plg_alfa_search_x', 'plg_alfa_search_x_postings', 'plg_alfa_search_x_terms'],
+    [true, true, true, false, false, false],
 ]);
 
 // ── HC2 ─────────────────────────────────────────────────────────────────────
@@ -181,6 +198,7 @@ $check('[HC2] holding the catalogue holds the group sets, the price contexts and
 // ── HC3 ─────────────────────────────────────────────────────────────────────
 if (!$installed) {
     echo "  SKIP [HC3] a sealed save through the product's model needs a site: run the installed copy\n";
+    echo "  SKIP [HC4] a plugin's table planted on MySQL needs a site: run the installed copy\n";
 } else {
     echo "HC3 a sealed save through the product's model\n";
     CliSessionRow::watch();
@@ -286,9 +304,16 @@ if (!$installed) {
         $created = $skus($itemId);
         $featured = $itemId > 0 && $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->featured(pks: [$itemId], value: 1);
 
-        // Saved again: another SKU, and its stock tracked from an opening figure of 3 at the default location.
+        // Saved again: another SKU, and its stock tracked from an opening figure of 3 at the default location. The
+        // figures are posted as the item screen posts them when tracking is switched on: the plain figure where the
+        // shop stocks one location, else one for every location the screen lists (the default first), 3 at the
+        // default and 0 at the others.
         $priceId = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items_prices` WHERE item_id = {$itemId} ORDER BY id", 0, 1)->loadResult();
-        [$changed] = $save(['id' => $itemId, 'featured' => '1', 'sku' => 'HC-' . strtoupper($run) . '-B', 'manage_stock' => '1', 'stock' => '3', 'prices' => [['id' => $priceId] + $price]] + $data);
+        $locations = array_map('intval', array_column((new InventoryAvailabilityService())->locationBreakdown(itemId: $itemId), 'location_id'));
+        $opening = \count($locations) > 1
+            ? ['inventory_stock' => array_combine($locations, array_map(static fn (int $at): string => $at === 0 ? '3' : '0', array_keys($locations)))]
+            : ['stock' => '3'];
+        [$changed] = $save(['id' => $itemId, 'featured' => '1', 'sku' => 'HC-' . strtoupper($run) . '-B', 'manage_stock' => '1', 'prices' => [['id' => $priceId] + $price]] + $opening + $data);
         $done = [
             'saved' => [$saved, $changed],
             'featured' => $featured,
@@ -328,6 +353,50 @@ if (!$installed) {
     $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
     BackgroundTables::say(judged: $counted, arm: 'HC3');
     $check('[HC3] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of the run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+
+    // ── HC4 ─────────────────────────────────────────────────────────────────
+    echo "HC4 a plugin's table, planted\n";
+    $shopTables = static fn (): array => array_map('strval', $oracle->setQuery('SHOW TABLES LIKE ' . $oracle->quote(str_replace('_', '\\_', $p) . '%'))->loadColumn() ?: []);
+    $enabled = array_values(array_filter(
+        $oracle->setQuery("SELECT `folder`, `element` FROM `{$p}extensions` WHERE `type` = 'plugin' AND `enabled` = 1 AND `folder` LIKE 'alfa%' ORDER BY `folder`, `element`")->loadRowList() ?: [],
+        static fn (array $row): bool => preg_match(HeldCatalogue::PLUGIN_GROUPS, (string) $row[0]) === 1,
+    ));
+
+    if ($enabled === []) {
+        echo "  SKIP [HC4] no plugin of Alfa's groups is enabled on this site\n";
+    } else {
+        $listBefore = $shopTables();
+        // A table of the run's own, under the name of the first enabled plugin, made and dropped on the census's
+        // connection; the process's own driver writes its row.
+        $planted = HeldCatalogue::plugin(group: (string) $enabled[0][0], element: (string) $enabled[0][1]) . '_hc' . $run;
+        $plantedDone = ['error' => 'not run'];
+
+        try {
+            $oracle->setQuery('CREATE TABLE ' . $oracle->quoteName($p . $planted) . ' (`id` int UNSIGNED NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
+            $heldNow = HeldCatalogue::engage($db);
+            ProcessSeam::seal();
+
+            try {
+                $db->setQuery('INSERT INTO ' . $db->quoteName('#__' . $planted) . ' (`id`) VALUES (1)')->execute();
+            } finally {
+                ProcessSeam::unseal();
+            }
+
+            $plantedDone = [
+                'held' => \in_array($planted, $heldNow, true),
+                'copy' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $planted))->loadResult(),
+                'shop' => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($p . $planted))->loadResult(),
+            ];
+        } catch (\Throwable $e) {
+            $plantedDone = ['error' => $e::class . ': ' . $e->getMessage()];
+        } finally {
+            $oracle->setQuery('DROP TABLE IF EXISTS ' . $oracle->quoteName($p . $planted))->execute();
+        }
+
+        $check('[HC4] ★ a table planted under the name of an enabled plugin of Alfa\'s groups is held, its row is written to the copy alone, and the shop\'s list of tables is as it was once the planted table is dropped',
+            [$plantedDone, $shopTables() === $listBefore],
+            [['held' => true, 'copy' => 1, 'shop' => 0], true]);
+    }
 }
 
 echo "\nheld catalogue: {$pass} passed, {$fail} failed\n";

@@ -45,15 +45,24 @@
  *         as not sent to, once, and sends to the staff alone; the order's history says it in one line naming it; the
  *         one definition of "the status tells staff" counts the staff alone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables); no shop row changed.
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed and
+ *         nothing was written outside this process's copies (ProcessSeam::untouched()).
  *
- * Fixtures: categories, manufacturers, a place, payment and shipping methods, a customer group, a product with a
- * price row, discounts and accounts (with their groups) of this run's own, written inside the fixture transaction and
- * rolled back. For SG13 a deny of the administrator login on one group in the site's root rules, and for SG14 an order
- * status of the run's own (harness OwnStatuses): both in this process's copies (harness ProcessSeam), so no row of the
- * shop changes, not even until the rollback. SG14 gives the run's status this run's accounts as its administrator
- * recipients and runs its e-mail for an order of the run's own with mail off (nothing is sent). The group and the
- * account that "no longer exist" are ids above every existing one, never rows of the shop.
+ * Fixtures: categories, manufacturers, a place, payment and shipping methods, a product with a price row and
+ * discounts of this run's own, in this process's copies: the catalogue, the orders and the rules (harness
+ * InventoryFixtures), the methods with their scopes (harness OwnMethods) and the places (harness HeldPlaces), the work
+ * sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is
+ * rolled back. The customer groups of [SG7] and the accounts of [SG10] and [SG13] (in the site's groups, read as Joomla
+ * reads them) are the run's own (harness OwnShop): real rows, made before the seal and removed after it, so the
+ * shop's reads of the groups and the accounts see them. For SG13 a deny of the administrator login on one group in the
+ * site's root rules, and for SG14 an order status of the run's own with its recipients (harness OwnStatuses): both in
+ * this process's copies. SG14 gives the run's status this run's accounts as its administrator recipients and runs its
+ * e-mail for an order of the run's own with mail off (nothing is sent). The group and the account that "no longer
+ * exist" are ids above every existing one, never rows of the shop.
+ *
+ * A place's delete reads the customers' addresses under a lock (AddressPlaces::holdersOf()), which no copy can serve:
+ * under the seal it is refused and named, so [SG5] awaits a run on a prefix of its own (harness IsolatedRun). It runs
+ * last, so every other arm is read meanwhile.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/scope-guard-suite.php
  *
@@ -105,6 +114,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatus
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -202,12 +213,65 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $runSuperUser = OwnShop::superUser($db, 'scope-guard');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-// The status [SG14] e-mails for, the run's own, and the site's access rules [SG13] denies a login in: both in this
-// process's copies, made before the fixture transaction, so no row of the shop changes while the run holds it.
+// [SG7]'s customer groups, the run's own: real rows, made before the seal and removed after it (OwnShop), so real
+// accounts could be mapped to them and the shop's reads of the groups see them.
+$group = OwnShop::group($db, 'sg-' . $run);
+$freeGroup = OwnShop::group($db, 'sg-free-' . $run);
+// [SG10]'s account the users field must not offer, blocked.
+$otherUser = OwnShop::account($db, 'sg-disposable-' . $run, [OwnShop::registeredGroup()], blocked: true);
+
+// [SG13] the staff: groups read as Joomla reads them, then accounts of this run's own in a group that may log in
+// to the administrator, in a Super Users group, blocked, a customer's, and one whose other group comes to deny it.
+$rootRules = Access::getAssetRules(1);
+$groupPaths = array_map(static fn (object $read): array => array_map('intval', (array) $read->path), UserGroupsHelper::getInstance()->getAll());
+ksort($groupPaths);
+$groupIds = array_keys($groupPaths);
+$may = static fn (int $group, string $action): ?bool => $rootRules->allow($action, $groupPaths[$group]);
+$loginGroup = $superGroup = $customerGroup = $denyGroup = 0;
+
+foreach ($groupIds as $candidate) {
+    $admin = $may($candidate, 'core.admin');
+    $login = $may($candidate, 'core.login.admin');
+    $superGroup = $superGroup ?: ($admin === true ? $candidate : 0);
+    $loginGroup = $loginGroup ?: ($login === true && $admin !== true ? $candidate : 0);
+    $customerGroup = $customerGroup ?: ($login !== true && $admin !== true ? $candidate : 0);
+}
+
+foreach ($groupIds as $candidate) {
+    if ($loginGroup > 0 && !\in_array($candidate, $groupPaths[$loginGroup], true) && $may($candidate, 'core.admin') !== true) {
+        $denyGroup = $candidate;
+
+        break;
+    }
+}
+
+check('fixture: groups that may log in to the administrator, as Super Users or by the login alone, one that may not, and one to deny the login',
+    [$loginGroup > 0, $superGroup > 0, $customerGroup > 0, $denyGroup > 0], [true, true, true, true]);
+// [SG13]'s staff: accounts of the run's own, real rows made before the seal, in a group that may log in to the
+// administrator, blocked in it, in a customer's group, in that group and the one [SG13] comes to deny, and in a Super
+// Users group. Each one's name, username and e-mail are OwnShop's, read back.
+$staff = [];
+
+foreach (['a' => [[$loginGroup], false], 'b' => [[$loginGroup], true], 'c' => [[$customerGroup], false], 'd' => [[$loginGroup, $denyGroup], false], 'e' => [[$superGroup], false]] as $tag => [$groups, $blocked]) {
+    $staff[$tag] = \in_array(0, $groups, true) ? 0 : OwnShop::account($db, 'sg-staff-' . $run . '-' . $tag, $groups, blocked: $blocked);
+}
+
+[$staffA, $staffB, $staffC, $staffD, $staffE] = array_values($staff);
+$staffRows = array_map(static fn (int $id): array => $id > 0 ? (array) $db->setQuery("SELECT name, username, email FROM `{$p}users` WHERE id = {$id}")->loadAssoc() : ['name' => '', 'username' => '', 'email' => ''], $staff);
+
+// The status [SG14] e-mails for, the run's own, with the statuses' recipients, and the site's access rules [SG13]
+// denies a login in: in this process's copies. The methods' tables, with a payment and a shipping method of the run's
+// own that no arm names (OwnMethods), and the places (HeldPlaces): the arms' methods and place are written there. Then
+// the fixtures' copies and the seal.
 $ownStatus = OwnStatuses::make($db, 'scope-guard ' . $run);
 ProcessSeam::engage($db, 'assets');
+OwnMethods::engage($db,
+    payment: ['type' => 'standard', 'name' => 'SG payment ' . $run, 'params' => []],
+    shipment: ['type' => 'standard', 'name' => 'SG shipment ' . $run, 'params' => []]);
+HeldPlaces::engage($db);
 $fx = new InventoryFixtures(db: $db, token: 'SG' . $run, superUserId: $runSuperUser);
 $fx->begin();
+$reached = '';
 
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -327,13 +391,6 @@ try {
     check('[SG4] ★ the last manufacturer of a payment method is not deleted, and the refusal names the method',
         [$made['done'], $made['scope'], str_contains($made['refusal'], 'ALFA SG payment one manufacturer ' . $run), $rowsOf('alfa_payment_manufacturers', 'payment_id', $payMaker, 'manufacturer_id')], [false, true, true, [$maker]]);
 
-    // [SG5] the last place of a shipping method.
-    $where = $place('last');
-    $shipPlace = $method('shipment', 'one place', ['places' => [$where]]);
-    $placed = $delete('Place', [$where]);
-    check('[SG5] ★ the last place of a shipping method is not deleted, and the refusal names the method',
-        [$placed['done'], $placed['scope'], str_contains($placed['refusal'], 'ALFA SG shipment one place ' . $run), $rowsOf('alfa_shipment_places', 'shipment_id', $shipPlace, 'place_id')], [false, true, true, [$where]]);
-
     // [SG6] a category not delivered.
     $catNot = $category('not delivered');
     $shipNot = $method('shipment', 'not delivered', ['excluded_categories' => [$catNot]]);
@@ -341,13 +398,8 @@ try {
     check('[SG6] ★ a category on a shipping method\'s categories not delivered is not deleted, and the refusal names the method',
         [$notDelivered['done'], $notDelivered['scope'], str_contains($notDelivered['refusal'], 'ALFA SG shipment not delivered ' . $run), $rowsOf('alfa_shipment_excluded_categories', 'shipment_id', $shipNot, 'category_id')], [false, true, true, [$catNot]]);
 
-    // [SG7] a customer group of this run's own: the last group of a discount and of a payment method, with a price row.
-    $groupRow = (object) ['parent_id' => 1, 'lft' => 0, 'rgt' => 0, 'title' => 'ALFA SG group ' . $run];
-    $db->insertObject('#__usergroups', $groupRow, 'id');
-    $group = (int) $groupRow->id;
-    $free = (object) ['parent_id' => 1, 'lft' => 0, 'rgt' => 0, 'title' => 'ALFA SG free group ' . $run];
-    $db->insertObject('#__usergroups', $free, 'id');
-    $freeGroup = (int) $free->id;
+    // [SG7] a customer group of this run's own (made before the seal): the last group of a discount and of a payment
+    // method, with a price row.
 
     $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
     $saveDiscount = static function (array $data) use ($app, $factory, $tags, $run): int {
@@ -378,6 +430,9 @@ try {
     $db->setQuery("UPDATE `{$p}alfa_items_prices` SET usergroup_id = {$group} WHERE item_id = {$priced}")->execute();
 
     $guarded = null;
+    // The guard reads under locks inside the transaction of the delete it judges, and refuses to run outside one: here
+    // the transaction holds its reads of the copies alone, as the sync plugin's does.
+    $db->transactionStart();
 
     try {
         RuleScopeGuard::assertScopesSurvive(db: $db, axis: RuleScopeGuard::AXIS_USERGROUP, ids: [$group]);
@@ -387,6 +442,8 @@ try {
             str_contains($refused->plain, 'ALFA SG payment one group ' . $run),
             array_column($refused->rules, 'id', 'kind'),
         ];
+    } finally {
+        $db->transactionRollback();
     }
 
     check('[SG7] ★ the guard refuses the group for the discount and the payment method it is the last group of', $guarded, [true, true, ['discount' => $forGroup, 'payment' => $payGroup]]);
@@ -452,13 +509,7 @@ try {
 
     // [SG10] a discount's users field drawn for the operator's account and the deleted one, beside an account of this
     // run's own that it must not offer.
-    $db->setQuery(
-        "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
-        . ' VALUES (' . $db->quote('SG disposable ' . $run) . ', ' . $db->quote('sg-disposable-' . $run) . ', '
-        . $db->quote('sg-disposable-' . $run . '@example.invalid') . ", '', 1, UTC_TIMESTAMP(), '{}', '', '', '')",
-    )->execute();
-    $otherUser = (int) $db->insertid();
-    check('fixture: an account the field must not offer', $otherUser > 0, true);
+    check('fixture: an account the field must not offer (made before the seal)', $otherUser > 0, true);
     $picker = $factory->createModel('Discount', 'Administrator', ['ignore_request' => true])->getForm([], false)
         ->getField('users', null, [$operatorId, $goneUser]);
     $counted = $db->getCount();
@@ -530,53 +581,8 @@ try {
         ],
         [false, false, false, false, false, false]);
 
-    // [SG13] the staff: groups read as Joomla reads them, then accounts of this run's own in a group that may log in
-    // to the administrator, in a Super Users group, blocked, a customer's, and one whose other group comes to deny it.
-    $rootRules = Access::getAssetRules(1);
-    $groupPaths = array_map(static fn (object $group): array => array_map('intval', (array) $group->path), UserGroupsHelper::getInstance()->getAll());
-    ksort($groupPaths);
-    $groupIds = array_keys($groupPaths);
-    $may = static fn (int $group, string $action): ?bool => $rootRules->allow($action, $groupPaths[$group]);
-    $loginGroup = $superGroup = $customerGroup = $denyGroup = 0;
-
-    foreach ($groupIds as $group) {
-        $admin = $may($group, 'core.admin');
-        $login = $may($group, 'core.login.admin');
-        $superGroup = $superGroup ?: ($admin === true ? $group : 0);
-        $loginGroup = $loginGroup ?: ($login === true && $admin !== true ? $group : 0);
-        $customerGroup = $customerGroup ?: ($login !== true && $admin !== true ? $group : 0);
-    }
-
-    foreach ($groupIds as $group) {
-        if ($loginGroup > 0 && !\in_array($group, $groupPaths[$loginGroup], true) && $may($group, 'core.admin') !== true) {
-            $denyGroup = $group;
-
-            break;
-        }
-    }
-
-    check('fixture: groups that may log in to the administrator, as Super Users or by the login alone, one that may not, and one to deny the login',
-        [$loginGroup > 0, $superGroup > 0, $customerGroup > 0, $denyGroup > 0], [true, true, true, true]);
-    $account = static function (string $tag, int $block, array $groups) use ($db, $p, $run): int {
-        $db->setQuery(
-            "INSERT INTO `{$p}users` (name, username, email, password, block, registerDate, params, activation, otpKey, otep)"
-            . ' VALUES (' . $db->quote('SG staff ' . $run . ' ' . $tag) . ', ' . $db->quote('sg-staff-' . $run . '-' . $tag) . ', '
-            . $db->quote('sg-staff-' . $run . '-' . $tag . '@example.invalid') . ", '', {$block}, UTC_TIMESTAMP(), '{}', '', '', '')",
-        )->execute();
-        $id = (int) $db->insertid();
-
-        foreach ($groups as $group) {
-            $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$id}, " . (int) $group . ')')->execute();
-        }
-
-        return $id;
-    };
-    $staffA = $account('a', 0, [$loginGroup]);
-    $staffB = $account('b', 1, [$loginGroup]);
-    $staffC = $account('c', 0, [$customerGroup]);
-    $staffD = $account('d', 0, [$loginGroup, $denyGroup]);
-    $staffE = $account('e', 0, [$superGroup]);
-    $searched = static fn (string $audience): array => array_map('intval', array_column(AccountSearch::search(term: 'sg-staff-' . $run, audience: $audience), 'value'));
+    // [SG13] the staff, made before the seal: the search by the beginning of their usernames.
+    $searched = static fn (string $audience): array => array_map('intval', array_column(AccountSearch::search(term: 'alfa-run-sg-staff-' . $run . '-', audience: $audience), 'value'));
     $staffFound = [$searched(AccountSearch::STAFF), $searched(AccountSearch::ALL)];
 
     $root = $db->setQuery("SELECT rules FROM `{$p}assets` WHERE id = 1")->loadResult();
@@ -605,7 +611,7 @@ try {
         $offered[$value] = [html_entity_decode($text, ENT_QUOTES, 'UTF-8'), str_contains($attributes, 'selected')];
     }
 
-    $staffLabel = static fn (string $tag): string => 'SG staff ' . $run . ' ' . $tag . ' (sg-staff-' . $run . '-' . $tag . '), sg-staff-' . $run . '-' . $tag . '@example.invalid';
+    $staffLabel = static fn (string $tag): string => $staffRows[$tag]['name'] . ' (' . $staffRows[$tag]['username'] . '), ' . $staffRows[$tag]['email'];
     check('[SG13] ★ the order status\'s administrator recipients field is Joomla\'s fancy select searching the staff as typed (users.search, audience staff), with the form\'s token, from two letters',
         [
             $recipients instanceof StaffusersField,
@@ -639,7 +645,7 @@ try {
             $goneUser => Text::sprintf('COM_ALFA_SCOPE_ENTITY_DELETED', $goneUser),
         ], 1]);
 
-    $address = static fn (string $tag): string => 'sg-staff-' . $run . '-' . $tag . '@example.invalid';
+    $address = static fn (string $tag): string => $staffRows[$tag]['email'];
     $recipientsOf = static function (int $status, array $users) use ($db, $p): void {
         foreach ($users as $user) {
             $db->setQuery("INSERT INTO `{$p}alfa_orderstatus_recipients` (id_orderstatus, id_user) VALUES ({$status}, " . (int) $user . ')')->execute();
@@ -714,12 +720,25 @@ try {
             ]), 'unit'),
         ],
         [1, 'COM_ALFA_ORDER_TASK_EMAIL_SKIPPED', true, true, true, ['admin:' . $address('a')]]);
+
+    // [SG5] the last place of a shipping method: last, since it awaits IsolatedRun (the header).
+    $where = $place('last');
+    $shipPlace = $method('shipment', 'one place', ['places' => [$where]]);
+    $placed = $delete('Place', [$where]);
+    check('[SG5] ★ the last place of a shipping method is not deleted, and the refusal names the method',
+        [$placed['done'], $placed['scope'], str_contains($placed['refusal'], 'ALFA SG shipment one place ' . $run), $rowsOf('alfa_shipment_places', 'shipment_id', $shipPlace, 'place_id')], [false, true, true, [$where]]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->rollback();
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $reached = $e->getMessage();
+    }
+
     Access::clearStatics();
 }
 
@@ -800,7 +819,7 @@ check('[SG12] each of those sections declares its create and edit permissions (a
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row changed: the run\'s status and the denied login were this process\'s copies alone', ProcessSeam::untouched(), []);
+check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo "\nscope guard: {$pass} passed, {$fail} failed\n";
 

@@ -11,7 +11,8 @@
  * answer, and the checks after it failed far from their cause). The site's database names are never printed.
  * Its ready line states the copies it holds ({ready: true, seam: ProcessSeam::adoption()}): a worker that does not hold
  * the copies of every table its suite holds does not start (ProcessSeam::adopted()), as what it wrote there would reach
- * the shop's real rows.
+ * the shop's real rows. Under an isolated run it states the prefix it is on too (isolated: IsolatedRun::adoption()): a
+ * worker that booted on the shop's tables is refused and ended before it runs anything (IsolatedRun::adopted()).
  *
  *   $worker = SuiteWorker::start(JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RefundStartWorker.php', ['42']);
  *   $worker->send(['op' => 'settle', 'row' => 12, 'amount' => '5.00']);
@@ -54,7 +55,8 @@ final class SuiteWorker
      *
      * @return self
      *
-     * @throws RuntimeException When it did not start, naming why, or did not hold its suite's copies (ProcessSeam::adopted()).
+     * @throws RuntimeException When it did not start, naming why, did not hold its suite's copies (ProcessSeam::adopted()),
+     *                          or is not on its suite's isolated run (IsolatedRun::adopted()).
      *
      * @since  2.3.0
      */
@@ -81,6 +83,10 @@ final class SuiteWorker
             try {
                 if (class_exists('ProcessSeam', false)) {
                     ProcessSeam::adopted(stated: $ready['seam'] ?? null, process: 'the worker ' . basename($file));
+                }
+
+                if (class_exists('IsolatedRun', false)) {
+                    IsolatedRun::adopted(stated: $ready['isolated'] ?? null, process: 'the worker ' . basename($file));
                 }
             } catch (RuntimeException $e) {
                 $worker->kill();

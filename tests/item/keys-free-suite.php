@@ -352,7 +352,7 @@ try {
         ],
     );
 } finally {
-    $fx->rollback();
+    $fx->end();
     PageSectionRecords::forget();
 }
 

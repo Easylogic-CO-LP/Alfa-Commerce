@@ -53,6 +53,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+// On the tables of the run that started this process, if one did (IsolatedRun), before anything reads the database.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+IsolatedRun::adopt();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
@@ -137,7 +140,7 @@ $answer = static function (array $out): void {
 };
 
 $started = true;
-echo json_encode(['ready' => true, 'seam' => ProcessSeam::adoption()]), "\n";
+echo json_encode(['ready' => true, 'seam' => ProcessSeam::adoption(), 'isolated' => IsolatedRun::adoption()]), "\n";
 fflush(STDOUT);
 
 while (($line = fgets(STDIN)) !== false) {

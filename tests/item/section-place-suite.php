@@ -420,7 +420,7 @@ try {
         \in_array('sp-members-' . $run, array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $guestLevels), 'key'), true),
     ], [true, false]);
 } finally {
-    $fx->rollback();
+    $fx->end();
     PageSectionRecords::forget();
 }
 

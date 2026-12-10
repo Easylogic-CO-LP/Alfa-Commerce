@@ -12,6 +12,35 @@
  * (componentTables()), and the run's log lines go to a folder of its own, removed when it ends. On a site, every other
  * table of the site is the run's own empty copy of it (siteTables()).
  *
+ * THE SHOP'S TABLES IN THE RUN. On a site, a run whose processes work together (one holds an order's lock while another
+ * queues behind it, a worker the suite talks to) holds every table its orders reach under its prefix, with the shop's
+ * definition and keys (heldOrders()). Only the configuration the product reads comes with the shop's rows
+ * (CONFIGURATION: the currencies, the form's fields, the languages, the plugins, the statuses, the taxes, the
+ * discounts, the groups and their permissions, the document types, the places, the catalogue), the settings of the
+ * payment and shipping plugins blank (BLANKED). Every table that holds people's or orders' data is laid empty (PEOPLE:
+ * the accounts, the addresses, the orders, the carts, the documents, the credit, the payment references, the methods'
+ * logs, the stock's ledgers of orders' lines, the action log), and so are the shop's payment and shipping methods with
+ * their scopes, whose settings hold its gateways' keys (a run's arms use methods of their own), and every other table
+ * of the component (among them the API keys and the outbound feed's listeners, which hold keys): the run makes its own
+ * rows there. A table's foreign keys point at the run's tables, and the tables they point at come too, with the shop's
+ * rows only when they are configuration.
+ *
+ * A RUN THAT STOPPED. start() drops every table an earlier run of the same word left (a run killed before its end) and
+ * names them (swept), never a table of the shop's.
+ *
+ * ITS PROCESSES. Every process the run starts inherits it (ENV). A worker adopts it after Joomla's framework.php, before
+ * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
+ * refuses a worker that booted on the shop's tables (adopted()), so nothing it would run reaches them.
+ *
+ * ITS MAIL. No process of a run reaches the mailer, whatever its fixtures look like: start() and adopt() engage MailOff
+ * (harness/MailOff.php), whose stand-in refuses every message as Joomla does with mail off, and every refusal of every
+ * process of the run is kept in the run's log folder, read with MailOff::refused().
+ *
+ * THE GUARD. In every process of a run on a site, a statement that names a table outside the run's prefix is refused
+ * before it runs, and counted for the whole run (refused()). The run's driver says every statement through guard(), so
+ * no monitor a suite sets takes its place. Only the run's own statements that lay its tables from the shop's, and drop
+ * the tables a stopped run left, name them.
+ *
  * Required by a suite after Joomla's bootstrap.php and the component's namespaces, before anything reads Joomla's
  * configuration; it defines JDEBUG (off), which Joomla's framework.php would define from the site's configuration:
  *
@@ -21,6 +50,17 @@
  *   $run->componentTables(installSql: $installSql, tables: ['alfa_item_fields', 'alfa_item_field_values']);
  *   $db->setQuery('CREATE TABLE `#__languages` (`lang_id` INTEGER PRIMARY KEY, `lang_code` VARCHAR(7))' . $run->options)->execute();
  *   $run->siteTables();   // every other table of the site, empty, for what Joomla's own code reads
+ *
+ * A run of processes that work together, from a suite booted on Joomla's framework.php, before anything reads the
+ * database, and its workers:
+ *
+ *   $run = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zkwm', settings: []);
+ *   $run->heldOrders();         // every table an order reaches: the configuration with the shop's rows, the rest empty
+ *   $run->siteTables();         // Joomla's other tables, empty
+ *   ...
+ *   IsolatedRun::refused();     // [] when no process of the run named a table outside its prefix
+ *
+ *   IsolatedRun::adopt();       // in the worker, after framework.php; its ready line: 'isolated' => IsolatedRun::adoption()
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -36,16 +76,138 @@ PHP_SAPI === 'cli' or exit;
 // alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
 \defined('JDEBUG') || \define('JDEBUG', false);
 
+require_once __DIR__ . '/MailOff.php';
+
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\Mysql\MysqlDriver;
+use Joomla\Database\Mysqli\MysqliDriver;
 use Joomla\Database\Sqlite\SqliteDriver;
 use Joomla\DI\Container;
 use Joomla\DI\ContainerResource;
+use Joomla\Event\DispatcherInterface;
 
 final class IsolatedRun
 {
+    /** The environment entry every process of a run inherits: its prefix, the site's, and its log folder. */
+    public const ENV = 'ALFA_ISOLATED_RUN';
+
+    /**
+     * What a run lays with the shop's rows: the configuration the product reads, by table, with why. A name ending in _
+     * stands for every table it begins; any other name for itself and every table named after it (its names per
+     * language, its scopes). A table PEOPLE names is laid empty all the same.
+     *
+     * @var array<string, string>
+     */
+    public const CONFIGURATION = [
+        'alfa_currencies' => 'the currencies an order and its amounts are in',
+        'alfa_form_fields' => 'the checkout form\'s fields, their names per language and who sees them',
+        'alfa_form_field_groups' => 'the groups the form\'s fields are shown in',
+        'languages' => 'the content languages, which name the tables kept per language',
+        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: BLANKED)',
+        'alfa_orders_statuses' => 'the order statuses, their names per language and what each one does',
+        'alfa_orderstatus_recipients' => 'the administrators a status e-mails, by their user ids',
+        'assets' => 'what each group may do, which every permission check reads',
+        'usergroups' => 'the users\' groups, which every permission check reads',
+        'viewlevels' => 'the access levels, the groups each one admits',
+        'alfa_usergroups' => 'the component\'s settings of each group: how its prices are shown',
+        'alfa_document_types' => 'the document types an order\'s documents are issued as',
+        'alfa_document_series' => 'the numbering series of the document types',
+        'alfa_places' => 'the countries and regions, their names and their order per language',
+        'alfa_items' => 'the products, their names, categories, prices and price index',
+        'alfa_item_' => 'the products\' fields, variants, sections and downloads',
+        'alfa_categories' => 'the categories, their names and who sees them',
+        'alfa_manufacturers' => 'the manufacturers',
+        'alfa_labels' => 'the products\' labels',
+        'alfa_media' => 'the products\' pictures',
+        'alfa_page_sections' => 'the sections a product\'s page shows',
+        'alfa_page_section_' => 'the categories a page section is shown or not shown in',
+        'alfa_search_' => 'the product search\'s words and rebuilds',
+        'alfa_inventory_stock' => 'the stock of each product at each location',
+        'alfa_inventory_locations' => 'the stock\'s locations',
+        'alfa_skus' => 'the products\' stock keeping units',
+        'alfa_taxes' => 'the taxes an order\'s lines, shipping and fees are charged',
+        'alfa_tax_' => 'a tax\'s scopes: the products, categories, manufacturers, places and groups it applies to',
+        'alfa_discounts' => 'the discounts the prices are given',
+        'alfa_discount_' => 'a discount\'s scopes',
+        'alfa_price_contexts' => 'the price contexts the price index is kept for',
+        'alfa_price_group_sets' => 'the sets of groups the price contexts are kept for',
+        'alfa_cart_rules' => 'the cart rules and coupons, and who they are for',
+        'alfa_cart_rule_' => 'a cart rule\'s groups and conditions',
+        'alfa_work_declarations' => 'the work the component and its plugins declare to the runner',
+        'alfa_meta' => 'the runner\'s own facts',
+        'alfa_task_slots' => 'the runner\'s slots and gates',
+    ];
+
+    /**
+     * What a run lays empty though CONFIGURATION names it, by table (a name ending in _ for every table it begins, one in
+     * slashes a pattern), with why: every table that holds people's or orders' data, and the shop's payment and shipping
+     * methods with their scopes, whose settings hold its gateways' keys. The run makes its own rows there.
+     *
+     * @var array<string, string>
+     */
+    public const PEOPLE = [
+        'users' => 'people\'s accounts: their names, e-mails and password hashes',
+        'user_usergroup_map' => 'which person is in which group',
+        'alfa_user_info' => 'the customers\' names, addresses and telephone numbers',
+        'alfa_users' => 'the shop\'s notes on its customers',
+        'alfa_orders' => 'the orders: who bought what and where it goes',
+        'alfa_order_' => 'every table of an order: its lines, payments, shipments, disputes and activity',
+        'alfa_cart' => 'the carts',
+        'alfa_cart_items' => 'the carts\' lines',
+        'alfa_cart_item_fields' => 'what a cart\'s lines were given',
+        'alfa_cart_coupons' => 'the coupons a cart holds',
+        'alfa_documents' => 'the documents issued for orders',
+        'alfa_document_items' => 'the documents\' lines',
+        'alfa_document_taxes' => 'the documents\' taxes',
+        'alfa_customer_credit_' => 'the customers\' credit accounts and transactions',
+        'alfa_payment_references' => 'the payments\' references at their providers',
+        'alfa_refund_report_outcomes' => 'the outcomes of the providers\' refund reports',
+        'alfa_action_once' => 'the actions done once for an order or a payment',
+        '/^alfa_(payments|shipments)_[a-z0-9_]+_logs$/' => 'what a payment or shipping method logged about its payments',
+        '/^alfa_(payments|shipments)(_[a-z]{2,3}_[a-z]{2,3})?$/' => 'the shop\'s payment and shipping methods and their names per language: their settings hold its gateways\' keys, and a run\'s arms use methods of their own (OwnMethods)',
+        'alfa_payment_' => 'a payment method\'s scopes, fee taxes and the shipping methods it goes with, which follow the methods',
+        'alfa_shipment_' => 'a shipping method\'s scopes and taxes, which follow the methods',
+        'alfa_items_shipments' => 'the shipping methods each product is sent with, which follow the methods',
+        'alfa_inventory_reservations' => 'the stock held for orders\' lines',
+        'alfa_inventory_movements' => 'the stock\'s ledger: what each order, document and person moved',
+        'alfa_inventory_operations' => 'the stock commands each order and document gave',
+        'alfa_inventory_line_provenance' => 'what stock each order line was placed on',
+        'alfa_inventory_line_resolutions' => 'how staff resolved an order line\'s stock',
+        'alfa_inventory_integrity_holds' => 'the stock held back after an order line\'s command',
+        'action_logs' => 'what people did on the site, by name and address',
+    ];
+
+    /**
+     * What a table copied with the shop's rows takes blank, by table and column: the rows it applies to (a condition on
+     * the shop's row) and the value they take. The settings of the payment and shipping plugins may hold the keys of
+     * the shop's gateways, and a run needs those plugins enabled only; every other extension, the component among them,
+     * keeps its settings, which the product reads.
+     *
+     * @var array<string, array<string, array{0: string, 1: string}>>
+     */
+    public const BLANKED = [
+        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
+    ];
+
+    /** The file in the run's log folder that keeps every message refused in any process of the run (MailOff). */
+    public const MAIL = 'mail';
+
+    /** A table of a run, by its prefix: the run's word, six hex digits, _. */
+    private const RUN_TABLE = '/^z[a-z]{2,10}[0-9a-f]{6}_/';
+
+    /** @var array{prefix: string, site: string, log: string}|null The run this process is on, null when none. */
+    private static ?array $run = null;
+
+    /** @var array<string, true> Every table outside the run's prefix, by its name in lowercase: a statement naming one is refused. */
+    private static array $outside = [];
+
+    /** True while the run itself names tables outside its prefix: laying its own from the shop's, dropping a stopped run's. */
+    private static bool $own = false;
+
     /**
      * The SQLite the words of IsolatedSqlite need: SHOW COLUMNS is said by pragma_table_info(), from 3.16 on, and
      * ON DUPLICATE KEY UPDATE by ON CONFLICT ... DO UPDATE, from 3.24 on.
@@ -58,12 +220,14 @@ final class IsolatedRun
      * @param  string             $options     The table options of a table the suite makes itself: MySQL's InnoDB in
      *                                         utf8mb4, as Joomla makes its own, or none on SQLite.
      * @param  string             $sitePrefix  The site's own table prefix, on a site; '' on SQLite.
+     * @param  list<string>       $swept       The tables an earlier run of the same word left, dropped at its start.
      */
     private function __construct(
         public readonly bool $onSite,
         public readonly DatabaseInterface $db,
         public readonly string $options,
         private readonly string $sitePrefix = '',
+        public readonly array $swept = [],
     ) {
     }
 
@@ -111,10 +275,14 @@ final class IsolatedRun
 
         $container = Factory::getContainer();
         $config = $container->get('config');
+        $log = self::logFolder($word);
 
-        foreach (['log_path' => self::logFolder($word)] + $settings as $name => $value) {
+        foreach (['log_path' => $log] + $settings as $name => $value) {
             $config->set($name, $value);
         }
+
+        // No process of the run reaches the mailer: every message is refused and kept in the run's log folder.
+        MailOff::engage(record: $log . '/' . self::MAIL);
 
         return $onSite ? self::onSite($container, $word) : self::inMemory($container);
     }
@@ -228,16 +396,429 @@ final class IsolatedRun
         $prefix = $this->db->getPrefix();
         $tables = $this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [];
 
-        foreach ($tables as $table) {
+        self::own(function () use ($tables, $prefix): void {
+            foreach ($tables as $table) {
+                $name = substr((string) $table, \strlen($this->sitePrefix));
+
+                if (!str_starts_with((string) $table, $this->sitePrefix) || preg_match(self::RUN_TABLE, (string) $table) === 1
+                    || str_starts_with($name, 'alfa_') || \in_array($prefix . $name, $tables, true)) {
+                    continue;
+                }
+
+                $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
+            }
+        });
+    }
+
+    /**
+     * Every table an order reaches under the run's prefix, for a run whose processes work together: every table of the
+     * component, and Joomla's that CONFIGURATION or PEOPLE names, each with the shop's definition and keys; with the
+     * shop's rows only where copied() says so. Called once, before siteTables(), which lays Joomla's other tables.
+     *
+     * @return list<string> The tables laid, without the prefix.
+     */
+    public function heldOrders(): array
+    {
+        $tables = [];
+
+        foreach ($this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [] as $table) {
             $name = substr((string) $table, \strlen($this->sitePrefix));
 
-            if (!str_starts_with((string) $table, $this->sitePrefix) || preg_match('/^z[a-z]{2,10}[0-9a-f]{6}_/', (string) $table) === 1
-                || str_starts_with($name, 'alfa_') || \in_array($prefix . $name, $tables, true)) {
-                continue;
+            if (str_starts_with((string) $table, $this->sitePrefix) && (str_starts_with($name, 'alfa_') || self::copied($name) || self::withheld($name))) {
+                $tables[] = $name;
+            }
+        }
+
+        return $this->shopTables(tables: $tables, empty: array_values(array_filter($tables, static fn (string $name): bool => !self::copied($name))));
+    }
+
+    /**
+     * Whether a run lays a table with the shop's rows: CONFIGURATION names it and PEOPLE does not.
+     *
+     * @param  string  $name  The table, without the prefix.
+     */
+    public static function copied(string $name): bool
+    {
+        return self::of($name, self::CONFIGURATION, family: true) !== null && !self::withheld($name);
+    }
+
+    /**
+     * Whether a run withholds the shop's rows of a table (PEOPLE): people's or orders' data, or the shop's methods and
+     * their scopes. It lays the table empty and makes its own rows there.
+     *
+     * @param  string  $name  The table, without the prefix.
+     */
+    public static function withheld(string $name): bool
+    {
+        return self::of($name, self::PEOPLE, family: false) !== null;
+    }
+
+    /**
+     * What the run's copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED
+     * names its blank value in the rows it applies to.
+     *
+     * @param  string        $table    The table, without the prefix.
+     * @param  list<string>  $columns  Its columns, without quotes.
+     *
+     * @return string The list a SELECT of the shop's table says.
+     */
+    public static function selected(string $table, array $columns): string
+    {
+        return implode(', ', array_map(
+            static fn (string $column): string => isset(self::BLANKED[$table][$column])
+                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
+                : '`' . $column . '`',
+            $columns,
+        ));
+    }
+
+    /**
+     * The entry of a list that names a table: a name ending in _ every table it begins, one in slashes a pattern, any
+     * other name the table itself, and with $family every table named after it too.
+     *
+     * @param  string                 $name    The table, without the prefix.
+     * @param  array<string, string>  $list    The list.
+     * @param  bool                   $family  Whether a name stands for the tables named after it.
+     */
+    private static function of(string $name, array $list, bool $family): ?string
+    {
+        foreach (array_keys($list) as $entry) {
+            $named = match (true) {
+                str_starts_with($entry, '/') => preg_match($entry, $name) === 1,
+                str_ends_with($entry, '_') => str_starts_with($name, $entry),
+                default => $name === $entry || ($family && str_starts_with($name, $entry . '_')),
+            };
+
+            if ($named) {
+                return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Tables of the shop under the run's prefix, as the shop has them: each with the shop's definition (SHOW CREATE
+     * TABLE), its foreign keys named with the run's prefix (ownConstraints()) and pointing at the run's tables, which
+     * come too (with the shop's rows only when they are configuration: copied()); and with the shop's rows, but a table
+     * named among the empty ones, the columns BLANKED names blank in the rows it says. A table the site does not have,
+     * or the run has already, is passed over.
+     *
+     * @param  list<string>  $tables  The tables laid with their rows, without the prefix.
+     * @param  list<string>  $empty   The tables laid without them, named here or there.
+     *
+     * @return list<string> The tables laid, without the prefix, sorted.
+     */
+    public function shopTables(array $tables, array $empty = []): array
+    {
+        if (!$this->onSite) {
+            self::stop("The shop's tables are laid on a site's MySQL only: run the installed copy.");
+        }
+
+        $db = $this->db;
+        $run = $db->getPrefix();
+        $site = $this->sitePrefix;
+        $has = array_flip(array_map('strval', $db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: []));
+        $bare = static fn (string $table): string => (string) preg_replace('/^#__/', '', $table);
+        $empty = array_flip(array_map($bare, $empty));
+        $rows = [];
+
+        foreach (array_unique(array_map($bare, [...$tables, ...array_keys($empty)])) as $table) {
+            if (isset($has[$site . $table]) && !isset($has[$run . $table])) {
+                $rows[$table] = !isset($empty[$table]);
+            }
+        }
+
+        // The tables a laid table's foreign keys point at come too, with the shop's rows when they are configuration.
+        $references = $db->setQuery('SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()')->loadRowList() ?: [];
+
+        do {
+            $more = false;
+
+            foreach ($references as [$child, $parent]) {
+                if (!str_starts_with((string) $child, $site) || !str_starts_with((string) $parent, $site)) {
+                    continue;
+                }
+
+                $child = substr((string) $child, \strlen($site));
+                $parent = substr((string) $parent, \strlen($site));
+
+                if (isset($rows[$child]) && !isset($rows[$parent]) && isset($has[$site . $parent]) && !isset($has[$run . $parent])) {
+                    $rows[$parent] = !isset($empty[$parent]) && self::copied($parent);
+                    $more = true;
+                }
+            }
+        } while ($more);
+
+        self::own(static function () use ($db, $site, $run, $rows): void {
+            // A table is laid before the tables it points at may be: the keys are checked from the first row on, not here.
+            $db->setQuery('SET @alfa_isolated_checks = @@SESSION.foreign_key_checks')->execute();
+            $db->setQuery('SET SESSION foreign_key_checks = 0')->execute();
+
+            try {
+                foreach ($rows as $table => $withRows) {
+                    $shop = $db->quoteName($site . $table);
+                    $db->setQuery(self::laid(statement: (string) ($db->setQuery('SHOW CREATE TABLE ' . $shop)->loadRow()[1] ?? ''), site: $site, run: $run))->execute();
+
+                    if ($withRows) {
+                        $columns = array_values(array_map(
+                            static fn (array $column): string => (string) $column['Field'],
+                            array_filter($db->setQuery('SHOW COLUMNS FROM ' . $shop)->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
+                        ));
+                        $list = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $columns));
+                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
+                    }
+                }
+            } finally {
+                $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_checks')->execute();
+            }
+        });
+
+        $laid = array_map('strval', array_keys($rows));
+        sort($laid);
+
+        return $laid;
+    }
+
+    /**
+     * A table of the shop's, as SHOW CREATE TABLE gives it, made the run's: its name and every table it references
+     * under the run's prefix (#__, which the database replaces), each named constraint named with it (ownConstraints()).
+     *
+     * @param  string  $statement  The shop's CREATE TABLE statement.
+     * @param  string  $site       The site's table prefix.
+     * @param  string  $run        The run's table prefix.
+     */
+    public static function laid(string $statement, string $site, string $run): string
+    {
+        $named = preg_quote($site, '/');
+        $statement = (string) preg_replace('/^CREATE TABLE `' . $named . '(\w+)`/', 'CREATE TABLE `#__$1`', trim($statement));
+        $statement = (string) preg_replace('/\bREFERENCES `' . $named . '(\w+)`/', 'REFERENCES `#__$1`', $statement);
+
+        return self::ownConstraints(statement: $statement, prefix: $run);
+    }
+
+    /**
+     * In a process the run started, after Joomla's framework.php and before anything reads the database: the process
+     * works on the run's tables, under its guard, its log lines in the run's folder. Does nothing in a process no run
+     * started.
+     *
+     * @throws \RuntimeException When the process boots another site, or its database was read before.
+     */
+    public static function adopt(): void
+    {
+        $stated = json_decode((string) getenv(self::ENV), true);
+
+        if (!\is_array($stated) || !isset($stated['prefix'], $stated['site'], $stated['log'])) {
+            return;
+        }
+
+        $container = Factory::getContainer();
+        $config = $container->get('config');
+
+        if ((string) $config->get('dbprefix') !== (string) $stated['site']) {
+            throw new \RuntimeException('IsolatedRun: this process boots a site whose tables are not the run\'s shop');
+        }
+
+        $config->set('log_path', (string) $stated['log']);
+        MailOff::engage(record: (string) $stated['log'] . '/' . self::MAIL);
+        $db = self::driver($container, (string) $stated['prefix']);
+        self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log']];
+        self::outsideOf($db);
+    }
+
+    /**
+     * The prefix of the run this process is on, for its ready line: null when it is on none.
+     */
+    public static function adoption(): ?string
+    {
+        return self::$run['prefix'] ?? null;
+    }
+
+    /**
+     * In the suite: a process it started is on the run's prefix, as its ready line states (adoption()). Does nothing
+     * when this process is on no run.
+     *
+     * @param  mixed   $stated   What the process stated, null when it stated nothing.
+     * @param  string  $process  The process, as the refusal names it ('the worker RefundStartWorker.php').
+     *
+     * @throws \RuntimeException When it is not on the run's prefix: it is refused.
+     */
+    public static function adopted(mixed $stated, string $process): void
+    {
+        if (self::$run === null || $stated === self::$run['prefix']) {
+            return;
+        }
+
+        throw new \RuntimeException($process . ' booted on ' . ($stated === null ? 'the shop\'s tables' : 'another run\'s') . ', not on the run\'s: refused, so nothing it runs reaches them');
+    }
+
+    /**
+     * The shop's own table prefix while this process is on a run, for a census of the shop's tables on a connection of
+     * its own (BackgroundTables::census()); null when it is on none.
+     */
+    public static function site(): ?string
+    {
+        return self::$run['site'] ?? null;
+    }
+
+    /**
+     * What the guard refused in every process of the run, one line each (guard()); empty when it refused nothing.
+     *
+     * @return list<string>
+     */
+    public static function refused(): array
+    {
+        $file = self::$run === null ? '' : self::$run['log'] . '/refused';
+
+        return $file !== '' && is_file($file) ? (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []) : [];
+    }
+
+    /**
+     * The guard, before each statement of a process of the run on a site: a statement that names a table outside the
+     * run's prefix (outside()) is refused before it runs and written to the run's count (refused()). The run's own
+     * statements that lay its tables and drop a stopped run's (own()) are not.
+     *
+     * @param  string  $sql  The statement, its prefix replaced.
+     *
+     * @throws \RuntimeException When it is refused.
+     */
+    public static function guard(string $sql): void
+    {
+        if (self::$run === null || self::$own) {
+            return;
+        }
+
+        $named = self::outside(sql: $sql, tables: self::$outside);
+
+        if ($named === []) {
+            return;
+        }
+
+        $site = strtolower(self::$run['site']);
+        $shown = array_map(static fn (string $table): string => str_starts_with($table, $site) ? 'the shop\'s #__' . substr($table, \strlen($site)) : $table, $named);
+        $line = 'a statement the isolated run refused before it ran: it names ' . implode(', ', $shown) . ', outside the run\'s prefix: '
+            . mb_substr(str_ireplace($named, $shown, (string) preg_replace('/\s+/', ' ', trim($sql))), 0, 200);
+        file_put_contents(self::$run['log'] . '/refused', $line . "\n", FILE_APPEND | LOCK_EX);
+
+        throw new \RuntimeException($line);
+    }
+
+    /**
+     * The tables of a list a statement names: each word of it outside its strings, as written or in backquotes, and
+     * each string that is a table's whole name.
+     *
+     * @param  string                $sql     The statement, its prefix replaced.
+     * @param  array<string, mixed>  $tables  The tables, by their names in lowercase.
+     *
+     * @return list<string> The tables it names, in lowercase, each once.
+     */
+    public static function outside(string $sql, array $tables): array
+    {
+        $named = [];
+        $words = (string) preg_replace_callback('/\'((?:[^\'\\\\]|\\\\.|\'\')*)\'|"((?:[^"\\\\]|\\\\.|"")*)"/s', static function (array $string) use ($tables, &$named): string {
+            $value = strtolower($string[2] ?? $string[1]);
+
+            if (isset($tables[$value])) {
+                $named[$value] = true;
             }
 
-            $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
+            return "''";
+        }, $sql);
+        preg_match_all('/`((?:[^`]|``)+)`|[A-Za-z0-9_$]+/', $words, $found, PREG_SET_ORDER);
+
+        foreach ($found as $word) {
+            $name = strtolower(($word[1] ?? '') !== '' ? $word[1] : $word[0]);
+
+            if (isset($tables[$name])) {
+                $named[$name] = true;
+            }
         }
+
+        return array_map('strval', array_keys($named));
+    }
+
+    /**
+     * Run the run's own work on tables outside its prefix, past the guard.
+     *
+     * @param  callable  $work  The work.
+     */
+    private static function own(callable $work): mixed
+    {
+        self::$own = true;
+
+        try {
+            return $work();
+        } finally {
+            self::$own = false;
+        }
+    }
+
+    /**
+     * Every table of the database outside the run's prefix, read once the run is on its driver: the shop's, and any
+     * other run's.
+     */
+    private static function outsideOf(DatabaseInterface $db): void
+    {
+        $prefix = strtolower(self::$run['prefix'] ?? '');
+        self::$outside = [];
+
+        foreach (self::own(static fn (): array => $db->setQuery('SHOW TABLES')->loadColumn() ?: []) as $table) {
+            if (!str_starts_with(strtolower((string) $table), $prefix)) {
+                self::$outside[strtolower((string) $table)] = true;
+            }
+        }
+    }
+
+    /**
+     * The run's driver on the site's MySQL, as Joomla's own database service connects the site (its type, its
+     * connection, its utf8mb4 and its encryption, its events), under the run's prefix and with the guard: Joomla's
+     * database from then on, in the container and the factory, and the prefix the configuration names.
+     *
+     * @param  Container  $container  Joomla's container.
+     * @param  string     $prefix     The run's table prefix.
+     */
+    private static function driver(Container $container, string $prefix): DatabaseDriver
+    {
+        $config = $container->get('config');
+        $config->set('dbprefix', $prefix);
+        $type = strtolower((string) $config->get('dbtype', 'mysqli'));
+        $type = $type === 'pdomysql' ? 'mysql' : $type;
+        $type = $type === 'mysql' && !MysqlDriver::isSupported() ? 'mysqli' : $type;
+        $options = [
+            'driver' => $type, 'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
+            'database' => $config->get('db'), 'prefix' => $prefix, 'select' => true, 'factory' => new DatabaseFactory(),
+        ] + ($type === 'mysqli' ? ['utf8mb4' => true] : ['charset' => 'utf8mb4']);
+
+        if ((int) $config->get('dbencryption') !== 0) {
+            $options['ssl'] = ['enable' => true, 'verify_server_cert' => (bool) $config->get('dbsslverifyservercert')];
+
+            foreach (['cipher', 'ca', 'key', 'cert'] as $value) {
+                $set = trim((string) $config->get('dbssl' . $value, ''));
+
+                if ($set !== '') {
+                    $options['ssl'][$value] = $set;
+                }
+            }
+        }
+
+        $db = match ($type) {
+            'mysqli' => new IsolatedMysqli($options),
+            'mysql' => new IsolatedMysql($options),
+            default => self::stop("The site's database is {$type}: a run on a site is on MySQL."),
+        };
+        $db->setDispatcher($container->get(DispatcherInterface::class));
+        $resources = new \ReflectionProperty(Container::class, 'resources');
+        $resources->setValue($container, [DatabaseInterface::class => new ContainerResource(
+            $container,
+            $db,
+            ContainerResource::SHARE | ContainerResource::PROTECT,
+        )] + $resources->getValue($container));
+
+        if (property_exists(Factory::class, 'database')) {
+            Factory::$database = $db;
+        }
+
+        return $db;
     }
 
     /**
@@ -286,8 +867,13 @@ final class IsolatedRun
     {
         $prefix = $word . bin2hex(random_bytes(3)) . '_';
         $sitePrefix = (string) $container->get('config')->get('dbprefix');
-        $container->get('config')->set('dbprefix', $prefix);
-        $db = $container->get(DatabaseInterface::class);
+
+        // A site without a prefix names its tables as the words of a statement: no statement could be told apart.
+        if ($sitePrefix === '') {
+            self::stop("The site's tables have no prefix: a run beside them could not tell its statements from the shop's.");
+        }
+
+        $db = self::driver($container, $prefix);
         $runTables = static fn (string $pattern): array => array_values(array_filter(
             $db->getTableList(),
             static fn (string $table): bool => preg_match($pattern, $table) === 1,
@@ -303,15 +889,26 @@ final class IsolatedRun
             }
         };
 
+        // What an earlier run of the same word left, never a table of the shop's, dropped and named.
         try {
-            $drop($runTables('/^' . $word . '[0-9a-f]{6}_/'));
+            $swept = array_values(array_filter($runTables('/^' . $word . '[0-9a-f]{6}_/'), static fn (string $table): bool => !str_starts_with($table, $sitePrefix)));
+            self::own(static fn () => $drop($swept));
         } catch (\Throwable $e) {
             self::stop("The site's database cannot be reached: " . ErrorText::of($e));
         }
 
+        if ($swept !== []) {
+            fwrite(STDERR, 'IsolatedRun: dropped the ' . \count($swept) . ' tables an earlier run of ' . $word . ' left: ' . implode(', ', $swept) . "\n");
+        }
+
         register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
-        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix);
+        // From here on every statement of the run is guarded, in this process and in every process it starts.
+        self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
+        putenv(self::ENV . '=' . json_encode(self::$run));
+        self::outsideOf($db);
+
+        return new self(true, $db, ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci', $sitePrefix, $swept);
     }
 
     /** SQLite in memory, in Joomla's container in place of the site's database. */
@@ -328,16 +925,13 @@ final class IsolatedRun
         return new self(false, $db, '');
     }
 
-    /** The run's log folder, of its own in the system's temporary folder, removed with its files when the run ends. */
+    /**
+     * The run's log folder, of its own in the system's temporary folder, removed with its files when the run ends. The
+     * folders an earlier run of the same word left (a run killed before its end) are removed first, and named.
+     */
     private static function logFolder(string $word): string
     {
-        $folder = sys_get_temp_dir() . '/' . $word . '-log-' . bin2hex(random_bytes(3));
-
-        if (!mkdir($folder, 0700)) {
-            self::stop("The run's log folder {$folder} cannot be made.");
-        }
-
-        register_shutdown_function(static function () use ($folder): void {
+        $remove = static function (string $folder): void {
             foreach (scandir($folder) ?: [] as $file) {
                 if ($file !== '.' && $file !== '..') {
                     unlink($folder . '/' . $file);
@@ -345,7 +939,21 @@ final class IsolatedRun
             }
 
             rmdir($folder);
-        });
+        };
+        $left = glob(sys_get_temp_dir() . '/' . $word . '-log-*', GLOB_ONLYDIR) ?: [];
+        array_map($remove, $left);
+
+        if ($left !== []) {
+            fwrite(STDERR, 'IsolatedRun: removed the log folders an earlier run of ' . $word . ' left: ' . implode(', ', array_map('basename', $left)) . "\n");
+        }
+
+        $folder = sys_get_temp_dir() . '/' . $word . '-log-' . bin2hex(random_bytes(3));
+
+        if (!mkdir($folder, 0700)) {
+            self::stop("The run's log folder {$folder} cannot be made.");
+        }
+
+        register_shutdown_function(static fn () => $remove($folder));
 
         return $folder;
     }
@@ -355,6 +963,33 @@ final class IsolatedRun
         fwrite(STDERR, $reason . "\n");
         exit(2);
     }
+}
+
+/**
+ * The run's statements on the site's MySQL, each through the guard before it is prepared or run (IsolatedRun::guard()):
+ * Joomla replaces a statement's prefix before either.
+ */
+trait IsolatedStatements
+{
+    public function replacePrefix($sql, $prefix = '#__')
+    {
+        $sql = parent::replacePrefix($sql, $prefix);
+        IsolatedRun::guard($sql);
+
+        return $sql;
+    }
+}
+
+/** Joomla's MySQLi driver, guarded. */
+final class IsolatedMysqli extends MysqliDriver
+{
+    use IsolatedStatements;
+}
+
+/** Joomla's PDO MySQL driver, guarded. */
+final class IsolatedMysql extends MysqlDriver
+{
+    use IsolatedStatements;
 }
 
 /**
