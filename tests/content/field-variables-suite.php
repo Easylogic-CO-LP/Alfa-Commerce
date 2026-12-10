@@ -151,10 +151,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -164,7 +161,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A product's fields and details in a text\n", str_repeat('=', 70), "\n";
 
@@ -205,6 +202,10 @@ $reads = static function (callable $call) use ($db): array {
 $span = static fn (array $field, string $html): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-values">' . $html . '</span></span>';
 $both = static fn (array $field, string $label, string $html): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-label">' . $label . '</span>: <span class="afield-values">' . $html . '</span></span>';
 $named = static fn (array $field, string $label): string => '<span class="afield" data-field-id="' . (int) $field['field_id'] . '"><span class="afield-label">' . $label . '</span></span>';
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'field-variables');
@@ -294,17 +295,17 @@ try {
 
     // [AF1] The page's own product.
     $onPage('com_alfa', 'item', $own);
-    check(
+    $check(
         '[AF1] ★ on its page, show=value shows the product\'s values in its order, joined as its specifications join them',
         $prepare('<p>Colour: {afield ' . $colourId . ' show=value}.</p>', 'com_alfa.item'),
         '<p>Colour: ' . $span($colour, 'Red, Blue') . '.</p>',
     );
-    check(
+    $check(
         '[AF1] ★ without show= the field\'s name and its values; show=label its name only',
         [$prepare('<p>{afield ' . $colourId . '}</p>', 'com_alfa.item'), $prepare('<p>{afield ' . $colourId . ' show=label}</p>', 'com_alfa.item')],
         ['<p>' . $both($colour, $colourName, 'Red, Blue') . '</p>', '<p>' . $named($colour, $colourName) . '</p>'],
     );
-    check(
+    $check(
         '[AF1] ★ a value\'s name is escaped',
         $prepare('{afield ' . $sizeId . ' show=value}', 'com_alfa.item'),
         $span($size, 'XL &amp; XXL'),
@@ -313,9 +314,9 @@ try {
     // [AF2] Another product's: Spotlight's, left as typed.
     $onPage('com_content', 'article', 1);
     $another = 'A {afield ' . $colourId . ' item=' . $other . ' show=value} B {aproduct weight item=' . $other . '}';
-    check('[AF2] ★ in an article, a field or a detail naming a product with item= is left as typed', $prepare($another, 'com_content.article'), $another);
+    $check('[AF2] ★ in an article, a field or a detail naming a product with item= is left as typed', $prepare($another, 'com_content.article'), $another);
     $onPage('com_alfa', 'item', $own);
-    check(
+    $check(
         '[AF2] ★ on a product page too, while the page\'s own field beside it draws',
         $prepare('<p>{afield ' . $colourId . ' item=' . $other . ' show=value}</p><p>{afield ' . $colourId . ' show=value}</p>', 'com_alfa.item'),
         '<p>{afield ' . $colourId . ' item=' . $other . ' show=value}</p><p>' . $span($colour, 'Red, Blue') . '</p>',
@@ -323,24 +324,24 @@ try {
 
     // [AF3] Nothing to show.
     $onPage('com_alfa', 'item', $own);
-    check(
+    $check(
         '[AF3] ★ a number no field has and a field the product does not offer print nothing',
         $prepare('[{afield ' . $noField . '}|{afield ' . $materialId . '}]', 'com_alfa.item'),
         '[|]',
     );
     $onPage('com_content', 'article', 1);
-    check(
+    $check(
         '[AF3] ★ a code outside a product page prints nothing',
         $prepare('[{afield ' . $colourId . '}]', 'com_content.article'),
         '[]',
     );
     $onPage('com_alfa', 'items', 0);
-    check(
+    $check(
         '[AF3] a product page\'s variable drawn on another view names no product',
         $prepare('[{afield ' . $colourId . '}]', 'com_alfa.item'),
         '[]',
     );
-    check('[AF3] a text without a variable is left as it is', $prepare('<p>{afields ' . $colourId . '} stays.</p>', 'com_content.article'), '<p>{afields ' . $colourId . '} stays.</p>');
+    $check('[AF3] a text without a variable is left as it is', $prepare('<p>{afields ' . $colourId . '} stays.</p>', 'com_content.article'), '<p>{afields ' . $colourId . '} stays.</p>');
 
     // [AF4] Many codes, one query.
     $onPage('com_alfa', 'item', $own);
@@ -353,9 +354,9 @@ try {
 
     [$first, $firstReads] = $reads(static fn (): string => $prepare($text, 'com_alfa.item'));
     [$again, $againReads] = $reads(static fn (): string => $prepare($text, 'com_alfa.item', false));
-    check('[AF4] ★ forty codes of three fields read the product\'s values in one statement', $firstReads, 1);
-    check('[AF4] ★ the same text again reads none, and reads the same', [$againReads, $again], [0, $first]);
-    check(
+    $check('[AF4] ★ forty codes of three fields read the product\'s values in one statement', $firstReads, 1);
+    $check('[AF4] ★ the same text again reads none, and reads the same', [$againReads, $again], [0, $first]);
+    $check(
         '[AF4] and each code shows the product\'s values of its field, or nothing',
         \array_slice(explode('|', $first), 0, 3),
         [$span($colour, 'Red, Blue'), $span($size, 'XL &amp; XXL'), ''],
@@ -364,8 +365,8 @@ try {
     // [AF6] The meta description made from a text.
     $written = '<p>Soft wool {afield ' . $colourId . '} jumper{afield ' . $colourId . ' item=' . $other . '}.</p>'
         . '<p>{loadmodule mod_custom,Promo}{loadmoduleid 5} {loadposition banner}{emailcloak=off}</p>';
-    check('[AF6] ★ a meta description made from a text keeps its words and drops every plugin token and the markup', AlfaHelper::metaDescription(text: $written), 'Soft wool jumper.');
-    check('[AF6] a text of tokens only makes none, so the menu item\'s stays', AlfaHelper::metaDescription(text: '<p>{afield ' . $colourId . '}</p>{loadposition banner}'), '');
+    $check('[AF6] ★ a meta description made from a text keeps its words and drops every plugin token and the markup', AlfaHelper::metaDescription(text: $written), 'Soft wool jumper.');
+    $check('[AF6] a text of tokens only makes none, so the menu item\'s stays', AlfaHelper::metaDescription(text: '<p>{afield ' . $colourId . '}</p>{loadposition banner}'), '');
 
     // The product page itself: the own product has no meta description of its own, and the tokens in its short
     // description, in every language.
@@ -388,7 +389,7 @@ try {
     })->call($view);
     $described = (string) $app->getDocument()->getDescription();
 
-    check(
+    $check(
         '[AF6] ★ the product page with no meta description of its own describes itself with its short description\'s words: no token, no markup, none of the values a token shows',
         [$described, str_contains($described, 'Red')],
         ['Soft wool jumper.', false],
@@ -400,12 +401,12 @@ try {
         $sources[$name] = (string) @file_get_contents(JPATH_SITE . '/components/com_alfa/src/View/' . $name . '/HtmlView.php');
     }
 
-    check(
+    $check(
         '[AF6] the product, category and manufacturer pages make their meta description with the one helper',
         array_map(static fn (string $code): bool => str_contains($code, 'AlfaHelper::metaDescription(text:') && !str_contains($code, 'cleanContent('), $sources),
         ['Item' => true, 'Items' => true, 'Manufacturer' => true],
     );
-    check(
+    $check(
         '[AF6] the product page makes it before the content plugins run on the short description',
         strpos($sources['Item'], '$this->_prepareDocument();') < strpos($sources['Item'], 'ContentPrepare::text('),
         true,
@@ -431,12 +432,12 @@ try {
         ItemFieldsHelper::clearCache();
     }
 
-    check(
+    $check(
         '[AF7] ★ in ' . $reading . ', a value named in the default language only shows that name and a value named in none its number, in the Specifications table',
         \array_slice($table, 0, 2),
         ['Linen', '#' . (int) $fabric['values']['Unnamed']],
     );
-    check(
+    $check(
         '[AF7] ★ and every value of the variable reads exactly as the table names it' . ($third !== '' ? ' (one named only in ' . $third . ')' : ''),
         $fabricText,
         $span($fabric, htmlspecialchars(implode(', ', $table), ENT_QUOTES, 'UTF-8')),
@@ -444,10 +445,10 @@ try {
 
     // [AF8] A text shown outside its own page.
     $html = '<p>Soft <b>wool</b> {afield ' . $colourId . '}{loadmoduleid 5}</p><p>{loadposition banner} warm.</p>';
-    check('[AF8] ★ the one helper keeps the HTML and takes every variable and plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
-    check('[AF8] ★ the search\'s plain text drops them too', PlainText::fromHtml($html), 'Soft wool warm.');
+    $check('[AF8] ★ the one helper keeps the HTML and takes every variable and plugin token out', AlfaHelper::withoutPluginTokens(html: $html), '<p>Soft <b>wool</b> </p><p> warm.</p>');
+    $check('[AF8] ★ the search\'s plain text drops them too', PlainText::fromHtml($html), 'Soft wool warm.');
     PluginTokens::forget();
-    check(
+    $check(
         '[AF8] ★ exactly the tags someone reads are taken out: the shop\'s codes and Joomla\'s; text the shop writes in braces, and a code no extension declares, stay',
         [
             AlfaHelper::withoutPluginTokens(html: '<p>Sizes {S M}, {1} and {afields x}{loadposition banner}{aitem 12}{acategory 5 count=2}{apayment}</p>'),
@@ -477,18 +478,18 @@ try {
         PluginTokens::forget();
     }
 
-    check(
+    $check(
         '[AF15] ★ an extension\'s codes go by the names it declares; a word that only begins as one, and the tags of an extension that declares none, stay',
         $declared,
         ['<p>A  B  C {aitems 3} D {gallery}stories{/gallery}</p>', '<p></p>', 'Soft wool.'],
     );
-    check('[AF15] ★ the declaration is asked once in a request, whatever the texts', $asked, 1);
-    check(
+    $check('[AF15] ★ the declaration is asked once in a request, whatever the texts', $asked, 1);
+    $check(
         '[AF15] without the declaration its codes stay as typed again',
         AlfaHelper::withoutPluginTokens(html: '<p>{aitem 12}</p>'),
         '<p>{aitem 12}</p>',
     );
-    check(
+    $check(
         '[AF15] whether a text holds any plugin\'s tag at all is any word in lower case in braces',
         [PluginTokens::holdsAny(html: '<p>{gallery}stories{/gallery}</p>'), PluginTokens::holdsAny(html: '<p>{aitems 3}</p>'), PluginTokens::holdsAny(html: '<p>Sizes {S M}, {1}</p>')],
         [true, true, false],
@@ -505,13 +506,13 @@ try {
 
     $indexed = (new SearchDocumentBuilder($db))->buildDocument($own, $default);
     $indexText = $indexed === null ? null : $indexed->descriptions->short . ' | ' . $indexed->descriptions->full;
-    check(
+    $check(
         '[AF8] ★ the search index\'s document holds the texts\' words and no variable: a search for "afield" finds no product by them',
         $indexText === null ? null : [$indexText, (bool) preg_match('/afield|loadmodule|loadposition|emailcloak/i', $indexText)],
         ['Soft wool jumper. | Soft wool warm.', false],
     );
     $hit = CatalogSearchHit::fromRow(SearchEntity::ITEM, (object) ['id' => $own, 'name' => 'Jumper', 'short_desc' => $written]);
-    check('[AF8] a search result\'s line holds no token either', $hit->description, 'Soft wool jumper.');
+    $check('[AF8] a search result\'s line holds no token either', $hit->description, 'Soft wool jumper.');
 
     $files = [
         'the search module\'s result lines' => [JPATH_SITE . '/modules/mod_alfa_search/tmpl/result.php', 'AlfaHelper::metaDescription(text:', 3],
@@ -525,8 +526,8 @@ try {
         $uses[$place] = substr_count($code, $call) === $times && !str_contains($code, 'cleanContent(');
     }
 
-    check('[AF8] the places that show these texts without the content plugins use the helper', $uses, array_fill_keys(array_keys($files), true));
-    check(
+    $check('[AF8] the places that show these texts without the content plugins use the helper', $uses, array_fill_keys(array_keys($files), true));
+    $check(
         '[AF8] the translated read the REST API answers with returns the text as stored, tokens included',
         MultilingualHelper::getTranslatedValue(id: $own, tableName: '#__alfa_items', primaryColumnName: 'id_item', field: 'full_desc', langTag: $default),
         $html,
@@ -541,13 +542,13 @@ try {
         ContentPrepare::CATEGORY_CONTEXT => ContentPrepare::text(text: $described, context: ContentPrepare::CATEGORY_CONTEXT),
         ContentPrepare::MANUFACTURER_CONTEXT => ContentPrepare::text(text: $described, context: ContentPrepare::MANUFACTURER_CONTEXT),
     ];
-    check(
+    $check(
         '[AF9] ★ on a category\'s or a manufacturer\'s page a code naming no product prints nothing, one naming a product with item= stays as typed',
         $prepared,
         array_fill_keys([ContentPrepare::CATEGORY_CONTEXT, ContentPrepare::MANUFACTURER_CONTEXT], '<p>In ' . $kept . '.</p>'),
     );
     $memo = (new ReflectionProperty(ContentPrepare::class, 'prepared'))->getValue();
-    check(
+    $check(
         '[AF9] each text is prepared once in a request, per context',
         [isset($memo[ContentPrepare::CATEGORY_CONTEXT][$described]), isset($memo[ContentPrepare::MANUFACTURER_CONTEXT][$described])],
         [true, true],
@@ -565,7 +566,7 @@ try {
         $order[$page] = $document !== false && $runs !== false && $document < $runs;
     }
 
-    check('[AF9] ★ both pages run the plugins on the description after their meta description was made from it as written', $order, array_fill_keys(array_keys($pages), true));
+    $check('[AF9] ★ both pages run the plugins on the description after their meta description was made from it as written', $order, array_fill_keys(array_keys($pages), true));
 
     // [AF10] A field the customer chooses: the values the product offers.
     $tone = $fx->choiceField(values: ['Grey', 'Navy', 'Olive'], categoryId: $category);
@@ -578,7 +579,7 @@ try {
 
     ItemFieldsHelper::clearCache();
     $onPage('com_alfa', 'item', $variants);
-    check(
+    $check(
         '[AF10] ★ a field the customer chooses shows the values its published variants offer, each once, in the variants\' order; an unpublished variant\'s value does not show',
         $prepare('{afield ' . $toneId . ' show=value}', 'com_alfa.item'),
         $span($tone, 'Navy, Grey'),
@@ -593,7 +594,7 @@ try {
         . ($label === '' ? '' : '<span class="aproduct-label">' . $label . '</span>: ')
         . '<span class="aproduct-value">' . $value . '</span></span>';
     $onPage('com_alfa', 'item', $detailed, $detailedRead);
-    check(
+    $check(
         '[AF11] ★ the SKU, the weight with its unit and the decimal mark of the page\'s language, the dimensions',
         [
             $prepare('{aproduct sku show=value}', 'com_alfa.item'),
@@ -607,7 +608,7 @@ try {
         ],
     );
     $onPage('com_alfa', 'item', $bare, ['weight' => 0, 'width' => 0, 'height' => 0, 'depth' => 0]);
-    check(
+    $check(
         '[AF11] ★ a weight of 0 and sizes of 0 print nothing, their name included',
         $prepare('[{aproduct weight}|{aproduct dimensions}]', 'com_alfa.item'),
         '[|]',
@@ -615,7 +616,7 @@ try {
 
     // [AF12] The lines a variable leaves empty.
     $onPage('com_alfa', 'item', $own);
-    check(
+    $check(
         '[AF12] ★ a paragraph a variable leaves empty goes; one that shows stays, and so do the shop\'s own words beside an empty one',
         $prepare("<p>{afield " . $colourId . " show=value}</p>\n<p>{afield " . $fabricId . "}</p>\n<p>Fit: {afield " . $fabricId . " show=value}</p>", 'com_alfa.item'),
         '<p>' . $span($colour, 'Red, Blue') . "</p>\n<p>Fit: </p>",
@@ -644,7 +645,7 @@ try {
     $onPage('com_alfa', 'item', $built);
     $printed = $prepare('{afield ' . $shadeId . '}|{afield ' . $fitId . ' show=value}', 'com_alfa.item');
     $shadeLabel = htmlspecialchars(FieldValues::labels(fieldIds: [$shadeId])[$shadeId] ?? '', ENT_QUOTES, 'UTF-8');
-    check(
+    $check(
         '[AF13] ★ a field the variants are made of prints its published variants\' values, each once, in their order, a field marked as a specification included',
         $printed,
         $both($shade, $shadeLabel, 'Black, White, Navy') . '|' . $span($fit, 'S, M'),
@@ -655,13 +656,13 @@ try {
     FieldValues::forget();
     $body = '<p>{aitem ' . $other . '}</p><p>Colour: {afield ' . $colourId . ' show=value}</p><p>{afield ' . $noField . '}</p>';
     $drawn = ContentPrepare::text(text: $body, context: ContentPrepare::CONTEXT);
-    check(
+    $check(
         '[AF14] ★ on a product\'s page, a section\'s {aitem ID} stays as typed while the section\'s own codes draw, and the section shows',
         [$drawn, PageSections::shows(title: 'About', body: $drawn)],
         ['<p>{aitem ' . $other . '}</p><p>Colour: ' . $span($colour, 'Red, Blue') . '</p>', true],
     );
     PluginTokens::forget();
-    check(
+    $check(
         '[AF14] ★ outside its page the shop\'s codes are taken out, and the extension\'s code no extension declares stays as typed',
         AlfaHelper::withoutPluginTokens(html: $body),
         '<p>{aitem ' . $other . '}</p><p>Colour: </p><p></p>',
@@ -674,11 +675,11 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nfield and product variables: {$pass} passed, {$fail} failed\n";
 

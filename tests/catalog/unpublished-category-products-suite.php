@@ -145,10 +145,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -158,7 +155,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "Products of an unpublished category\n", str_repeat('=', 70), "\n";
 
@@ -180,6 +177,10 @@ $choose = static function (string $choice) use ($params, $option): void {
     $params->set($option, $choice);
     CategoryHelper::clearCache();
 };
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 $runSuperUser = OwnShop::superUser($db, 'unpublished-category-products');
 $before = $census();
@@ -251,7 +252,7 @@ try {
     $params->set('search_engine', '');
     (new WordIndexProjection())->syncItemsOrFail([$control, $only, $both, $under, $none, $guestOnly, $draft]);
     WordIndex::forget();
-    check('[UC4] the search answers from the shop\'s own word index, which holds the run\'s products', [
+    $check('[UC4] the search answers from the shop\'s own word index, which holds the run\'s products', [
         SearchEngineRegistry::shared()->active(),
         (int) $db->setQuery('SELECT COUNT(DISTINCT item_id) FROM ' . $db->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', [$control, $only, $both, $under, $none, $guestOnly, $draft]) . ')')->loadResult(),
     ], [null, 7]);
@@ -383,7 +384,7 @@ try {
         echo "With {$label}\n";
 
         // [UC1] The product's own page, to the guest.
-        check(
+        $check(
             "[UC1] ★ {$label}: to the guest, the control, the one also in Mugs and the one in no category open; the one only in Christmas 2025 and the one only under an unpublished category " . ($hidden ? 'answer 404' : 'open too'),
             [$pageOf($control, $guest), $pageOf($both, $guest), $pageOf($none, $guest), $pageOf($only, $guest), $pageOf($under, $guest), $pageOf($guestOnly, $guest)],
             [[$control, null], [$both, null], [$none, null], $hidden ? [null, 404] : [$only, null], $hidden ? [null, 404] : [$under, null], [$guestOnly, null]],
@@ -401,7 +402,7 @@ try {
                 $app->loadIdentity($guest);
             }
 
-            check(
+            $check(
                 "[UC2] ★ {$label}: whoever may edit products opens the one only in Christmas 2025 and the one only under an unpublished category",
                 \array_slice($editorPages, 0, 2),
                 [[$only, null], [$under, null]],
@@ -410,7 +411,7 @@ try {
             if ($guestGroup === $publicGroup) {
                 echo "  skip [UC2] the guest group is the Public group: no category can be kept for guests alone\n";
             } else {
-                check(
+                $check(
                     "[UC2] ★ {$label}: who may see the categories is still asked of him: the product whose only category is kept for the guest group is " . ($hidden ? 'refused with a 404' : 'opened'),
                     $editorPages[2],
                     $hidden ? [null, 404] : [$guestOnly, null],
@@ -420,29 +421,29 @@ try {
 
         // [UC3] The products list.
         $list = $listed();
-        check("[UC3] ★ {$label}: the products list holds " . ($hidden ? 'the control, the one also in Mugs, the one in no category and the guests\' one' : 'every published one'), $ofRun(array_keys($list)), $shown);
+        $check("[UC3] ★ {$label}: the products list holds " . ($hidden ? 'the control, the one also in Mugs, the one in no category and the guests\' one' : 'every published one'), $ofRun(array_keys($list)), $shown);
 
         // [UC4] The search.
         $found = $ofRun(array_keys($listed(['filter.search' => $word, 'search.intent' => SearchIntent::SYSTEM->value])));
-        check("[UC4] ★ {$label}: the search finds the same products as the list", $found, $shown);
+        $check("[UC4] ★ {$label}: the search finds the same products as the list", $found, $shown);
 
         // [UC5] A module.
-        check("[UC5] ★ {$label}: the catalogue module's products tab holds the same products as the list", $ofRun(array_map(static fn (object $item): int => (int) $item->id, $catalogue())), $shown);
+        $check("[UC5] ★ {$label}: the catalogue module's products tab holds the same products as the list", $ofRun(array_map(static fn (object $item): int => (int) $item->id, $catalogue())), $shown);
 
         // [UC7] The REST API's catalogue.
-        check(
+        $check(
             "[UC7] ★ {$label}: the REST API reads the control and " . ($hidden ? 'refuses the one only in Christmas 2025 with a 404' : 'the one only in Christmas 2025'),
             [$restOne($control), $restOne($only)],
             [[$control, null], $hidden ? [null, 404] : [$only, null]],
         );
-        check("[UC7] ★ {$label}: the REST API's list holds the same products as the list", $ofRun($restList()), $shown);
+        $check("[UC7] ★ {$label}: the REST API's list holds the same products as the list", $ofRun($restList()), $shown);
 
         // [UC8] A cart line.
         if (!$sellsOnline) {
             echo "  skip [UC8] the shop sells from its catalogue only: no cart is priced\n";
         } else {
             $lines = $cartLines([$control, $only, $draft]);
-            check(
+            $check(
                 "[UC8] ★ {$label}: the line of the one only in Christmas 2025 " . ($hidden ? 'stays, unavailable, with the sentence of the unpublished product\'s line' : 'is available') . '; the control\'s is available',
                 [$lines[$control] ?? null, $lines[$only] ?? null, $lines[$draft] ?? null],
                 [[false, ''], $hidden ? [true, $unavailable] : [false, ''], [true, $unavailable]],
@@ -457,21 +458,21 @@ try {
         }
 
         ksort($want);
-        check(
+        $check(
             "[UC9] ★ {$label}: a link goes through the main category when it opens (the control), else the first category that opens (the one in Christmas 2025 and Mugs: Mugs), else none" . ($hidden ? '' : ' (the one only in Christmas 2025, the one only under an unpublished category)'),
             array_intersect_key($list, $want),
             $want,
         );
 
         // [UC10] The breadcrumb.
-        check(
+        $check(
             "[UC10] ★ {$label}: the breadcrumb of the one in Christmas 2025 and Mugs is Mugs, opened by itself or at an address through Christmas 2025; the control's is its category",
             [$trail($both, 0, $guest), $trail($both, $catX, $guest), $trail($control, 0, $guest), $trail($control, $catM, $guest)],
             [[$catM], [$catM], [$catP], [$catM]],
         );
 
         if (!$hidden) {
-            check(
+            $check(
                 '[UC10] ★ Shown: the one only in Christmas 2025 and the one only under an unpublished category have no category in their breadcrumb, opened at an address through it or not',
                 [$trail($only, 0, $guest), $trail($only, $catX, $guest), $trail($under, $catC, $guest)],
                 [[], [], []],
@@ -485,12 +486,12 @@ try {
     $english = Language::getInstance('en-GB');
     $english->load('com_alfa.sys', JPATH_ADMINISTRATOR);
     $updateKey = 'COM_ALFA_INSTALL_UNPUBLISHED_CATEGORY_PRODUCTS';
-    check(
+    $check(
         '[UC11] ★ the products now hidden because all their categories are unpublished, or inside an unpublished one, grow by the run\'s two',
         CatalogAccessPolicy::hiddenByUnpublishedCategories(db: $db) - $hiddenBefore,
         2,
     );
-    check(
+    $check(
         '[UC11] ★ the update says the count and where the setting is, one product or many',
         [sprintf($english->_($updateKey), 23, '2.3.0'), sprintf($english->_($updateKey . '_1'), 1, '2.3.0')],
         [
@@ -501,7 +502,7 @@ try {
 
     // [UC12] The search engines' copy.
     $policy = new CatalogAccessPolicy();
-    check(
+    $check(
         '[UC12] a category changed tells the engines of the products filed under it and under the categories below it',
         [$ofRun($policy->itemsAffectedBy(categoryIds: [$catX])), $ofRun($policy->itemsAffectedBy(categoryIds: [$catU]))],
         [$sorted([$only, $both]), [$under]],
@@ -511,7 +512,7 @@ try {
     $config = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/config.xml');
     $field = $config === false ? [] : $config->xpath('//fieldset[@name="general_catalog"]/field[@name="' . $option . '"]');
     $field = $field[0] ?? null;
-    check(
+    $check(
         '[UC13] config.xml declares the setting in General > Catalog, Hidden or Shown, Hidden by default; no installation writes it; absent, it reads Hidden',
         [
             $field === null ? null : [(string) $field['default'], array_map(static fn ($o): string => (string) $o['value'], iterator_to_array($field->option, false))],
@@ -534,11 +535,11 @@ try {
     CategoryHelper::clearCache();
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nproducts of an unpublished category: {$pass} passed, {$fail} failed\n";
 

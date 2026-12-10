@@ -127,10 +127,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -140,7 +137,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 /** Where a failure came from: its file and line, and the first frame of its trace outside libraries/vendor. */
 function failureAt(\Throwable $e): string
@@ -210,6 +207,10 @@ $release = static function (string $version, array $countries, array $regions = 
 $country = static fn (string $key, string $since, string $name, string $code3 = ''): array => ['key' => $key, 'code2' => $key, 'code3' => $code3 !== '' ? $code3 : $key . 'A', 'numeric' => '999', 'currency' => '', 'since' => $since, 'name' => $name];
 $region = static fn (string $key, string $parent, int $level, string $code, string $since, string $name): array => ['key' => $key, 'parent' => $parent, 'level' => $level, 'code' => $code, 'since' => $since, 'name' => $name];
 
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
+
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'places-import');
 $before = $census();
@@ -228,19 +229,19 @@ try {
     $countriesOfPackage = $own->countries();
     $manifest = $own->manifest();
     $named = array_filter($countriesOfPackage, static fn (array $record): bool => trim((string) ($record['name'] ?? '')) !== '');
-    check('[PI0] the package\'s list reads: its version, 250 countries, each with its English name',
+    $check('[PI0] the package\'s list reads: its version, 250 countries, each with its English name',
         [$own->version() !== '', \count($countriesOfPackage), \count($named)],
         [true, 250, 250]);
 
     $tags = array_keys((array) $manifest['names']);
     $regionCountries = array_keys((array) $manifest['regions']);
-    check('[PI0] the package carries no region and no other language: its manifest names places.json and, by size and SHA-256 only, the CDN files',
+    $check('[PI0] the package carries no region and no other language: its manifest names places.json and, by size and SHA-256 only, the CDN files',
         [array_keys($manifest), array_keys((array) $manifest['package']), array_diff($regionCountries, array_keys($countriesOfPackage)), \count($tags) > 50, array_values(array_filter($tags, static fn (string $tag): bool => preg_match('/^[a-z]{2,3}-[A-Z]{2}$/', $tag) !== 1 || str_starts_with($tag, 'en-')))],
         [['schema', 'version', 'package', 'cdn', 'regions', 'names', 'bases'], ['places.json'], [], true, []]);
 
     $first = (string) ($tags[0] ?? '');
     $base = strtolower(explode('-', $first)[0]);
-    check('[PI0] a language reads its tag\'s file, written either way, else its language\'s file, else English',
+    $check('[PI0] a language reads its tag\'s file, written either way, else its language\'s file, else English',
         [$own->languageSource($first), $own->languageSource(strtolower(str_replace('-', '_', $first))), $own->languageSource($base . '-ZZ')['id'], $own->languageSource('en-GB'), $own->languageSource('zz-ZZ')],
         [['kind' => 'cdn', 'id' => $first], ['kind' => 'cdn', 'id' => $first], (string) $manifest['bases'][$base], ['kind' => 'english', 'id' => ''], ['kind' => 'english', 'id' => '']]);
 
@@ -261,12 +262,12 @@ try {
         $refused = $e->kind . ': ' . $e->getMessage();
     }
 
-    check('[PI0] a package file changed after the build is refused, and says to install Alfa Commerce again', [str_starts_with($refused, PlaceDataUnavailable::PACKAGE), str_contains($refused, 'install Alfa Commerce again')], [true, true]);
+    $check('[PI0] a package file changed after the build is refused, and says to install Alfa Commerce again', [str_starts_with($refused, PlaceDataUnavailable::PACKAGE), str_contains($refused, 'install Alfa Commerce again')], [true, true]);
 
     $languages = MultilingualHelper::publishedLanguages();
     $suffixes = array_values($languages);
     $missing = array_values(array_filter($suffixes, static fn (string $suffix): bool => !MultilingualHelper::hasLanguageTable('#__alfa_places', $suffix)));
-    check('fixture: every content language has its places table (made by the installation; none is made by the run)', $missing, []);
+    $check('fixture: every content language has its places table (made by the installation; none is made by the run)', $missing, []);
 
     $tables = array_map(static fn (string $suffix): string => '#__alfa_places_' . $suffix, $suffixes);
 
@@ -352,43 +353,43 @@ try {
     PlaceTree::forget();
 
     $rowDropped = $rowOf($dropped);
-    check('[PI9] ★ an earlier installation\'s row the list dropped, still exactly as written: its two letters as its key, marked retired and named so, its names and state kept, never the shop\'s own',
+    $check('[PI9] ★ an earlier installation\'s row the list dropped, still exactly as written: its two letters as its key, marked retired and named so, its names and state kept, never the shop\'s own',
         [$rowDropped['source_key'] ?? null, $rowDropped['source_retired'] ?? null, (int) ($rowDropped['state'] ?? -1), (int) ($rowDropped['parent_id'] ?? -1), $namesOf($dropped), $report['retired'][$dropped] ?? null],
         ['QT', gmdate('Y-m-d'), 0, 0, array_fill_keys($suffixes, 'Old Qt'), 'Old Qt']);
-    check('[PI9] ★ one the shop renamed stays the shop\'s own; a code of the list is never taken by such a row',
+    $check('[PI9] ★ one the shop renamed stays the shop\'s own; a code of the list is never taken by such a row',
         [$rowOf($renamed)['source_key'], $rowOf($renamed)['source_retired'], $namesOf($renamed), $rowOf($v1)['source_key']],
         [null, null, array_fill_keys($suffixes, 'Our Qs'), null]);
 
     $rowA = $rowOf($a);
-    check('[PI1] ★ a country named as the list names it keeps its id and its state, and gets the list\'s key and English name in every language',
+    $check('[PI1] ★ a country named as the list names it keeps its id and its state, and gets the list\'s key and English name in every language',
         [$rowA['source_key'] ?? null, (int) ($rowA['state'] ?? -1), (int) ($rowA['parent_id'] ?? -1), $namesOf($a)],
         ['QX', 1, 0, $english('Qx Land')]);
 
     $rowB = $rowOf($b);
     $recordB = json_decode((string) ($rowB['source_record'] ?? ''), true) ?: [];
-    check('[PI2] ★ a country the shop renamed is linked by its code and keeps the shop\'s name in every language; the list\'s name is recorded',
+    $check('[PI2] ★ a country the shop renamed is linked by its code and keeps the shop\'s name in every language; the list\'s name is recorded',
         [$rowB['source_key'] ?? null, $namesOf($b), $recordB['list'] ?? null, \count(array_filter($report['kept'], static fn ($name, $id): bool => (int) $id === $b, ARRAY_FILTER_USE_BOTH))],
         ['QY', array_fill_keys($suffixes, 'Our Qy'), ['en' => 'Qy Land'], 1]);
 
     $qz = $byKey('QZ');
-    check('[PI3] ★ a country the shop lacks is added unpublished, with the list\'s codes and English name; one the list carried before the shop\'s version is not added',
+    $check('[PI3] ★ a country the shop lacks is added unpublished, with the list\'s codes and English name; one the list carried before the shop\'s version is not added',
         [$qz !== null, (int) ($qz['state'] ?? -1), $qz['code2'] ?? null, $qz['code3'] ?? null, $qz === null ? [] : $namesOf((int) $qz['id']), $byKey('QW')],
         [true, 0, 'QZ', 'QZA', $english('Qz Land'), null]);
 
     $qvRows = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_places') . " WHERE code2 = 'QV'")->loadResult();
-    check('[PI4] ★ a code two countries of the shop hold links neither, adds no third, and the import names both',
+    $check('[PI4] ★ a code two countries of the shop hold links neither, adds no third, and the import names both',
         [$rowOf($v1)['source_key'], $rowOf($v2)['source_key'], $qvRows, $report['ambiguous']['QV'] ?? null],
         [null, null, 2, [$v1, $v2]]);
 
-    check('[PI5] ★ a place the shop made is not touched', [$rowOf($d)['source_key'], (int) $rowOf($d)['state'], $namesOf($d)], [null, 1, array_fill_keys($suffixes, 'My own place ' . $run)]);
+    $check('[PI5] ★ a place the shop made is not touched', [$rowOf($d)['source_key'], (int) $rowOf($d)['state'], $namesOf($d)], [null, 1, array_fill_keys($suffixes, 'My own place ' . $run)]);
 
     $rowE = $rowOf($e);
     $rowSeeded = $rowOf($seeded);
     $recordSeeded = json_decode((string) ($rowSeeded['source_record'] ?? ''), true) ?: [];
-    check('[PI6] ★ an update adds no region, and a region of the shop stays as it is until its country is loaded',
+    $check('[PI6] ★ an update adds no region, and a region of the shop stays as it is until its country is loaded',
         [$byKey('QX-B'), $byKey('QZ-1'), $rowE['source_key'], (int) $rowE['parent_id'], array_values(array_filter(array_keys($report['added']), static fn (string $key): bool => str_contains($key, '-')))],
         [null, null, null, $a, []]);
-    check('[PI6] ★ a region an earlier installation wrote, still exactly so, takes its code as its key with no file, its names, state and parent kept; one the shop renamed stays the shop\'s own',
+    $check('[PI6] ★ a region an earlier installation wrote, still exactly so, takes its code as its key with no file, its names, state and parent kept; one the shop renamed stays the shop\'s own',
         [$rowSeeded['source_key'], $rowSeeded['source_retired'], (int) $rowSeeded['state'], (int) $rowSeeded['parent_id'], $namesOf($seeded), $recordSeeded['list'] ?? null, $rowOf($seededRenamed)['source_key'], $namesOf($seededRenamed)],
         ['QX-S', null, 1, $a, array_fill_keys($suffixes, 'Seeded S'), ['en' => 'Seeded S'], null, array_fill_keys($suffixes, 'Our R')]);
 
@@ -404,20 +405,20 @@ try {
 
     $followed = $english('Qx Republic');
     $followed[$editedSuffix] = 'Our own Qx';
-    check('[PI7] ★ a later release: a name the list changed follows it where the shop never changed it and stays where the shop did; a code the list changed follows it',
+    $check('[PI7] ★ a later release: a name the list changed follows it where the shop never changed it and stays where the shop did; a code the list changed follows it',
         [$namesOf($a), $rowOf($a)['code3'], $byKey('QU') !== null],
         [$followed, 'QXB', true]);
 
     $rowB = $rowOf($b);
-    check('[PI8] ★ a place the list no longer has is marked retired today and kept with its names, state and parent',
+    $check('[PI8] ★ a place the list no longer has is marked retired today and kept with its names, state and parent',
         [$rowB !== null, $rowB['source_retired'] ?? null, (int) ($rowB['state'] ?? -1), (int) ($rowB['parent_id'] ?? -1), $namesOf($b)],
         [true, gmdate('Y-m-d'), 0, 0, array_fill_keys($suffixes, 'Our Qy')]);
 
     $countries3 = [...$countries2, $country('QY', '2099.1.1', 'Qy Land')];
     [$folder3] = $release(version: '2099.1.3', countries: $countries3, regions: ['QX' => $qxRegions, 'QZ' => $qzRegions]);
     (new PlaceImport(db: $db, dataset: new PlaceDataset(folder: $folder3)))->applyPackage();
-    check('[PI8] the release that has it again clears the mark', $rowOf($b)['source_retired'], null);
-    check('[PI9] later releases keep the earlier row retired, with its key', [$rowOf($dropped)['source_key'], $rowOf($dropped)['source_retired']], ['QT', gmdate('Y-m-d')]);
+    $check('[PI8] the release that has it again clears the mark', $rowOf($b)['source_retired'], null);
+    $check('[PI9] later releases keep the earlier row retired, with its key', [$rowOf($dropped)['source_key'], $rowOf($dropped)['source_retired']], ['QT', gmdate('Y-m-d')]);
 
     // [PL1] Load regions: the shop's own region of QZ, then the download.
     $qzId = (int) $byKey('QZ')['id'];
@@ -436,27 +437,27 @@ try {
     $loaded = $loading->loadRegions(countryId: $qzId);
     PlaceTree::forget();
     $twelve = $byKey('QZ-12');
-    check('[PL1] ★ loading a country\'s regions downloads its file once, links the shop\'s own region by its code keeping its name, adds the other unpublished under its parent, named in English in every language',
+    $check('[PL1] ★ loading a country\'s regions downloads its file once, links the shop\'s own region by its code keeping its name, adds the other unpublished under its parent, named in English in every language',
         [$calls, $loaded['added'], $loaded['linked'], $rowOf($shopRegion)['source_key'], $namesOf($shopRegion), $twelve === null ? null : [(int) $twelve['parent_id'], (int) $twelve['state']], $twelve === null ? [] : $namesOf((int) $twelve['id'])],
         [1, 1, 1, 'QZ-1', array_fill_keys($suffixes, 'Shop Qz one'), [$shopRegion, 0], $english('Qz Twelve')]);
     // The shop's own loaded countries are owed against the suite's list, a later version than theirs: only QZ is read.
-    check('[PL1] ★ the country is noted as loaded from this version, and every content language other than English is owed its names',
+    $check('[PL1] ★ the country is noted as loaded from this version, and every content language other than English is owed its names',
         [\in_array('QZ', $loading->regionsOwed(), true), $loaded['languages']],
         [false, $otherTags]);
-    check('[PL1] ★ the names jobs are one a language, their scope its table suffix in lower case',
+    $check('[PL1] ★ the names jobs are one a language, their scope its table suffix in lower case',
         [PlaceNamesJob::scopeFor('QQ-QQ'), array_values(array_diff(array_map(static fn (string $tag): string => PlaceNamesJob::scopeFor($tag), $otherTags), $scopes(PlaceNamesJob::NAME)))],
         ['places.names:qq_qq', []]);
 
     $qzPlaces = static fn (): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_places') . " WHERE source_key LIKE 'QZ-%' OR id = " . $shopRegion)->loadResult();
     $again = $loading->loadRegions(countryId: $qzId);
-    check('[PL1] loading again adds nothing and keeps every id', [$again['added'], $qzPlaces(), (int) $byKey('QZ-12')['id']], [0, 2, (int) $twelve['id']]);
+    $check('[PL1] loading again adds nothing and keeps every id', [$again['added'], $qzPlaces(), (int) $byKey('QZ-12')['id']], [0, 2, (int) $twelve['id']]);
     $treeRows = $db->setQuery(
         'SELECT language, depth FROM ' . $db->quoteName(PlaceOrder::TABLE) . ' WHERE id_place = ' . (int) $twelve['id'],
     )->loadAssocList('language', 'depth') ?: [];
     ksort($treeRows);
     $wantedRows = array_fill_keys($suffixes, '2');
     ksort($wantedRows);
-    check('[PL1] ★ a region loaded takes its place in the order of every content language, at its depth',
+    $check('[PL1] ★ a region loaded takes its place in the order of every content language, at its depth',
         array_map('strval', $treeRows),
         $wantedRows);
 
@@ -473,7 +474,7 @@ try {
     [$downKind, $down] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => throw new RuntimeException('Connection timed out')));
     [$otherKind, $other] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => '{"schema":1}'));
     [$missingKind, $missing] = $failed(new PlaceDataset(folder: $folder4, fetch: static fn (string $url): string => PlaceDataset::answerOf(status: 404, body: 'Not Found', file: 'regions/QZ.json.gz')));
-    check('[PL2] ★ a download that fails, brings another file or finds no file changes nothing and says which in plain words',
+    $check('[PL2] ★ a download that fails, brings another file or finds no file changes nothing and says which in plain words',
         [$downKind, str_contains($down, 'cdn.alfacommerce.gr could not be reached'), $otherKind, str_contains($other, 'sent another file'), $missingKind, str_contains($missing, 'is not on cdn.alfacommerce.gr (HTTP 404)'), $qzPlaces()],
         [PlaceDataUnavailable::UNREACHABLE, true, PlaceDataUnavailable::WRONG_FILE, true, PlaceDataUnavailable::MISSING, true, 2]);
 
@@ -484,7 +485,7 @@ try {
             return $e->kind;
         }
     };
-    check('[PL2] ★ an answer of the CDN: 200 is the file, 404 and any 4xx a file not on the CDN, a 5xx a CDN that could not be reached',
+    $check('[PL2] ★ an answer of the CDN: 200 is the file, 404 and any 4xx a file not on the CDN, a 5xx a CDN that could not be reached',
         [$answer(200), $answer(404), $answer(403), $answer(500), $answer(503), PlaceDataUnavailable::textKey(PlaceDataUnavailable::MISSING), PlaceDataUnavailable::regionsTextKey(PlaceDataUnavailable::MISSING)],
         ['file:bytes', PlaceDataUnavailable::MISSING, PlaceDataUnavailable::MISSING, PlaceDataUnavailable::UNREACHABLE, PlaceDataUnavailable::UNREACHABLE, 'COM_ALFA_PLACES_DATA_MISSING', 'COM_ALFA_PLACES_REGIONS_FAILED_MISSING']);
 
@@ -497,7 +498,7 @@ try {
         $notCountry = $refusal->getMessage();
     }
 
-    check('[PL3] a region is not a country to load', str_contains($notCountry, 'not a country of the list'), true);
+    $check('[PL3] a region is not a country to load', str_contains($notCountry, 'not a country of the list'), true);
 
     // [PL4] a new version: QZ-2 and QZ-3 added by it, QZ-12 deleted by staff since the load, QZ-3 a code the shop gave a
     // place of its own meanwhile, and a place the shop made inside QZ-1.
@@ -514,20 +515,20 @@ try {
     $renewed = $renewing->loadRegions(countryId: $qzId, renewal: true);
     PlaceTree::forget();
     $two = $byKey('QZ-2');
-    check('[PL4] ★ a new version owes the loaded country its regions, named in the update\'s report',
+    $check('[PL4] ★ a new version owes the loaded country its regions, named in the update\'s report',
         [\in_array('QZ', $owedBefore, true), \in_array('Qz Land', $applied5['regions'], true)],
         [true, true]);
     $regionJob = (string) $db->setQuery(
         'SELECT payload FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE scope_key = ' . $db->quote(PlaceRegionsJob::scopeFor('QZ'))
         . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')',
     )->loadResult();
-    check('[PL4] ★ the renewal is one job a country, its scope the key in lower case, its payload the key as the list writes it',
+    $check('[PL4] ★ the renewal is one job a country, its scope the key in lower case, its payload the key as the list writes it',
         [PlaceRegionsJob::scopeFor('QZ'), \in_array('places.regions:qz', $scopes(PlaceRegionsJob::NAME), true), json_decode($regionJob, true)['country'] ?? null],
         ['places.regions:qz', true, 'QZ']);
-    check('[PL4] ★ the renewal adds what the version brought, unpublished, never a region staff deleted since, and keeps the shop\'s own names; the country is no longer owed',
+    $check('[PL4] ★ the renewal adds what the version brought, unpublished, never a region staff deleted since, and keeps the shop\'s own names; the country is no longer owed',
         [$renewed['added'], $two === null ? null : [(int) $two['parent_id'], (int) $two['state']], $byKey('QZ-12'), $namesOf($shopRegion), \in_array('QZ', $renewing->regionsOwed(), true)],
         [1, [$qzId, 0], null, array_fill_keys($suffixes, 'Shop Qz one'), false]);
-    check('[PL4] ★ the renewal never touches a place of the shop\'s own: one holding a code the version brings stays alone, one inside a region of the list stays as it was',
+    $check('[PL4] ★ the renewal never touches a place of the shop\'s own: one holding a code the version brings stays alone, one inside a region of the list stays as it was',
         [$byKey('QZ-3'), $rowOf($ownThree)['source_key'], $namesOf($ownThree), $renewed['skipped'] >= 1, $rowOf($village)['source_key'], (int) $rowOf($village)['parent_id'], $namesOf($village)],
         [null, null, array_fill_keys($suffixes, 'Our three'), true, null, $shopRegion, array_fill_keys($suffixes, 'Our village')]);
 
@@ -551,7 +552,7 @@ try {
     };
     $englishLanguage = Language::getInstance('en-GB');
     $englishLanguage->load('com_alfa', JPATH_ADMINISTRATOR);
-    check('[PL5] ★ every sentence of regions that did not come says that nothing changed, or nothing was added, and names New and the Parent Place, with the country',
+    $check('[PL5] ★ every sentence of regions that did not come says that nothing changed, or nothing was added, and names New and the Parent Place, with the country',
         $lacking($englishLanguage, ['nothing', 'New', 'Parent Place', 'Qz Land']),
         []);
 
@@ -559,7 +560,7 @@ try {
     $greekLanguage->load('com_alfa', JPATH_ADMINISTRATOR, 'el-GR', false, false);
 
     if ($greekLanguage->hasKey('COM_ALFA_PLACES_REGIONS_FAILED_MISSING')) {
-        check('[PL5] ★ the same in Greek: «Νέο» and «Γονική περιοχή», with the country', $lacking($greekLanguage, ['τίποτα', '«Νέο»', '«Γονική περιοχή»', 'Qz Land']), []);
+        $check('[PL5] ★ the same in Greek: «Νέο» and «Γονική περιοχή», with the country', $lacking($greekLanguage, ['τίποτα', '«Νέο»', '«Γονική περιοχή»', 'Qz Land']), []);
     } else {
         echo "  note [PL5] the Greek sentences are not installed on this site: the Greek readings are not taken\n";
     }
@@ -576,8 +577,8 @@ try {
         }
     }
 
-    check('[PN2] ★ a content language is named by its title, never by its tag, and its names job says which language it is about', $tagged, []);
-    check('[PN2] ★ a regions job says which country it is about, by its name', str_contains(PlaceRegionsJob::covers(scopeKey: PlaceRegionsJob::scopeFor('QZ')), 'Qz Land'), true);
+    $check('[PN2] ★ a content language is named by its title, never by its tag, and its names job says which language it is about', $tagged, []);
+    $check('[PN2] ★ a regions job says which country it is about, by its name', str_contains(PlaceRegionsJob::covers(scopeKey: PlaceRegionsJob::scopeFor('QZ')), 'Qz Land'), true);
 
     // [PN1] a content language's names, from a file, in the language where the shop changed QX's name: written where
     // the list's text is still there (QU, a place of the list no one renamed), never over the shop's (QX there, QY, the
@@ -599,12 +600,12 @@ try {
         }
     };
     $apply(['kind' => 'cdn', 'id' => 'qq-QQ'], ['QU' => 'Qu in qq', 'QX' => 'Qx in qq', 'QY' => 'Qy in qq', 'QZ-1' => 'Qz one in qq']);
-    check('[PN1] ★ a language\'s names are written where the list\'s text is still there and never over the shop\'s',
+    $check('[PN1] ★ a language\'s names are written where the list\'s text is still there and never over the shop\'s',
         [$quId > 0, $namesOf($quId)[$editedSuffix], $namesOf($a)[$editedSuffix], $namesOf($b)[$editedSuffix], $namesOf($shopRegion)[$editedSuffix], $done >= 1],
         [true, 'Qu in qq', 'Our own Qx', $shopText, 'Shop Qz one', true]);
 
     $apply(['kind' => 'english', 'id' => ''], []);
-    check('[PN1] a language that reads English gets the English name where the list\'s text is still there, and keeps the shop\'s',
+    $check('[PN1] a language that reads English gets the English name where the list\'s text is still there, and keeps the shop\'s',
         [$namesOf($quId)[$editedSuffix], $namesOf($a)[$editedSuffix]],
         ['Qu Land', 'Our own Qx']);
 
@@ -661,9 +662,9 @@ try {
         }
     }
 
-    check('[PS1] ★ no file of the installed extension names the source of the list, its licence or a locale code of it (' . \count($files) . ' files read)', [\count($files) > 100, $mentions], [true, []]);
+    $check('[PS1] ★ no file of the installed extension names the source of the list, its licence or a locale code of it (' . \count($files) . ' files read)', [\count($files) > 100, $mentions], [true, []]);
 } catch (\Throwable $e) {
-    check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
+    $check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . failureAt($e), 'readings');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
@@ -686,13 +687,13 @@ try {
     is_dir($tmp) && rmdir($tmp);
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] the suite\'s lists left the temporary directory', is_dir($tmp), false);
-check('[T1] no shop row was changed: the places and the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] the suite\'s lists left the temporary directory', is_dir($tmp), false);
+$check('[T1] no shop row was changed: the places and the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nplaces import: {$pass} passed, {$fail} failed\n";
 

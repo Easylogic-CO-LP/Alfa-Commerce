@@ -99,10 +99,7 @@ $p = $db->getPrefix();
 $pass = 0;
 $fail = 0;
 
-function check(string $label, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$label}\n";
@@ -112,7 +109,7 @@ function check(string $label, $got, $want): void
 
     $fail++;
     echo "  FAIL {$label}\n    got  " . json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n    want " . json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
-}
+};
 
 /**
  * The placement as the storefront runs it, its three checks before the order passed, the guest's address the run's own,
@@ -164,6 +161,10 @@ echo "A checkout line with no price is a refusal\n", str_repeat('=', 70), "\n";
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $runBefore = $census();
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 // The run's own Super User (OwnShop): the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'unpriced-line');
@@ -219,26 +220,26 @@ try {
     $named = ($placement->stripped[0]['name'] ?? '') !== '' ? $placement->stripped[0]['name'] : '#' . $itemId;
 
     // [U1]
-    check('[U1] ★ the seam reached the freeze with the run\'s line, its price taken off', array_map(static fn (array $row): int => $row['item'], $placement->stripped), [$itemId]);
-    check('[U1] ★ the placement is refused with the unavailable line\'s failure, naming the product', [$placed, $placement->getFailures()], [false, [['code' => 'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', 'params' => ['line' => $named]]]]);
-    check('[U1] ★ the shopper is shown its sentence, as a warning', array_map(
+    $check('[U1] ★ the seam reached the freeze with the run\'s line, its price taken off', array_map(static fn (array $row): int => $row['item'], $placement->stripped), [$itemId]);
+    $check('[U1] ★ the placement is refused with the unavailable line\'s failure, naming the product', [$placed, $placement->getFailures()], [false, [['code' => 'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', 'params' => ['line' => $named]]]]);
+    $check('[U1] ★ the shopper is shown its sentence, as a warning', array_map(
         static fn (array $message): array => [(string) $message['message'], (string) $message['type']],
         $app->getMessageQueue(true),
     ), [[Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $named), 'warning']]);
 
     // [U2]
     BackgroundTables::say(judged: $counted, arm: 'U2');
-    check('[U2] ★ nothing is written: no order, line, payment, shipment, history or address; the cart and its line kept; no stock moved (' . \count($before) . ' tables read as this process reads them)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    check('[U2] the cart\'s line is as it was', array_map('intval', (array) $db->setQuery("SELECT id_item, quantity FROM `{$p}alfa_cart_items` WHERE id = {$lineId}")->loadRow()), [$itemId, 2]);
+    $check('[U2] ★ nothing is written: no order, line, payment, shipment, history or address; the cart and its line kept; no stock moved (' . \count($before) . ' tables read as this process reads them)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    $check('[U2] the cart\'s line is as it was', array_map('intval', (array) $db->setQuery("SELECT id_item, quantity FROM `{$p}alfa_cart_items` WHERE id = {$lineId}")->loadRow()), [$itemId, 2]);
 
     // [U3]
     $logged = is_file($logFile) ? (string) file_get_contents($logFile, false, null, $logSize) : '';
-    check('[U3] the orders log names the line\'s product and combination, at error level', (bool) preg_match(
+    $check('[U3] the orders log names the line\'s product and combination, at error level', (bool) preg_match(
         '/ERROR.*A cart line reached the order with no price: product #' . $itemId . ', combination #0\./',
         $logged,
     ), true);
 } catch (\Throwable $e) {
-    check('the fixtures and the placement', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'run');
+    $check('the fixtures and the placement', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'run');
 } finally {
     try {
         $fx->end();
@@ -250,8 +251,8 @@ try {
 // [U4]
 $left = BackgroundTables::judge(before: $runBefore, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $left, arm: 'U4');
-check('[U4] nothing of the run is left: every table holds exactly the rows it held before its first row (' . \count($runBefore) . ' read on a second connection), and no table of this run is left' . $left['which'], [$left['moved'], $left['left']], [[], []]);
-check('[U4] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
+$check('[U4] nothing of the run is left: every table holds exactly the rows it held before its first row (' . \count($runBefore) . ' read on a second connection), and no table of this run is left' . $left['which'], [$left['moved'], $left['left']], [[], []]);
+$check('[U4] no row of the shop\'s changed and nothing was written outside this process\'s copies', $reached, '');
 
 echo str_repeat('=', 70), "\nunpriced line: {$pass} passed, {$fail} failed\n";
 

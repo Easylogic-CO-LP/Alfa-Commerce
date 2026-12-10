@@ -102,6 +102,10 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
+
 // An identity, as an administrator page has one: a Super User of the run's own (the delete asks the section's permission).
 $runSuperUser = OwnShop::superUser($db, 'page-section-records');
 $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
@@ -109,10 +113,7 @@ $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($r
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -122,7 +123,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A page section is a record: its key, its order, its refusals\n", str_repeat('=', 70), "\n";
 
@@ -172,25 +173,25 @@ try {
 
     // [PR1] a key made from the title.
     $first = $save($text);
-    check('[PR1] fixture: the section was saved', [$first['saved'], $first['error']], [true, '']);
-    check('[PR1] ★ its key is made from its title in the default language', $keyOf($first['id']), $titleKey);
+    $check('[PR1] fixture: the section was saved', [$first['saved'], $first['error']], [true, '']);
+    $check('[PR1] ★ its key is made from its title in the default language', $keyOf($first['id']), $titleKey);
 
     // [PR2] a key another section holds.
     $second = $save($text);
-    check('[PR2] ★ a second section of the same title gets -2', [$second['saved'], $keyOf($second['id'])], [true, $titleKey . '-2']);
+    $check('[PR2] ★ a second section of the same title gets -2', [$second['saved'], $keyOf($second['id'])], [true, $titleKey . '-2']);
 
     $typed = $save($text + ['section_key' => $titleKey]);
-    check('[PR2] ★ a key typed that another section holds is saved with the next free number', [$typed['saved'], $keyOf($typed['id'])], [true, $titleKey . '-3']);
-    check('[PR2] and the save says so, naming the key it was saved with', \count(array_filter($typed['said'], static fn (string $message): bool => str_contains($message, $titleKey . '-3'))), 1);
-    check('[PR2] the first two keep theirs', [$keyOf($first['id']), $keyOf($second['id'])], [$titleKey, $titleKey . '-2']);
+    $check('[PR2] ★ a key typed that another section holds is saved with the next free number', [$typed['saved'], $keyOf($typed['id'])], [true, $titleKey . '-3']);
+    $check('[PR2] and the save says so, naming the key it was saved with', \count(array_filter($typed['said'], static fn (string $message): bool => str_contains($message, $titleKey . '-3'))), 1);
+    $check('[PR2] the first two keep theirs', [$keyOf($first['id']), $keyOf($second['id'])], [$titleKey, $titleKey . '-2']);
 
     $own = $save($text + ['section_key' => 'description']);
-    check('[PR2] a key the page gives its own sections is saved with a number', [$own['saved'], $keyOf($own['id']) !== 'description', str_starts_with($keyOf($own['id']), 'description-')], [true, true, true]);
+    $check('[PR2] a key the page gives its own sections is saved with a number', [$own['saved'], $keyOf($own['id']) !== 'description', str_starts_with($keyOf($own['id']), 'description-')], [true, true, true]);
 
     // [PR3] refusals.
     $sections = $count();
     $untitled = $save(['body_' . $default => '<p>No title.</p>', 'section_key' => 'untitled-' . $run]);
-    check('[PR3] ★ a section without a title in the default language is refused', [$untitled['saved'], $untitled['error'] !== ''], [false, true]);
+    $check('[PR3] ★ a section without a title in the default language is refused', [$untitled['saved'], $untitled['error'] !== ''], [false, true]);
 
     $category = $fx->category(state: 1);
     $info = $fx->choiceField(values: ['Wool ' . $run], categoryId: $category);
@@ -198,17 +199,17 @@ try {
     $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_item_fields') . ' SET ' . $db->quoteName('informational') . ' = 1 WHERE ' . $db->quoteName('id') . ' = ' . $infoId)->execute();
 
     $wordsAndVariable = $save(['body_' . $default => '<p>Made of {afield ' . $infoId . '}.</p>']);
-    check('[PR3] so is one whose text is a variable with words around it', [$wordsAndVariable['saved'], $wordsAndVariable['error'] !== ''], [false, true]);
-    check('[PR3] nothing was saved by a refusal', $count(), $sections);
+    $check('[PR3] so is one whose text is a variable with words around it', [$wordsAndVariable['saved'], $wordsAndVariable['error'] !== ''], [false, true]);
+    $check('[PR3] nothing was saved by a refusal', $count(), $sections);
 
     // [PR4] one variable alone, and a variable the shop does not have.
     $fieldSection = $save(['body_' . $default => '<p>{afield ' . $infoId . '}</p>']);
-    check('[PR4] ★ a section of {afield N} alone saves without a title', [$fieldSection['saved'], $fieldSection['error']], [true, '']);
+    $check('[PR4] ★ a section of {afield N} alone saves without a title', [$fieldSection['saved'], $fieldSection['error']], [true, '']);
     $fieldName = SectionVariables::untitled(db: $db, body: '<p>{afield ' . $infoId . '}</p>');
-    check('[PR4] its key is made from the field\'s name', [$fieldName !== '', $keyOf($fieldSection['id'])], [true, PageSectionRecords::key(OutputFilter::stringURLSafe($fieldName))]);
+    $check('[PR4] its key is made from the field\'s name', [$fieldName !== '', $keyOf($fieldSection['id'])], [true, PageSectionRecords::key(OutputFilter::stringURLSafe($fieldName))]);
 
     $typo = $save(['title_' . $default => 'Typo ' . $run, 'body_' . $default => '<p>Made of {afeild ' . $infoId . '}.</p>']);
-    check('[PR4] ★ a section naming a variable the shop does not have is saved, and the save warns naming what was meant', [
+    $check('[PR4] ★ a section naming a variable the shop does not have is saved, and the save warns naming what was meant', [
         $typo['saved'],
         \count(array_filter($typo['said'], static fn (string $message): bool => str_contains($message, '{afeild ' . $infoId . '}') && str_contains($message, '{afield ' . $infoId . '}'))),
     ], [true, 1]);
@@ -224,18 +225,18 @@ try {
     PageSectionRecords::forget();
     $mine = static fn (array $read): array => array_values(array_filter(array_column($read, 'id'), static fn (int $id): bool => \in_array($id, [$first['id'], $second['id'], $typed['id'], $own['id'], $fieldSection['id'], $typo['id']], true)));
 
-    check('[PR5] ★ the published sections are read in their ordering; an unpublished one is not read', \array_slice($mine(PageSectionRecords::published(db: $db)), -3), $ordered);
+    $check('[PR5] ★ the published sections are read in their ordering; an unpublished one is not read', \array_slice($mine(PageSectionRecords::published(db: $db)), -3), $ordered);
 
     $db->setQuery('UPDATE ' . $db->quoteName(PageSectionRecords::TABLE) . ' SET ' . $db->quoteName('ordering') . ' = 899999 WHERE ' . $db->quoteName('id') . ' = ' . $second['id'])->execute();
     PageSectionRecords::forget();
-    check('[PR5] ★ a section moved up in the list is read earlier', \array_slice($mine(PageSectionRecords::published(db: $db)), -3), [$second['id'], $fieldSection['id'], $first['id']]);
+    $check('[PR5] ★ a section moved up in the list is read earlier', \array_slice($mine(PageSectionRecords::published(db: $db)), -3), [$second['id'], $fieldSection['id'], $first['id']]);
 
     $elsewhere = $fx->category(state: 1);
     $db->setQuery('INSERT INTO ' . $db->quoteName(PageSectionRecords::CATEGORIES) . ' (' . implode(', ', $db->quoteName(['page_section_id', 'category_id'])) . ') VALUES (' . $first['id'] . ', ' . $elsewhere . ')')->execute();
     PageSectionRecords::forget();
     // Read for a visitor holding every access level: the categories alone decide here (the sections have no dates).
     $everyLevel = array_map('intval', $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__viewlevels'))->loadColumn() ?: []);
-    check('[PR5] a section limited to a category applies to its products only', [
+    $check('[PR5] a section limited to a category applies to its products only', [
         \in_array($first['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $everyLevel), 'id'), true),
         \in_array($first['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$elsewhere], levels: $everyLevel), 'id'), true),
         \in_array($second['id'], array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $everyLevel), 'id'), true),
@@ -253,9 +254,9 @@ try {
     $deleted = $factory->createModel('Pagesection', 'Administrator', ['ignore_request' => true])->delete($pks);
     $left = static fn (string $table, string $column, int $value): int => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName($column) . ' = ' . $value)->loadResult();
 
-    check('[PR6] fixture: the section was deleted', [$deleted, $left(PageSectionRecords::TABLE, 'id', $first['id'])], [true, 0]);
-    check('[PR6] ★ the product\'s section written in its place went with it; its section of its own stayed', [$left(ItemSections::TABLE, 'page_section_id', $first['id']), $left(ItemSections::TABLE, 'item_id', $itemId)], [0, 1]);
-    check('[PR6] and its categories, and those it was not shown in', [$left(PageSectionRecords::CATEGORIES, 'page_section_id', $first['id']), $left(PageSectionRecords::EXCLUDED, 'page_section_id', $first['id'])], [0, 0]);
+    $check('[PR6] fixture: the section was deleted', [$deleted, $left(PageSectionRecords::TABLE, 'id', $first['id'])], [true, 0]);
+    $check('[PR6] ★ the product\'s section written in its place went with it; its section of its own stayed', [$left(ItemSections::TABLE, 'page_section_id', $first['id']), $left(ItemSections::TABLE, 'item_id', $itemId)], [0, 1]);
+    $check('[PR6] and its categories, and those it was not shown in', [$left(PageSectionRecords::CATEGORIES, 'page_section_id', $first['id']), $left(PageSectionRecords::EXCLUDED, 'page_section_id', $first['id'])], [0, 0]);
 
     // [PR7] the reach: Clothes > Knitwear, Gift cards > Digital, each with a published product of its own.
     $clothes = $fx->category(state: 1);
@@ -280,10 +281,10 @@ try {
     $sized = $save(['title_' . $default => 'Sizes ' . $run, 'body_' . $default => '<p>Sizes.</p>', 'categories' => [$clothes]]);
     $clothesOnly = $save(['title_' . $default => 'Clothes only ' . $run, 'body_' . $default => '<p>Clothes.</p>', 'categories' => [$clothes], 'with_subcategories' => 0]);
     $notGifts = $save(['title_' . $default => 'Not gifts ' . $run, 'body_' . $default => '<p>Delivery.</p>', 'categories' => [$clothes], 'excluded_categories' => [$gifts]]);
-    check('[PR7] fixture: the three sections were saved', [$sized['error'], $clothesOnly['error'], $notGifts['error']], ['', '', '']);
+    $check('[PR7] fixture: the three sections were saved', [$sized['error'], $clothesOnly['error'], $notGifts['error']], ['', '', '']);
 
     $stored = PageSectionRecords::storedReach(db: $db, id: $notGifts['id']);
-    check('[PR7] ★ a section saved with no word reaches the subcategories, one saved with No does not; Except in is stored', [
+    $check('[PR7] ★ a section saved with no word reaches the subcategories, one saved with No does not; Except in is stored', [
         PageSectionRecords::storedReach(db: $db, id: $sized['id'])['with_subcategories'],
         PageSectionRecords::storedReach(db: $db, id: $clothesOnly['id'])['with_subcategories'],
         $stored['categories'],
@@ -301,11 +302,11 @@ try {
         return array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
     };
     $ofRun = static fn (array $ids): array => array_values(array_intersect(array_values($products), $ids));
-    check('[PR7] ★ with the subcategories it reaches the product only in Knitwear; without them, only the product of Clothes itself', [
+    $check('[PR7] ★ with the subcategories it reaches the product only in Knitwear; without them, only the product of Clothes itself', [
         $ofRun($reached($sized['id'])),
         $ofRun($reached($clothesOnly['id'])),
     ], [[$products['clothes'], $products['knitwear']], [$products['clothes']]]);
-    check('[PR7] ★ Except Gift cards keeps out the jumper that is also in Gift cards > Digital', $ofRun($reached($notGifts['id'])), [$products['clothes']]);
+    $check('[PR7] ★ Except Gift cards keeps out the jumper that is also in Gift cards > Digital', $ofRun($reached($notGifts['id'])), [$products['clothes']]);
 
     $listed = static function (int $id) use ($factory): array {
         $list = $factory->createModel('Items', 'Administrator', ['ignore_request' => true]);
@@ -316,7 +317,7 @@ try {
 
         return array_map(static fn (object $row): int => (int) $row->id, $list->getItems() ?: []);
     };
-    check('[PR7] ★ the count the form shows and the products list\'s filter are the same products', [
+    $check('[PR7] ★ the count the form shows and the products list\'s filter are the same products', [
         PageSectionRecords::reachCount(db: $db, sectionId: $notGifts['id'], categories: [$clothes], withSubcategories: true, excluded: [$gifts]) === \count($reached($notGifts['id'])),
         $ofRun($listed($notGifts['id'])),
     ], [true, [$products['clothes']]]);
@@ -331,12 +332,12 @@ try {
     $cut = $freeAmong([], $greek, 255);
     $numbered = $freeAmong([$cut], $greek, 255);
     $wide = str_repeat('ψ', 255);
-    check('[PR8] ★ a free name over the limit is cut to it by characters (300 Greek letters to 255), whole letters only', [
+    $check('[PR8] ★ a free name over the limit is cut to it by characters (300 Greek letters to 255), whole letters only', [
         mb_strlen($cut, 'UTF-8'), mb_check_encoding($cut, 'UTF-8'), $cut === str_repeat('α', 255),
     ], [255, true, true]);
-    check('[PR8] ★ taken at the limit, it is cut to 253 letters to make room for -2', [mb_strlen($numbered, 'UTF-8'), $numbered === str_repeat('α', 253) . '-2'], [255, true]);
-    check('[PR8] a name of 255 letters of two bytes each (510 bytes) is within a limit of 255 and kept whole', $freeAmong([], $wide, 255) === $wide, true);
-    check('[PR8] a cut that ends at a dash leaves none; a number the name ends in is never the counter', [
+    $check('[PR8] ★ taken at the limit, it is cut to 253 letters to make room for -2', [mb_strlen($numbered, 'UTF-8'), $numbered === str_repeat('α', 253) . '-2'], [255, true]);
+    $check('[PR8] a name of 255 letters of two bytes each (510 bytes) is within a limit of 255 and kept whole', $freeAmong([], $wide, 255) === $wide, true);
+    $check('[PR8] a cut that ends at a dash leaves none; a number the name ends in is never the counter', [
         $freeAmong([], 'abc-defgh', 4), $freeAmong(['abc-2026'], 'abc-2026', 64), $freeAmong(['abc-2026', 'abc-2026-2'], 'abc-2026', 64),
     ], ['abc', 'abc-2026-2', 'abc-2026-3']);
     $longStem = str_repeat('a', 250);
@@ -347,7 +348,7 @@ try {
         inBytes: true,
         tail: '-thumb',
     );
-    check('[PR8] ★ a tail is kept whole: a thumbnail of a 250-character name is its first 244 and -thumb, never the name\'s next free one; taken, the counter goes after the tail', [
+    $check('[PR8] ★ a tail is kept whole: a thumbnail of a 250-character name is its first 244 and -thumb, never the name\'s next free one; taken, the counter goes after the tail', [
         $withTail([$longStem], $longStem, 250), $withTail(['photo-thumb'], 'photo', 250), $withTail([str_repeat('a', 244) . '-thumb'], $longStem, 250),
     ], [str_repeat('a', 244) . '-thumb', 'photo-thumb-2', str_repeat('a', 242) . '-thumb-2']);
 } finally {
@@ -360,11 +361,11 @@ try {
     PageSectionRecords::forget();
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\npage section records: {$pass} passed, {$fail} failed\n";
 

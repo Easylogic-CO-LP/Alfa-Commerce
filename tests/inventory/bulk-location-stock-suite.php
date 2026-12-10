@@ -95,10 +95,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -108,12 +105,16 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "The variants table's bulk Set stock sets each location through the stock ledger\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+
+// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
+// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
+ProcessSeam::engage($db);
 
 $runSuperUser = OwnShop::superUser($db, 'bulk-location-stock');
 $before = $census();
@@ -169,9 +170,9 @@ $label = static fn (int $item, int $combination): string => (string) ((new Refle
 
 try {
     $super = $runSuperUser;
-    check('fixture: a Super User acts', $super > 0, true);
+    $check('fixture: a Super User acts', $super > 0, true);
     $app->loadIdentity(new User($super));
-    check('fixture: two enabled stock locations or more', \count(LocationPolicy::enabledIds(db: $db)) >= 2, true);
+    $check('fixture: two enabled stock locations or more', \count(LocationPolicy::enabledIds(db: $db)) >= 2, true);
 
     // A product with three variants: A 10 and 3, B 4 and nothing at the two locations; U keeps no stock.
     $item = $fx->item(columns: []);
@@ -193,34 +194,34 @@ try {
     // [BS1] 8 at the first location, 6 at the second, for A, B and U.
     $mark = $lastMove($item);
     $first = ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vB, $vU], figures: [$locA => '8', $locB => '6']);
-    check('[BS1] ★ 2 variants at 2 locations; U passed over and named', $first, ['variants' => 2, 'locations' => 2, 'notApplied' => [], 'figures' => 2, 'untracked' => [$label($item, $vU)]]);
-    check('[BS1] ★ one adjustment line per changed figure, by the product (catalog_edit)', $movesAt($item, $mark), [
+    $check('[BS1] ★ 2 variants at 2 locations; U passed over and named', $first, ['variants' => 2, 'locations' => 2, 'notApplied' => [], 'figures' => 2, 'untracked' => [$label($item, $vU)]]);
+    $check('[BS1] ★ one adjustment line per changed figure, by the product (catalog_edit)', $movesAt($item, $mark), [
         [$vA, $locA, -2.0, 'adjust', 'catalog_edit', $item], [$vA, $locB, 3.0, 'adjust', 'catalog_edit', $item],
         [$vB, $locA, 4.0, 'adjust', 'catalog_edit', $item], [$vB, $locB, 6.0, 'adjust', 'catalog_edit', $item],
     ]);
-    check('[BS1] ★ the records hold the figures, the totals their sum', [
+    $check('[BS1] ★ the records hold the figures, the totals their sum', [
         $atLocation($item, $vA, $locA), $atLocation($item, $vA, $locB), $atLocation($item, $vB, $locA), $atLocation($item, $vB, $locB),
         $total($item, $vA), $total($item, $vB), $total($item, $vU),
     ], [8.0, 6.0, 8.0, 6.0, 14.0, 14.0, 0.0]);
-    check('[BS1] the reserved quantities and the variants\' rows are as they were', [$variantRows($item), array_sum($reservedOf($item))], [$rowsBefore, array_sum($reservedBefore)]);
+    $check('[BS1] the reserved quantities and the variants\' rows are as they were', [$variantRows($item), array_sum($reservedOf($item))], [$rowsBefore, array_sum($reservedBefore)]);
 
     // [BS2] the same again.
     $mark = $lastMove($item);
     $again = ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vB], figures: [$locA => '8', $locB => '6']);
-    check('[BS2] the same figures again: nothing moves, no variant changed', [$again['variants'], $movesAt($item, $mark)], [0, []]);
+    $check('[BS2] the same figures again: nothing moves, no variant changed', [$again['variants'], $movesAt($item, $mark)], [0, []]);
 
     // [BS3] the first box empty, 1 at the second.
     $mark = $lastMove($item);
     $one = ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vB], figures: [$locA => '', $locB => '1']);
-    check('[BS3] ★ an empty box leaves its location: 2 variants at 1 location', [$one['variants'], $one['locations'], $one['figures']], [2, 1, 1]);
-    check('[BS3] ★ only the second location moves', [$movesAt($item, $mark), $atLocation($item, $vA, $locA), $atLocation($item, $vB, $locA)], [[
+    $check('[BS3] ★ an empty box leaves its location: 2 variants at 1 location', [$one['variants'], $one['locations'], $one['figures']], [2, 1, 1]);
+    $check('[BS3] ★ only the second location moves', [$movesAt($item, $mark), $atLocation($item, $vA, $locA), $atLocation($item, $vB, $locA)], [[
         [$vA, $locB, -5.0, 'adjust', 'catalog_edit', $item], [$vB, $locB, -5.0, 'adjust', 'catalog_edit', $item],
     ], 8.0, 8.0]);
 
     // [BS4] nothing typed.
     $mark = $lastMove($item);
     $none = ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vB], figures: [$locA => '', $locB => ' ']);
-    check('[BS4] no figure typed: nothing moves', [$none['figures'], $none['variants'], $movesAt($item, $mark)], [0, 0, []]);
+    $check('[BS4] no figure typed: nothing moves', [$none['figures'], $none['variants'], $movesAt($item, $mark)], [0, 0, []]);
 
     // [BS5] refused whole.
     foreach ([['not a number', [$locA => '5', $locB => 'x']], ['a location not enabled', [$locA => '5', $off => '2']]] as [$what, $figures]) {
@@ -233,13 +234,13 @@ try {
             $said = $refusal->getMessage();
         }
 
-        check("[BS5] ★ {$what}: refused in words, nothing written", [$said, $movesAt($item, $mark), $atLocation($item, $vA, $locA)], [Text::_('COM_ALFA_INLINE_STOCK_INVALID'), [], 8.0]);
+        $check("[BS5] ★ {$what}: refused in words, nothing written", [$said, $movesAt($item, $mark), $atLocation($item, $vA, $locA)], [Text::_('COM_ALFA_INLINE_STOCK_INVALID'), [], 8.0]);
     }
 
     // [BS6] another product's variant among the ids.
     $mark = $lastMove($other);
     ItemFieldsAdminHelper::bulkLocationStock(itemId: $item, combinationIds: [$vA, $vX], figures: [$locA => '3']);
-    check('[BS6] another product\'s variant is not touched', [$movesAt($other, $mark), $total($other, $vX), $atLocation($item, $vA, $locA)], [[], 9.0, 3.0]);
+    $check('[BS6] another product\'s variant is not touched', [$movesAt($other, $mark), $total($other, $vX), $atLocation($item, $vA, $locA)], [[], 9.0, 3.0]);
 
     // [BS8] the writer handed a variant that keeps no stock, as a variant that stopped keeping it while the save waited
     // for the product's stock lock reaches it.
@@ -249,13 +250,13 @@ try {
         $vA => ['stock' => [$locA => '7'], 'stock_baseline' => [$locA => '3']],
         $vU => ['stock' => [$locA => '7'], 'stock_baseline' => [$locA => '0']],
     ]);
-    check('[BS8] ★ the writer returns the variant it did not apply, by its number, with its sentence', $notApplied, [
+    $check('[BS8] ★ the writer returns the variant it did not apply, by its number, with its sentence', $notApplied, [
         $vU => Text::sprintf('COM_ALFA_COMBI_STOCK_NOT_APPLIED', htmlspecialchars($label($item, $vU), ENT_QUOTES, 'UTF-8'), Text::_('COM_ALFA_COMBI_STOCK_REASON_UNTRACKED')),
     ]);
-    check('[BS8] ★ and sets the other alone', [$movesAt($item, $mark), $atLocation($item, $vA, $locA), $total($item, $vU)], [[[$vA, $locA, 4.0, 'adjust', 'catalog_edit', $item]], 7.0, 0.0]);
-    check('[BS8] nothing of it is left for another screen to say', $app->getMessageQueue(true), []);
+    $check('[BS8] ★ and sets the other alone', [$movesAt($item, $mark), $atLocation($item, $vA, $locA), $total($item, $vU)], [[[$vA, $locA, 4.0, 'adjust', 'catalog_edit', $item]], 7.0, 0.0]);
+    $check('[BS8] nothing of it is left for another screen to say', $app->getMessageQueue(true), []);
 } catch (\Throwable $e) {
-    check('no unexpected failure', \get_class($e) . ': ' . $e->getMessage(), '');
+    $check('no unexpected failure', \get_class($e) . ': ' . $e->getMessage(), '');
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
@@ -267,18 +268,18 @@ try {
     }
 }
 
-check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
+$check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 // [BS7] the task and the script.
 $controller = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/ItemController.php');
 $grid = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/edit_combinations.php');
 $script = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/combinations.js');
-check('[BS7] item.bulkStock: the form token, the right to edit products, the helper, the counts and the words', [
+$check('[BS7] item.bulkStock: the form token, the right to edit products, the helper, the counts and the words', [
     str_contains($controller, 'public function bulkStock(): void'),
     str_contains($controller, '$result = ItemFieldsAdminHelper::bulkLocationStock(itemId: $itemId, combinationIds: $ids, figures: $figures);'),
     str_contains($controller, "Text::plural('COM_ALFA_COMBI_BULK_STOCK_DONE', \$result['variants'], Text::plural('COM_ALFA_COMBI_BULK_STOCK_AT', \$result['locations']))"),
 ], [true, true, true]);
-check('[BS7] the window: a box per enabled location, the rows that keep stock marked, nothing passed over unsaid', [
+$check('[BS7] the window: a box per enabled location, the rows that keep stock marked, nothing passed over unsaid', [
     str_contains($grid, 'data-bulk-stock-locations='), str_contains($grid, "' data-keeps-stock'"),
     str_contains($script, "Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_NO_LOCATION')"), str_contains($script, "Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_NONE_TRACKED')"),
     str_contains($script, "Joomla.Text._('COM_ALFA_COMBI_BULK_STOCK_EMPTY')"), str_contains($script, "task=item.bulkStock&format=json"),
@@ -287,8 +288,8 @@ check('[BS7] the window: a box per enabled location, the rows that keep stock ma
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row changed: the locations lived in this process only', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row changed: the locations lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\nbulk location stock: {$pass} passed, {$fail} failed\n";
 
