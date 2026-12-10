@@ -15,6 +15,10 @@
  *         labels and another writer's changes under it, the count line keeping the four apart, each suite's output in
  *         its file, exit 1 when one failed or stopped (one that stopped alone too); only= and list= choose the suites;
  *         all of them passed exits 0
+ *   [RS4] ★ a run that stopped before its count line is named by its first error, not by its last line: a fatal error
+ *         PHP printed, or the class and the message of a Throwable Joomla's handler dumped, a message of several lines
+ *         by its first; and a suite's process shows its errors on its error output whatever php.ini says (build 88:
+ *         exit 255 and "}", or nothing)
  *
  * Writes only in a folder of its own in the system's temporary folder, removed at the end.
  *
@@ -129,6 +133,26 @@ $check('[RS3] only= keeps the suites of a folder; a skipped one fails nothing', 
 $check('[RS3] a suite that stopped before its end alone fails the run', [$code, end($lines)], [1, '1 suites: 0 passed, 0 failed, 0 skipped (environment), 1 incomplete']);
 [$code, $lines] = $runner(['list=' . $root . '/list.txt', 'out=' . $root . '/out-list']);
 $check('[RS3] list= runs the suites it names, comments and empty lines aside; all passed exits 0', [$code, end($lines)], [0, '2 suites: 2 passed, 0 failed, 0 skipped (environment), 0 incomplete; 1 with changes of other writers meanwhile (ENV, not counted)']);
+
+// ── RS4 ─────────────────────────────────────────────────────────────────────
+echo "RS4 a run that stopped says what stopped it\n";
+$check('[RS4] ★ named by its first error: a dump\'s class and message, a message of several lines by its first, a fatal error PHP printed', [
+    SuiteRun::verdict(code: 255, output: "  ok   one\nRuntimeException {#171\n  #message: \"Configuration class does not exist.\"\n  #code: 0\n}\n")['last'],
+    SuiteRun::verdict(code: 255, output: "Symfony\\Component\\ErrorHandler\\Error\\ClassNotFoundError {#194\n  #message: \"\"\"\n    Attempted to load class \"Runner\" from namespace \"X\".\\n\n    Did you forget\n    \"\"\"\n}\n")['last'],
+    SuiteRun::verdict(code: 255, output: "PHP Fatal error:  Uncaught Error: Class \"JLoader\" not found in /x.php:12\n")['last'],
+    SuiteRun::verdict(code: 255, output: "  ok   one\n}\n")['last'],
+], [
+    'RuntimeException: Configuration class does not exist.',
+    'ClassNotFoundError: Attempted to load class "Runner" from namespace "X".',
+    'Uncaught Error: Class "JLoader" not found in /x.php:12',
+    '}',
+]);
+$write('fatal.php', "<?php\necho ini_get('display_errors'), \"\\n\";\nnew RunSuitesNoSuchClass();\n");
+$fatal = SuiteRun::run(command: [PHP_BINARY, 'fatal.php'], cwd: $root, timeout: 30);
+$check('[RS4] ★ a suite\'s process shows its errors on its error output, and its fatal error names its run', [
+    (string) strtok($fatal['output'], "\n"),
+    SuiteRun::verdict(code: $fatal['code'], output: $fatal['output'])['last'],
+], ['stderr', 'Uncaught Error: Class "RunSuitesNoSuchClass" not found in ' . realpath($root) . '/fatal.php:3']);
 
 echo "\nrun suites: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

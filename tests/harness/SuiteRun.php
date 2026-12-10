@@ -67,6 +67,13 @@ final class SuiteRun
      */
     public static function run(array $command, string $cwd, int $timeout = self::TIMEOUT): array
     {
+        // A PHP process shows its errors on its error output, whatever the server's php.ini says: a fatal error with the
+        // site's display_errors off left an exit 255 and nothing else (build 88, savings-percent). Joomla's framework
+        // sets it again only where the site's configuration asks for error reporting of its own.
+        if (preg_match('~(^|/)php[0-9.]*$~', (string) ($command[0] ?? '')) === 1) {
+            array_splice($command, 1, 0, ['-d', 'display_errors=stderr']);
+        }
+
         $log = (string) tempnam(sys_get_temp_dir(), 'alfa-suite-');
         $record = (string) tempnam(sys_get_temp_dir(), 'alfa-seal-');
         $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, [...self::environment(), DefaultSeal::RECORD => $record]);
@@ -204,6 +211,7 @@ final class SuiteRun
         }
 
         $counted = preg_match('~(\d+) passed, (\d+) failed|(\d+)/(\d+) passed~', $last, $count) === 1;
+        $error = self::firstError(output: $output);
         $failedCount = $counted && (($count[2] ?? '') !== '' ? (int) $count[2] > 0 : (int) $count[3] !== (int) $count[4]);
         $state = match (true) {
             $timedOut => self::INCOMPLETE,
@@ -214,6 +222,50 @@ final class SuiteRun
             default => self::PASSED,
         };
 
+        // A run that stopped before its count line is named by its first error, not by its last line (a dump's closing
+        // brace, build 88): the runner's line and the comparison's say what stopped it.
+        if ($state === self::INCOMPLETE && $error !== '') {
+            $last = $error;
+        }
+
         return ['state' => $state, 'last' => $last, 'fails' => $fails, 'env' => $env, 'skips' => $skips];
+    }
+
+    /**
+     * The first error a run's output names: a fatal or parse error PHP printed, or the class and the message of a
+     * Throwable Joomla's error handler dumped; '' when it names none.
+     *
+     * @param string $output Everything the run printed.
+     */
+    public static function firstError(string $output): string
+    {
+        $lines = preg_split('~\r\n|\r|\n~', $output) ?: [];
+        $class = '';
+
+        foreach ($lines as $at => $line) {
+            if (preg_match('~^\s*(?:PHP )?(?:Fatal|Parse) error:\s+(.+)$~', $line, $found) === 1) {
+                return trim($found[1]);
+            }
+
+            if (preg_match('~^\s*([A-Za-z_\\\\][A-Za-z0-9_\\\\]*) \{#\d+$~', $line, $found) === 1) {
+                $class = substr((string) strrchr('\\' . $found[1], '\\'), 1);
+            }
+
+            if (preg_match('~^\s*#message: (.*)$~', $line, $found) === 1) {
+                $message = trim($found[1]);
+
+                // A message of several lines is dumped between triple quotes: its first line is the next one.
+                if ($message === '"""') {
+                    $message = trim((string) ($lines[$at + 1] ?? ''));
+                }
+
+                // The dump writes a line's end inside the message as \n.
+                $message = (string) preg_replace('~\\\\n$~', '', trim($message, '"'));
+
+                return $class !== '' ? $class . ': ' . $message : $message;
+            }
+        }
+
+        return '';
     }
 }
