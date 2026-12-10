@@ -54,6 +54,14 @@ final class DefaultSeal
     public const WRITE = 'write';
 
     /**
+     * What a locking read records, and a write whose own table is the process's (a table outside the site's prefix, a
+     * temporary one, a copy) and which reads tables of the site's prefix, which InnoDB reads under locks: the tables
+     * named are read, not written (build 88: row-sums' kept rows, taken into a table of its own, were recorded as a
+     * write to the table read).
+     */
+    public const LOCKED_READ = 'locked read';
+
+    /**
      * What the first statement a watch saw records, where the driver ran statements before the watch came: how many
      * it could not see. SuiteStart's loader is asked only for the classes Joomla's own loaders do not know, so Joomla
      * can make the site's driver and run statements on it before the container point SuiteStart reaches.
@@ -250,7 +258,10 @@ final class DefaultSeal
             ));
 
             if ($outside !== []) {
-                self::write(tables: $outside, sql: $sql);
+                // A locking SELECT reads; an INSERT or a REPLACE into a table of the process's own reads the others.
+                $target = self::target($trimmed);
+                $readOnly = preg_match('/^SELECT\b/i', $trimmed) === 1 || ($target !== null && !\in_array($target, $outside, true));
+                self::write(tables: $outside, sql: $sql, readOnly: $readOnly);
             }
         } catch (\Throwable $e) {
             self::failed('a statement could not be read: ' . $e->getMessage());
@@ -299,13 +310,31 @@ final class DefaultSeal
      * One line of the record: what it is, the tables as #__ names them, the process's script and the statement's first
      * 160 characters, tab apart. A line the process wrote before is not written again.
      *
-     * @param list<string> $tables The tables the seal would refuse, with the site's prefix.
-     * @param string       $sql    The statement.
+     * @param list<string> $tables   The tables the seal would refuse, with the site's prefix.
+     * @param string       $sql      The statement.
+     * @param bool         $readOnly Whether the statement writes a table of the process's own and only reads these.
      */
-    private static function write(array $tables, string $sql): void
+    private static function write(array $tables, string $sql, bool $readOnly): void
     {
         $names = array_map(static fn (string $table): string => '#__' . substr($table, \strlen(self::$prefix)), $tables);
-        self::line(kind: $names === ['#__session'] ? self::SESSION_ROW : self::WRITE, tables: implode(', ', $names), sql: $sql);
+        $kind = match (true) {
+            $names === ['#__session'] => self::SESSION_ROW,
+            $readOnly => self::LOCKED_READ,
+            default => self::WRITE,
+        };
+        self::line(kind: $kind, tables: implode(', ', $names), sql: $sql);
+    }
+
+    /**
+     * The table an INSERT or a REPLACE writes, by name as the statement has it; null for any other statement.
+     *
+     * @param string $sql The statement, its prefix replaced.
+     */
+    private static function target(string $sql): ?string
+    {
+        return preg_match('/^(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?`?([A-Za-z0-9_$]+)/i', $sql, $found) === 1
+            ? $found[1]
+            : null;
     }
 
     /**
