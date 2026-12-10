@@ -36,16 +36,17 @@
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
  *
  * THE MEDIA FILES. The census also lists the files of the site's media folders, the ones the shop's media code works
- * in (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), as the
- * site's settings name them, read on the census's connection: every file with its size and time, every folder by its
- * path. It is one entry of the census (FILES), whose value stands for the listing it took. The listing is never held
- * in memory: it is written as it is walked to a file of the census's own, sorted outside PHP (sort, in the C locale,
- * which merges on the disk), and judge() reads two of them line by line, so the census's memory does not grow with the
- * shop's files. A file or folder only the second listing has is left, a file of the shop's that is gone or whose size
- * or time changed is moved, each named in the arm's label. The files of every process are
- * on the disk, so a request's or a worker's files are counted as the suite's own. The run's own files, made and
- * removed between the two counts, leave it as it was: a folder's own time is not read. A site whose database has no
- * extensions table (no Joomla) has no such entry.
+ * in (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), as
+ * the site's settings name them, read on the census's connection: every file with its size and time, every folder by
+ * its path. It is one entry of the census (FILES), whose value stands for the listing it took. The listing is never
+ * held in memory: the folders are walked depth first, each folder's entries in the byte order of their names
+ * (strcmp), and written as they are found to a file of the census's own; judge() reads two of them line by line,
+ * comparing paths one part at a time in the same order. What the census holds is one folder's names at each level of
+ * the walk: it grows with the largest folder, never with the shop's files. A file or folder only the second listing
+ * has is left, a file of the shop's that is gone or whose size or time changed is moved, each named in the arm's
+ * label. The files of every process are on the disk, so a request's or a worker's files are counted as the suite's
+ * own. The run's own files, made and removed between the two counts, leave it as it was: a folder's own time is not
+ * read. A site whose database has no extensions table (no Joomla) has no such entry.
  *
  * The shop's queue keeps the singles and jobs of everyone. A run's own there are those its ids name, and those about a
  * record the run made, whoever queued them: a task names the record it is about by its subject_type and subject_id,
@@ -146,7 +147,7 @@ final class BackgroundTables
 
     /**
      * @var array<int, string> The listings of the media folders the censuses of this process took, by the value their
-     *      census entry holds: a file of the census folder, one line a file or folder in the byte order of its path,
+     *      census entry holds: a file of the census folder, one line a file or folder in the walk's order (order()),
      *      the path from the site's root (a backslash, a tab and a new line written \\, \t and \n), a tab, its size, a
      *      tab, its time; a folder's path ends in / with 0 and 0.
      */
@@ -472,77 +473,125 @@ final class BackgroundTables
         }
 
         $inside = static fn (string $root): bool => array_filter($roots, static fn (string $other): bool => $other !== $root && str_starts_with($root, $other . \DIRECTORY_SEPARATOR)) !== [];
-        $roots = array_values(array_filter($roots, static fn (string $root): bool => !$inside($root)));
-        sort($roots);
-
-        return $roots;
+        return array_values(array_filter($roots, static fn (string $root): bool => !$inside($root)));
     }
 
     /**
      * Every file under the folders given, with its size and time, and every folder by its path (ending in /, with 0
      * and 0: a folder's time moves with what is made and removed in it), by its path from the site's root, written
-     * to a file of the census folder as the walk finds them and sorted there by path in byte order: never held in
-     * memory. A link to a folder is listed and not followed, a folder that cannot be read is left out, a file gone
-     * between the listing and its reading is not there.
+     * to a file of the census folder as the walk finds them (walk()), in the order judge() reads them (order()):
+     * never held in memory. The folders are walked in that order too.
      *
      * @param list<string> $roots The folders, resolved.
      * @param string $site The site's root folder, resolved.
      *
-     * @return int The census entry: a number its sorted listing's sha1 gives, by which this process keeps the file.
+     * @return int The census entry: a number its listing's sha1 gives, by which this process keeps the file.
      *
-     * @throws \RuntimeException When the listing cannot be written or sorted.
+     * @throws \RuntimeException When the listing cannot be written.
      */
     private static function listing(array $roots, string $site): int
     {
-        $folder = self::folder();
-        $raw = $folder . '/' . bin2hex(random_bytes(6));
-        $sorted = $raw . '.sorted';
-        $out = fopen($raw, 'wb');
+        $file = self::folder() . '/' . bin2hex(random_bytes(6));
+        $out = fopen($file, 'wb');
 
         if ($out === false) {
-            throw new \RuntimeException('BackgroundTables: the media files\' listing cannot be written to ' . $raw);
+            throw new \RuntimeException('BackgroundTables: the media files\' listing cannot be written to ' . $file);
         }
 
         $from = static fn (string $path): string => str_starts_with($path, $site . \DIRECTORY_SEPARATOR) ? substr($path, \strlen($site) + 1) : $path;
+        $hash = hash_init('sha1');
+        $write = static function (string $line) use ($out, $hash): void {
+            fwrite($out, $line);
+            hash_update($hash, $line);
+        };
+        usort($roots, static fn (string $one, string $other): int => self::order(one: $from($one), other: $from($other)));
+        clearstatcache();
 
         foreach ($roots as $root) {
-            $walk = new \RecursiveIteratorIterator(
-                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
-                \RecursiveIteratorIterator::SELF_FIRST,
-                \RecursiveIteratorIterator::CATCH_GET_CHILD,
-            );
-
-            /** @var \SplFileInfo $file */
-            foreach ($walk as $file) {
-                try {
-                    $line = self::encoded(path: $from($file->getPathname()) . ($file->isDir() ? '/' : ''))
-                        . ($file->isDir() ? "\t0\t0\n" : "\t" . $file->getSize() . "\t" . $file->getMTime() . "\n");
-                } catch (\RuntimeException) {
-                    // Gone between the listing and its reading: not there.
-                    continue;
-                }
-
-                fwrite($out, $line);
-            }
+            self::walk(folder: $root, path: $from($root), write: $write);
         }
 
         fclose($out);
-        exec('LC_ALL=C sort -t ' . escapeshellarg("\t") . ' -k1,1 -o ' . escapeshellarg($sorted) . ' ' . escapeshellarg($raw) . ' 2>&1', $said, $code);
-        unlink($raw);
-
-        if ($code !== 0 || !is_file($sorted)) {
-            throw new \RuntimeException('BackgroundTables: the media files\' listing cannot be sorted: ' . implode(' ', $said));
-        }
-
-        $entry = (int) hexdec(substr((string) hash_file('sha1', $sorted), 0, 15));
+        $entry = (int) hexdec(substr(hash_final($hash), 0, 15));
 
         if (isset(self::$listings[$entry])) {
-            unlink($sorted);
+            unlink($file);
         } else {
-            self::$listings[$entry] = $sorted;
+            self::$listings[$entry] = $file;
         }
 
         return $entry;
+    }
+
+    /**
+     * One folder of the walk, depth first: its entries in the byte order of their names (strcmp), each written as a
+     * line (listing()), a folder before what it holds. A link to a folder is listed and not followed; a folder that
+     * cannot be read is left out; a file gone between the listing and its reading is not there.
+     *
+     * @param string $folder The folder on the disk.
+     * @param string $path Its path from the site's root.
+     * @param callable(string): void $write Writes one line of the listing.
+     */
+    private static function walk(string $folder, string $path, callable $write): void
+    {
+        $names = @scandir($folder, \SCANDIR_SORT_NONE);
+
+        if ($names === false) {
+            return;
+        }
+
+        $names = array_values(array_diff($names, ['.', '..']));
+        usort($names, 'strcmp');
+
+        foreach ($names as $name) {
+            $onDisk = $folder . \DIRECTORY_SEPARATOR . $name;
+            $here = $path . '/' . $name;
+
+            if (is_dir($onDisk)) {
+                $write(self::encoded(path: $here) . "/\t0\t0\n");
+
+                if (!is_link($onDisk)) {
+                    self::walk(folder: $onDisk, path: $here, write: $write);
+                }
+
+                continue;
+            }
+
+            $stat = @stat($onDisk);
+
+            if ($stat !== false) {
+                $write(self::encoded(path: $here) . "\t" . $stat['size'] . "\t" . $stat['mtime'] . "\n");
+            }
+        }
+    }
+
+    /**
+     * The order of two paths of a listing as the walk writes them: part by part, each part by the byte order of its
+     * name (strcmp), a path before the paths under it; a folder's / and the line's encoding (encoded()) are not read.
+     *
+     * @param string $one A path as a listing holds it.
+     * @param string $other Another.
+     *
+     * @return int Less than 0, 0 or more than 0, as strcmp() answers.
+     */
+    private static function order(string $one, string $other): int
+    {
+        $ones = explode('/', rtrim(self::decoded(path: $one), '/'));
+        $others = explode('/', rtrim(self::decoded(path: $other), '/'));
+
+        foreach ($ones as $i => $part) {
+            if (!isset($others[$i])) {
+                return 1;
+            }
+
+            $by = strcmp($part, $others[$i]);
+
+            if ($by !== 0) {
+                return $by;
+            }
+        }
+
+        return \count($ones) <=> \count($others);
     }
 
     /**
@@ -602,7 +651,7 @@ final class BackgroundTables
     }
 
     /**
-     * Two listings of the media folders compared (census(), FILES), read line by line in the byte order of their paths:
+     * Two listings of the media folders compared (census(), FILES), read line by line in the walk's order (order()):
      * the files and folders only the second has, and the shop's that are gone or whose file changed in size or time,
      * each with the words of the arm's label. What it holds grows with what changed, never with the listings. A
      * listing this process did not take is named as changed, whole.
@@ -642,7 +691,7 @@ final class BackgroundTables
         $new = $next($is);
 
         while ($old !== null || $new !== null) {
-            $order = $old === null ? 1 : ($new === null ? -1 : strcmp($old[0], $new[0]));
+            $order = $old === null ? 1 : ($new === null ? -1 : self::order(one: $old[0], other: $new[0]));
 
             if ($order < 0) {
                 $path = self::decoded(path: $old[0]);

@@ -35,6 +35,10 @@
   --combi-accent-soft: var(--primary-bg-subtle, #d4e1f1);
   /* Focus: the template's own ring. */
   --combi-focus: 0 0 0 var(--focus-ring-width, 0.25rem) var(--focus-ring-color, rgba(42, 105, 183, 0.25));
+  /* Value pills: their shape, which the "+ New value" button on their row takes too. */
+  --combi-pill-padding: 0.22rem 0.75rem;
+  --combi-pill-radius: 999px;
+  --combi-pill-font: 0.8rem;
 }
 
 /* Value pills: a checkbox wearing a chip costume */
@@ -52,10 +56,10 @@
 }
 
 :where(.alfa-app) .combi-tools .value-pill label {
-  padding: 0.22rem 0.75rem;
+  padding: var(--combi-pill-padding);
   border: 1px solid var(--alfa-line);
-  border-radius: 999px;
-  font-size: 0.8rem;
+  border-radius: var(--combi-pill-radius);
+  font-size: var(--combi-pill-font);
   color: var(--alfa-ink-soft);
   background: var(--alfa-paper);
   cursor: pointer;
@@ -70,9 +74,29 @@
   color: var(--body-bg, #fff);
 }
 
-:where(.alfa-app) .combi-tools .value-pill input:focus-visible + label {
+:where(.alfa-app) .combi-tools .value-pill input:focus-visible + label,
+:where(.alfa-app) .combi-tools .btn[data-field-new-value]:focus-visible {
   outline: 0;
   box-shadow: var(--combi-focus);
+}
+
+/* A field's "+ New value" on its values' row (layout itemfield.newvalue: the Generate, Options and Specifications
+   windows): a pill's shape from the pills' tokens, in the template's grey so it reads as a button. Atum's modal
+   button shadow stays; its focus ring is the pills' (above); hover and focus take the grey toward the text. */
+:where(.alfa-app) .combi-tools .btn[data-field-new-value] {
+  margin: 0;
+  padding: var(--combi-pill-padding);
+  border-color: var(--alfa-line);
+  border-radius: var(--combi-pill-radius);
+  font-size: var(--combi-pill-font);
+  line-height: inherit;
+  color: var(--alfa-ink);
+  background: var(--secondary-bg);
+}
+
+:where(.alfa-app) .combi-tools .btn[data-field-new-value]:hover,
+:where(.alfa-app) .combi-tools .btn[data-field-new-value]:focus-visible {
+  background: color-mix(in srgb, var(--secondary-bg) 85%, var(--body-color));
 }
 
 /* Drag handle inside a picker pill. The pill is itself a big checkbox (the input
