@@ -50,7 +50,9 @@
  * time a product or a location is made, so a run that ends early still removes what was
  * recorded, after its own teardown has given the stock back. A suite that
  * compares its product's stock after its teardown calls cleanup() after that
- * comparison.
+ * comparison. On a run of its own tables (harness IsolatedRun, OwnShop::onRun())
+ * nothing is queued: the run's drop takes the products and locations with its
+ * tables, the one end there is.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -63,6 +65,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/FixtureIds.php';
+require_once __DIR__ . '/OwnShop.php';
 require_once __DIR__ . '/ShopChanges.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
@@ -402,13 +405,26 @@ final class OwnProduct
     }
 
     /**
-     * Queue the cleanup on shutdown, once.
+     * Whether this process queued cleanup() for its end: once it made a product or a location, and never on a run
+     * (OwnShop::onRun()).
+     *
+     * @return bool True when it is queued.
+     *
+     * @since  2.3.0
+     */
+    public static function queuesOwnEnd(): bool
+    {
+        return self::$queued;
+    }
+
+    /**
+     * Queue the cleanup on shutdown, once, and never on a run of its own tables: the run's drop takes what it made.
      *
      * @since  1.14.0
      */
     private static function queue(): void
     {
-        if (self::$queued) {
+        if (self::$queued || OwnShop::onRun()) {
             return;
         }
 
