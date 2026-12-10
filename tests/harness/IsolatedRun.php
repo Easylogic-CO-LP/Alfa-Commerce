@@ -119,6 +119,7 @@ final class IsolatedRun
         'assets' => 'what each group may do, which every permission check reads',
         'usergroups' => 'the users\' groups, which every permission check reads',
         'viewlevels' => 'the access levels, the groups each one admits',
+        'template_styles' => 'the site\'s and the administrator\'s template styles, the default ones a page is rendered with',
         'alfa_usergroups' => 'the component\'s settings of each group: how its prices are shown',
         'alfa_document_types' => 'the document types an order\'s documents are issued as',
         'alfa_document_series' => 'the numbering series of the document types',
