@@ -20,7 +20,7 @@
  * (ApiCallWorker) and turns mail off, so what one request writes is there for the next; the run's runner gates are
  * shut, so no request runs the work its writes owe. The run's drop takes every row the suite and its requests wrote,
  * the one end there is, the files the fetch stores with them: a run's settings name an upload folder of its own
- * (IsolatedRun::mediaFolder(), tmp/<the run's prefix>media), removed with the run, so no file of the run is in the
+ * (IsolatedRun::uploadFolder(), tmp/<the run's prefix>media), removed with the run, so no file of the run is in the
  * shop's upload folder.
  *
  *   [IU0]  the fixtures were made
@@ -169,9 +169,9 @@ $api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 $languages = array_map(static fn (string $one): string => MultilingualHelper::normaliseTag(tag: $one), MultilingualHelper::getLanguageTags());
 
 // The image the shop fetches: a picture the package ships, at the site's own address. The upload folder the run's
-// settings name, the run's own (IsolatedRun::mediaFolder()); the shop's own, read from the shop's settings.
+// settings name, the run's own (IsolatedRun::uploadFolder()); the shop's own, read from the shop's settings.
 $saveFolder = trim((string) ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'), '/');
-$runFolder = IsolatedRun::mediaFolder((string) IsolatedRun::adoption());
+$runFolder = (string) IsolatedRun::uploadFolder();
 $shopFolder = trim((string) ((json_decode((string) $oracle->setQuery(
     "SELECT params FROM `{$sitePrefix}extensions` WHERE type = 'component' AND element = 'com_alfa'",
 )->loadResult(), true) ?: [])['media_save_location'] ?? '') ?: 'images/commerce', '/');
