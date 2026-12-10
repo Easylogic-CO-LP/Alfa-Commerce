@@ -1,12 +1,12 @@
 <?php
 
 /**
- * STOCK MOVEMENTS THAT NEVER HAPPENED — FOUND BY THE BELL, FIXED FROM TOOLS.
+ * STOCK MOVEMENTS THAT NEVER HAPPENED, FOUND BY THE BELL, FIXED FROM TOOLS.
  *
  * An order status change or an issued document records the stock movement it owes in
  * #__alfa_inventory_effect_outbox and applies it in the same request. If that fails, or
  * the request is cut off, the movement stays owed. A scheduled task used to be the only
- * thing that finished it — one no merchant would ever set up. It is replaced by:
+ * thing that finished it, one no merchant would ever set up. It is replaced by:
  *
  *   - a notice, raised where the failure happens (order / document) or, for a request
  *     that died and could not warn about itself, by the notification bell's fetch;
@@ -20,9 +20,9 @@
  * prefix, laid from the shop's definition with its keys, the configuration with the
  * shop's rows, the accounts, the addresses, the orders, the stock and the queue
  * empty; Joomla's other tables empty. A statement that names a table outside the
- * run's prefix is refused and counted. Within the run, the outbox, the queue and the
- * notifications are this process's own copies (tests/harness/ProcessSeam.php), held
- * empty: the tool can drain only what this run made, and the movement it applies is
+ * run's prefix is refused and counted. The run's outbox, queue and notifications are
+ * laid empty and are the process's own (no copy is held on a run: harness OwnRows):
+ * the tool can drain only what this run made, and the movement it applies is
  * owed by an order of the run's own on a product of its own, with stock of its own
  * at a location of its own (tests/harness/OwnProduct.php), all in the run's tables.
  * The run's drop takes every row, the one end there is; every table of the shop's is
@@ -103,19 +103,18 @@ $p  = $db->getPrefix();
 
 // 2026-10-06 (SUITE-HAZARD-3): the tool drains every obligation it finds, and the
 // suite used to run it on the shop's own outbox, guarded only by a count taken
-// before. Now the outbox, the queue, the notifications and the runner's own rows are
-// this process's copies of the run's tables as the seam always holds them (the
-// outbox, the queue and the notifications empty); the run's own order, product, stock
-// and location are the run's, and its mail stays in this process.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+// before. Now the outbox, the queue and the notifications are the run's, laid empty,
+// and the process's own (on a run no copy is held: harness OwnRows); the run's own
+// order, product, stock and location are the run's, and its mail stays in this
+// process.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 MailOff::engage();
-ProcessSeam::engage($db);
-// A connection of the census's own, by the configuration's prefix, the run's: it reads the run's tables as committed,
-// never this process's copies. Every table of the shop's and its files, before the run's first row, by the shop's own
-// prefix (BackgroundTables).
+OwnRows::hold($db);
+// A connection of the census's own: every table of the shop's and its files, before the run's first row, by the shop's
+// own prefix (BackgroundTables), and the shop's outbox, which never holds a movement of the run's.
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $censusBefore = $census();
@@ -124,7 +123,7 @@ $ownOrder = 0;
 $ownAddress = 0;
 $ownLocation = 0;
 // The stock drain job the tool's plan makes, the notices it raises or retires and the runner's record of its last tick
-// the tool's steps write are this process's copies (ProcessSeam), so they go with the connection.
+// the tool's steps write are the run's rows, and go with the run.
 
 $row = static function (int $id) use ($db, $p): ?object {
     return $db->setQuery("SELECT * FROM `{$p}alfa_inventory_effect_outbox` WHERE id = {$id}")->loadObject() ?: null;
@@ -138,7 +137,7 @@ try {
     // Re-authored 2026-10-06 (SUITE-HAZARD-3): the suite refused to run while the
     // shop owed a movement, and a movement the shop recorded after that check
     // would still have been drained with the run's own. The shop's obligations
-    // are not in this process's copy (above), so the run goes ahead whatever the
+    // are not in the run's outbox, laid empty, so the run goes ahead whatever the
     // shop owes and the tool cannot reach one of them; [SH] proves that no row of
     // the run's reached the shop's outbox.
     $baseline = InventoryEffectOutbox::outstandingCount();
@@ -153,7 +152,7 @@ try {
     // placed without its stock claim; the obligation below is what applies it. The
     // product is made from nothing the shop holds (OwnProduct).
     // The order stands in a quiet status of the run's own that claims its goods from stock as the shop's working
-    // statuses do (tests/harness/OwnStatuses.php), in this process's copies of the status tables.
+    // statuses do (tests/harness/OwnStatuses.php), in the run's status tables.
     $quietStatus = OwnStatuses::make($db, 'stock-effects-tool quiet');
 
     if ($quietStatus <= 0) {
@@ -260,8 +259,6 @@ try {
     $good   = $insert(['source_type' => 'order_claim', 'source_id' => $ownOrder, 'order_id' => $ownOrder, 'payload' => '1']);
 
     $check('C0. two movements are owed', InventoryEffectOutbox::outstandingCount(), 2);
-    $check('C0b. and both are rows of this process\'s copy: numbered from the run\'s own range, so the shop\'s outbox never holds them',
-        [$poison > ProcessSeam::base(), $good > ProcessSeam::base()], [true, true]);
 
     InventoryEffectOutbox::doSyncNotice();
     $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
@@ -315,7 +312,7 @@ try {
 
     // ── F. THE NOTICE FOLLOWS THE CONDITION ─────────────────────────────────
     $stranded = $notice(InventoryEffectOutbox::NOTICE_STRANDED);
-    // `?? 'gone'` would read a standing notice's NULL `dismissed` as missing — test the row.
+    // `?? 'gone'` would read a standing notice's NULL `dismissed` as missing: test the row.
     $check('F1. while something is still owed the notice stands, with the new count',
         [
             $stranded !== null && $stranded->dismissed === null,
@@ -334,7 +331,7 @@ try {
         NotificationHelper::isOpen(dedupKey: InventoryEffectOutbox::NOTICE_STRANDED), false);
 
     // A RETIRED WARNING MUST SPEAK AGAIN. push() on an archived row only updates it unless
-    // told to re-open it — without that, the second outage in a shop's life is silent.
+    // told to re-open it: without that, the second outage in a shop's life is silent.
     $again = $insert(['source_type' => 'suite_probe', 'source_id' => 910006]);
     InventoryEffectOutbox::doSyncNotice();
     $check('F3. when owed movements come back, the retired notice opens again',
@@ -412,14 +409,13 @@ try {
     echo '  FAIL the suite itself raised ', $e::class, ': ', $e->getMessage(), ' @ ', $e->getFile(), ':', $e->getLine(), "\n";
 }
 
-$check('restored: no fixture movement is in the run\'s outbox as committed (they were this process\'s copy)',
-    (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
+$check('[SH] no movement of the run\'s is in the shop\'s outbox: its probes and its document lived in the run\'s tables',
+    (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$sitePrefix}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
         . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
 $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'SH');
 $check('[SH] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[SH] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[SH] the run\'s obligations, notices and status lived in this process\'s copies only', ProcessSeam::untouched(), []);
 
 echo "\nstock effects tool: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
