@@ -113,10 +113,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -126,7 +123,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 /** The first of these files that exists, '' for none: a file in its installed place on a site. */
 function first_file(string ...$paths): string
@@ -187,7 +184,6 @@ echo "The storefront: every image's alt, the discount filter's switches, the met
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$runSuperUser = OwnShop::superUser($db, 'storefront');
 $before = $census();
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $site = JPATH_SITE . '/components/com_alfa';
@@ -197,16 +193,6 @@ $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 // then puts its own forms ahead of them when it reads its filter form, and its filter_items is the one read, not the
 // Products list's of the same name.
 \Joomla\CMS\Form\Form::addFormPath($admin . '/forms');
-$operatorId = $runSuperUser;
-
-if ($operatorId <= 0) {
-    echo "\nThe site needs a Super User to act as; it has none.\n";
-    echo "\nstorefront: {$pass} passed, " . ($fail + 1) . " failed\n";
-    exit(1);
-}
-
-$operator = new User($operatorId);
-$app->loadIdentity($operator);
 
 $options = ComponentHelper::getParams('com_alfa');
 $discountFilterBefore = $options->get('discount_filter');
@@ -225,6 +211,19 @@ foreach (['alfa_categories', 'alfa_manufacturers', 'alfa_items'] as $base) {
 ProcessSeam::engage($db, 'alfa_categories', 'alfa_manufacturers', 'alfa_items', 'alfa_items_categories', ...array_keys(array_merge(...array_values($names))));
 HeldRules::engage($db, 'discount');
 ProcessSeam::seal();
+
+// The run's own Super User (OwnShop), after the seal, in this process's copies.
+$runSuperUser = OwnShop::superUser($db, 'storefront');
+$operatorId = $runSuperUser;
+
+if ($operatorId <= 0) {
+    echo "\nThe site needs a Super User to act as; it has none.\n";
+    echo "\nstorefront: {$pass} passed, " . ($fail + 1) . " failed\n";
+    exit(1);
+}
+
+$operator = new User($operatorId);
+$app->loadIdentity($operator);
 
 try {
     /** A record's name in every language table of its entity. */
@@ -342,7 +341,7 @@ try {
         $dom = new \DOMDocument();
         $dom->loadHTML('<?xml encoding="utf-8"?><div id="bar">' . $barHtml . '</div>', LIBXML_NOERROR | LIBXML_NOWARNING);
         $carried = (new \DOMXPath($dom))->query('//input[@name="filter[discount]"]')->item(0);
-        $filter['drawn'] = $carried === null ? null : [
+        $filter['drawn'] = !$carried instanceof \DOMElement ? null : [
             $carried->getAttribute('type'), $carried->getAttribute('value'),
             str_contains(' ' . (string) $carried->parentNode?->attributes?->getNamedItem('class')?->nodeValue . ' ', ' filter-field-wrapper '),
         ];
@@ -395,7 +394,7 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     ['c0' => $c0, 'c1' => $c1, 'c2' => $c2, 'c3' => $c3, 'c4' => $c4, 'm1' => $m1, 'm2' => $m2, 'm3' => $m3, 'p1' => $p1, 'p2' => $p2, 'p3' => $p3, 'r1' => $r1, 'r2' => $r2] = $result['ids'];
     $filter = $result['filter'];
@@ -403,32 +402,32 @@ if (isset($result['error'])) {
     echo "\nthe discount filter's two switches\n";
 
     if ($filter['error'] !== null) {
-        check('[SF3] ★ the discount filter reads in this process', $filter['error'], null);
+        $check('[SF3] ★ the discount filter reads in this process', $filter['error'], null);
     } else {
-        check('[SF3] ★ a rule written without the switch is in the shop\'s filters; 0 takes it out, 1 and an empty value keep it in',
+        $check('[SF3] ★ a rule written without the switch is in the shop\'s filters; 0 takes it out, 1 and an empty value keep it in',
             $filter['table'], [[true, 1], [true, 0], [true, 1], [true, 1]]);
-        check('[SF3] the rule\'s form offers the switch: a Joomla switch, Yes by default, a whole number', $filter['form'], ['radio', 'joomla.form.field.radio.switcher', '1', 'integer']);
-        check('[SF3] the listing\'s filter form read here is the storefront\'s (its search box searches the catalogue)', $filter['siteForm'], 'catalogue');
-        check('[SF3] ★ the list\'s bar shows a rule that narrows the list while it is in the shop\'s filters; a rule taken out, or a pair with one taken out, is carried unseen as one value; no rule, no field',
+        $check('[SF3] the rule\'s form offers the switch: a Joomla switch, Yes by default, a whole number', $filter['form'], ['radio', 'joomla.form.field.radio.switcher', '1', 'integer']);
+        $check('[SF3] the listing\'s filter form read here is the storefront\'s (its search box searches the catalogue)', $filter['siteForm'], 'catalogue');
+        $check('[SF3] ★ the list\'s bar shows a rule that narrows the list while it is in the shop\'s filters; a rule taken out, or a pair with one taken out, is carried unseen as one value; no rule, no field',
             $filter['shown'], [['shown', (string) $r1], ['hidden', (string) $r2], ['hidden', $r1 . ',' . $r2], ['none']]);
-        check('[SF3] ★ with the Options hiding the filter, the bar carries even a rule in the filters unseen, and the facet reads no rule at all',
+        $check('[SF3] ★ with the Options hiding the filter, the bar carries even a rule in the filters unseen, and the facet reads no rule at all',
             $filter['hidden'], [['hidden', (string) $r1], []]);
-        check('[SF3] ★ the bar\'s layout draws the carried filter bare: a hidden input with the rules, no wrapper around it', $filter['drawn'], ['hidden', (string) $r2, false]);
+        $check('[SF3] ★ the bar\'s layout draws the carried filter bare: a hidden input with the rules, no wrapper around it', $filter['drawn'], ['hidden', (string) $r2, false]);
 
         if ($filter['facet'] === null) {
             echo "  skip [SF3] the facet's own read of a rule taken out of the filters: no rule prices a product of this site for a guest now\n";
         } else {
-            check('[SF3] ★ a rule the facet lists, taken out of the shop\'s filters, is not listed, and put back it is again', $filter['facet'], [false, true]);
+            $check('[SF3] ★ a rule the facet lists, taken out of the shop\'s filters, is not listed, and put back it is again', $filter['facet'], [false, true]);
         }
 
-        check('[SF3] the REST resource reads the switch, on a rule and on a list row', $filter['rest'], [true, true]);
-        check('[SF3] the Discounts list shows the switch in a column of its own, and the rule\'s screen offers it', $filter['list'], [true, true, true]);
+        $check('[SF3] the REST resource reads the switch, on a rule and on a list row', $filter['rest'], [true, true]);
+        $check('[SF3] the Discounts list shows the switch in a column of its own, and the rule\'s screen offers it', $filter['list'], [true, true, true]);
     }
 
     $adminKeys = keys_of(first_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini', $admin . '/language/en-GB/com_alfa.ini'));
-    check('[SF3] the Options offer the Discount filter in the Catalog part: Hide or Show, Show by default', field_of($admin . '/config.xml', '//fieldset[@name="general_catalog"]/field[@name="discount_filter"]'),
+    $check('[SF3] the Options offer the Discount filter in the Catalog part: Hide or Show, Show by default', field_of($admin . '/config.xml', '//fieldset[@name="general_catalog"]/field[@name="discount_filter"]'),
         ['radio', 'joomla.form.field.radio.switcher', '1', '', ['0', '1']]);
-    check('[SF3] every key of the two switches is in the component\'s language file', array_values(array_diff([
+    $check('[SF3] every key of the two switches is in the component\'s language file', array_values(array_diff([
         'COM_ALFA_FORM_LBL_DISCOUNT_FILTERABLE', 'COM_ALFA_FORM_DESC_DISCOUNT_FILTERABLE', 'COM_ALFA_DISCOUNTS_FILTERABLE',
         'COM_ALFA_CONFIG_DISCOUNT_FILTER', 'COM_ALFA_CONFIG_DISCOUNT_FILTER_DESC',
     ], $adminKeys)), []);
@@ -445,7 +444,7 @@ $columns = $db->setQuery(
     'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ' . $db->quote($real) . ' ORDER BY ORDINAL_POSITION',
 )->loadColumn();
 $position = array_search('filterable', $columns, true);
-check('[SF3] ★ #__alfa_discounts.filterable is tinyint(1) NOT NULL, 1 by default, after new_days',
+$check('[SF3] ★ #__alfa_discounts.filterable is tinyint(1) NOT NULL, 1 by default, after new_days',
     [$column === null ? null : [preg_replace('/\s+unsigned/i', '', (string) $column['COLUMN_TYPE']), $column['IS_NULLABLE'], trim((string) $column['COLUMN_DEFAULT'], "'")], $position === false ? null : ($columns[$position - 1] ?? null)],
     [['tinyint(1)', 'NO', '1'], 'new_days']);
 
@@ -470,7 +469,7 @@ try {
     $stated = ['error' => \get_class($e) . ': ' . $e->getMessage()];
 }
 
-check('[SF3] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS state the same column, once', $stated, ['after' => 'new_days', 'install' => true, 'update' => true, 'once' => 1]);
+$check('[SF3] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS state the same column, once', $stated, ['after' => 'new_days', 'install' => true, 'update' => true, 'once' => 1]);
 
 // [SF2] An alt on every image.
 echo "\nan alt on every image\n";
@@ -543,32 +542,32 @@ try {
 }
 
 if ($images['error'] !== null) {
-    check('[SF2] ★ the four images draw in this process', $images['error'], null);
+    $check('[SF2] ★ the four images draw in this process', $images['error'], null);
 } else {
-    check('[SF2] ★ the manufacturer page\'s logo: the manufacturer\'s name, else its own description', $images['manufacturer'], [[['SF maker', null]], [['SF maker logo', null]]]);
-    check('[SF2] ★ the manufacturers list\'s logos, each the only content of its link: the name, else the logo\'s own description', $images['manufacturers'], [['SF one', null], ['SF two logo', null]]);
-    check('[SF2] ★ the subcategory strip: the category\'s name, else the image\'s description, out of the accessibility tree (the name is the link\'s text)',
+    $check('[SF2] ★ the manufacturer page\'s logo: the manufacturer\'s name, else its own description', $images['manufacturer'], [[['SF maker', null]], [['SF maker logo', null]]]);
+    $check('[SF2] ★ the manufacturers list\'s logos, each the only content of its link: the name, else the logo\'s own description', $images['manufacturers'], [['SF one', null], ['SF two logo', null]]);
+    $check('[SF2] ★ the subcategory strip: the category\'s name, else the image\'s description, out of the accessibility tree (the name is the link\'s text)',
         $images['categories'], [['SF strip one', 'true'], ['SF strip image', 'true']]);
-    check('[SF2] ★ the choice field\'s image card: the value\'s name, out of the accessibility tree (the name follows in the card); a card without an image draws none',
+    $check('[SF2] ★ the choice field\'s image card: the value\'s name, out of the accessibility tree (the name follows in the card); a card without an image draws none',
         $images['cards'], [['SF linen', 'true']]);
 }
 
 // [SF4] The product page's payment and shipping methods.
 echo "\nthe product page's payment and shipping methods\n";
-check('[SF4] ★ the product page menu item offers the choice: Use Global, In a frame, Not shown',
+$check('[SF4] ★ the product page menu item offers the choice: Use Global, In a frame, Not shown',
     field_of($site . '/tmpl/item/default.xml', '//fields[@name="params"]//field[@name="item_methods"]'), ['list', '', '', '', ['', 'frame', 'none']]);
-check('[SF4] ★ the Options offer it beside the product page\'s other parts, In a frame by default',
+$check('[SF4] ★ the Options offer it beside the product page\'s other parts, In a frame by default',
     field_of($admin . '/config.xml', '//fieldset[@name="layouts_item"]/field[@name="item_methods"]'), ['list', '', 'frame', '', ['frame', 'none']]);
 $itemView = text_of($site . '/src/View/Item/HtmlView.php');
 $itemPage = text_of($site . '/tmpl/item/default.php');
-check('[SF4] ★ the view reads the menu item\'s choice, else the Options\', In a frame when neither says; the buy box draws neither block when it is Not shown, a page section of {apayment} or {ashipping} still drawing its own', [
+$check('[SF4] ★ the view reads the menu item\'s choice, else the Options\', In a frame when neither says; the buy box draws neither block when it is Not shown, a page section of {apayment} or {ashipping} still drawing its own', [
     str_contains($itemView, "\$this->methodsShown = (string) \$this->params->get('item_methods', 'frame') !== 'none';"),
     str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::PAYMENT)): ?>'),
     str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::SHIPPING)): ?>'),
     substr_count(text_of($site . '/src/Service/Content/TextVariables.php'), "Layout::render('item.methods', ["),
 ], [true, true, true, 1]);
 $adminKeys = keys_of(first_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini', $admin . '/language/en-GB/com_alfa.ini'));
-check('[SF4] every key of the choice is in the component\'s language file', array_values(array_diff([
+$check('[SF4] every key of the choice is in the component\'s language file', array_values(array_diff([
     'COM_ALFA_LAYOUT_ITEM_METHODS', 'COM_ALFA_LAYOUT_ITEM_METHODS_DESC', 'COM_ALFA_LAYOUT_ITEM_METHODS_FRAME', 'COM_ALFA_LAYOUT_ITEM_METHODS_NONE',
     'COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC',
 ], $adminKeys)), []);
@@ -577,7 +576,7 @@ check('[SF4] every key of the choice is in the component\'s language file', arra
 echo "\nthe page sections' stylesheet\n";
 $styles = text_of(first_file(JPATH_ROOT . '/media/com_alfa/css/site/item.css'));
 $minified = text_of(first_file(JPATH_ROOT . '/media/com_alfa/css/site/item.min.css'));
-check('[SF5] the comment over the page sections names what they hold now, and no placement a field no longer has; the minified copy carries no comment', [
+$check('[SF5] the comment over the page sections names what they hold now, and no placement a field no longer has; the minified copy carries no comment', [
     $styles !== '',
     str_contains($styles, "the shop's page sections that apply to the product (a text, a\n   payment or shipping methods block, a field's values), the product's own sections and the plugins' sections"),
     str_contains($styles, 'a section of their own'),
@@ -587,8 +586,8 @@ check('[SF5] the comment over the page sections names what they hold now, and no
 echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstorefront: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

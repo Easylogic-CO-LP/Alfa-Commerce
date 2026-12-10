@@ -132,10 +132,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -145,7 +142,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 /** What a call threw: its class and its code, or 'none'. */
 function thrown(callable $call): string
@@ -164,7 +161,6 @@ echo "A product, a category or a manufacturer is featured, and every place that 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$runSuperUser = OwnShop::superUser($db, 'featured');
 $before = $census();
 $tables = ['#__alfa_items', '#__alfa_categories', '#__alfa_manufacturers'];
 
@@ -187,10 +183,10 @@ foreach ($tables as $table) {
     ), 'Column_name', 'Seq_in_index');
     ksort($key);
 
-    check("[FE1] {$table}: featured is tinyint(1) NOT NULL, 0 by default, after state",
+    $check("[FE1] {$table}: featured is tinyint(1) NOT NULL, 0 by default, after state",
         [$column === null ? null : [preg_replace('/\s+unsigned/i', '', (string) $column['COLUMN_TYPE']), $column['IS_NULLABLE'], trim((string) $column['COLUMN_DEFAULT'], "'")], $position === false ? null : ($columns[$position - 1] ?? null)],
         [['tinyint(1)', 'NO', '0'], 'state']);
-    check("[FE1] {$table}: the key idx_featured_state reads featured, then state", array_values($key), ['featured', 'state']);
+    $check("[FE1] {$table}: the key idx_featured_state reads featured, then state", array_values($key), ['featured', 'state']);
 }
 
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
@@ -224,9 +220,21 @@ try {
 }
 
 $same = ['after' => 'state', 'install' => true, 'update' => true, 'key_install' => true, 'key_update' => true];
-check('[FE1] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS and NEW_KEYS state the same column and key', $stated, array_fill_keys($tables, $same));
+$check('[FE1] the install SQL, the 2.3.0 update and the installer\'s NEW_COLUMNS and NEW_KEYS state the same column and key', $stated, array_fill_keys($tables, $same));
 
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+
+$tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
+$run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
+$now = gmdate('Y-m-d H:i:s');
+$result = ['error' => 'not run'];
+// The catalogue in this process's copies (HeldCatalogue), sealed: the run's records are made there alone, and a
+// statement that would write a table not held is refused and named.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
+
+// The run's own Super User (OwnShop), after the seal, in this process's copies.
+$runSuperUser = OwnShop::superUser($db, 'featured');
 $operatorId = $runSuperUser;
 
 if ($operatorId <= 0) {
@@ -237,15 +245,6 @@ if ($operatorId <= 0) {
 
 $operator = new User($operatorId);
 $app->loadIdentity($operator);
-
-$tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
-$run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
-$now = gmdate('Y-m-d H:i:s');
-$result = ['error' => 'not run'];
-// The catalogue in this process's copies (HeldCatalogue), sealed: the run's records are made there alone, and a
-// statement that would write a table not held is refused and named.
-HeldCatalogue::engage($db);
-ProcessSeam::seal();
 
 try {
     /** A record's name in every language table of its entity. */
@@ -679,120 +678,120 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     ['p1' => $p1, 'p2' => $p2, 'p3' => $p3, 'p4' => $p4, 'c0' => $c0, 'c1' => $c1, 'c2' => $c2, 'c3' => $c3, 'm1' => $m1, 'm2' => $m2, 'm3' => $m3] = $result['ids'];
     $toggles = $result['toggles'];
 
     echo "\nproducts\n";
-    check('[FE2] ★ the form\'s switch writes the column on a save: Yes featured, No not; a REST shape too, true featured and null not',
+    $check('[FE2] ★ the form\'s switch writes the column on a save: Yes featured, No not; a REST shape too, true featured and null not',
         $result['saved'], [$p1 => 1, $p2 => 0, $p3 => 1, $p4 => 0]);
-    check('[FE2] ★ Featured on two products, one listed twice and a zero among them, features them and touches no other',
+    $check('[FE2] ★ Featured on two products, one listed twice and a zero among them, features them and touches no other',
         [$toggles['feature'], $toggles['afterFeature']], [true, [$p1 => 1, $p2 => 1, $p3 => 1, $p4 => 0]]);
-    check('[FE2] ★ the product that became featured is marked changed (filter[changed_since]); the one featured already, and the others, are not',
+    $check('[FE2] ★ the product that became featured is marked changed (filter[changed_since]); the one featured already, and the others, are not',
         $toggles['marked'], [$p1 => false, $p2 => true, $p3 => false, $p4 => false]);
-    check('[FE2] ★ Unfeatured takes a product off', [$toggles['unfeature'], $toggles['afterUnfeature']], [true, [$p1 => 1, $p2 => 1, $p3 => 0, $p4 => 0]]);
-    check('[FE2] a selection of no product is refused with Joomla\'s words', $toggles['empty'], [false, Text::_('JGLOBAL_NO_ITEM_SELECTED')]);
-    check('[FE2] ★ a user without Change state is refused, for a product and for a category, and nothing is written',
+    $check('[FE2] ★ Unfeatured takes a product off', [$toggles['unfeature'], $toggles['afterUnfeature']], [true, [$p1 => 1, $p2 => 1, $p3 => 0, $p4 => 0]]);
+    $check('[FE2] a selection of no product is refused with Joomla\'s words', $toggles['empty'], [false, Text::_('JGLOBAL_NO_ITEM_SELECTED')]);
+    $check('[FE2] ★ a user without Change state is refused, for a product and for a category, and nothing is written',
         [$toggles['guest'], $toggles['guestCategory'], $toggles['afterGuest']],
         [[false, Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED')], [false, Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED')], [0, 0]]);
-    check('[FE2] ★ that user\'s product form shows the switch read only and drops a posted value', $toggles['guestForm'], ['true', 'unset']);
-    check('[FE2] the operator\'s product form has the switch: a Joomla switcher, No by default, not read only', $toggles['form'], ['radio', 'joomla.form.field.radio.switcher', '0', '']);
+    $check('[FE2] ★ that user\'s product form shows the switch read only and drops a posted value', $toggles['guestForm'], ['true', 'unset']);
+    $check('[FE2] the operator\'s product form has the switch: a Joomla switcher, No by default, not read only', $toggles['form'], ['radio', 'joomla.form.field.radio.switcher', '0', '']);
 
     echo "\ncategories and manufacturers\n";
-    check('[FE3] ★ Featured on two categories features them alone', $result['records']['categories'], [true, [$c0 => 0, $c1 => 1, $c2 => 0, $c3 => 1]]);
-    check('[FE3] Unfeatured takes a category off', $result['records']['categoriesOff'], [true, 0]);
-    check('[FE3] ★ Featured on a manufacturer features it alone', $result['records']['manufacturers'], [true, [$m1 => 0, $m2 => 1, $m3 => 0]]);
-    check('[FE3] their forms have the switch, No by default, and their description editors the editor buttons',
+    $check('[FE3] ★ Featured on two categories features them alone', $result['records']['categories'], [true, [$c0 => 0, $c1 => 1, $c2 => 0, $c3 => 1]]);
+    $check('[FE3] Unfeatured takes a category off', $result['records']['categoriesOff'], [true, 0]);
+    $check('[FE3] ★ Featured on a manufacturer features it alone', $result['records']['manufacturers'], [true, [$m1 => 0, $m2 => 1, $m3 => 0]]);
+    $check('[FE3] their forms have the switch, No by default, and their description editors the editor buttons',
         $result['records']['forms'], [['joomla.form.field.radio.switcher', '0', 'true'], ['joomla.form.field.radio.switcher', '0', 'true']]);
 
     echo "\nthe back office lists\n";
-    check('[FE4] ★ the Items list\'s Featured filter: the featured products, then the others; Featured descending puts them first',
+    $check('[FE4] ★ the Items list\'s Featured filter: the featured products, then the others; Featured descending puts them first',
         [$result['lists']['items'][0], $result['lists']['items'][1], \array_slice($result['lists']['items'][2], 0, 2), \array_slice($result['lists']['items'][2], 2)],
         [[$p1, $p2], [$p3, $p4], [$p2, $p1], [$p4, $p3]]);
-    check('[FE4] ★ the Categories list\'s Featured filter', [$result['lists']['categories'][0], $result['lists']['categories'][1]], [[$c1, $c3], [$c0, $c2]]);
-    check('[FE4] ★ the Manufacturers list\'s Featured filter', [$result['lists']['manufacturers'][0], $result['lists']['manufacturers'][1]], [[$m2], [$m1, $m3]]);
-    check('[FE4] each list\'s filter form offers the Featured filter (any, featured, not featured) and the Featured sort both ways',
+    $check('[FE4] ★ the Categories list\'s Featured filter', [$result['lists']['categories'][0], $result['lists']['categories'][1]], [[$c1, $c3], [$c0, $c2]]);
+    $check('[FE4] ★ the Manufacturers list\'s Featured filter', [$result['lists']['manufacturers'][0], $result['lists']['manufacturers'][1]], [[$m2], [$m1, $m3]]);
+    $check('[FE4] each list\'s filter form offers the Featured filter (any, featured, not featured) and the Featured sort both ways',
         $result['lists']['filterForms'], ['items' => [['', '1', '0'], true], 'categories' => [['', '1', '0'], true], 'manufacturers' => [['', '1', '0'], true]]);
 
     if ($result['star']['error'] !== null) {
-        check('[FE4] ★ the star renders in this process', $result['star']['error'], null);
+        $check('[FE4] ★ the star renders in this process', $result['star']['error'], null);
     } else {
-        check('[FE4] ★ the star of a product not featured posts items.featured for its row, with the empty star and its words, clickable',
+        $check('[FE4] ★ the star of a product not featured posts items.featured for its row, with the empty star and its words, clickable',
             $result['star']['off'], [true, true, true, true, false]);
-        check('[FE4] ★ the star of a featured category posts categories.unfeatured, with the star and its words; read only when told',
+        $check('[FE4] ★ the star of a featured category posts categories.unfeatured, with the star and its words; read only when told',
             $result['star']['on'], [true, true, true, true]);
     }
 
     $changeState = static fn (string $section): array => [['section' => $section, 'action' => 'edit.state'], ['section' => $section, 'action' => 'edit.state']];
-    check('[FE4] ★ featured and unfeatured are Change state tasks of the three lists, and of no list that does not run them',
+    $check('[FE4] ★ featured and unfeatured are Change state tasks of the three lists, and of no list that does not run them',
         $result['star']['tasks'], ['items' => $changeState('items'), 'categories' => $changeState('categories'), 'manufacturers' => $changeState('manufacturers'), 'currencies' => [null, null]]);
 
     echo "\nthe storefront\n";
     $site = $result['site'];
 
     if ($site['error'] !== null) {
-        check('[FE5] ★ the storefront models run in this process', $site['error'], null);
+        $check('[FE5] ★ the storefront models run in this process', $site['error'], null);
     } else {
-        check('[FE5] ★ the listing takes filter[featured] from a request; the categories and manufacturers models do not', $site['whitelist'], [true, false, false]);
-        check('[FE5] ★ the Products menu item\'s Presets tab mounts the filter: a radio under the menu item\'s presets, with Featured only',
+        $check('[FE5] ★ the listing takes filter[featured] from a request; the categories and manufacturers models do not', $site['whitelist'], [true, false, false]);
+        $check('[FE5] ★ the Products menu item\'s Presets tab mounts the filter: a radio under the menu item\'s presets, with Featured only',
             $site['preset'], ['Radio', true, true, true]);
-        check('[FE5] the listing\'s sort list offers Featured first, so the Options, a menu item and a category offer it too', $site['firstOrder'], true);
-        check('[FE5] ★ a stored preset of Featured only reads as the filter\'s state', $site['presetState'], [['featured' => '1'], '1']);
-        check('[FE5] ★ the listing holds the four products, and the featured two alone under the filter', $site['listed'], [[$p1, $p2, $p3, $p4], [$p2, $p1]]);
-        check('[FE5] ★ Featured first: the featured products, then the others, each the newest first; a search provider is told sort:featured:desc',
+        $check('[FE5] the listing\'s sort list offers Featured first, so the Options, a menu item and a category offer it too', $site['firstOrder'], true);
+        $check('[FE5] ★ a stored preset of Featured only reads as the filter\'s state', $site['presetState'], [['featured' => '1'], '1']);
+        $check('[FE5] ★ the listing holds the four products, and the featured two alone under the filter', $site['listed'], [[$p1, $p2, $p3, $p4], [$p2, $p1]]);
+        $check('[FE5] ★ Featured first: the featured products, then the others, each the newest first; a search provider is told sort:featured:desc',
             $site['first'], [[$p2, $p1, $p4, $p3], 'sort:featured:desc']);
-        check('[FE5] ★ the listing\'s bar shows the featured filter while it is active, and not otherwise', $site['bar'], [true, false]);
+        $check('[FE5] ★ the listing\'s bar shows the featured filter while it is active, and not otherwise', $site['bar'], [true, false]);
     }
 
     $module = $result['module'];
 
     if ($module['error'] !== null) {
-        check('[FE6] ★ the storefront models of the catalogue module run in this process', $module['error'], null);
+        $check('[FE6] ★ the storefront models of the catalogue module run in this process', $module['error'], null);
     } else {
-        check('[FE6] ★ the Categories model: the featured categories inside a category, all of them without the filter, the featured among chosen ones',
+        $check('[FE6] ★ the Categories model: the featured categories inside a category, all of them without the filter, the featured among chosen ones',
             $module['categories'], [[$c1, $c3], [$c1, $c2, $c3], [$c1]]);
-        check('[FE6] ★ the children of a category, the featured ones when asked (a tree\'s first level)', $module['children'], [[$c1, $c3], [$c1, $c2, $c3]]);
-        check('[FE6] ★ the Manufacturers model: the featured manufacturer alone, all three without the filter', $module['manufacturers'], [[$m2], [$m1, $m2, $m3]]);
+        $check('[FE6] ★ the children of a category, the featured ones when asked (a tree\'s first level)', $module['children'], [[$c1, $c3], [$c1, $c2, $c3]]);
+        $check('[FE6] ★ the Manufacturers model: the featured manufacturer alone, all three without the filter', $module['manufacturers'], [[$m2], [$m1, $m2, $m3]]);
     }
 
     echo "\nthe REST API\n";
     $rest = $result['rest'];
 
     if ($rest['error'] !== null) {
-        check('[FE7] ★ the REST API runs in this process', $rest['error'], null);
+        $check('[FE7] ★ the REST API runs in this process', $rest['error'], null);
     } else {
-        check('[FE7] ★ the record and the list row of a product, a category, a manufacturer and the catalogue carry featured',
+        $check('[FE7] ★ the record and the list row of a product, a category, a manufacturer and the catalogue carry featured',
             $rest['fields'], ['Items' => [true, true], 'Categories' => [true, true], 'Manufacturers' => [true, true], 'Catalogitems' => [true, true]]);
         $refusal = 'Save:400:filter[featured] must be 1 (the featured ones) or 0 (the others).';
-        check('[FE7] ★ the four lists read filter[featured], and a value neither 1 nor 0 answers 400',
+        $check('[FE7] ★ the four lists read filter[featured], and a value neither 1 nor 0 answers 400',
             $rest['refused'], ['Items' => $refusal, 'Categories' => $refusal, 'Manufacturers' => $refusal, 'Catalogitems' => $refusal]);
-        check('[FE7] ★ the catalogue answers 0 with 400: it lists the featured products only, never the others',
+        $check('[FE7] ★ the catalogue answers 0 with 400: it lists the featured products only, never the others',
             $rest['catalogueOthers'], 'Save:400:filter[featured] takes 1 here, the featured products only: the catalogue has no list of the others.');
-        check('[FE7] filter[featured] reads 1, 0 (trimmed) and nothing; a word is refused 400 and a list is refused as a request value',
+        $check('[FE7] filter[featured] reads 1, 0 (trimmed) and nothing; a word is refused 400 and a list is refused as a request value',
             $rest['read'], [1, 0, null, Save::class . ':400', true]);
-        check('[FE7] ★ the API\'s product read and the category record state featured', $rest['item'], [1, 1]);
+        $check('[FE7] ★ the API\'s product read and the category record state featured', $rest['item'], [1, 1]);
     }
 
     echo "\nthe Manufacturers menu item\n";
     $menu = $result['menu'];
 
     if ($menu['error'] !== null) {
-        check('[FE8] ★ the Manufacturers page runs in this process', $menu['error'], null);
+        $check('[FE8] ★ the Manufacturers page runs in this process', $menu['error'], null);
     } else {
-        check('[FE8] ★ the menu item\'s display options offer Only featured: a Joomla switch, No by default',
+        $check('[FE8] ★ the menu item\'s display options offer Only featured: a Joomla switch, No by default',
             $menu['field'], ['radio', 'joomla.form.field.radio.switcher', '0', ['0', '1']]);
-        check('[FE8] the page\'s options read Yes as featured only, No and nothing as every manufacturer', $menu['reads'], [true, false, false]);
-        check('[FE8] ★ with the option on, the page\'s model holds the featured filter and lists the featured manufacturer alone',
+        $check('[FE8] the page\'s options read Yes as featured only, No and nothing as every manufacturer', $menu['reads'], [true, false, false]);
+        $check('[FE8] ★ with the option on, the page\'s model holds the featured filter and lists the featured manufacturer alone',
             $menu['page'], [1, [$m2]]);
     }
 }
 
 echo "\nthe tables as they were\n";
-check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nfeatured: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
