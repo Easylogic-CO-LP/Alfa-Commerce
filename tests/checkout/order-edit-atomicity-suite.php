@@ -68,6 +68,7 @@ $isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'z
 $isolatedRun->heldOrders();
 $isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
@@ -1545,6 +1546,7 @@ try {
     $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $shopPrefix);
     BackgroundTables::say(judged: $counted, arm: 'census');
     $check('every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    $check('★ the run\'s work finished: no task of its orders is left pending, running or failed, read from the run\'s queue, which keeps every task as history', OrderTasks::unfinished(db: $censusDb, orderIds: $created['orders']), []);
 }
 
 

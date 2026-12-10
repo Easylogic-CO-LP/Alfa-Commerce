@@ -75,6 +75,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SuiteWorker.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
@@ -3958,6 +3959,7 @@ $check('[X2] no statement of the run, in this process or a worker, named a table
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $shopPrefix);
 $check('[X2] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X2');
+$check('[X2] ★ the run\'s work finished: no task of its orders is left pending, running or failed, read from the run\'s queue, which keeps every task as history', OrderTasks::unfinished(db: $oracle, orderIds: $orders), []);
 
 echo "\nrefund-start-reservation: {$pass} passed, {$fail} failed\n";
 
