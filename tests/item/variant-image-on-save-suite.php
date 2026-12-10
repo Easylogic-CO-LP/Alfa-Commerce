@@ -40,7 +40,8 @@
  * Fixtures: two products of this run's own (not tracking stock) with variants, written with every media row the saves
  * wrote in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would
  * reach a table no copy holds is refused and named; the images are small PNG files the run makes, named after the run,
- * and every file of that name in the media folder is removed when the run ends, whatever happened.
+ * saved in the upload folder of this process's own (harness OwnFolders), which is removed with the images when the
+ * process ends, whatever happened.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/variant-image-on-save-suite.php
  *
@@ -134,19 +135,12 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 $before = $census();
 $run = strtolower(bin2hex(random_bytes(3)));
 $stem = 'vi-' . $run;
-$folder = MediaHelper::getUploadRoot();
 $made = [];
 
-/** The run's files in the media folder: every name that starts with the run's stem. */
-$runFiles = static fn (): array => array_map('basename', glob($folder . '/' . $stem . '*') ?: []);
-
-// Whatever happens, no file of the run stays: the images it made and every file the saves wrote under its name.
-register_shutdown_function(static function () use (&$made, $folder, $stem): void {
-    foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
-        if (is_file($file)) {
-            @unlink($file);
-        }
-    }
+// Whatever happens, the images the run made go when the process ends (harness ProcessEnd); every file the saves write
+// is in the upload folder of this process's own, which goes with it (harness OwnFolders).
+ProcessEnd::last(what: 'the images the run made', work: static function () use (&$made): void {
+    array_map([ProcessEnd::class, 'removeTree'], $made);
 });
 
 /** A small PNG of the run's own, as a dropped file arrives: its name, type, temporary file, error and size. */
@@ -166,6 +160,12 @@ $endRefused = '';
 $fx->begin();
 // The run's own Super User, made by begin() in this process's copies now that the work is sealed.
 $runSuperUser = $fx->operator();
+// The upload folder the saves write in: this process's own, which the copies' settings of the component name from the
+// first copy on (harness OwnFolders), never the shop's images/commerce.
+$folder = MediaHelper::getUploadRoot();
+
+/** The run's files in the media folder: every name that starts with the run's stem. */
+$runFiles = static fn (): array => array_map('basename', glob($folder . '/' . $stem . '*') ?: []);
 
 try {
     $operatorId = $runSuperUser;
