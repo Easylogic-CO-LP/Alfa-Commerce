@@ -174,16 +174,17 @@
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
  * started before anything reads the database: every table an order reaches
  * under the run's prefix, laid from the shop's definition with its keys, the
- * configuration with the shop's rows (the document types and series, the
- * groups and their permissions, the statuses), the accounts, the addresses,
- * the orders, the documents and the customer credit empty; Joomla's other
- * tables empty. Every fixture, the groups, the actors and the grants are rows
- * of the run's, and every process of the run (the concurrent Void's fork, the
- * second connection's reads, the raw connection of [RD14]) reads and writes
- * the run's tables: what one commits is there for the others. A statement that
- * names a table outside the run's prefix is refused and counted. The run's
- * drop takes everything, the one end there is; [TS] counts the shop's tables
- * and media files as they were before the first fixture, and finds no refusal.
+ * configuration with the shop's rows (the document types and series, the groups
+ * and their permissions, the statuses), the accounts, the addresses, the
+ * orders, the documents and the customer credit empty; Joomla's other tables
+ * empty. Every fixture, the groups, the actors and the grants are rows of the
+ * run's, and every process of the run (the concurrent Void's fork, the second
+ * connection's reads, the raw connection of [RD14]) reads and writes the run's
+ * tables: what one commits is there for the others, and [CA-i7] (10) and [RD14]
+ * read the prefix each child worked on as the run's. A statement that names a
+ * table outside the run's prefix is refused and counted. The run's drop takes
+ * everything, the one end there is; [TS] counts the shop's tables and media
+ * files as they were before the first fixture, and [SH2] finds no refusal.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -4525,7 +4526,8 @@ try {
                 $pid10 = pcntl_fork();
 
                 if ($pid10 === 0) {
-                    $said = ['locked' => false, 'queued' => false, 'committed' => 0.0, 'error' => ''];
+                    // The child's connection is the run's driver it inherited: it says the prefix it works on.
+                    $said = ['locked' => false, 'queued' => false, 'committed' => 0.0, 'error' => '', 'prefix' => $db->getPrefix()];
 
                     // The holder tells none of this suite's listeners: they
                     // read the second connection, whose socket it shares.
@@ -4628,6 +4630,7 @@ try {
                 [
                     'non_vacuous' => [$unrecordedBefore10, $proposal10->available, $proposal10->fingerprint !== ''],
                     'holder'      => [$holder10['locked'] ?? false, $holder10['queued'] ?? false, $holder10['error'] ?? ''],
+                    'holder_run'  => $holder10['prefix'] ?? '',
                     'queued'      => $committed10 > 0.0 && $window10[0] < $committed10 && $window10[1] >= $committed10,
                     'act'         => $act10,
                     'written'     => [
@@ -4638,6 +4641,8 @@ try {
                 [
                     'non_vacuous' => [[], true, true],
                     'holder'      => [true, true, ''],
+                    // The forked Void worked on the run's tables, as the act did.
+                    'holder_run'  => (string) IsolatedRun::adoption(),
                     'queued'      => true,
                     // Re-authored 2026-09-26 (unit B5 fix pass, reviews RV-F3
                     // and F3): the replacement's own refusal, naming NY and R.
@@ -7948,7 +7953,7 @@ try {
     $m->query('UPDATE `' . $in['p'] . 'alfa_documents` SET status = 2 WHERE id = ' . (int) $in['document'] . ' AND status = 1');
     $rows = $m->affected_rows;
     $m->commit();
-    echo 'VOIDED ', $rows, "\n";
+    echo 'VOIDED ', $rows, ' ON ', $in['p'], "\n";
 } catch (Throwable $e) {
     echo 'CHILD ERROR ', $e->getMessage(), "\n";
 }
@@ -7990,7 +7995,8 @@ CHILD;
             'nothing'     => $rowRD($gPending),
         ],
         [
-            'non_vacuous' => [DocumentHelper::STATUS_ISSUED, 'VOIDED 1', DocumentHelper::STATUS_ISSUED, DocumentHelper::STATUS_VOIDED],
+            // The raw connection voided the note in the run's tables, by the run's prefix.
+            'non_vacuous' => [DocumentHelper::STATUS_ISSUED, 'VOIDED 1 ON ' . IsolatedRun::adoption(), DocumentHelper::STATUS_ISSUED, DocumentHelper::STATUS_VOIDED],
             'settle'      => [false, '', [['error', $escRD($voidedOnSettleRD($rdG['number']))]]],
             'nothing'     => [PaymentLedger::STATUS_PENDING, $rdG['note'], 50, $rdG['order']],
         ]);
