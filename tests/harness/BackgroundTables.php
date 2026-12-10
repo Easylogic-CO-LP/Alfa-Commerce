@@ -27,10 +27,9 @@
  * and the table that would hold the feature's own work did not move; anything else of it is judged by its count.
  *
  * census() reads every table of the site but its sessions, row counts only, on the connection given (a second one, so
- * it reads what is committed); judge() compares two censuses this way. A table is counted by rows(), which leaves out
- * the rows of the users and the groups the run made itself (OwnShop): its own by construction, taken away when the run
- * ends, so a census taken before the user was made and one taken after it agree. A suite that counts a list of its own tables
- * counts each by rows() too.
+ * it reads what is committed); judge() compares two censuses this way. A table is counted by rows(), every row of it:
+ * the users and the groups the run makes itself (OwnShop) are the run's tables' or its copies', never a row a census
+ * reads. A suite that counts a list of its own tables counts each by rows() too.
  *
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
@@ -426,17 +425,14 @@ final class BackgroundTables
     }
 
     /**
-     * A table's rows as a census counts them: all of them but those of the users and the groups this run made and has
-     * not removed, in the tables they have rows in ({@see OwnShop::TABLES}, {@see OwnShop::GROUP_TABLES},
-     * OwnShop::notOwn()). Without OwnShop loaded, or with no such user or group, every row.
+     * A table's rows as a census counts them: every row.
      *
      * @param DatabaseInterface $db The connection to read on.
      * @param string $table The table's name, with the site's prefix or #__.
-     * @param string $prefix The site's table prefix.
      */
-    public static function rows(DatabaseInterface $db, string $table, string $prefix): int
+    public static function rows(DatabaseInterface $db, string $table): int
     {
-        return self::counted(db: $db, table: $table, prefix: $prefix)[0];
+        return self::counted(db: $db, table: $table)[0];
     }
 
     /**
@@ -444,15 +440,13 @@ final class BackgroundTables
      *
      * @param DatabaseInterface $db The connection to read on.
      * @param string $table The table's name, with the site's prefix or #__.
-     * @param string $prefix The site's table prefix.
      * @param string|null $key Its key column, when it is one integer column.
      *
      * @return array{0: int, 1: int|null} The count, and the highest key (null without a key, or when no row is there).
      */
-    private static function counted(DatabaseInterface $db, string $table, string $prefix, ?string $key = null): array
+    private static function counted(DatabaseInterface $db, string $table, ?string $key = null): array
     {
-        $notOwn = class_exists('OwnShop', false) ? OwnShop::notOwn(db: $db, table: self::bare(table: $table, prefix: $prefix)) : '';
-        $from = ' FROM ' . $db->quoteName($table) . ($notOwn === '' ? '' : ' WHERE ' . $notOwn);
+        $from = ' FROM ' . $db->quoteName($table);
 
         if ($key === null) {
             return [(int) $db->setQuery('SELECT COUNT(*)' . $from)->loadResult(), null];
@@ -527,9 +521,8 @@ final class BackgroundTables
         }
 
         $bare = self::bare(table: $table, prefix: $prefix);
-        $notOwn = class_exists('OwnShop', false) ? OwnShop::notOwn(db: $db, table: $bare) : '';
         $column = $db->quoteName($key);
-        $where = [...($above === null ? [] : [$column . ' > ' . $above]), $column . ' <= ' . $upTo, ...($notOwn === '' ? [] : ['(' . $notOwn . ')'])];
+        $where = [...($above === null ? [] : [$column . ' > ' . $above]), $column . ' <= ' . $upTo];
         $rows = $db->setQuery(
             'SELECT * FROM ' . $db->quoteName($table) . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY ' . $column . ' LIMIT ' . ($gained + 1),
         )->loadAssocList() ?: [];
@@ -577,7 +570,7 @@ final class BackgroundTables
                 continue;
             }
 
-            [$out[$table], $highest] = self::counted(db: $db, table: $table, prefix: $prefix, key: $keyed[$table] ?? null);
+            [$out[$table], $highest] = self::counted(db: $db, table: $table, key: $keyed[$table] ?? null);
 
             if (isset($keyed[$table])) {
                 $keys[$table] = [$keyed[$table], $highest];

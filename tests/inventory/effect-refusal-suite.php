@@ -415,7 +415,7 @@ $skipped = static function (string $reason) use (&$skip): void {
 echo "A stock effect the inventory service refuses is said to be refused\n", str_repeat('=', 74), "\n";
 
 // ── census: every table's row count before the first fixture, on the second connection, which never counts this
-// process's copies or the rows of the run's own users (BackgroundTables) ──
+// process's copies (BackgroundTables) ──
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $censusBefore = $census();

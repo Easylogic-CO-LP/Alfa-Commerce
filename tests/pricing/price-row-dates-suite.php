@@ -171,7 +171,7 @@ function skip(string $why): void
 
 echo "A price row's period is stored as UTC from the operator's time zone\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 /** The value attribute of the first rendered row's calendar input for a column. */

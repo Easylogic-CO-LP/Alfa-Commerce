@@ -113,7 +113,7 @@ $check('[N1] the quote\'s endpoint asks it too', str_contains($flat($admin . '/s
 // ── N2 ──────────────────────────────────────────────────────────────────────
 echo "N2 who may enter one\n";
 $p = $db->getPrefix();
-// Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()).
+// Every table's row count, on the second connection (BackgroundTables).
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 $currency = (int) $db->setQuery("SELECT id FROM {$p}alfa_currencies ORDER BY id LIMIT 1")->loadResult();

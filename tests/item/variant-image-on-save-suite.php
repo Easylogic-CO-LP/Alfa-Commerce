@@ -129,7 +129,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "An image dropped in a variant's cell is stored with the product's save, and only then\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();

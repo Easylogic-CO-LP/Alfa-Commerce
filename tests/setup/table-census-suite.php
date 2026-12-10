@@ -19,9 +19,8 @@
  *         moved and left tables named for the arm's label; say() prints the first-use lines as ENV and the note
  *   [TC4] ★ the census reads every table of the site's prefix but its sessions, each by its rows, the prefix's
  *         underscore matched as itself
- *   [TC5] ★ the census does not count the rows of the users the run made itself (OwnShop), in the tables those users
- *         have rows in; every other row of those tables is counted (build 74: checkout-field-delete made its user
- *         after its first count, and #__users and #__user_usergroup_map were one row up)
+ *   [TC5] ★ the census counts every row of every table, the users' tables too, whatever users the run made: they are
+ *         the run's tables' or its copies' (OwnShop), never a row a census reads, so none is left out of a count
  *   [TC6] ★ rowsOf() counts a run's rows in the tables a census leaves out by the ids that name them, a table each; an
  *         action log line is the run's by its user, never by an item_id of the run's, which may be another extension's
  *         row; a table the census judges by its count is not read
@@ -190,7 +189,7 @@ final class CensusTables extends MysqliDriver
     public array $asked = [];
 
     /**
-     * @param array<string, int|list<int>> $tables Table => rows, or the user id of each row.
+     * @param array<string, int> $tables Table => its rows.
      * @param array<string, string> $components Component => its settings, as the extensions table holds them.
      * @param string|null $downloadsRoot The download store's root alfa_meta records, when it holds one.
      */
@@ -256,18 +255,11 @@ final class CensusTables extends MysqliDriver
             return $this->downloadsRoot;
         }
 
-        if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`(?: WHERE `\w+` NOT IN \(([0-9,]+)\))?$/', (string) $this->sql, $m) !== 1 || !isset($this->tables[$m[1]])) {
-            return 'not a count of a table';
+        if (preg_match('/^SELECT COUNT\(\*\) FROM `(\w+)`$/', (string) $this->sql, $m) !== 1 || !isset($this->tables[$m[1]])) {
+            return 'not a count of a whole table';
         }
 
-        $rows = $this->tables[$m[1]];
-        $not = isset($m[2]) ? array_map('intval', explode(',', $m[2])) : [];
-
-        if (\is_int($rows)) {
-            return $not === [] ? (string) $rows : 'a count of a table of no users';
-        }
-
-        return (string) \count(array_diff($rows, $not));
+        return (string) $this->tables[$m[1]];
     }
 }
 
@@ -275,16 +267,14 @@ $db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_session' => 30, 'ab1_finder_
 $check('[TC4] ★ every table of the prefix but its sessions, each by its rows; a prefix\'s underscore matches only itself', BackgroundTables::census(db: $db, prefix: 'ab1_'), ['ab1_alfa_items' => 4, 'ab1_finder_types' => 5]);
 
 // ── TC5 ─────────────────────────────────────────────────────────────────────
-echo "TC5 the run's own users\n";
+echo "TC5 every row of the users' tables\n";
 $runUsers = new ReflectionProperty(OwnShop::class, 'users');
-$db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_users' => [7, 501], 'ab1_user_usergroup_map' => [7, 7, 501], 'ab1_user_profiles' => [501], 'ab1_session' => 3]);
-$without = BackgroundTables::census(db: $db, prefix: 'ab1_');
-$runUsers->setValue(null, [501 => true]);
+$db = new CensusTables(['ab1_alfa_items' => 4, 'ab1_users' => 2, 'ab1_user_usergroup_map' => 3, 'ab1_user_profiles' => 1, 'ab1_session' => 3]);
+$runUsers->setValue(null, [501 => 'super']);
 $with = BackgroundTables::census(db: $db, prefix: 'ab1_');
 $runUsers->setValue(null, []);
-$check('[TC5] ★ the run\'s own user 501 is not counted in the users\' tables, a person\'s rows are; with no user of the run every row is', [$with, $without], [
-    ['ab1_alfa_items' => 4, 'ab1_users' => 1, 'ab1_user_usergroup_map' => 2, 'ab1_user_profiles' => 0],
-    ['ab1_alfa_items' => 4, 'ab1_users' => 2, 'ab1_user_usergroup_map' => 3, 'ab1_user_profiles' => 1],
+$check('[TC5] ★ every row of every table is counted, the users\' tables too, though the run made a user: a whole table each, no condition', $with, [
+    'ab1_alfa_items' => 4, 'ab1_users' => 2, 'ab1_user_usergroup_map' => 3, 'ab1_user_profiles' => 1,
 ]);
 
 // ── TC6 ─────────────────────────────────────────────────────────────────────

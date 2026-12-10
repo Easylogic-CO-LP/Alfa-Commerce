@@ -90,10 +90,7 @@ $pass = 0;
 $fail = 0;
 $skip = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -103,11 +100,11 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A map of one column by another reads a NULL as NULL\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
@@ -119,12 +116,12 @@ $rows = static fn (bool $nullKey): string => 'SELECT k, v FROM (SELECT 1 AS o, 1
     . ' UNION ALL SELECT 2, 2, NULL UNION ALL SELECT 3, 1, ' . $db->quote('b')
     . ($nullKey ? ' UNION ALL SELECT 4, NULL, ' . $db->quote('c') : '') . ') AS t ORDER BY o';
 $read = KeyedColumn::read(db: $db, query: $rows(true), key: 'k', column: 'v');
-check('[KC1] a NULL value is NULL; a later row of a key replaces its value in its place; a NULL key is the empty key',
+$check('[KC1] a NULL value is NULL; a later row of a key replaces its value in its place; a NULL key is the empty key',
     [array_keys($read), array_values($read)], [[1, 2, ''], ['b', null, 'c']]);
 $joomla = $db->setQuery($rows(false))->loadAssocList('k', 'v');
-check('[KC1] where Joomla\'s loadAssocList() answers the whole row for the NULL value (why the helper is), every other value is the same',
+$check('[KC1] where Joomla\'s loadAssocList() answers the whole row for the NULL value (why the helper is), every other value is the same',
     [\is_array($joomla[2] ?? null), $joomla[1] ?? null, KeyedColumn::read(db: $db, query: $rows(false), key: 'k', column: 'v')[1] ?? null], [true, 'b', 'b']);
-check('[KC1] no row is an empty map; a query object reads as its text does',
+$check('[KC1] no row is an empty map; a query object reads as its text does',
     [
         KeyedColumn::read(db: $db, query: 'SELECT 1 AS k, 2 AS v FROM DUAL WHERE 1 = 0', key: 'k', column: 'v'),
         KeyedColumn::read(db: $db, query: $db->getQuery(true)->select(['1 AS ' . $db->quoteName('k'), 'NULL AS ' . $db->quoteName('v')]), key: 'k', column: 'v'),
@@ -181,7 +178,7 @@ try {
     $withColumn = ['error' => \get_class($e) . ': ' . $e->getMessage()];
 }
 
-check('[KC2] no shipped file calls loadAssocList() with a column: KeyedColumn::read() reads every such map', $withColumn, []);
+$check('[KC2] no shipped file calls loadAssocList() with a column: KeyedColumn::read() reads every such map', $withColumn, []);
 
 $result = ['error' => 'not run'];
 $warnings = [];
@@ -276,24 +273,24 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     echo "\nthe Categories list\n";
     echo '  note the shop ' . ($result['hasOne'] ? 'has' : 'has no') . " category 1, the one loadAssocList() put the category under\n";
-    check('[KC3] ★ a category whose parent is NULL stands at the top, its path its own name; the one inside it under it',
+    $check('[KC3] ★ a category whose parent is NULL stands at the top, its path its own name; the one inside it under it',
         $result['tree'], [[0, 'KC outer ' . $result['run']], [1, 'KC outer ' . $result['run'] . ' / KC inner ' . $result['run']]]);
 
     echo "\nthe Countries/Regions list\n";
-    check('[KC4] ★ a place inside a place whose currency has no name shows no inherited currency, not "Array"',
+    $check('[KC4] ★ a place inside a place whose currency has no name shows no inherited currency, not "Array"',
         $result['inherited'], [[$result['region'], '']]);
-    check('[KC4] ★ and the read raises no "Array to string conversion" warning', $warnings, []);
+    $check('[KC4] ★ and the read raises no "Array to string conversion" warning', $warnings, []);
 }
 
 echo "\nthe tables as they were\n";
-check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] ★ no row of the shop\'s changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nkeyed column: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail > 0 ? 1 : 0);

@@ -85,10 +85,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -98,11 +95,11 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A carrier finds its own shipment by the reference its message names\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
@@ -156,28 +153,28 @@ try {
 
     // [SR1]
     $found = $me->find($number);
-    check('[SR1] ★ the carrier\'s shipment by the number its booking stored: that shipment, as the reader, with the method\'s record slot (->params)', [
+    $check('[SR1] ★ the carrier\'s shipment by the number its booking stored: that shipment, as the reader, with the method\'s record slot (->params)', [
         $found instanceof Shipment, $found?->id(), $found?->orderId(), $found?->methodType(), $found?->trackingNumber(),
         $found !== null && property_exists($found->row(), 'params'),
     ], [true, $upper, $orderId, $mine, $number, true]);
 
     // [SR2]
-    check('[SR2] ★ letter case is part of the number: the lower-case number names the shipment that holds it so; with a trailing space, none', [
+    $check('[SR2] ★ letter case is part of the number: the lower-case number names the shipment that holds it so; with a trailing space, none', [
         $me->find(strtolower($number))?->id(), $me->find($number . ' ')?->id(),
     ], [$lower, null]);
 
     // [SR3]
-    check('[SR3] ★ never another carrier\'s: its number names none for this carrier, and that carrier finds it; this carrier\'s number names none for the other', [
+    $check('[SR3] ★ never another carrier\'s: its number names none for this carrier, and that carrier finds it; this carrier\'s number names none for the other', [
         $me->find($number . '-T')?->id(), $them->find($number . '-T')?->id(), $them->find($number)?->id(),
     ], [null, $other, null]);
 
     // [SR4]
-    check('[SR4] the newest of several of the carrier\'s shipments holding one number answers', [
+    $check('[SR4] the newest of several of the carrier\'s shipments holding one number answers', [
         $me->find($number . '-R')?->id(), $newer > $older,
     ], [$newer, true]);
 
     // [SR5]
-    check('[SR5] an empty reference, a number no shipment holds and a carrier with no element answer null', [
+    $check('[SR5] an empty reference, a number no shipment holds and a carrier with no element answer null', [
         $me->find(''), $me->find($number . '-NONE'), ShipmentLedger::byReference(reference: $number, element: ''),
     ], [null, null, null]);
 } finally {
@@ -189,15 +186,15 @@ try {
 $method = new ReflectionMethod(ShipmentsPlugin::class, 'shipmentByReference');
 $source = (string) file_get_contents((string) (new ReflectionClass(ShipmentsPlugin::class))->getFileName());
 $classDoc = (string) strstr($source, "\nnamespace ", true);
-check('[SR6] the reader is protected, marked READ ONLY for extensions and answers the reader type; the class documentation shows it and the booking lock', [
+$check('[SR6] the reader is protected, marked READ ONLY for extensions and answers the reader type; the class documentation shows it and the booking lock', [
     $method->isProtected(), str_contains((string) $method->getDocComment(), '@api READ ONLY'),
     (string) $method->getReturnType(), str_contains($classDoc, '$this->shipmentByReference('), str_contains($classDoc, 'ShipmentBookingLock::run('),
 ], [true, true, '?' . Shipment::class, true, true]);
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row changed and no table of the shop\'s was reached: the shipments were this process\'s copy alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row changed and no table of the shop\'s was reached: the shipments were this process\'s copy alone', ProcessSeam::untouched(), []);
 
 echo "\nshipment reference: {$pass} passed, {$fail} failed\n";
 
