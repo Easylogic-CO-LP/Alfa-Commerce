@@ -40,6 +40,8 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/DefaultSeal.php';
+
 use Joomla\CMS\Factory;
 use Joomla\Event\DispatcherInterface;
 use Joomla\Session\SessionEvent;
@@ -72,6 +74,8 @@ final class CliSessionRow
         }
 
         self::$watching = true;
+        // The default seal's record watches the site's driver from here at the latest (harness DefaultSeal).
+        DefaultSeal::begin();
 
         require_once __DIR__ . '/DebugMonitorOff.php';
         \DebugMonitorOff::apply();

@@ -327,6 +327,8 @@ final class IsolatedRun
         }
 
         $container = Factory::getContainer();
+        // The default seal's record watches the site's driver before the run takes the prefix of its own (DefaultSeal).
+        DefaultSeal::begin();
         $config = $container->get('config');
         $log = self::logFolder($word);
 

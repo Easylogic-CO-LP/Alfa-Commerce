@@ -275,6 +275,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/BackgroundTables.php';
 require_once __DIR__ . '/CliSessionRow.php';
+require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/OwnFolders.php';
 require_once __DIR__ . '/RowSums.php';
@@ -462,6 +463,9 @@ final class ProcessSeam
      */
     public static function engage(DatabaseInterface $db, string ...$tables): void
     {
+        // The default seal's record, watching the site's driver from here at the latest (harness DefaultSeal).
+        DefaultSeal::begin();
+
         if (!$db instanceof DatabaseDriver) {
             throw new \LogicException('the seam needs a database driver');
         }
@@ -1554,15 +1558,8 @@ final class ProcessSeam
     }
 
     /**
-     * The tables a statement writes or locks rows of, by name with the prefix, a name inside a string aside.
-     *
-     * A statement that writes (INSERT, REPLACE, UPDATE, DELETE) reaches every table it names: the one it writes, and
-     * every one it reads, which it reads under locks (InnoDB at REPEATABLE READ, MySQL's and MariaDB's default, sets
-     * shared next-key locks on the rows an INSERT ... SELECT, a REPLACE ... SELECT or an UPDATE or a DELETE with a
-     * subquery reads, held to the end of the transaction). A statement that changes or locks a table reaches every one
-     * it names (ALTER, TRUNCATE, DROP, CREATE, RENAME, LOAD, LOCK), and so does a SELECT that locks the rows it reads
-     * (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE). A temporary table made LIKE another or dropped is none; one made
-     * from a SELECT reaches what that SELECT reads. Every other statement reaches none.
+     * The tables a statement writes or locks rows of, by name with the prefix, a name inside a string aside: the one
+     * definition, DefaultSeal::reaches(), which the record of the default seal reads as well.
      *
      * @param string $sql    The statement, its prefix replaced.
      * @param string $prefix The site's table prefix.
@@ -1573,23 +1570,34 @@ final class ProcessSeam
      */
     public static function reaches(string $sql, string $prefix): array
     {
-        // The strings out first: a name inside one is a value, not a table. Should the pattern give up on a statement,
-        // the statement is read whole: a name in a string may then be refused, a table is never missed.
-        $sql = ltrim(preg_replace('/\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"/s', "''", $sql) ?? $sql);
-        $named = static fn (string $part): array => preg_match_all('/(?<![\w$])' . preg_quote($prefix, '/') . '[A-Za-z0-9_$]+/', $part, $found) > 0
-            ? array_values(array_unique($found[0]))
-            : [];
+        return DefaultSeal::reaches(sql: $sql, prefix: $prefix);
+    }
 
-        if (preg_match('/^(?:CREATE|DROP)\s+TEMPORARY\b/i', $sql) === 1) {
-            return preg_match('/\bSELECT\b(.*)$/is', $sql, $read) === 1 ? $named($read[1]) : [];
+    /**
+     * Whether a statement of this process may write a table by the seal's rule: one this process holds a copy of, a
+     * table it made (made()) or a temporary table it made, the seam's own table, and any while the seam copies a
+     * table. The one rule, which the seal (guard()) and the record of the default seal (DefaultSeal) read.
+     *
+     * @param string $table The table, with the site's prefix.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function lets(string $table): bool
+    {
+        if (self::$copying) {
+            return true;
         }
 
-        if (preg_match('/^(?:INSERT|REPLACE|UPDATE|DELETE|ALTER|TRUNCATE|DROP|CREATE|RENAME|LOAD|LOCK)\b/i', $sql) === 1
-            || preg_match('/\b(?:FOR\s+UPDATE|FOR\s+SHARE|LOCK\s+IN\s+SHARE\s+MODE)\b/i', $sql) === 1) {
-            return $named($sql);
+        if (self::$db === null) {
+            return false;
         }
 
-        return [];
+        $prefix = (string) self::$db->getPrefix();
+
+        return $table === $prefix . 'alfa_process_seam' || isset(self::$temporary[$table]) || isset(self::$made[$table])
+            || (str_starts_with($table, $prefix) && isset(self::$tables[substr($table, \strlen($prefix))]));
     }
 
     /**
@@ -2297,11 +2305,7 @@ final class ProcessSeam
             return;
         }
 
-        $own = [$prefix . 'alfa_process_seam' => true] + self::$temporary + self::$made;
-        $outside = array_values(array_filter(
-            self::reaches(sql: $sql, prefix: $prefix),
-            static fn (string $table): bool => !isset($own[$table]) && !isset(self::$tables[substr($table, \strlen($prefix))]),
-        ));
+        $outside = array_values(array_filter(self::reaches(sql: $sql, prefix: $prefix), static fn (string $table): bool => !self::lets($table)));
 
         if ($outside === []) {
             return;

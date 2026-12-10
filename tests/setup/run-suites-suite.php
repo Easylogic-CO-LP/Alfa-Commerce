@@ -89,6 +89,7 @@ $tests = 'site/administrator/components/com_alfa/tests';
 $write($tests . '/run-suites.php', (string) file_get_contents(\dirname(__DIR__) . '/run-suites.php'));
 $write($tests . '/harness/SuiteRun.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/SuiteRun.php'));
 $write($tests . '/harness/ProcessEnd.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/ProcessEnd.php'));
+$write($tests . '/harness/DefaultSeal.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/DefaultSeal.php'));
 $write($tests . '/harness/SuiteStart.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/SuiteStart.php'));
 $write($tests . '/harness/OutboundOff.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/OutboundOff.php'));
 $write($tests . '/harness/MailOff.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/MailOff.php'));

@@ -33,6 +33,7 @@
 PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/ProcessEnd.php';
+require_once __DIR__ . '/DefaultSeal.php';
 
 final class SuiteRun
 {
@@ -54,23 +55,27 @@ final class SuiteRun
     public const INCOMPLETE = 'incomplete';
 
     /**
-     * Run a command in a process of its own, its input empty, its output and errors together.
+     * Run a command in a process of its own, its input empty, its output and errors together, with a record of the
+     * default seal of its own (harness DefaultSeal), which every process it starts writes to as well.
      *
      * @param list<string> $command The command and its arguments.
      * @param string $cwd The folder it runs in.
      * @param int $timeout The most seconds it may run before it is stopped.
      *
-     * @return array{code: int, output: string, timedOut: bool, started: bool}
+     * @return array{code: int, output: string, timedOut: bool, started: bool, sealed: list<string>} sealed: what the
+     *         default seal would have refused in its processes (DefaultSeal::lines()), refused by nothing.
      */
     public static function run(array $command, string $cwd, int $timeout = self::TIMEOUT): array
     {
         $log = (string) tempnam(sys_get_temp_dir(), 'alfa-suite-');
-        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, self::environment());
+        $record = (string) tempnam(sys_get_temp_dir(), 'alfa-seal-');
+        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, [...self::environment(), DefaultSeal::RECORD => $record]);
 
         if (!\is_resource($process)) {
             @unlink($log);
+            @unlink($record);
 
-            return ['code' => -1, 'output' => '', 'timedOut' => false, 'started' => false];
+            return ['code' => -1, 'output' => '', 'timedOut' => false, 'started' => false, 'sealed' => []];
         }
 
         $started = time();
@@ -99,8 +104,10 @@ final class SuiteRun
         proc_close($process);
         $output = (string) file_get_contents($log);
         @unlink($log);
+        $sealed = DefaultSeal::lines($record);
+        @unlink($record);
 
-        return ['code' => $code, 'output' => $output, 'timedOut' => $timedOut, 'started' => true];
+        return ['code' => $code, 'output' => $output, 'timedOut' => $timedOut, 'started' => true, 'sealed' => $sealed];
     }
 
     /**
