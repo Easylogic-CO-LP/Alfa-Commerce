@@ -118,7 +118,7 @@ $drop = static function () use ($census, $small, $large): void {
         $census->setQuery('DROP TABLE IF EXISTS ' . $census->quoteName($table))->execute();
     }
 };
-register_shutdown_function($drop);
+ProcessEnd::last(what: 'the suite\'s two tables', work: $drop);
 
 /** The memory a piece of work took above what the process held before it, at its peak. */
 $growth = static function (callable $work): int {
