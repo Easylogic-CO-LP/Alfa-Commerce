@@ -78,6 +78,7 @@ define('JDEBUG', false);
 define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
@@ -85,7 +86,6 @@ use Alfa\Component\Alfa\Administrator\Helper\EmailLayouts;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
@@ -190,7 +190,7 @@ echo "An e-mail names the language it is written in\n" . str_repeat('=', 70) . "
 // The e-mail's layouts from this copy (the default administrator template's overrides are read from the database
 // otherwise), the component enabled as Joomla's layouts ask, the shop's default content language as English.
 $setStatic(EmailLayouts::class, 'paths', [$layouts]);
-$setStatic(ComponentHelper::class, 'components', ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 $setStatic(MultilingualHelper::class, 'defaultLanguage', ['configured' => 'en-GB', 'used' => 'en-GB', 'valid' => true, 'read' => true, 'published' => true]);
 
 /**

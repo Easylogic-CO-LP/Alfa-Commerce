@@ -85,6 +85,7 @@ define('JDEBUG', false);
 define('JPATH_BASE', $docroot);
 require $docroot . '/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteRoot . '/src');
 
@@ -93,7 +94,6 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
 use Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts;
 use Alfa\Component\Alfa\Site\View\Item\HtmlView;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Menu\MenuItem;
@@ -165,7 +165,7 @@ $check('[PS1] ★ visible() takes the product alone, the event its product and l
     $parametersOf(RelatedProducts::class, 'visible'),
     $parametersOf(RelatedResolveEvent::class, 'of'),
     $parametersOf(RelatedItems::class, 'links'),
-    method_exists(RelatedResolveEvent::class, 'limit'),
+    (new ReflectionClass(RelatedResolveEvent::class))->hasMethod('limit'),
     array_keys((new ReflectionClass(RelatedProducts::class))->getConstants()),
 ], [['itemId'], ['itemId', 'links'], ['db', 'itemId'], false, ['BATCH']]);
 $relatedFile = $siteRoot . '/src/Service/Catalog/RelatedProducts.php';
@@ -181,7 +181,7 @@ $check('[PS2] ★ visible() reads the products through the listing\'s model by i
 ], [true, true, 1]);
 $check('[PS2] ★ and no rule of its own: no stock rule, no judgement of a card after the read, no skip of a link, no limit', [
     preg_match('/StockVisibilityPolicy|stands\(|in_stock|continue;|break;|array_slice|count\(\$shown\)|LIMIT/', $visible),
-    method_exists(RelatedProducts::class, 'stands'),
+    (new ReflectionClass(RelatedProducts::class))->hasMethod('stands'),
 ], [0, false]);
 
 $product = new stdClass();
@@ -328,7 +328,7 @@ $form->load('<form><fields name="params">' . ($group?->asXML() ?: '') . '</field
 // A form's fields ask for the user, and those that show the shop's value for the Options; an editor with no rights
 // of note stands in for the one saving, and the Options as a new shop has them.
 $form->setCurrentUser(new User());
-(new ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 $posted = ['params' => ['item_related_layout' => 'wide', 'item_sections' => 'tabs', 'item_methods' => 'none']];
 $kept = $form->filter($posted);
 $check('[PS6] ★ the menu item\'s form takes the three, validates them against their choices and keeps them on save', [

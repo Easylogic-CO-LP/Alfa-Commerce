@@ -275,6 +275,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/BackgroundTables.php';
 require_once __DIR__ . '/CliSessionRow.php';
+require_once __DIR__ . '/Components.php';
 require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/OwnFolders.php';
@@ -283,7 +284,6 @@ require_once __DIR__ . '/ShopChanges.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Joomla\CMS\Access\Access;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Helper\UserGroupsHelper;
 use Joomla\CMS\Plugin\PluginHelper;
@@ -1869,8 +1869,7 @@ final class ProcessSeam
                     }
                 }
 
-                $components = new \ReflectionProperty(ComponentHelper::class, 'components');
-                $components->setValue(null, []);
+                Components::set([]);
 
                 break;
         }

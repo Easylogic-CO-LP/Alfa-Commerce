@@ -246,7 +246,7 @@ if (isset($options['files'])) {
     $said['guarded'] = array_map(static fn (string $guard): bool => is_file(IsolatedRun::downloadStore() . '/' . $guard), \Alfa\Component\Alfa\Administrator\Service\Download\Storage::GUARD_FILES);
     $said['folders'] = [$root . IsolatedRun::uploadFolder(), (string) IsolatedRun::downloadStore()];
     // Set past it, as a suite without the rule would: the component's settings name no folder of the run's.
-    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+    Components::set([
         'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
     ]);
     $said['past it'] = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() === $root . 'images/commerce';
