@@ -109,10 +109,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -122,14 +119,13 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A change's price work runs now only within the work policy's budget\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $like = str_replace('_', '\\_', $p);
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-$runSuperUser = OwnShop::superUser($db, 'price-work-policy');
 $before = $census();
 
 // [WP1] The standard numbers, read before any fixture.
@@ -137,13 +133,9 @@ $standard = new PriceIndexWorkPolicy();
 $contexts = $standard->contexts();
 $setContexts = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_price_contexts` WHERE user_id = 0 AND retired_at IS NULL")->loadResult();
 echo "\nthe numbers\n";
-check('[WP1] the standard budget is 2,000 index rows and one second, named once', [PriceIndexWorkPolicy::INLINE_ROWS, PriceIndexWorkPolicy::INLINE_SECONDS, $standard->rows, $standard->seconds], [2000, 1.0, 2000, 1.0]);
-check('[WP1] the contexts counted are those of the sets not retired, at least one', $contexts, max(1, $setContexts));
-check('[WP1] the units a request may write in every context are the rows over the contexts, at least one', [$standard->units(1), $standard->units(2), $standard->units(3), $standard->units(5000)], [2000, 1000, 666, 1]);
-
-// The operator: a super user.
-$super = $runSuperUser;
-$app->loadIdentity(new User($super));
+$check('[WP1] the standard budget is 2,000 index rows and one second, named once', [PriceIndexWorkPolicy::INLINE_ROWS, PriceIndexWorkPolicy::INLINE_SECONDS, $standard->rows, $standard->seconds], [2000, 1.0, 2000, 1.0]);
+$check('[WP1] the contexts counted are those of the sets not retired, at least one', $contexts, max(1, $setContexts));
+$check('[WP1] the units a request may write in every context are the rows over the contexts, at least one', [$standard->units(1), $standard->units(2), $standard->units(3), $standard->units(5000)], [2000, 1000, 666, 1]);
 
 // The category the products live in: the run's own, made in the copies once they are held (below).
 $category = 0;
@@ -232,6 +224,11 @@ $runIds = [];
 HeldRules::engage($db, 'discount');
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+$runSuperUser = OwnShop::superUser($db, 'price-work-policy');
+// The operator: a super user.
+$super = $runSuperUser;
+$app->loadIdentity(new User($super));
 $category = OwnCatalogue::category($db, name: 'WP category ' . $run);
 
 try {
@@ -339,38 +336,38 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the readings', $result, 'readings');
+    $check('the fixtures and the readings', $result, 'readings');
 } else {
     $three = $result['three'];
 
     echo "\nthe reach\n";
-    check('[WP2] ★ within three units the three products are read', $result['reach']['within'], $three);
-    check('[WP2] ★ within two they are answered as too large, and the probe alone marks nothing', [$result['reach']['past'], $result['reach']['marked']], [null, []]);
+    $check('[WP2] ★ within three units the three products are read', $result['reach']['within'], $three);
+    $check('[WP2] ★ within two they are answered as too large, and the probe alone marks nothing', [$result['reach']['past'], $result['reach']['marked']], [null, []]);
 
     echo "\nthe fit\n";
-    check('[WP3] three products with no variant fit three units, not two', $result['fit']['before'], [true, false]);
-    check('[WP3] ★ a variant with its own price row is a unit: four, counted no further than asked', [$result['fit']['units'], $result['fit']['limited']], [4, 2]);
-    check('[WP3] ★ so the three fit four units and no longer three', $result['fit']['after'], [true, false]);
+    $check('[WP3] three products with no variant fit three units, not two', $result['fit']['before'], [true, false]);
+    $check('[WP3] ★ a variant with its own price row is a unit: four, counted no further than asked', [$result['fit']['units'], $result['fit']['limited']], [4, 2]);
+    $check('[WP3] ★ so the three fit four units and no longer three', $result['fit']['after'], [true, false]);
 
     echo "\nthe projection manager\n";
-    check('[WP4] ★ within the budget the reach is rebuilt now: rows written, marks cleared, answered so', $result['manager']['within'], ['answer' => true, 'rows' => true, 'marked' => []]);
-    check('[WP4] ★ past it every product is marked by the condition, the catalogue job waits, no row is written now, and the work is answered as left',
+    $check('[WP4] ★ within the budget the reach is rebuilt now: rows written, marks cleared, answered so', $result['manager']['within'], ['answer' => true, 'rows' => true, 'marked' => []]);
+    $check('[WP4] ★ past it every product is marked by the condition, the catalogue job waits, no row is written now, and the work is answered as left',
         $result['manager']['past'], ['answer' => false, 'rows' => 0, 'marked' => $three, 'job' => true]);
 
     echo "\nbefore a delete\n";
-    check('[WP5] ★ within the budget the reach is read and nothing is marked', $result['before']['within'], ['read' => $three, 'marked' => []]);
-    check('[WP5] ★ past it nothing is read, every product is marked before the change, and the rebuild after it enqueues the job and writes nothing',
+    $check('[WP5] ★ within the budget the reach is read and nothing is marked', $result['before']['within'], ['read' => $three, 'marked' => []]);
+    $check('[WP5] ★ past it nothing is read, every product is marked before the change, and the rebuild after it enqueues the job and writes nothing',
         $result['before']['past'], ['read' => null, 'marked' => $three, 'rebuilt' => false, 'rows' => 0, 'job' => true]);
 
     echo "\na rule's change\n";
-    check('[WP6] the discount\'s scope is the three products it names in the category', $result['rule']['scope'], $three);
-    check('[WP6] ★ within the budget the three are written now, nothing pending, nothing marked', $result['rule']['within'], [3, false, true, []]);
-    check('[WP6] ★ past it none is written now, all three are marked, and the operator is told the background work follows, as information',
+    $check('[WP6] the discount\'s scope is the three products it names in the category', $result['rule']['scope'], $three);
+    $check('[WP6] ★ within the budget the three are written now, nothing pending, nothing marked', $result['rule']['within'], [3, false, true, []]);
+    $check('[WP6] ★ past it none is written now, all three are marked, and the operator is told the background work follows, as information',
         $result['rule']['past'], [0, true, true, 0, $three, Text::_('COM_ALFA_PRICE_SYNC_BACKGROUND'), 'info']);
 
     echo "\nthe seconds\n";
-    check('[WP7] ★ past its deadline the write finishes the first chunk of 50 and leaves the 51st marked and owed', [$result['deadline']['written'], $result['deadline']['last']], [50, [0, [$result['last']]]]);
-    check('[WP7] the outcome counts the 50 and says the rest follow, by the policy', $result['deadline']['outcome'], [50, true, true]);
+    $check('[WP7] ★ past its deadline the write finishes the first chunk of 50 and leaves the 51st marked and owed', [$result['deadline']['written'], $result['deadline']['last']], [50, [0, [$result['last']]]]);
+    $check('[WP7] the outcome counts the 50 and says the rest follow, by the policy', $result['deadline']['outcome'], [50, true, true]);
 }
 
 // [T1] The run's products, by the ids it knows, in every table that references them, then every table as it was.
@@ -409,14 +406,14 @@ foreach (array_keys($moved) as $table) {
     }
 }
 
-check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
+$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's products whether their count moved or not.
-check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
+$check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
 // Every other table as it was, counted again once what left the copies is removed.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nprice work policy: {$pass} passed, {$fail} failed\n";
 

@@ -92,10 +92,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -105,19 +102,14 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "The price index writer leaves the rest owed when it stops between chunks\n", str_repeat('=', 70), "\n";
 
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $like = str_replace('_', '\\_', $p);
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-$runSuperUser = OwnShop::superUser($db, 'price-sync-marks');
 $before = $census();
-
-// The operator: a super user.
-$super = $runSuperUser;
-$app->loadIdentity(new User($super));
 
 // The category the products live in: the run's own, made in the copies once they are held (below).
 $category = 0;
@@ -241,6 +233,11 @@ $runIds = [];
 // The catalogue and what the shop derives from its prices, this process's copies from here, the work sealed.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+$runSuperUser = OwnShop::superUser($db, 'price-sync-marks');
+// The operator: a super user.
+$super = $runSuperUser;
+$app->loadIdentity(new User($super));
 $category = OwnCatalogue::category($db, name: 'PM category ' . $run);
 
 try {
@@ -297,19 +294,19 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the writes', $result, 'writes');
+    $check('the fixtures and the writes', $result, 'writes');
 } else {
     echo "\nbetween two chunks\n";
-    check('[M1] ★ at the second chunk\'s lock ask the first chunk is written and unmarked, the product left is still marked',
+    $check('[M1] ★ at the second chunk\'s lock ask the first chunk is written and unmarked, the product left is still marked',
         [$result['seen']['written'] ?? null, $result['seen']['marked'] ?? null], [50, [$result['last']]]);
-    check('[M1] the writer asked the locks of two chunks, the first and the second', $result['chunks'], [0, 1]);
+    $check('[M1] the writer asked the locks of two chunks, the first and the second', $result['chunks'], [0, 1]);
 
     echo "\nafter the interruption\n";
-    check('[M2] ★ the product of the chunk not written is still owed, and the first chunk\'s rows stand', [\in_array($result['last'], $result['markedAfter'], true), $result['writtenAfter']], [true, 50]);
-    check('[M2] the writer reports the interrupted write as pending', $result['interrupted']['pending'], true);
+    $check('[M2] ★ the product of the chunk not written is still owed, and the first chunk\'s rows stand', [\in_array($result['last'], $result['markedAfter'], true), $result['writtenAfter']], [true, 50]);
+    $check('[M2] the writer reports the interrupted write as pending', $result['interrupted']['pending'], true);
 
     echo "\nthe write run to its end\n";
-    check('[M3] every mark is cleared and nothing is pending', [$result['markedWhole'], $result['completed']['products'], $result['completed']['pending']], [0, 51, false]);
+    $check('[M3] every mark is cleared and nothing is pending', [$result['markedWhole'], $result['completed']['products'], $result['completed']['pending']], [0, 51, false]);
 }
 
 // [T1] The run's products, by the ids it knows, in every table that references them, then every table as it was.
@@ -348,14 +345,14 @@ foreach (array_keys($moved) as $table) {
     }
 }
 
-check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
+$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's products whether their count moved or not.
-check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
+$check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
 // Every other table as it was, counted again once what left the copies is removed.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nprice sync marks: {$pass} passed, {$fail} failed\n";
 

@@ -174,10 +174,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -187,7 +184,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "The price check finds what the catalogue's prices say wrong\n", str_repeat('=', 70), "\n";
 
@@ -195,26 +192,18 @@ echo "The price check finds what the catalogue's prices say wrong\n", str_repeat
 $like = str_replace('_', '\\_', $p);
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-$runSuperUser = OwnShop::superUser($db, 'price-audit');
 $before = $census();
-
-// The operator: a super user in Europe/Athens.
-$super = $runSuperUser;
-$operator = new User($super);
-$operator->setParam('timezone', 'Europe/Athens');
-$app->loadIdentity($operator);
 
 // [PE1] the period judgement, on fixed moments.
 echo "\nthe period against the clock\n";
 $clock = '2026-12-15 12:00:00';
-check('[PE1] ★ a period that holds the clock is active', RulePeriod::status('2026-12-01 00:00:00', '2026-12-31 00:00:00', $clock), RulePeriod::ACTIVE);
-check('[PE1] ★ an end before the clock is expired', RulePeriod::status(null, '2026-12-15 11:59:59', $clock), RulePeriod::EXPIRED);
-check('[PE1] ★ an end equal to the clock is still active, as the engine reads it', RulePeriod::status(null, $clock, $clock), RulePeriod::ACTIVE);
-check('[PE1] ★ a start after the clock is not started yet', RulePeriod::status('2026-12-15 12:00:01', null, $clock), RulePeriod::UPCOMING);
-check('[PE1] ★ a start equal to the clock has begun', RulePeriod::status($clock, null, $clock), RulePeriod::ACTIVE);
-check('[PE1] empty and null dates are open ends', [RulePeriod::status('', '0000-00-00 00:00:00', $clock), RulePeriod::status(null, null, $clock)], [RulePeriod::ACTIVE, RulePeriod::ACTIVE]);
-check('[PE1] an unknown filter value narrows nothing', RulePeriod::sql('whatever', 'a.publish_up', 'a.publish_down', $clock), '1 = 1');
-
+$check('[PE1] ★ a period that holds the clock is active', RulePeriod::status('2026-12-01 00:00:00', '2026-12-31 00:00:00', $clock), RulePeriod::ACTIVE);
+$check('[PE1] ★ an end before the clock is expired', RulePeriod::status(null, '2026-12-15 11:59:59', $clock), RulePeriod::EXPIRED);
+$check('[PE1] ★ an end equal to the clock is still active, as the engine reads it', RulePeriod::status(null, $clock, $clock), RulePeriod::ACTIVE);
+$check('[PE1] ★ a start after the clock is not started yet', RulePeriod::status('2026-12-15 12:00:01', null, $clock), RulePeriod::UPCOMING);
+$check('[PE1] ★ a start equal to the clock has begun', RulePeriod::status($clock, null, $clock), RulePeriod::ACTIVE);
+$check('[PE1] empty and null dates are open ends', [RulePeriod::status('', '0000-00-00 00:00:00', $clock), RulePeriod::status(null, null, $clock)], [RulePeriod::ACTIVE, RulePeriod::ACTIVE]);
+$check('[PE1] an unknown filter value narrows nothing', RulePeriod::sql('whatever', 'a.publish_up', 'a.publish_down', $clock), '1 = 1');
 
 // The content languages the names are typed in, as the multilingual fields post them (name_en_gb).
 $tags = $db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: [MultilingualHelper::getDefaultLanguageTag()];
@@ -332,6 +321,13 @@ HeldRules::quiet('discount');
 // The catalogue in this process's copies too; then the seal.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+$runSuperUser = OwnShop::superUser($db, 'price-audit');
+// The operator: a super user in Europe/Athens.
+$super = $runSuperUser;
+$operator = new User($super);
+$operator->setParam('timezone', 'Europe/Athens');
+$app->loadIdentity($operator);
 // The two published categories and the published manufacturer the fixtures live in, the run's own (OwnCatalogue).
 $catA = OwnCatalogue::category($db, name: 'PA category a ' . $run);
 $catB = OwnCatalogue::category($db, name: 'PA category b ' . $run);
@@ -672,119 +668,119 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('the fixtures and the report', $result, 'a report');
+    $check('the fixtures and the report', $result, 'a report');
 } else {
     echo "\nthe discounts list\n";
-    check('[PE2] the period filter narrows to the expired rule alone', $result['periodFilter']['expired'], [true, false, false]);
-    check('[PE2] the period filter narrows to the not started rule alone', $result['periodFilter']['upcoming'], [true, false, false]);
-    check('[PE2] the period filter keeps the rules in their period and no other', $result['periodFilter']['active'], [true, true, false, false]);
-    check('[PE2] a published rule with such dates shows the expired or the pending icon, never the plain check', $result['icons'], ['expired' => true, 'pending' => true, 'plain' => true]);
+    $check('[PE2] the period filter narrows to the expired rule alone', $result['periodFilter']['expired'], [true, false, false]);
+    $check('[PE2] the period filter narrows to the not started rule alone', $result['periodFilter']['upcoming'], [true, false, false]);
+    $check('[PE2] the period filter keeps the rules in their period and no other', $result['periodFilter']['active'], [true, true, false, false]);
+    $check('[PE2] a published rule with such dates shows the expired or the pending icon, never the plain check', $result['icons'], ['expired' => true, 'pending' => true, 'plain' => true]);
 
     echo "\nthe Reach list and the reach check\n";
     $reach1 = $result['reach1'];
-    check('[RE1] ★ the rule reaches at least its two products of the category and the manufacturer, counted live', $result['reached1'] >= 2, true);
-    check('[RE1] ★ the Reach button opens the Products list\'s Reach layout for the rule, alone in its document', $result['reachLink'], [true, true, true]);
-    check('[RE1] ★ the Reach list keeps to its rule and to the published products, whatever filters the request carries', $result['reachListState'], [$result['d'][0], '1']);
-    check('[RE1] ★ the Reach list is the reach\'s own set: the same products, the list\'s own total its heading shows and the REST API\'s count, exact, the rule\'s two products among them', $result['reachList'], ['same' => true, 'counted' => true, 'holds' => true]);
-    check('[RE1] ★ at least one product of its manufacturer stays out for not being in its category', $reach1['outside'] >= 1, true);
-    check('[RE1] ★ it stacks with the compounding rule on at least its two products', ($result['stacks12'] ?? 0) >= 2, true);
-    check('[RE1] ★ it does not stack with the rule set to only this', $result['stacks13'], null);
-    check('[RE1] the rule set to only this stacks with none and says so', [$result['reach3']['behavior'], $result['reach3']['stacks'], $result['standing'][1]['period'] ?? null], [0, [], RulePeriod::UPCOMING]);
-    check('[RE1] the rule in its period is read as such, compared with every other combining rule', [$result['standing'][0]['period'] ?? null, $result['standing'][0]['published'] ?? null, $reach1['compared'] >= 1], [RulePeriod::ACTIVE, true, true]);
-    check('[RE1] the reach check keeps no count of the products reached: the Reach list counts them live', [\array_key_exists('reaches', $reach1), \array_key_exists('url', $reach1), isset($reach1['computed_at'])], [false, false, true]);
+    $check('[RE1] ★ the rule reaches at least its two products of the category and the manufacturer, counted live', $result['reached1'] >= 2, true);
+    $check('[RE1] ★ the Reach button opens the Products list\'s Reach layout for the rule, alone in its document', $result['reachLink'], [true, true, true]);
+    $check('[RE1] ★ the Reach list keeps to its rule and to the published products, whatever filters the request carries', $result['reachListState'], [$result['d'][0], '1']);
+    $check('[RE1] ★ the Reach list is the reach\'s own set: the same products, the list\'s own total its heading shows and the REST API\'s count, exact, the rule\'s two products among them', $result['reachList'], ['same' => true, 'counted' => true, 'holds' => true]);
+    $check('[RE1] ★ at least one product of its manufacturer stays out for not being in its category', $reach1['outside'] >= 1, true);
+    $check('[RE1] ★ it stacks with the compounding rule on at least its two products', ($result['stacks12'] ?? 0) >= 2, true);
+    $check('[RE1] ★ it does not stack with the rule set to only this', $result['stacks13'], null);
+    $check('[RE1] the rule set to only this stacks with none and says so', [$result['reach3']['behavior'], $result['reach3']['stacks'], $result['standing'][1]['period'] ?? null], [0, [], RulePeriod::UPCOMING]);
+    $check('[RE1] the rule in its period is read as such, compared with every other combining rule', [$result['standing'][0]['period'] ?? null, $result['standing'][0]['published'] ?? null, $reach1['compared'] >= 1], [RulePeriod::ACTIVE, true, true]);
+    $check('[RE1] the reach check keeps no count of the products reached: the Reach list counts them live', [\array_key_exists('reaches', $reach1), \array_key_exists('url', $reach1), isset($reach1['computed_at'])], [false, false, true]);
 
     echo "\nthe price check\n";
     $above = $result['above'];
     // The audit states a price as the catalogue unit (the stored figure on its digits, no padding zeros).
     $unit = static fn (string $stored): string => PriceComputationEngine::catalogueUnit(value: $stored);
-    check('[PA1] ★ a sale above the price it replaces is a finding naming its row', [\count($above), $above[0]['row_id'] ?? null, $above[0]['detail']['sale_price'] ?? null, $above[0]['detail']['replaced_price'] ?? null], [1, $result['aboveRow'], $unit('80.00000000'), $unit('60.00000000')]);
-    check('[PA1] a sale above the price is not also a large one', $result['aboveNotLarge'], []);
+    $check('[PA1] ★ a sale above the price it replaces is a finding naming its row', [\count($above), $above[0]['row_id'] ?? null, $above[0]['detail']['sale_price'] ?? null, $above[0]['detail']['replaced_price'] ?? null], [1, $result['aboveRow'], $unit('80.00000000'), $unit('60.00000000')]);
+    $check('[PA1] a sale above the price is not also a large one', $result['aboveNotLarge'], []);
     $large = $result['large'];
-    check('[PA1] ★ a sale below half the price is a finding with its share', [\count($large), (float) ($large[0]['detail']['share_percent'] ?? -1)], [1, 90.0]);
-    check('[PA1] ★ a sale without an end date is a finding by option', \count($result['largeOpen']), 1);
-    check('[PA2] ★ a discount published after its end is a finding, expired', [\count($result['expiredDiscount']), $result['expiredDiscount'][0]['detail']['status'] ?? null], [1, RulePeriod::EXPIRED]);
-    check('[PA2] ★ a discount published before its start is a finding, not started', [\count($result['upcomingDiscount']), $result['upcomingDiscount'][0]['detail']['status'] ?? null], [1, RulePeriod::UPCOMING]);
-    check('[PA2] ★ a tax published before its start is a finding, not started', [\count($result['upcomingTax']), $result['upcomingTax'][0]['detail']['status'] ?? null], [1, RulePeriod::UPCOMING]);
-    check('[PA2] a discount in its period is not one', $result['activeDiscount'], []);
+    $check('[PA1] ★ a sale below half the price is a finding with its share', [\count($large), (float) ($large[0]['detail']['share_percent'] ?? -1)], [1, 90.0]);
+    $check('[PA1] ★ a sale without an end date is a finding by option', \count($result['largeOpen']), 1);
+    $check('[PA2] ★ a discount published after its end is a finding, expired', [\count($result['expiredDiscount']), $result['expiredDiscount'][0]['detail']['status'] ?? null], [1, RulePeriod::EXPIRED]);
+    $check('[PA2] ★ a discount published before its start is a finding, not started', [\count($result['upcomingDiscount']), $result['upcomingDiscount'][0]['detail']['status'] ?? null], [1, RulePeriod::UPCOMING]);
+    $check('[PA2] ★ a tax published before its start is a finding, not started', [\count($result['upcomingTax']), $result['upcomingTax'][0]['detail']['status'] ?? null], [1, RulePeriod::UPCOMING]);
+    $check('[PA2] a discount in its period is not one', $result['activeDiscount'], []);
     $inverted = $result['inverted'];
-    check('[PA3] ★ a period row without a sale beside a sale row without a period is a finding naming both rows', [\count($inverted), ($inverted[0]['row_id'] ?? 0) > 0, ($inverted[0]['detail']['sale_row'] ?? 0) > 0, $inverted[0]['detail']['sale_price'] ?? null], [1, true, true, $unit('50.00000000')]);
+    $check('[PA3] ★ a period row without a sale beside a sale row without a period is a finding naming both rows', [\count($inverted), ($inverted[0]['row_id'] ?? 0) > 0, ($inverted[0]['detail']['sale_row'] ?? 0) > 0, $inverted[0]['detail']['sale_price'] ?? null], [1, true, true, $unit('50.00000000')]);
     $below = $result['belowRules'];
-    check('[PA4] ★ a sale that gives less than the rules it replaces is a finding naming the rules', [\count($below), str_contains((string) ($below[0]['detail']['rules'] ?? ''), 'PA disposable discount D1'), str_contains((string) ($below[0]['detail']['rules'] ?? ''), 'PA disposable discount D2')], [1, true, true]);
-    check('[PA4] ★ the engine ran for the sale rows, none left unchecked', [$result['engine']['runs'] > 0, $result['engine']['unchecked']], [true, 0]);
+    $check('[PA4] ★ a sale that gives less than the rules it replaces is a finding naming the rules', [\count($below), str_contains((string) ($below[0]['detail']['rules'] ?? ''), 'PA disposable discount D1'), str_contains((string) ($below[0]['detail']['rules'] ?? ''), 'PA disposable discount D2')], [1, true, true]);
+    $check('[PA4] ★ the engine ran for the sale rows, none left unchecked', [$result['engine']['runs'] > 0, $result['engine']['unchecked']], [true, 0]);
     $variantBelow = $result['variantBelow'];
-    check('[PA8] ★ the sale of a variant set to excluded, of a product the rules reach, is not a sale below rules that do not reach it', $variantBelow['excluded'], []);
-    check('[PA8] ★ the sale of a variant set to take the rules, of a product set to excluded, is compared with them and found below them, naming them',
+    $check('[PA8] ★ the sale of a variant set to excluded, of a product the rules reach, is not a sale below rules that do not reach it', $variantBelow['excluded'], []);
+    $check('[PA8] ★ the sale of a variant set to take the rules, of a product set to excluded, is compared with them and found below them, naming them',
         [array_column($variantBelow['apply'], 'combination'), str_contains($variantBelow['apply'][0]['rules'] ?? '', 'PA disposable discount D1'), str_contains($variantBelow['apply'][0]['rules'] ?? '', 'PA disposable discount D2')],
         [[$variantBelow['ids']['apply']], true, true]);
 
     if ($result['context'] === null) {
         echo "  skip [PA5] the price index holds no prepared context for the anonymous visitor on this shop; the sections that read it say so\n";
-        check('[PA5] the sections that read the index say they are not available', $result['available'], [false, false]);
+        $check('[PA5] the sections that read the index say they are not available', $result['available'], [false, false]);
     } else {
-        check('[PA5] ★ a published product with no price row is a finding', [\count($result['noPrice']), $result['noPrice'][0]['detail']['kind'] ?? null], [1, 'no_price']);
+        $check('[PA5] ★ a published product with no price row is a finding', [\count($result['noPrice']), $result['noPrice'][0]['detail']['kind'] ?? null], [1, 'no_price']);
         $stacked = $result['stacked'];
-        check('[PA5] ★ a product two rules reach whose index price is more than half off is a finding naming both rules', [\count($stacked), (int) ($stacked[0]['detail']['rule_count'] ?? 0) >= 2, str_contains((string) ($stacked[0]['detail']['rules'] ?? ''), 'D1'), str_contains((string) ($stacked[0]['detail']['rules'] ?? ''), 'D2')], [1, true, true, true]);
+        $check('[PA5] ★ a product two rules reach whose index price is more than half off is a finding naming both rules', [\count($stacked), (int) ($stacked[0]['detail']['rule_count'] ?? 0) >= 2, str_contains((string) ($stacked[0]['detail']['rules'] ?? ''), 'D1'), str_contains((string) ($stacked[0]['detail']['rules'] ?? ''), 'D2')], [1, true, true, true]);
         $switches = $result['unpricedSwitches'];
-        check('[PA9] ★ with both options on, the product without a price and the product priced at 0 are listed, each by its kind', $switches['both']['kinds'], ['no_price', 'zero']);
-        check('[PA9] ★ the option Report published products without a price off takes the product without a price out and keeps the one at 0', $switches['zeroOnly']['kinds'], [null, 'zero']);
-        check('[PA9] ★ the option Report published products priced at 0 off takes the product at 0 out and keeps the one without a price', $switches['noPriceOnly']['kinds'], ['no_price', null]);
-        check('[PA9] ★ with both off the section reports nothing', [$switches['neither']['count'], $switches['neither']['kinds']], [0, [null, null]]);
-        check('[PA8] each option narrows the section: the count with one on is below the count with both', [$switches['zeroOnly']['count'] < $switches['both']['count'], $switches['noPriceOnly']['count'] < $switches['both']['count']], [true, true]);
+        $check('[PA9] ★ with both options on, the product without a price and the product priced at 0 are listed, each by its kind', $switches['both']['kinds'], ['no_price', 'zero']);
+        $check('[PA9] ★ the option Report published products without a price off takes the product without a price out and keeps the one at 0', $switches['zeroOnly']['kinds'], [null, 'zero']);
+        $check('[PA9] ★ the option Report published products priced at 0 off takes the product at 0 out and keeps the one without a price', $switches['noPriceOnly']['kinds'], ['no_price', null]);
+        $check('[PA9] ★ with both off the section reports nothing', [$switches['neither']['count'], $switches['neither']['kinds']], [0, [null, null]]);
+        $check('[PA8] each option narrows the section: the count with one on is below the count with both', [$switches['zeroOnly']['count'] < $switches['both']['count'], $switches['noPriceOnly']['count'] < $switches['both']['count']], [true, true]);
     }
 
-    check('[PA8] the options of the check read both switches of the unpriced section', [\in_array('no_price', $result['optionsRead'], true), \in_array('zero', $result['optionsRead'], true)], [true, true]);
+    $check('[PA8] the options of the check read both switches of the unpriced section', [\in_array('no_price', $result['optionsRead'], true), \in_array('zero', $result['optionsRead'], true)], [true, true]);
 
     $counts = $result['counts'];
-    check('[PA6] counts() names each section with findings', [isset($counts[PriceAudit::SECTION_SALE_ABOVE]), isset($counts[PriceAudit::SECTION_SALE_LARGE]), isset($counts[PriceAudit::SECTION_RULES_PERIOD]), isset($counts[PriceAudit::SECTION_INVERTED]), isset($counts[PriceAudit::SECTION_SALE_BELOW_RULES])], [true, true, true, true, true]);
-    check('[PA6] sentence() words them', [str_contains($result['sentence'], Text::plural('COM_ALFA_PRICE_AUDIT_COUNT_SALE_ABOVE', $counts[PriceAudit::SECTION_SALE_ABOVE] ?? 0)), $result['sentence'] !== ''], [true, true]);
+    $check('[PA6] counts() names each section with findings', [isset($counts[PriceAudit::SECTION_SALE_ABOVE]), isset($counts[PriceAudit::SECTION_SALE_LARGE]), isset($counts[PriceAudit::SECTION_RULES_PERIOD]), isset($counts[PriceAudit::SECTION_INVERTED]), isset($counts[PriceAudit::SECTION_SALE_BELOW_RULES])], [true, true, true, true, true]);
+    $check('[PA6] sentence() words them', [str_contains($result['sentence'], Text::plural('COM_ALFA_PRICE_AUDIT_COUNT_SALE_ABOVE', $counts[PriceAudit::SECTION_SALE_ABOVE] ?? 0)), $result['sentence'] !== ''], [true, true]);
 
     echo "\nthe notice\n";
     $kinds = array_map('strval', array_keys($counts));
     sort($kinds, SORT_STRING);
-    check('[PA7] the notice\'s facts are the kinds found', [$result['told']['followed'], $result['told']['with']], [array_keys($counts), $kinds]);
-    check('[PA7] a result with nothing withdraws them', $result['told']['quiet'], null);
+    $check('[PA7] the notice\'s facts are the kinds found', [$result['told']['followed'], $result['told']['with']], [array_keys($counts), $kinds]);
+    $check('[PA7] a result with nothing withdraws them', $result['told']['quiet'], null);
 
     echo "\nthe dashboard's Prices tile and the bell, by one rule\n";
     $tile = $result['tile'];
     $withFindings = $tile['findings'];
     $foundKinds = array_map('strval', array_keys($withFindings['counts']));
     sort($foundKinds, SORT_STRING);
-    check('[TL1] ★ a stored result with findings is a tile: the total its figure, where the check stands its when line, a line a kind (at most three, then "and N more")',
+    $check('[TL1] ★ a stored result with findings is a tile: the total its figure, where the check stands its when line, a line a kind (at most three, then "and N more")',
         [$withFindings['state'], $withFindings['row'] !== null, $withFindings['row']['value'] ?? null, (string) ($withFindings['row']['when'] ?? '') !== '', \count((array) ($withFindings['row']['lines'] ?? [])), $withFindings['row']['severity'] ?? null],
         [PriceAuditStore::STATE_COMPLETE, true, number_format(array_sum($withFindings['counts'])), true, min(\count($withFindings['counts']), AttentionStrip::LINES) + (\count($withFindings['counts']) > AttentionStrip::LINES ? 1 : 0), 'warning']);
-    check('[TL1] ★ a clean result is no tile, nothing to act on', [$tile['clean']['state'], $tile['clean']['attention'], $tile['clean']['row']], [PriceAuditStore::STATE_COMPLETE, ['counts' => [], 'failure' => ''], null]);
-    check('[TL1] ★ a failed last run is a tile with no figure, its when line the reason\'s first line',
+    $check('[TL1] ★ a clean result is no tile, nothing to act on', [$tile['clean']['state'], $tile['clean']['attention'], $tile['clean']['row']], [PriceAuditStore::STATE_COMPLETE, ['counts' => [], 'failure' => ''], null]);
+    $check('[TL1] ★ a failed last run is a tile with no figure, its when line the reason\'s first line',
         [$tile['failed']['state'], $tile['failed']['row'] !== null, $tile['failed']['row']['value'] ?? null, $tile['failed']['row']['severity'] ?? null, $tile['failed']['row']['when'] ?? null],
         [PriceAuditStore::STATE_FAILED, true, '', 'danger', Text::sprintf('COM_ALFA_STORED_STATE_FAILED', "The suite's own failure, its first line")]);
 
     if ($tile['never']['state'] !== PriceAuditStore::STATE_NEVER) {
         echo "  skip [TL1] a price check job of the shop is waiting or running, so the check cannot be read as never run here\n";
     } else {
-        check('[TL1] ★ a check never run is no tile', $tile['never']['row'], null);
-        check('[TL1] ★ a first run waiting with nothing stored before it is no tile', [$tile['firstRun']['state'], $tile['firstRun']['summary'], $tile['firstRun']['row']], [PriceAuditStore::STATE_RUNNING, null, null]);
+        $check('[TL1] ★ a check never run is no tile', $tile['never']['row'], null);
+        $check('[TL1] ★ a first run waiting with nothing stored before it is no tile', [$tile['firstRun']['state'], $tile['firstRun']['summary'], $tile['firstRun']['row']], [PriceAuditStore::STATE_RUNNING, null, null]);
     }
 
-    check('[TL2] ★ the bell names the kinds of a result with findings and is withdrawn for a clean one', [$tile['findings']['told'], $tile['clean']['told']], [$foundKinds, null]);
-    check('[TL2] ★ the bell is raised with the failure when the job\'s handler is told a run failed for good', $tile['failed']['told'], [PriceAuditNotice::FACT_FAILED]);
-    check('[TL2] the bell is withdrawn when the check has never run', $tile['never']['told'], null);
+    $check('[TL2] ★ the bell names the kinds of a result with findings and is withdrawn for a clean one', [$tile['findings']['told'], $tile['clean']['told']], [$foundKinds, null]);
+    $check('[TL2] ★ the bell is raised with the failure when the job\'s handler is told a run failed for good', $tile['failed']['told'], [PriceAuditNotice::FACT_FAILED]);
+    $check('[TL2] the bell is withdrawn when the check has never run', $tile['never']['told'], null);
 
     echo "\nthe stored result\n";
-    check('[ST1] ★ never run before a result is stored, complete once stored, out of date once a change is marked, running while a job waits',
+    $check('[ST1] ★ never run before a result is stored, complete once stored, out of date once a change is marked, running while a job waits',
         [$result['states']['before'], $result['states']['after'], $result['states']['stale'], $result['states']['running'], ($result['states']['job'] ?? 0) > 0],
         [PriceAuditStore::STATE_NEVER, PriceAuditStore::STATE_COMPLETE, PriceAuditStore::STATE_STALE, PriceAuditStore::STATE_RUNNING, true]);
-    check('[ST2] ★ a second Check again joins the job already waiting: one job', [$result['asks']['first'], $result['asks']['second'], $result['asks']['same']], [false, true, true]);
-    check('[ST3] ★ the stored rows page: one row a page, the next page another row, the total the same', [$result['pages']['one'], $result['pages']['two'], $result['pages']['totals'][0] === $result['pages']['totals'][1], $result['pages']['distinct']], [1, 1, true, true]);
-    check('[ST5] ★ a change between two chunks leaves the finished result out of date', [$result['overlap']['finished'], $result['overlap']['state'], $result['overlap']['staleAfterStart']], [true, PriceAuditStore::STATE_STALE, true]);
-    check('[ST4] ★ every sale row judged across chunks: more chunks than one, the job\'s result the counts', [$result['chunks'] > \count(PriceAudit::SET_SECTIONS) + 2, \is_array($result['jobResult']['counts'] ?? null), $result['engine']['runs'] <= $result['saleRows']], [true, true, true]);
+    $check('[ST2] ★ a second Check again joins the job already waiting: one job', [$result['asks']['first'], $result['asks']['second'], $result['asks']['same']], [false, true, true]);
+    $check('[ST3] ★ the stored rows page: one row a page, the next page another row, the total the same', [$result['pages']['one'], $result['pages']['two'], $result['pages']['totals'][0] === $result['pages']['totals'][1], $result['pages']['distinct']], [1, 1, true, true]);
+    $check('[ST5] ★ a change between two chunks leaves the finished result out of date', [$result['overlap']['finished'], $result['overlap']['state'], $result['overlap']['staleAfterStart']], [true, PriceAuditStore::STATE_STALE, true]);
+    $check('[ST4] ★ every sale row judged across chunks: more chunks than one, the job\'s result the counts', [$result['chunks'] > \count(PriceAudit::SET_SECTIONS) + 2, \is_array($result['jobResult']['counts'] ?? null), $result['engine']['runs'] <= $result['saleRows']], [true, true, true]);
 
     echo "\nthe product's price row\n";
     $d1Name = 'PA disposable discount D1 ' . $run;
-    check('[RW1] the row with a sale says the sale replaces the rules it names', [str_starts_with((string) $result['belowSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_SALE_REPLACES_RULES'), '%1$s', true)), str_contains((string) $result['belowSentence']['names'], $d1Name), $result['belowSentence']['hidden']], [true, true, false]);
-    check('[RW1] the row without a sale says which rules apply now', [str_starts_with((string) $result['stackedSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_RULES_APPLIED'), '%s', true)), str_contains((string) $result['stackedSentence']['names'], $d1Name), $result['stackedSentence']['hidden']], [true, true, false]);
+    $check('[RW1] the row with a sale says the sale replaces the rules it names', [str_starts_with((string) $result['belowSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_SALE_REPLACES_RULES'), '%1$s', true)), str_contains((string) $result['belowSentence']['names'], $d1Name), $result['belowSentence']['hidden']], [true, true, false]);
+    $check('[RW1] the row without a sale says which rules apply now', [str_starts_with((string) $result['stackedSentence']['text'], strstr(Text::_('COM_ALFA_PRICES_RULES_APPLIED'), '%s', true)), str_contains((string) $result['stackedSentence']['names'], $d1Name), $result['stackedSentence']['hidden']], [true, true, false]);
 }
 
 $pricesJs = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
-check('[RW1] prices.js keeps the sentence live from the preview\'s rules, the row\'s sale and the product\'s switch',
+$check('[RW1] prices.js keeps the sentence live from the preview\'s rules, the row\'s sale and the product\'s switch',
     [str_contains($pricesJs, "row.querySelector('[data-price-rules-note]')"), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_SALE_REPLACES_RULES')"), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_RULES_APPLIED')"), str_contains($pricesJs, 'note.dataset.ruleNames = discounts.map(ruleLabel)'), str_contains($pricesJs, "Joomla.Text._('COM_ALFA_PRICES_RULES_EXCLUDED')")],
     [true, true, true, true, true]);
 
@@ -826,15 +822,15 @@ foreach (array_keys($moved) as $table) {
     }
 }
 
-check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
+$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's ids whether their count moved or not.
-check('[T1] no row of the run\'s products, rules or taxes is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds), []);
+$check('[T1] no row of the run\'s products, rules or taxes is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds), []);
 
 // Every other table as it was, counted again once what left the copies is removed.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed: the runner\'s tables, the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed: the runner\'s tables, the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprice audit: {$pass} passed, {$fail} failed\n";
 

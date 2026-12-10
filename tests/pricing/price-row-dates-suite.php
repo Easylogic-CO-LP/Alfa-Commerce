@@ -147,10 +147,7 @@ $pass = 0;
 $fail = 0;
 $skipped = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -160,7 +157,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 /** Arms this site cannot run, and why: what the site lacks, never a fault of the product. */
 function skip(string $why): void
@@ -187,14 +184,7 @@ $shownDate = static function (string $html, string $column): ?string {
     return preg_match('~\svalue="([^"]*)"~', $tag[0], $found) ? html_entity_decode($found[1], ENT_QUOTES, 'UTF-8') : null;
 };
 
-$runSuperUser = OwnShop::superUser($db, 'price-row-dates');
 $before = $census();
-
-// The operator: a super user whose time zone is Europe/Athens (UTC+2 in December, no summer time).
-$super = $runSuperUser;
-$operator = new User($super);
-$operator->setParam('timezone', 'Europe/Athens');
-$app->loadIdentity($operator);
 
 // The run's own category, made in the copies below.
 $category = 0;
@@ -250,6 +240,13 @@ $languages = [
 HeldCatalogue::engage($db);
 HeldRules::engage($db, 'tax');
 ProcessSeam::seal();
+
+$runSuperUser = OwnShop::superUser($db, 'price-row-dates');
+// The operator: a super user whose time zone is Europe/Athens (UTC+2 in December, no summer time).
+$super = $runSuperUser;
+$operator = new User($super);
+$operator->setParam('timezone', 'Europe/Athens');
+$app->loadIdentity($operator);
 $category = OwnCatalogue::category($db, name: 'PD category ' . strtoupper(bin2hex(random_bytes(3))));
 
 foreach ($languages as $tag => $typed) {
@@ -269,7 +266,7 @@ foreach ($languages as $tag => $typed) {
     $typedDown = $typed['down'];
 
     echo "\nas an operator in {$tag}\n";
-    check("[{$tag}] the language's date filter format is the one the arms type in", Text::_('DATE_FORMAT_FILTER_DATETIME'), $typed['filter']);
+    $check("[{$tag}] the language's date filter format is the one the arms type in", Text::_('DATE_FORMAT_FILTER_DATETIME'), $typed['filter']);
 
     // [PD1] the conversion on its own: a refusal of the typed value is the arm's failure, with its words.
     $converted = static function (string $up, string $down): array {
@@ -281,8 +278,8 @@ foreach ($languages as $tag => $typed) {
             return [\get_class($e) . ': ' . $e->getMessage()];
         }
     };
-    check("[PD1 {$tag}] ★ a period typed in Europe/Athens is stored as its UTC moments", $converted($typedUp, $typedDown), [$utcUp, $utcDown]);
-    check("[PD1 {$tag}] an empty date stays null", $converted('', ''), [null, null]);
+    $check("[PD1 {$tag}] ★ a period typed in Europe/Athens is stored as its UTC moments", $converted($typedUp, $typedDown), [$utcUp, $utcDown]);
+    $check("[PD1 {$tag}] an empty date stays null", $converted('', ''), [null, null]);
 
     // [PD2] to [PD4] through the real model and the item controller's pre-save hook, as the item screen's save runs them.
     $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
@@ -321,9 +318,9 @@ foreach ($languages as $tag => $typed) {
         $result = ['error' => \get_class($e) . ': ' . $e->getMessage()];
     }
 
-    check("[PD2 {$tag}] ★ a NEW product saved as the item screen saves it stores the UTC values of the typed period", $result['first'] ?? $result, [$utcUp, $utcDown]);
-    check("[PD3 {$tag}] the editor shows the stored period as it was typed, in the operator's zone and date order", $result['shown'] ?? $result, [$typedUp, $typedDown]);
-    check("[PD4 {$tag}] ★ the form saved again unchanged stores the identical UTC values", $result['second'] ?? $result, $result['first'] ?? [$utcUp, $utcDown]);
+    $check("[PD2 {$tag}] ★ a NEW product saved as the item screen saves it stores the UTC values of the typed period", $result['first'] ?? $result, [$utcUp, $utcDown]);
+    $check("[PD3 {$tag}] the editor shows the stored period as it was typed, in the operator's zone and date order", $result['shown'] ?? $result, [$typedUp, $typedDown]);
+    $check("[PD4 {$tag}] ★ the form saved again unchanged stores the identical UTC values", $result['second'] ?? $result, $result['first'] ?? [$utcUp, $utcDown]);
 }
 
 // Refusals, as an operator in English (the sentences compared are the loaded language's).
@@ -341,25 +338,25 @@ $refused = ItemModel::priceRefusals(rows: [
     ['value' => '100', 'publish_up' => '', 'publish_down' => '2026-12-31 16:00:00'],
     ['value' => '100', 'publish_up' => '2026-12-01 08:00:00', 'publish_down' => null],
 ]);
-check('[PR1] ★ a price row whose period ends at or before its start is refused, named by its row; an open or ordered period is not',
+$check('[PR1] ★ a price row whose period ends at or before its start is refused, named by its row; an open or ordered period is not',
     $refused,
     [Text::sprintf('COM_ALFA_PRICES_PERIOD_END_BEFORE_START', 1), Text::sprintf('COM_ALFA_PRICES_PERIOD_END_BEFORE_START', 2)]);
 
 $discount = $factory->createTable('Discount', 'Administrator');
 $discount->bind(['name' => 'PD disposable', 'value' => '10', 'is_amount' => 0, 'publish_up' => '2026-12-31 16:00:00', 'publish_down' => '2026-12-01 08:00:00']);
-check('[PR2] ★ a discount whose period ends before it starts is refused by its table', [$discount->check(), $discount->getError()], [false, Text::_('COM_ALFA_DISCOUNT_PERIOD_END_BEFORE_START')]);
+$check('[PR2] ★ a discount whose period ends before it starts is refused by its table', [$discount->check(), $discount->getError()], [false, Text::_('COM_ALFA_DISCOUNT_PERIOD_END_BEFORE_START')]);
 
 $discountInOrder = $factory->createTable('Discount', 'Administrator');
 $discountInOrder->bind(['name' => 'PD disposable', 'value' => '10', 'is_amount' => 0, 'publish_up' => '2026-12-01 08:00:00', 'publish_down' => '2026-12-31 16:00:00']);
-check('[PR2] a discount whose period is in order passes its table', $discountInOrder->check(), true);
+$check('[PR2] a discount whose period is in order passes its table', $discountInOrder->check(), true);
 
 $tax = $factory->createTable('Tax', 'Administrator');
 $tax->bind(['name' => 'PD disposable', 'rate' => '24', 'publish_up' => '2026-12-31 16:00:00', 'publish_down' => '2026-12-31 16:00:00']);
-check('[PR3] ★ a tax whose period ends when it starts is refused by its table', [$tax->check(), $tax->getError()], [false, Text::_('COM_ALFA_TAX_PERIOD_END_BEFORE_START')]);
+$check('[PR3] ★ a tax whose period ends when it starts is refused by its table', [$tax->check(), $tax->getError()], [false, Text::_('COM_ALFA_TAX_PERIOD_END_BEFORE_START')]);
 
 $taxOpen = $factory->createTable('Tax', 'Administrator');
 $taxOpen->bind(['name' => 'PD disposable', 'rate' => '24', 'publish_up' => '2026-12-01 08:00:00', 'publish_down' => null]);
-check('[PR3] a tax with no end passes its table', $taxOpen->check(), true);
+$check('[PR3] a tax with no end passes its table', $taxOpen->check(), true);
 
 // [PR4] the item screen's save of a row whose period is reversed: refused before anything is written.
 $outcome = ['error' => 'not run'];
@@ -379,7 +376,7 @@ try {
     $outcome = ['error' => \get_class($e) . ': ' . $e->getMessage()];
 }
 
-check('[PR4] ★ the item screen\'s save of a reversed period is refused with the sentence and writes no product',
+$check('[PR4] ★ the item screen\'s save of a reversed period is refused with the sentence and writes no product',
     $outcome,
     ['message' => 'save refused: ' . Text::sprintf('COM_ALFA_PRICES_PERIOD_END_BEFORE_START', 1), 'items_added' => 0]);
 
@@ -393,7 +390,7 @@ $saleRefused = ItemModel::priceRefusals(rows: [
     ['_mode' => 'adjust', 'operation' => '+', 'value' => '5', 'override_value' => '70', 'adjust_target' => 'start'],
     ['value' => '65', 'override_value' => '26.975'],
 ]);
-check('[SA1] ★ a sale above the price is refused for a custom discount on the price; equal to it, a final price and an adjust are not',
+$check('[SA1] ★ a sale above the price is refused for a custom discount on the price; equal to it, a final price and an adjust are not',
     $saleRefused,
     [Text::sprintf('COM_ALFA_PRICES_SALE_ABOVE_BASE', 1, '70', '65')]);
 
@@ -433,24 +430,24 @@ $saleLine = ['sale-by-cycle', 'override', 'sale-percent'];
 // the shop's default currency's separators, AlfapricesField::figureFormat()); the percent input keeps the dot it posts.
 ['decimalSeparator' => $decimalMark, 'thousandSeparator' => $thousandsMark] = AlfapricesField::figureFormat(currency: null);
 $named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', number_format(65, 2, $decimalMark, $thousandsMark));
-check('[SA2] the editor shows the share a sale takes off the price after the amount, names that price, and warns above half',
+$check('[SA2] the editor shows the share a sale takes off the price after the amount, names that price, and warns above half',
     $saleShare(['id' => 0, 'value' => '65.00000000', 'override_value' => '26.97500000', 'override_type' => 'start', 'state' => 1]),
     ['line' => $saleLine, 'percent' => '58.5', 'named' => $named, 'figure' => '= 58' . $decimalMark . '5%', 'tip' => $named, 'warns' => true, 'hidden' => false]);
 $named = Text::sprintf('COM_ALFA_PRICES_SALE_PERCENT_OF', number_format(100, 2, $decimalMark, $thousandsMark));
-check('[SA2] a share under half is shown without the warning',
+$check('[SA2] a share under half is shown without the warning',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]),
     ['line' => $saleLine, 'percent' => '20', 'named' => $named, 'figure' => '= 20%', 'tip' => $named, 'warns' => false, 'hidden' => false]);
 $named = Text::_('COM_ALFA_PRICES_SALE_BY_PERCENT');
-check('[SA2] a pinned final price of a product whose tax is not known yet shows no share, and a plain name',
+$check('[SA2] a pinned final price of a product whose tax is not known yet shows no share, and a plain name',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'final', 'state' => 1]),
     ['line' => $saleLine, 'percent' => '', 'named' => $named, 'figure' => '', 'tip' => $named, 'warns' => false, 'hidden' => false]);
-check('[SA2] a row without a sale shows none of it',
+$check('[SA2] a row without a sale shows none of it',
     $saleShare(['id' => 0, 'value' => '100.00000000', 'override_value' => '', 'override_type' => '', 'state' => 1]),
     ['line' => $saleLine, 'percent' => '', 'named' => $named, 'figure' => '', 'tip' => $named, 'warns' => false, 'hidden' => true]);
 
 $pricesJs = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
 $pricesCss = SourceFile::read(JPATH_ROOT . '/media/com_alfa/css/admin/prices.css');
-check('[SA3] prices.js keeps the sale percent and the figure live from the row\'s own figures, and the amount from a typed percent; prices.css shows only the input typed in',
+$check('[SA3] prices.js keeps the sale percent and the figure live from the row\'s own figures, and the amount from a typed percent; prices.css shows only the input typed in',
     [
         str_contains($pricesJs, "row.querySelector('[data-price-sale-percent]')"),
         str_contains($pricesJs, "row.querySelector('[data-price-sale-figure]')"),
@@ -471,7 +468,7 @@ $english->load('com_alfa', JPATH_ADMINISTRATOR);
 $adjust = static fn (string $operation, string $value, string $target = 'start'): array => ['_mode' => 'adjust', 'operation' => $operation, 'value' => $value, 'adjust_target' => $target];
 $beforeTax = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_BEFORE_TAX', $amount);
 $withTax = static fn (string $amount): string => Text::sprintf('COM_ALFA_PRICE_FLOOR_WITH_TAX', $amount);
-check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused, named by their rows; a sale of 0 and a price of 0 are not',
+$check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused, named by their rows; a sale of 0 and a price of 0 are not',
     ItemModel::priceRefusals(rows: [
         ['value' => '100', 'override_value' => '-50', 'override_type' => 'start'],
         ['value' => '-1'],
@@ -479,10 +476,10 @@ check('[PF1] ★ a sale below zero (150% off) and a price below zero are refused
         ['value' => '0'],
     ]),
     [Text::sprintf('COM_ALFA_PRICES_SALE_BELOW_ZERO', 1, '-50'), Text::sprintf('COM_ALFA_PRICES_VALUE_BELOW_ZERO', 2, '-1')]);
-check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowest price off, or written below zero is refused; 100% off, the lowest price off and an increase are not',
+$check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowest price off, or written below zero is refused; 100% off, the lowest price off and an increase are not',
     ItemModel::priceRefusals(rows: [$adjust('-%', '150'), $adjust('-%', '100'), $adjust('-', '120'), $adjust('-', '100'), $adjust('+', '-5'), $adjust('+', '500'), $adjust('%', '150')], lowest: ['net' => '100.00000000', 'final' => '124.00000000']),
     [Text::sprintf('COM_ALFA_PRICES_ADJUST_PERCENT_RANGE', 1, '150'), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '120', $beforeTax('100.00')), Text::sprintf('COM_ALFA_PRICES_ADJUST_SIGNED', 5, '-5')]);
-check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
+$check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
 
 $floor = ['error' => 'not run'];
 // The product's tax, known: the shop's own taxes switched off in this process's copies, and the run's 24% naming the
@@ -555,12 +552,12 @@ try {
 }
 
 if (isset($floor['error'])) {
-    check('[PF3] the fixtures and the readings', $floor, 'readings');
+    $check('[PF3] the fixtures and the readings', $floor, 'readings');
 } else {
     $v = $floor['label'];
-    check('[PF3] ★ the product\'s lowest price is its rows\' lowest, a row\'s sale where it has one (a price of 100, a sale of 80), before tax and with its 24% tax; none without rows',
+    $check('[PF3] ★ the product\'s lowest price is its rows\' lowest, a row\'s sale where it has one (a price of 100, a sale of 80), before tax and with its 24% tax; none without rows',
         $floor['lowest'], [['net' => '80.00000000', 'final' => '99.20000000'], null]);
-    check('[PF4] ★ the variants grid\'s price cell taking more than 100% off, more than the lowest price off, written below zero, or a price below zero is refused, named by its variant; the lowest price off and 100% off are not',
+    $check('[PF4] ★ the variants grid\'s price cell taking more than 100% off, more than the lowest price off, written below zero, or a price below zero is refused, named by its variant; the lowest price off and 100% off are not',
         $floor['grid'],
         [
             [Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $v, '150')],
@@ -570,7 +567,7 @@ if (isset($floor['error'])) {
             [],
             [],
         ]);
-    check('[PF4] ★ an option\'s price change taking more than 100% off, more than the lowest price off, or written below zero is refused; the lowest price off and an increase are not',
+    $check('[PF4] ★ an option\'s price change taking more than 100% off, more than the lowest price off, or written below zero is refused; the lowest price off and an increase are not',
         $floor['options'],
         [
             [Text::sprintf('COM_ALFA_OPTION_PERCENT_RANGE', '', '150')],
@@ -579,22 +576,22 @@ if (isset($floor['error'])) {
             [],
             [],
         ]);
-    check('[PF7] ★ a decrease on the final price is judged against the final price with the product\'s tax (99.20): 90 and 99.20 off are taken, 100 off is refused naming it; 90 off the net price (80) is refused',
+    $check('[PF7] ★ a decrease on the final price is judged against the final price with the product\'s tax (99.20): 90 and 99.20 off are taken, 100 off is refused naming it; 90 off the net price (80) is refused',
         $floor['final']['rows'],
         [Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 3, '100', $withTax('99.20')), Text::sprintf('COM_ALFA_PRICES_ADJUST_BELOW_ZERO', 4, '90', $beforeTax('80.00'))]);
-    check('[PF7] ★ the variants grid and an option on the final price take 90 off and refuse 100 off, naming the final price with tax',
+    $check('[PF7] ★ the variants grid and an option on the final price take 90 off and refuse 100 off, naming the final price with tax',
         [$floor['final']['grid'], $floor['final']['options']],
         [
             [[], [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '100', $withTax('99.20'))]],
             [[], [Text::sprintf('COM_ALFA_OPTION_BELOW_ZERO', '', '100', $withTax('99.20'))]],
         ]);
-    check('[PF8] ★ the variants grid is judged against the prices the same save writes: 90 off is taken when the save raises the price to 150, 60 off refused when it lowers it to 50 (the stored 80 would say the reverse), a row the save switches off is not counted, and a save that leaves no price row judges no amount',
+    $check('[PF8] ★ the variants grid is judged against the prices the same save writes: 90 off is taken when the save raises the price to 150, 60 off refused when it lowers it to 50 (the stored 80 would say the reverse), a row the save switches off is not counted, and a save that leaves no price row judges no amount',
         $floor['saved'],
         ['raised' => [], 'lowered' => [Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $v, '60', $beforeTax('50.00'))], 'off' => [], 'none' => []]);
 }
 
 $itemModelSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/ItemModel.php');
-check('[PF8] the item save hands the grid\'s two checks the product\'s rows it writes, and writes the product\'s rows before its options, whose check reads them',
+$check('[PF8] the item save hands the grid\'s two checks the product\'s rows it writes, and writes the product\'s rows before its options, whose check reads them',
     [
         substr_count($itemModelSource, "productRows: \\is_array(\$data['prices'] ?? null) ? \$data['prices'] : null") + substr_count($itemModelSource, "productRows:           \\is_array(\$data['prices'] ?? null) ? \$data['prices'] : null"),
         strpos($itemModelSource, '$this->setPrices($currentId') !== false && strpos($itemModelSource, '$this->setPrices($currentId') < (int) strpos($itemModelSource, '$this->saveOptionLists(itemId:'),
@@ -607,7 +604,7 @@ $cartRule = static function (string $action, string $value) use ($factory): arra
 
     return [$table->check(), (string) $table->getError()];
 };
-check('[PF5] ★ a cart rule taking more than 100% off, or a value below zero, is refused by its table; 100% and an amount above 100 are not',
+$check('[PF5] ★ a cart rule taking more than 100% off, or a value below zero, is refused by its table; 100% and an amount above 100 are not',
     [$cartRule('percent', '150'), $cartRule('percent', '-5'), $cartRule('percent', '100')[0], $cartRule('amount', '150')[0]],
     [[false, Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE')], [false, Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE')], true, true]);
 
@@ -617,7 +614,7 @@ $limitShown = static function (array $row): ?bool {
     return preg_match('~data-price-sale-limit\s*(hidden)?\s*>~', $html, $m) === 1 ? !isset($m[1]) : null;
 };
 $percentInput = (string) strstr(AlfapricesField::renderPrices(controlBase: 'jform[prices]', rows: [['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]], showModify: false, itemId: 0), '<template data-price-template>', true);
-check('[PF6] the editor says under a sale more than 100% off that a sale can take the whole price, never more, and not under one of 20% off; the percent input stops at 100',
+$check('[PF6] the editor says under a sale more than 100% off that a sale can take the whole price, never more, and not under one of 20% off; the percent input stops at 100',
     [
         $limitShown(['id' => 0, 'value' => '100.00000000', 'override_value' => '-50.00000000', 'override_type' => 'start', 'state' => 1]),
         $limitShown(['id' => 0, 'value' => '100.00000000', 'override_value' => '80.00000000', 'override_type' => 'start', 'state' => 1]),
@@ -650,10 +647,10 @@ try {
     Factory::$application = $app;
 }
 
-check('[API] ★ the item form loaded for the REST API reads an ISO UTC value with seconds, T and Z unchanged, an offset as that moment, and text without an offset in the API user\'s zone',
+$check('[API] ★ the item form loaded for the REST API reads an ISO UTC value with seconds, T and Z unchanged, an offset as that moment, and text without an offset in the API user\'s zone',
     $apiOutcome,
     ['client' => true, 'translateformat' => ['false', 'false'], 'iso_z' => ['2026-12-01 08:00:00', '2026-12-31 16:00:00'], 'offset' => '2026-12-01 08:00:00', 'no_offset' => '2026-12-01 06:00:00']);
-check('[API] the item screen\'s own form keeps the operator\'s language order on its publish dates',
+$check('[API] the item screen\'s own form keeps the operator\'s language order on its publish dates',
     [$model->getForm([], false)->getFieldAttribute('publish_up', 'translateformat'), $model->getForm([], false)->getFieldAttribute('publish_down', 'translateformat')],
     ['true', 'true']);
 
@@ -662,8 +659,8 @@ ProcessSeam::unseal();
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed: the taxes, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed: the taxes, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprice row dates: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 
