@@ -18,7 +18,7 @@
  *   [PE3] ★ the runner stops a suite past its time with SIGTERM first (SuiteRun::stop()): the suite's works are done
  *         and it ends with 128 + SIGTERM, not killed
  *   [PE4] ★ the run (IsolatedRun), the tables of kept rows (RowSums) and the seam's folders (ProcessSeam) queue their
- *         end only through ProcessEnd::last(), no shutdown function of their own
+ *         end only through ProcessEnd (last(), folder()), no shutdown function of their own
  *
  * No site, no database: each path is a process of its own, which writes a line in a file of the suite's own for each
  * work it does.
@@ -118,6 +118,7 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 echo "What a process made is removed however it ends\n" . str_repeat('=', 70) . "\n";
 $folder = sys_get_temp_dir() . '/alfa-process-end-suite-' . bin2hex(random_bytes(4));
 mkdir($folder, 0700);
+ProcessEnd::folder($folder);
 
 /**
  * A process ended the way given; a signal, when one is given, sent once it says it is ready. What it did: its exit
@@ -213,15 +214,12 @@ $own = [];
 
 foreach (['IsolatedRun.php', 'RowSums.php', 'ProcessSeam.php'] as $file) {
     $text = (string) file_get_contents(\dirname(__DIR__) . '/harness/' . $file);
-    $own[$file] = [substr_count($text, 'register_shutdown_function('), substr_count($text, 'ProcessEnd::last(') > 0];
+    $own[$file] = [substr_count($text, 'register_shutdown_function('), preg_match('/ProcessEnd::(last|folder)\(/', $text) === 1];
 }
 
-$check('[PE4] ★ the run, the tables of kept rows and the seam\'s folders end through ProcessEnd::last() alone', $own, [
+$check('[PE4] ★ the run, the tables of kept rows and the seam\'s folders end through ProcessEnd (last(), folder()) alone', $own, [
     'IsolatedRun.php' => [0, true], 'RowSums.php' => [0, true], 'ProcessSeam.php' => [0, true],
 ]);
-
-array_map('unlink', glob($folder . '/*') ?: []);
-rmdir($folder);
 
 echo "\nprocess end: {$pass} passed, {$fail} failed, {$skip} skipped\n";
 exit($fail === 0 ? 0 : 1);

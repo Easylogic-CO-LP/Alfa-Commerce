@@ -32,6 +32,8 @@
 
 PHP_SAPI === 'cli' or exit;
 
+require_once __DIR__ . '/ProcessEnd.php';
+
 final class SuiteRun
 {
     /** The longest a suite may run, in seconds, as the build runs allow it. */
@@ -148,13 +150,8 @@ final class SuiteRun
                 throw new RuntimeException('SuiteRun: mail cannot be switched off for the suites (' . $folder . ')');
             }
 
-            $pid = getmypid();
-            register_shutdown_function(static function () use ($folder, $pid): void {
-                if (getmypid() === $pid) {
-                    @unlink($folder . '/alfa-mail-off.ini');
-                    @rmdir($folder);
-                }
-            });
+            // Removed at this process's end, however it ends but by SIGKILL (harness ProcessEnd).
+            ProcessEnd::folder($folder);
             self::$mailOff = $folder;
         }
 

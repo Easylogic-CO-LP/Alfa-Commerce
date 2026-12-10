@@ -1130,17 +1130,8 @@ final class IsolatedRun
      */
     private static function logFolder(string $word): string
     {
-        $remove = static function (string $folder): void {
-            foreach (scandir($folder) ?: [] as $file) {
-                if ($file !== '.' && $file !== '..') {
-                    unlink($folder . '/' . $file);
-                }
-            }
-
-            rmdir($folder);
-        };
         $left = glob(sys_get_temp_dir() . '/' . $word . '-log-*', GLOB_ONLYDIR) ?: [];
-        array_map($remove, $left);
+        array_map([ProcessEnd::class, 'removeTree'], $left);
 
         if ($left !== []) {
             fwrite(STDERR, 'IsolatedRun: removed the log folders an earlier run of ' . $word . ' left: ' . implode(', ', array_map('basename', $left)) . "\n");
@@ -1152,7 +1143,7 @@ final class IsolatedRun
             self::stop("The run's log folder {$folder} cannot be made.");
         }
 
-        self::atEnd('the run\'s log folder ' . $folder, static fn () => $remove($folder));
+        ProcessEnd::folder($folder);
 
         return $folder;
     }

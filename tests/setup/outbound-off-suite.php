@@ -138,13 +138,7 @@ echo "No webhook's request of a process of a suite leaves this machine\n" . str_
 
 $root = sys_get_temp_dir() . '/alfa-outbound-off-suite-' . bin2hex(random_bytes(3));
 mkdir($root, 0700);
-register_shutdown_function(static function () use ($root): void {
-    foreach (glob($root . '/*') ?: [] as $file) {
-        unlink($file);
-    }
-
-    rmdir($root);
-});
+ProcessEnd::folder($root);
 $first = static fn (string $output): mixed => json_decode(trim((string) strtok($output, "\n")), true) ?? substr(trim($output), 0, 400);
 // OutboundOff::RECORD: the environment variable that names the record file to the processes a process starts.
 $recordName = 'ALFA_OUTBOUND_OFF_RECORD';

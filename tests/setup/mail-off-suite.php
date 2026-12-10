@@ -241,13 +241,7 @@ echo "No process of a suite reaches the mailer\n" . str_repeat('=', 70) . "\n";
 
 $root = sys_get_temp_dir() . '/alfa-mail-off-suite-' . bin2hex(random_bytes(3));
 mkdir($root, 0700);
-register_shutdown_function(static function () use ($root): void {
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-        $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-    }
-
-    rmdir($root);
-});
+ProcessEnd::folder($root);
 // MailOff::RECORD: the environment variable that names MailOff's record file to the processes a process starts.
 $recordName = 'ALFA_MAIL_OFF_RECORD';
 $first = static fn (string $output): mixed => json_decode(trim((string) strtok($output, "\n")), true) ?? substr(trim($output), 0, 400);

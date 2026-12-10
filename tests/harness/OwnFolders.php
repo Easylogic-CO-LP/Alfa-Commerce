@@ -62,7 +62,7 @@ final class OwnFolders
         foreach (['media', 'downloads'] as $kind) {
             foreach (glob(JPATH_ROOT . '/tmp/' . $word . '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]_' . $kind, GLOB_ONLYDIR) ?: [] as $left) {
                 if ($olderThan === null || (int) filemtime($left) < time() - $olderThan) {
-                    self::removeTree($left);
+                    ProcessEnd::removeTree($left);
                 }
             }
         }
@@ -74,7 +74,7 @@ final class OwnFolders
                 throw new \RuntimeException('the folder ' . $folder . ' cannot be made');
             }
 
-            ProcessEnd::last(what: 'the folder ' . $folder, work: static fn () => self::removeTree($folder));
+            ProcessEnd::folder($folder);
         }
     }
 
@@ -109,23 +109,5 @@ final class OwnFolders
         $settings['downloads_storage_path'] = self::store();
 
         return $settings;
-    }
-
-    /**
-     * A folder removed with everything in it; nothing when it is not there.
-     *
-     * @param string $folder The folder's path.
-     */
-    public static function removeTree(string $folder): void
-    {
-        if (!is_dir($folder)) {
-            return;
-        }
-
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-        }
-
-        rmdir($folder);
     }
 }
