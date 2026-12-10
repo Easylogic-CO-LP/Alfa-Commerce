@@ -95,6 +95,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
@@ -613,8 +614,8 @@ try {
     $sixThousand = $categoryOf((string) array_key_first($largest)) . ': ' . StatsCards::count(6382);
     $check('DF12 ★ grouped on the figure and inside the lines (English)', [StatsCards::count(6382), $lineTexts[0] ?? null], ['6,382', $sixThousand]);
 
-    if (!is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini')) {
-        echo "  skip  DF12 Greek: the shop has no Greek pack of the component\n";
+    if (!Languages::packInstalled('el-GR') || !is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini')) {
+        echo "  skip  DF12 Greek: the shop has no Greek pack, Joomla's or the component's\n";
     } else {
         $greek = new Language('el-GR', false);
         $greek->load('joomla', JPATH_ADMINISTRATOR);

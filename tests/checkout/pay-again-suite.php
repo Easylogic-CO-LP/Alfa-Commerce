@@ -150,6 +150,7 @@ if (($argv[1] ?? '') === 'child') {
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
     // The run's tables, as the parent's: before anything reads the database.
     IsolatedRun::adopt();
 
@@ -165,7 +166,6 @@ if (($argv[1] ?? '') === 'child') {
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     $container->get('config')->set('live_site', (string) $site);
-    $container->get('config')->set('mailonline', false);
 
     $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
     \Joomla\CMS\Factory::$application = $app;
@@ -173,7 +173,8 @@ if (($argv[1] ?? '') === 'child') {
         ? $container->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserById((int) $viewer)
         : new \Joomla\CMS\User\User(0));
     $app->createExtensionNamespaceMap();
-    $app->set('mailonline', false);
+    // Mail off in this page's process, the configuration's and the application's alike, its mailers the stand-in's.
+    MailOff::engage();
 
     // The run's tables, with every row the parent made in them: the stand-ins' #__extensions rows and the run's methods.
     $db = $container->get('DatabaseDriver');
@@ -320,6 +321,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 
 // This process's own PHP warnings and errors, kept for [X2]; PHP still handles each as it would.
 $warnings = [];
@@ -531,11 +533,12 @@ try {
     // every page process adopts.
     $statusId = OwnStatuses::make($db, 'Pay again ' . $run, ['state' => 0]);
 
-    // The order's language: another published language than the site's default, which the language filter serves.
+    // The order's language: another published language than the site's default whose pack the site has (its metadata,
+    // not its folder: harness Languages), which the language filter serves.
     $defaultTag = (string) MultilingualHelper::getDefaultLanguageCode();
     $languages = $db->setQuery("SELECT lang_id, lang_code FROM `{$p}languages` WHERE published = 1 ORDER BY ordering, lang_id")->loadAssocList('lang_code', 'lang_id') ?: [];
     $others = PluginHelper::isEnabled('system', 'languagefilter')
-        ? array_values(array_filter(array_diff(array_keys($languages), [$defaultTag]), static fn (string $tag): bool => is_dir(JPATH_SITE . '/language/' . $tag)))
+        ? array_values(array_filter(array_diff(array_keys($languages), [$defaultTag]), static fn (string $tag): bool => Languages::packInstalled($tag, JPATH_SITE)))
         : [];
     $orderTag = $others[0] ?? $defaultTag;
 

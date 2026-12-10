@@ -146,6 +146,7 @@ if (($argv[1] ?? '') === 'child') {
     // On the tables of the run that started this process (IsolatedRun), before anything reads the database: the run's
     // users, its log folder.
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
     IsolatedRun::adopt();
 
     error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
@@ -160,7 +161,6 @@ if (($argv[1] ?? '') === 'child') {
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     $container->get('config')->set('live_site', (string) $site);
-    $container->get('config')->set('mailonline', false);
 
     $application = [
         'administrator' => \Joomla\CMS\Application\AdministratorApplication::class,
@@ -172,7 +172,8 @@ if (($argv[1] ?? '') === 'child') {
         ? $container->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserById((int) $viewer)
         : new \Joomla\CMS\User\User(0));
     $app->createExtensionNamespaceMap();
-    $app->set('mailonline', false);
+    // Mail off in this page's process, the configuration's and the application's alike, its mailers the stand-in's.
+    MailOff::engage();
 
     // The connection opens with the site's real account; only then do the stand-ins take the configuration's place,
     // so the failure's text and its cleaning are judged against values the run made.
