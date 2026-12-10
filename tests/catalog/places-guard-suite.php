@@ -10,9 +10,11 @@
  * on their address keys, inside its transaction. The place form keeps no description and no modified date: the places
  * table has neither column.
  *
- *   [PG1] ★ the counts: a place two orders use through two addresses (one order's delivery and invoice both there, the
- *         other's twice the same address) is used by 2 orders and 2 customer addresses; a place only a saved address
- *         uses, by no order and 1 address; an unused place by nothing.
+ *   [PG1] ★ the counts: a place two orders use through two addresses (one order's delivery and invoice both there,
+ *         the other's twice the same address) is used by 2 orders and 2 customer addresses; a place only a saved
+ *         address uses, by no order and 1 address; an unused place by nothing. Each is read in a transaction of the
+ *         arm's own over the run's tables, committed, as the guard reads inside the delete's (it refuses a read
+ *         outside one).
  *   [PG2] ★ a place orders use is not deleted: the refusal names it with its orders and addresses and says to
  *         unpublish it instead; the place, its addresses and the orders stay as they were.
  *   [PG3] ★ a place only a customer's saved address uses is not deleted: the refusal counts its address and says
@@ -332,14 +334,25 @@ try {
     $firstOrder = $order($delivery, $invoice);
     $secondOrder = $order($delivery, $delivery);
 
+    // The guard reads the addresses inside the transaction that deletes the places, and refuses a read outside one: the
+    // arm reads it in a transaction of its own over the run's tables, committed (it writes nothing).
+    $inTransaction = static function (callable $read) use ($db): array {
+        $db->transactionStart();
+
+        try {
+            return $read();
+        } finally {
+            $db->transactionCommit();
+        }
+    };
     $statements = new PlacesGuardStatements();
-    $held = ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered]));
+    $held = $inTransaction(static fn (): array => ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered])));
 
     check('[PG1] ★ the counts: 2 orders and 2 addresses for the ordered place, no order and 1 address for the saved one, nothing for the free one',
         $held,
         [$ordered => ['addresses' => 2, 'orders' => 2], $saved => ['addresses' => 1, 'orders' => 0]]);
     $freeStatements = new PlacesGuardStatements();
-    $none = ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free]));
+    $none = $inTransaction(static fn (): array => ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free])));
 
     $reads = static fn (array $sent): array => array_values(array_filter($sent, static fn (string $sql): bool => (bool) preg_match('/^\s*SELECT\b/i', $sql) && str_contains($sql, $p . 'alfa_user_info')));
     $probes = $reads($freeStatements->sent);
