@@ -77,8 +77,18 @@
  *   [PS12] ★ a site without the relay's mark, or with the mark of another database or prefix, is refused with the
  *          reason; the mark of its own database and prefix is taken
  *
- * PS3, PS4 and PS10 read the code and the map; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8 and PS9 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
+ * A suite whose work must reach no table of the shop's seals its process around that work (ProcessSeam::seal()): a
+ * statement that would write a table the process holds no copy of, or lock rows of one, is refused before it runs.
+ *   [PS13] ★ what a statement reaches is read off it: the table an INSERT or a REPLACE writes, every table an UPDATE
+ *          names before its SET and a DELETE before its WHERE, every table a statement that changes or locks one
+ *          names, and a locking read's; a plain read and a temporary table reach none; a process that holds no copy
+ *          cannot be sealed
+ *   [PS14] ★ a sealed process: a write to a table it holds and to a temporary table of its own runs; a write to a
+ *          table it does not hold, a locking read of one, and the same write under a monitor of its own are refused
+ *          before they run, the shop's table holding what it held, and untouched() counts each, naming the table
+ *
+ * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9 and PS14 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
  * repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -203,6 +213,59 @@ if (($options['child'] ?? '') === 'stray') {
     $said['shown'] = (string) ob_get_clean();
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
     exit($said['counted'] === [] ? 0 : 1);
+}
+
+// [PS14]'s process: it holds the runner's tables, seals itself, and tries a write to a table it holds, a temporary table
+// of its own, a write to a table it does not hold, a locking read of one, and the same write under a monitor of its own;
+// it answers what each did, what the shop's table held before and after (census connection) and what untouched()
+// counted.
+if (($options['child'] ?? '') === 'sealed') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $real = static fn (): int => (int) $census->setQuery('SELECT COUNT(*) FROM ' . $census->quoteName($p . 'alfa_action_once'))->loadResult();
+    $held = $real();
+    ProcessSeam::engage($db);
+    ProcessSeam::seal();
+    $try = static function (string $sql) use ($db): string {
+        try {
+            $db->setQuery($sql)->execute();
+
+            return 'ran';
+        } catch (\RuntimeException $e) {
+            return str_starts_with($e->getMessage(), 'a statement the seal refused, before it ran: it reaches ' . $db->getPrefix() . 'alfa_action_once,') ? 'refused' : 'failed: ' . $e->getMessage();
+        }
+    };
+    $claim = 'INSERT INTO ' . $db->quoteName($p . 'alfa_action_once') . " (id_user, key_hash, claimed) VALUES (0, '" . str_repeat('0', 64) . "', UTC_TIMESTAMP())";
+    $said = [
+        'held' => $try('INSERT INTO ' . $db->quoteName($p . 'alfa_meta') . " (name, value) VALUES ('ps14.sealed', 'held')"),
+        'temporary' => $try('CREATE TEMPORARY TABLE ' . $db->quoteName($p . 'alfa_ps14_scratch') . ' (id INT)') . ', '
+            . $try('INSERT INTO ' . $db->quoteName($p . 'alfa_ps14_scratch') . ' (id) VALUES (1)'),
+        'outside' => $try($claim),
+        'locked' => $try('SELECT id_user FROM ' . $db->quoteName($p . 'alfa_action_once') . ' LIMIT 1 FOR UPDATE'),
+        'monitored' => ProcessSeam::monitored($db, new class () implements QueryMonitorInterface {
+            /**
+             * @param string     $sql         The statement.
+             * @param array|null $boundParams Its bound values.
+             */
+            public function startQuery(string $sql, ?array $boundParams = null): void
+            {
+            }
+
+            /**
+             * The statement ran.
+             */
+            public function stopQuery(): void
+            {
+            }
+        }, static fn (): string => $try($claim)),
+    ];
+    ProcessSeam::unseal();
+    $said['real'] = [$held, $real()];
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
 }
 
 $pass = 0;
@@ -545,6 +608,48 @@ $check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran u
     $kept, $ranUnder, $after(static fn (): mixed => $withoutFinally($standIn, $theirs, $fails)), $after(static fn (): int => ProcessSeam::monitored($standIn, null, static fn (): int => 7)),
 ], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
 
+// ── PS13 ────────────────────────────────────────────────────────────────────
+echo "PS13 the seal reads off a statement every table it writes or locks\n";
+$reached = [
+    'an INSERT ... SELECT writes the table it names first' => "INSERT INTO `jos_alfa_items` (a) SELECT a FROM `jos_alfa_categories`",
+    'a REPLACE' => "REPLACE INTO jos_alfa_meta (name, value) VALUES ('a', 'jos_b')",
+    'an UPDATE, every table before its SET' => "UPDATE `jos_alfa_items` AS i INNER JOIN `jos_alfa_categories` AS c ON c.id = i.id_category_default SET i.state = 0 WHERE c.id IN (SELECT id FROM `jos_alfa_tasks`)",
+    'a DELETE, every table before its WHERE' => "DELETE c FROM `jos_alfa_cart` AS c LEFT JOIN `jos_users` AS u ON u.id = c.id_customer WHERE u.id IS NULL",
+    'a DELETE with a subquery' => "DELETE FROM `jos_alfa_tasks` WHERE id IN (SELECT id FROM `jos_alfa_meta`)",
+    'a locking read' => "SELECT id FROM `jos_alfa_tasks` WHERE id = 1 FOR UPDATE",
+    'a shared lock' => "SELECT id FROM jos_alfa_tasks LOCK IN SHARE MODE",
+    'a plain read' => "SELECT id FROM `jos_alfa_tasks` WHERE id = 1",
+    'a temporary table made' => "CREATE TEMPORARY TABLE `jos_scratch` LIKE `jos_alfa_items`",
+    'a temporary table dropped' => "DROP TEMPORARY TABLE IF EXISTS `jos_scratch`",
+    'a column added' => "ALTER TABLE `jos_alfa_items` ADD COLUMN x INT",
+    'a table emptied' => "TRUNCATE TABLE `jos_alfa_tasks`",
+    'a table locked' => "LOCK TABLES `jos_alfa_items` WRITE",
+];
+$check('[PS13] ★ what each statement reaches, by name with the prefix', array_map(static fn (string $sql): array => ProcessSeam::reaches(sql: $sql, prefix: 'jos_'), $reached), [
+    'an INSERT ... SELECT writes the table it names first' => ['jos_alfa_items'],
+    'a REPLACE' => ['jos_alfa_meta'],
+    'an UPDATE, every table before its SET' => ['jos_alfa_items', 'jos_alfa_categories'],
+    'a DELETE, every table before its WHERE' => ['jos_alfa_cart', 'jos_users'],
+    'a DELETE with a subquery' => ['jos_alfa_tasks'],
+    'a locking read' => ['jos_alfa_tasks'],
+    'a shared lock' => ['jos_alfa_tasks'],
+    'a plain read' => [],
+    'a temporary table made' => [],
+    'a temporary table dropped' => [],
+    'a column added' => ['jos_alfa_items'],
+    'a table emptied' => ['jos_alfa_tasks'],
+    'a table locked' => ['jos_alfa_items'],
+]);
+
+try {
+    ProcessSeam::seal();
+    $sealedFirst = 'sealed';
+} catch (\LogicException $e) {
+    $sealedFirst = $e->getMessage();
+}
+
+$check('[PS13] a process that holds no copy cannot be sealed', $sealedFirst, 'the seam seals a process that holds copies: engage() first');
+
 if (!$installed) {
     echo "  SKIP [PS1] a REST request's process and the suite's copies need a site: run the installed copy\n";
     echo "  SKIP [PS2] a notice a process of the suite raises needs a site: run the installed copy\n";
@@ -554,6 +659,7 @@ if (!$installed) {
     echo "  SKIP [PS8] a change of a real row needs a site: run the installed copy\n";
     echo "  SKIP [PS9] a run's processes and the shop's tables need a site: run the installed copy\n";
     echo "  SKIP [PS11] the seam's own watch needs a site: run the installed copy\n";
+    echo "  SKIP [PS14] a sealed process and the shop's tables need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -861,6 +967,30 @@ if (!$installed) {
     $check('[PS11] ★ on the seam\'s own driver: the call without its finally leaves the watch lost and untouched() counts it; monitored() leaves it in place and untouched() counts nothing of it', [
         $lost, [$db->getMonitor() === $seamWatch, $unwatched()],
     ], [[false, 1], [true, 0]]);
+
+    // [PS14] In a process of its own, so what its untouched() counts never reaches this run's.
+    echo "PS14 a sealed process writes only what it holds\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=sealed'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $answer = json_decode((string) end($lines), true) ?: [];
+
+    if ($answer === []) {
+        echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
+    }
+
+    $counted = array_map('strval', (array) ($answer['counted'] ?? []));
+    $real = (array) ($answer['real'] ?? []);
+    $check('[PS14] ★ sealed: a write to a table it holds and to a temporary table of its own runs; a write to a table it does not hold, a locking read of one and the same write under a monitor of its own are refused before they run, the shop\'s table holding what it held; untouched() counts each refusal, naming the table', [
+        $answer['held'] ?? null, $answer['temporary'] ?? null, $answer['outside'] ?? null, $answer['locked'] ?? null, $answer['monitored'] ?? null,
+        \count($real) === 2 && $real[0] === $real[1],
+        \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_action_once, '))),
+        \count($counted),
+    ], ['ran', 'ran, ran', 'refused', 'refused', 'refused', true, 3, 3]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

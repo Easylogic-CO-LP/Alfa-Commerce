@@ -186,6 +186,22 @@
  * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
  * STDERR, so a probe that stops the run from outside knows a change is in force.
  *
+ * THE SEAL. A suite whose work needs no row of the shop's, not even its own rows
+ * for a moment, holds every table its work writes and seals the process around
+ * that work: seal(), then unseal() once it is done, before its teardown and the
+ * removal of the run's own Super User, which write the shop's tables. While
+ * sealed, every statement of this process is read before it runs (the seam's
+ * watch, and a suite's monitor under monitored()): one that would write a table
+ * the process holds no copy of, or lock rows of one, is refused before it
+ * reaches the server, so the shop's table is neither written nor locked, not
+ * even inside a transaction that is rolled back. What it reaches is read off
+ * the statement (reaches()): the table an INSERT writes, every table an UPDATE
+ * or a DELETE names before its conditions, every table a statement that changes
+ * or locks one names; a temporary table the process makes is its own. The
+ * refusal is thrown, and untouched() counts it even when the code that ran it
+ * caught it, naming the tables, so a table the suite forgot to hold is named
+ * the first time its work reaches it.
+ *
  * WHO CALLS IT. A suite, once its container exists and before its first
  * fixture, names the tables it needs to change:
  *
@@ -194,7 +210,8 @@
  *
  * then writes through it, never with its own statement: update(), insert(),
  * link(), delete(), column(), group() and carry(), runs an operation under a
- * monitor of its own with monitored(), and names with readBack()
+ * monitor of its own with monitored(), seals the work that must reach no table
+ * of the shop's with seal() and unseal(), and names with readBack()
  * the tables beside the runner's whose rows its processes write and it reads.
  * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
@@ -344,6 +361,15 @@ final class ProcessSeam
 
     /** @var list<string> Each process of the run that did not hold the copies (adopted(), plain()), and why. */
     private static array $strays = [];
+
+    /** @var bool Whether this process writes only what it holds (seal()), until unseal(). */
+    private static bool $sealed = false;
+
+    /** @var array<string, true> The temporary tables this process made, by name with the prefix, as the watch saw them. */
+    private static array $temporary = [];
+
+    /** @var list<string> Each statement the seal refused, as untouched() names it. */
+    private static array $refused = [];
 
     /**
      * Give these tables a copy in this process's connection.
@@ -877,7 +903,33 @@ final class ProcessSeam
         }
 
         $found = $db->getMonitor();
-        $db->setMonitor($monitor);
+        // While sealed, the seal still sees each statement, before the suite's monitor does.
+        $db->setMonitor(!self::$sealed ? $monitor : new class ($monitor) implements QueryMonitorInterface {
+            /**
+             * @param QueryMonitorInterface $suite The suite's monitor.
+             */
+            public function __construct(private readonly QueryMonitorInterface $suite)
+            {
+            }
+
+            /**
+             * @param string     $sql         The statement, its prefix replaced.
+             * @param array|null $boundParams Its bound values.
+             */
+            public function startQuery(string $sql, ?array $boundParams = null): void
+            {
+                ProcessSeam::guard($sql);
+                $this->suite->startQuery($sql, $boundParams);
+            }
+
+            /**
+             * The statement ran.
+             */
+            public function stopQuery(): void
+            {
+                $this->suite->stopQuery();
+            }
+        });
 
         try {
             return $work();
@@ -911,6 +963,9 @@ final class ProcessSeam
         foreach (self::$strays as $stray) {
             $differences[] = 'a process of the run: ' . $stray . '; what it wrote in those tables reached the shop';
         }
+
+        // What the seal refused never ran; it is counted all the same, as a write of the run outside its copies.
+        array_push($differences, ...self::$refused);
 
         // Without the proof that every process of the run held the copies, a change that names no one may be the run's.
         $unproven = self::$strays === [] ? null : 'and a process of the run did not hold the copies, so it may be its';
@@ -1145,6 +1200,74 @@ final class ProcessSeam
         }
 
         self::export();
+    }
+
+    /**
+     * From here until unseal(), this process writes only what it holds: a statement that would write a table it holds
+     * no copy of, or lock rows of one, is refused before it runs (the header, THE SEAL).
+     *
+     * @throws \LogicException When the process holds no copy yet: engage() first.
+     *
+     * @since  2.3.0
+     */
+    public static function seal(): void
+    {
+        if (self::$db === null || self::$watcher === null) {
+            throw new \LogicException('the seam seals a process that holds copies: engage() first');
+        }
+
+        self::$sealed = true;
+    }
+
+    /**
+     * The seal ends: from here this process writes the shop's tables again (its teardown, the run's own Super User).
+     *
+     * @since  2.3.0
+     */
+    public static function unseal(): void
+    {
+        self::$sealed = false;
+    }
+
+    /**
+     * The tables a statement writes or locks rows of, by name with the prefix: the one an INSERT or a REPLACE writes;
+     * every one an UPDATE names before its SET, and a DELETE before its WHERE (a table it only joins too, so none is
+     * missed); every one a statement that changes or locks a table names (ALTER, TRUNCATE, DROP, CREATE, RENAME, LOAD,
+     * LOCK), and a SELECT that locks the rows it reads (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE). A temporary table
+     * made or dropped is none. Every other statement reaches none.
+     *
+     * @param string $sql    The statement, its prefix replaced.
+     * @param string $prefix The site's table prefix.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public static function reaches(string $sql, string $prefix): array
+    {
+        $sql = ltrim($sql);
+        $named = static fn (string $part): array => preg_match_all('/(?<![\w$])' . preg_quote($prefix, '/') . '[A-Za-z0-9_$]+/', $part, $found) > 0
+            ? array_values(array_unique($found[0]))
+            : [];
+
+        if (preg_match('/^(?:INSERT|REPLACE)\b/i', $sql) === 1) {
+            return \array_slice($named($sql), 0, 1);
+        }
+
+        if (preg_match('/^UPDATE\b(.*?)\bSET\b/is', $sql, $part) === 1 || preg_match('/^DELETE\b(.*?)(?:\bWHERE\b|\bORDER\s+BY\b|\bLIMIT\b|$)/is', $sql, $part) === 1) {
+            return $named($part[1]);
+        }
+
+        if (preg_match('/^(?:CREATE|DROP)\s+TEMPORARY\b/i', $sql) === 1) {
+            return [];
+        }
+
+        if (preg_match('/^(?:UPDATE|ALTER|TRUNCATE|DROP|CREATE|RENAME|LOAD|LOCK)\b/i', $sql) === 1
+            || preg_match('/\b(?:FOR\s+UPDATE|FOR\s+SHARE|LOCK\s+IN\s+SHARE\s+MODE)\b/i', $sql) === 1) {
+            return $named($sql);
+        }
+
+        return [];
     }
 
     /**
@@ -1798,6 +1921,7 @@ final class ProcessSeam
      */
     public static function beforeStatement(string $sql): void
     {
+        self::guard($sql);
         $count = (int) self::$db?->getCount();
         $unseen = $count > self::$watched + 1;
         self::$watched = $count;
@@ -1821,6 +1945,47 @@ final class ProcessSeam
         }
 
         self::$removedFrom = $named;
+    }
+
+    /**
+     * The seal's step before each statement of this process, for nothing else to call: the seam's watch and, while
+     * sealed, a suite's monitor (monitored()) take it. A temporary table the statement makes is this process's own from
+     * then on; while sealed, a statement that reaches a table this process neither holds nor made (reaches()) is
+     * refused before it runs, and remembered for untouched().
+     *
+     * @param string $sql The statement, its prefix replaced.
+     *
+     * @throws \RuntimeException When the seal refuses it.
+     *
+     * @since  2.3.0
+     */
+    public static function guard(string $sql): void
+    {
+        $prefix = (string) self::$db?->getPrefix();
+
+        if (preg_match('/^\s*CREATE\s+TEMPORARY\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)/i', $sql, $made) === 1) {
+            self::$temporary[$made[1]] = true;
+        }
+
+        if (!self::$sealed) {
+            return;
+        }
+
+        $own = [$prefix . 'alfa_process_seam' => true] + self::$temporary;
+        $outside = array_values(array_filter(
+            self::reaches(sql: $sql, prefix: $prefix),
+            static fn (string $table): bool => !isset($own[$table]) && !isset(self::$tables[substr($table, \strlen($prefix))]),
+        ));
+
+        if ($outside === []) {
+            return;
+        }
+
+        $line = 'a statement the seal refused, before it ran: it reaches ' . implode(', ', $outside)
+            . ', which this process holds no copy of: ' . mb_substr((string) preg_replace('/\s+/', ' ', trim($sql)), 0, 160);
+        self::$refused[] = $line;
+
+        throw new \RuntimeException($line);
     }
 
     /**
