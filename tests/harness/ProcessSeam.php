@@ -37,8 +37,12 @@
  *     it: the driver announces each connection it opens, and the seam answers
  *     that announcement. A driver that announces nothing is left unable to
  *     connect anew, so the run fails rather than reach a real table.
- *   - Caching is off in this process, so no answer read from a copy is stored
- *     where another process would read it.
+ *   - Caching is off in this process, and the cache its code keeps on its own
+ *     (the product's stored trees and throttles, which ask for caching
+ *     whatever the site's setting) is kept in a folder of this process's own,
+ *     in files, never in the site's cache folder or cache store: no answer read
+ *     from a copy is stored where another process, a visitor's included, would
+ *     read it. The folder goes when the process ends (cacheFolder()).
  *   - A method made in a copy after this process first read the published
  *     methods is never offered in it: AlfaHelper::loadedMethods() reads them
  *     once per request (payment and shipping alike), and a command-line run is
@@ -348,6 +352,9 @@ final class ProcessSeam
     /** @var bool Whether the copies are being made again on a new connection. */
     private static bool $restoring = false;
 
+    /** @var string The folder this process's cache is kept in, made when the seam is engaged: '' until then. */
+    private static string $cacheFolder = '';
+
     /**
      * @var array<string, list<array{0: string, 1: list<string>, 2: list<string>}>> Per copy (without the prefix) whose
      *      table refers to another: the shop's foreign keys, each as the table referred to (with the prefix), the
@@ -420,11 +427,7 @@ final class ProcessSeam
             self::$base = $base;
             self::watch($db);
 
-            Factory::getContainer()->get('config')->set('caching', 0);
-
-            if (Factory::$application !== null) {
-                Factory::$application->set('caching', 0);
-            }
+            self::ownCache();
 
             // A connection the driver opens anew holds no copy: it is given them again before any
             // statement runs on it. Without the driver's announcement it cannot connect anew at all.
@@ -487,6 +490,76 @@ final class ProcessSeam
         } while (\count($all) > $held);
 
         return $all;
+    }
+
+    /**
+     * The folder this process's cache is kept in while the seam is engaged (the header): '' before.
+     *
+     * @return string The folder's path.
+     *
+     * @since  2.3.0
+     */
+    public static function cacheFolder(): string
+    {
+        return self::$cacheFolder;
+    }
+
+    /**
+     * Caching off for this process, and the cache its code keeps on its own in a folder of this process's own, in
+     * files: Joomla's cache takes its folder and its store from the application's configuration (cache_path,
+     * cache_handler) each time a cache is made, so every cache made after this is kept there, a store the site names
+     * (a server's memory store) included; the one the product keeps for the process (CategoryHelper's) is made again.
+     * The folder is removed when the process ends, after every other shutdown function, and only by the process that
+     * made it.
+     *
+     * @throws \RuntimeException When the folder cannot be made.
+     *
+     * @since  2.3.0
+     */
+    private static function ownCache(): void
+    {
+        $folder = sys_get_temp_dir() . '/alfa-process-seam-cache-' . getmypid() . '-' . self::$base;
+
+        if (!is_dir($folder) && !mkdir($folder, 0700, true) && !is_dir($folder)) {
+            throw new \RuntimeException('the seam cannot make this process\'s cache folder ' . $folder);
+        }
+
+        self::$cacheFolder = $folder;
+        $settings = ['caching' => 0, 'cache_handler' => 'file', 'cache_path' => $folder];
+
+        foreach ($settings as $name => $value) {
+            Factory::getContainer()->get('config')->set($name, $value);
+            Factory::$application?->set($name, $value);
+        }
+
+        // The one cache the product keeps made for the process (the categories' trees) is made again, here, when it was
+        // made before this.
+        $kept = 'Alfa\\Component\\Alfa\\Site\\Helper\\CategoryHelper';
+
+        if (class_exists($kept, false)) {
+            (new \ReflectionProperty($kept, 'cacheController'))->setValue(null, null);
+        }
+
+        $pid = getmypid();
+
+        // Queued from inside a shutdown function, so it runs after every shutdown function the suite registers (its
+        // teardown may still make a cache), and only in the process that made the folder: a child forked after this
+        // point ends with the same shutdown functions.
+        register_shutdown_function(static function () use ($folder, $pid): void {
+            register_shutdown_function(static function () use ($folder, $pid): void {
+                if (getmypid() !== $pid || !is_dir($folder)) {
+                    return;
+                }
+
+                $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
+
+                foreach ($files as $file) {
+                    $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+                }
+
+                rmdir($folder);
+            });
+        });
     }
 
     /**

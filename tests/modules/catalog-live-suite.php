@@ -8,9 +8,9 @@
  * has its subject on any shop, an empty one too, because the run brings its own: a manufacturer, a category of the top
  * level with one inside it, a published product in that one and of that manufacturer, and an order with a line of it
  * in a status of the run's own, in this process's own copies of their tables (harness ProcessSeam, OwnStatuses); the
- * shop's own records are read beside them. The reads are sealed, the categories' stored trees are off for this process
- * (the cache would keep the run's categories for the site's visitors), and [T1] reads that no row of the shop's
- * changed (ProcessSeam::untouched()).
+ * shop's own records are read beside them. The reads are sealed, the categories' stored trees are kept in the
+ * process's own cache folder, never the site's (the seam's), and [T1] reads that no row of the shop's changed
+ * (ProcessSeam::untouched()).
  *
  * A count of statements is only judged where it is the same on every run. The component keeps what it learns on
  * first use, so nothing is measured on a first read; each measured read is one whose cost the code fixes (a named
@@ -59,7 +59,6 @@ use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
 use Alfa\Module\AlfaCatalog\Site\Helper\Subjects;
 use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
 use Joomla\CMS\Application\SiteApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
@@ -140,9 +139,7 @@ $params = $tabs();
 // one inside it, a published product in that one and of that manufacturer, and an order with a line of it, in this
 // process's copies of their tables. The order is in a status of the run's own (OwnStatuses), never a cancelled one:
 // the best sellers leave out the cancelled, and an order with no status with them. The name tables are read before
-// their copies are made; every read after is sealed. The categories' stored trees are off in this process's Options
-// alone: the cache is the site's, and would keep the run's categories for its visitors.
-ComponentHelper::getParams('com_alfa')->set('cache_categories', 0);
+// their copies are made; every read after is sealed.
 $ownTag = bin2hex(random_bytes(3));
 $placed = OwnStatuses::make($db, 'CL placed ' . $ownTag);
 $names = [
