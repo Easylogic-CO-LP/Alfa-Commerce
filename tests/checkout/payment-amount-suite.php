@@ -115,16 +115,12 @@ ProcessSeam::engage($db, 'usergroups');
 // the shop's methods are set up. They are made before the first cart is priced, as the published methods are read
 // once per process.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
-$carrierZone = static fn (string $cost): array => ['cost-per-place' => ['cost-per-place0' => ['costs' => ['costs0' => [
-    'zip-start' => '0', 'zip-end' => '999999', 'weight-max' => '100000', 'width-max' => '100000', 'height-max' => '100000',
-    'depth-max' => '100000', 'amount-start' => '0', 'amount-end' => '0', 'cost' => $cost,
-]]]]];
 [$ownPayment, $chargingCarrier] = OwnMethods::engage(
     $db,
     payment: ['type' => 'standard', 'name' => 'payment-amount payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
-    shipment: ['type' => 'standard', 'name' => 'payment-amount carrier', 'params' => $carrierZone('5.00')],
+    shipment: ['type' => 'standard', 'name' => 'payment-amount carrier', 'params' => OwnMethods::charging('5.00')],
 );
-$freeCarrier = OwnMethods::shipment(['type' => 'standard', 'name' => 'payment-amount free carrier', 'params' => $carrierZone('0'), 'ordering' => 1]);
+$freeCarrier = OwnMethods::shipment(['type' => 'standard', 'name' => 'payment-amount free carrier', 'params' => OwnMethods::charging('0'), 'ordering' => 1]);
 // The status the run's orders are placed in: a quiet one of the run's own (tests/harness/OwnStatuses.php), in this
 // process's copies of the status tables, never one of the shop's.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';

@@ -30,6 +30,10 @@
  * cuts a label only when it genuinely cannot fit, saying so in the log when it
  * does.
  *
+ * The suite's sales are offered methods of the run's own (harness OwnMethods):
+ * a payment method with no fee and a carrier that charges carriage, so the
+ * order total is the line plus the carriage whatever the shop's methods charge.
+ *
  * The suite's tax rules are rows of this process's copies of the tax tables
  * (harness ProcessSeam): no visitor is ever priced by them. Arm 13 stands the
  * shop's own taxes aside in those copies, so two combining rules of the run
@@ -288,9 +292,9 @@ check('   the fixture MPN exceeds the old 40 characters', \strlen($mpn), 60);
 check('   and the fixture SKU the old 64', \strlen($sku), 100);
 
 // ── the fixture product ─────────────────────────────────────────────────────
-// Built on the category the demo's item 2519 sells from, which a carrier
-// serves: the point of the fixture is the identifiers, so everything else
-// about it has to be ordinary.
+// Built on the category the demo's item 2519 sells from: the point of the
+// fixture is the identifiers, so everything else about it has to be ordinary.
+// The run's own methods serve every category and every place.
 $currency = Currency::getDefault();
 $currencyId = (int) $currency->getId();
 $category = (int) $db->setQuery("SELECT id_category_default FROM `{$p}alfa_items` WHERE id = 2519")->loadResult();
@@ -322,6 +326,20 @@ $taxNameTables = array_values(array_filter(
         && array_diff(['id_tax', 'name'], $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName('#__' . $table))->loadColumn()) === [],
 ));
 ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
+
+// ── the methods, this run's own ─────────────────────────────────────────────
+// Every sale is offered a Standard payment method that charges no fee and a
+// carrier that charges 5.00 for any cart to any place, both of the run's own in
+// this process's copies of the method tables (harness OwnMethods): what a sale
+// comes to is the line plus the carriage whatever fee or carriage the shop's own
+// methods charge. Made before the first cart is priced, as the published
+// methods are read once per process.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'identifier-snapshot payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'identifier-snapshot carrier', 'params' => OwnMethods::charging('5.00')],
+);
 
 // ── the census this run is measured against ─────────────────────────────────
 // Every table's row count, before the first fixture row, compared in the
@@ -600,8 +618,8 @@ try {
     $cart->rows->chooseShipment($shipment);
     $payment = (int) (array_key_first($cart->computation->methods()->payments()) ?? 0);
 
-    check('4. the shop offers this cart a carrier', $shipment > 0, true);
-    check('   and a payment method', $payment > 0, true);
+    check('4. the run\'s own carrier is offered this cart', $shipment > 0, true);
+    check('   and its own payment method', $payment > 0, true);
 
     $lines = array_values((array) $cart->hydrator->current()->lines());
     check('   the cart holds exactly the fixture line', \count($lines), 1);
