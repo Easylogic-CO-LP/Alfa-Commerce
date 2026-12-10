@@ -80,20 +80,20 @@
  * document's units on the variant a line USED to sell cannot satisfy the claim
  * for the variant it sells now: [P7] is that arm.
  *
- * NOTHING HERE TOUCHES THE SHOP. The product, its three variants, their stock,
- * the orders, the series and the documents are all this suite's own; the item
- * is unpublished and in no category, so nothing lists it and nothing can buy
- * it. Every row is removed on every exit path, a fatal included, through
- * register_shutdown_function, and the closing census proves it: every table of
- * the site, counted on a connection of its own (harness/BackgroundTables.php).
- * The three order statuses are the suite's own in this process's copies of the
- * status tables (harness/OwnStatuses.php), and the voids act as the run's own
- * Super User (harness/OwnShop.php), made before the first count.
- *
- * MEASURED TEARDOWN TRAP. recordOperation() runs unconditionally at the end of
- * commitReservation(), so a reconcile that moves NOTHING still journals an
- * operation row with no movement to find it by. Operations are therefore swept
- * by (source_type, source_id) as well as by ids harvested from the ledger.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows, the accounts, the addresses, the orders,
+ * the stock and the queue empty; Joomla's other tables empty. A statement that
+ * names a table outside the run's prefix is refused and counted. The product,
+ * its three variants, their stock, the orders, the series and the documents are
+ * all the run's own, written to the run's tables; the item is unpublished and in
+ * no category, so nothing lists it and nothing can buy it. The three order
+ * statuses are the suite's own in this process's copies of the run's status
+ * tables (harness/OwnStatuses.php), and the voids act as the run's own Super
+ * User (harness/OwnShop.php). The run's drop takes every row, the one end there
+ * is; the closing census counts every table of the shop's, on a connection of
+ * its own, by the shop's prefix (harness/BackgroundTables.php).
  *
  * Run from the site root as the site user.
  *
@@ -121,8 +121,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
@@ -137,19 +135,24 @@ use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zeditintent', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -172,18 +175,12 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // EVERY LEDGER READ RUNS ON ITS OWN CONNECTION. What the kernel answered and
-// what it WROTE are two facts, and this suite only ever asserts the second.
-$observer = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+// what it WROTE are two facts, and this suite only ever asserts the second
+// (BackgroundTables::second(): by the configuration's prefix, the run's).
+$observer = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
-$skip = 0;
 
 /**
  * @param string $what What is being asserted.
@@ -211,229 +208,19 @@ $tag = 'ALFA-EI-' . strtoupper($run);
 
 // WHO VOIDS. DocumentIssuer::void() asks the actor for Sales Documents:
 // Change State, and a guest holds no permission, so [V] and [P9] void as a
-// Super User of this run's own (OwnShop), made before the first count and
-// before this process holds a copy of any table, removed at the end of the
-// run; the void records it on this suite's own document, which the teardown
-// removes.
+// Super User of this run's own (OwnShop), made before this process holds a
+// copy of any table; the void records it on this suite's own document.
 $voidActor = OwnShop::superUser($db, 'edit-intent');
 
 // ── the census, taken before a single fixture row exists ─────────────────────
-// Every table of the site, on a connection of the census's own, which never
-// counts this process's copies, so "cleanup proven" is proven here rather than
-// assumed.
+// Every table of the shop's and its files, on a connection of the census's own,
+// by the shop's own prefix.
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
-// When the run began: a committed write of an order's facts (here a document issued or voided) owes the shop's
-// reconciliation check a delayed run that no id of the run names, and the teardown withdraws those owed since then
-// (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-// ── teardown, registered BEFORE the first fixture row ───────────────────────
-// Issuance, the outbox drain and every kernel command COMMIT, so there is no
-// transaction to roll back: the rows have to be removed by id. Registered as a
-// shutdown function so a fatal anywhere below still cleans up, and called
-// explicitly at the end so the closing census sees a clean table.
-$created = [
-    'items' => [], 'combinations' => [], 'series' => [],
-    'orders' => [], 'documents' => [], 'userinfo' => [],
-];
+// The series code carries this run's random suffix.
 $seriesCode = 'DN' . strtoupper($run);
-$torn = false;
-
-$teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn, $since): void {
-    if ($torn) {
-        return;
-    }
-
-    // $torn is raised at the very END of this closure, never at the top. Every
-    // statement below is id-scoped and idempotent, so a sweep that dies half-way
-    // — a lock timeout on a database other builders are writing to, a dropped
-    // connection — has to be RETRIED in full by the shutdown re-entry, not
-    // skipped by a flag that was set before the first DELETE ran. That is the one
-    // exit path a residue census cannot cover, because the census never prints.
-    $failed = false;
-
-    /**
-     * One id-scoped, idempotent group. A group that dies is reported and the rest
-     * still run, so an unreachable table cannot strand every other fixture row.
-     *
-     * @param callable $group The DELETEs to attempt.
-     */
-    $sweep = static function (callable $group) use (&$failed): void {
-        try {
-            $group();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note [T-sweep] a teardown group did not complete: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $ids = static fn (array $list): string => implode(',', array_filter(array_map('intval', array_unique($list))));
-
-    // A document this suite issued but never captured the id of — a crash between
-    // the commit and the assignment — is still reachable through its order.
-    $sweep(static function () use ($db, $p, &$created, $ids): void {
-        if ($ids($created['orders']) === '') {
-            return;
-        }
-
-        foreach ($db->setQuery(
-            "SELECT id FROM `{$p}alfa_documents` WHERE id_order IN (" . $ids($created['orders']) . ')',
-        )->loadColumn() ?: [] as $docId) {
-            $created['documents'][] = (int) $docId;
-        }
-    });
-
-    // The kernel's own operation rows are keyed by operation_id, not by the
-    // fixture, so the ids are harvested from the ledger rows this suite's item
-    // owns BEFORE those rows go. Harvesting them any other way would mean
-    // guessing which (source_type, source_id) pairs are this suite's.
-    $operations = [];
-
-    $sweep(static function () use ($db, $p, &$created, &$operations, $ids): void {
-        if ($ids($created['items']) === '') {
-            return;
-        }
-
-        foreach ([$p . 'alfa_inventory_movements', $p . 'alfa_inventory_reservations'] as $table) {
-            foreach ($db->setQuery(
-                "SELECT DISTINCT operation_id FROM `{$table}` WHERE item_id IN (" . $ids($created['items']) . ')',
-            )->loadColumn() ?: [] as $operationId) {
-                if ((string) $operationId !== '') {
-                    $operations[] = (string) $operationId;
-                }
-            }
-        }
-    });
-
-    foreach (array_unique(array_map('intval', $created['documents'])) as $docId) {
-        if ($docId <= 0) {
-            continue;
-        }
-
-        $sweep(static function () use ($db, $p, $docId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . $docId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . $docId)->execute();
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'document' AND source_id = " . $docId,
-            )->execute();
-            // A void whose reverseRestores() found nothing to reverse still
-            // journals its command, with no movement to harvest the id from.
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = " . $docId,
-            )->execute();
-            $db->setQuery(
-                'DELETE FROM `' . $p . 'alfa_notifications` WHERE ' . $db->quoteName('dedup_key') . ' = '
-                . $db->quote(InventoryEffectOutbox::DOCUMENT_NOTICE_PREFIX . $docId),
-            )->execute();
-        });
-    }
-
-    // The ledger, by the unit that owns it: this suite's product and its three
-    // variants, which nothing else can have written to.
-    $sweep(static function () use ($db, $p, &$created, $ids): void {
-        if ($ids($created['items']) === '') {
-            return;
-        }
-
-        foreach (['alfa_inventory_movements', 'alfa_inventory_reservations', 'alfa_inventory_stock'] as $table) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE item_id IN (" . $ids($created['items']) . ')')->execute();
-        }
-    });
-
-    $sweep(static function () use ($db, $p, &$operations): void {
-        if ($operations === []) {
-            return;
-        }
-
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_inventory_operations` WHERE operation_id IN ("
-            . implode(',', array_map(static fn (string $id): string => $db->quote($id), array_unique($operations))) . ')',
-        )->execute();
-    });
-
-    foreach ($created['orders'] as $orderId) {
-        $sweep(static function () use ($db, $p, $orderId): void {
-            $orderId = (int) $orderId;
-            // Operations by SOURCE as well as by harvested id: a reconcile that
-            // moves nothing still journals its command (recordOperation() runs
-            // unconditionally at the end of commitReservation), and since item 2
-            // the ordinary-edit path leaves exactly that — an operation row with
-            // no movement to find it by. A teardown that only harvested ids from
-            // the ledger would leak one per edit.
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = " . $orderId,
-            )->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . $orderId)->execute();
-            // Order-scoped key grammars only, this suite's notices and nobody else's. The bells are this process's copy
-            // from the first status of the run's on, before its first order (ProcessSeam): the delete reaches the copy,
-            // and [T-clean]'s untouched() judges the shop's bells by the numbers the copy gave.
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_notifications` WHERE "
-                . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%')
-                . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('orders.activitylog.' . $orderId)
-                . ' OR ' . $db->quoteName('dedup_key') . ' = ' . $db->quote('order:' . $orderId)
-                . ' OR ' . $db->quoteName('dedup_key') . ' = '
-                . $db->quote(InventoryEffectOutbox::ORDER_NOTICE_PREFIX . $orderId),
-            )->execute();
-            // The work the order's changes owed after their commit goes with the order.
-            $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = " . $orderId)->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . $orderId)->execute();
-        });
-    }
-
-    foreach ($created['userinfo'] as $addressId) {
-        $sweep(static function () use ($db, $p, $addressId): void {
-            $addressId = (int) $addressId;
-            $db->setQuery(
-                "DELETE FROM `{$p}alfa_user_info` WHERE id = " . $addressId
-                . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o
-                     WHERE o.id_address_delivery = " . $addressId . ' OR o.id_address_invoice = ' . $addressId . ')',
-            )->execute();
-        });
-    }
-
-    foreach ($created['series'] as $seriesId) {
-        $sweep(static function () use ($db, $p, $seriesId): void {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId)->execute();
-        });
-    }
-
-    // The code carries this run's random suffix, so it cannot name a merchant's
-    // series — this covers a crash between the insert and the id being captured.
-    $sweep(static function () use ($db, $p, $seriesCode): void {
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_document_series` WHERE code = " . $db->quote($seriesCode),
-        )->execute();
-    });
-
-    $sweep(static function () use ($db, $p, &$created, $ids): void {
-        if ($ids($created['combinations']) !== '') {
-            $db->setQuery("DELETE FROM `{$p}alfa_item_combinations` WHERE id IN (" . $ids($created['combinations']) . ')')->execute();
-        }
-
-        if ($ids($created['items']) !== '') {
-            $db->setQuery("DELETE FROM `{$p}alfa_item_combinations` WHERE item_id IN (" . $ids($created['items']) . ')')->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id IN (" . $ids($created['items']) . ')')->execute();
-        }
-    });
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
-    // every DELETE above.
-    $sweep(static function () use ($db, $since): void {
-        DelayedRuns::withdraw(db: $db, since: $since, seam: true);
-    });
-
-    // Only a sweep that ran to the end may stop the shutdown re-entry from
-    // trying again; every DELETE above is idempotent, so a repeat costs nothing.
-    $torn = !$failed;
-};
-
-register_shutdown_function($teardown);
 
 try {
     // ══ [I] THE INTENT ITSELF ══════════════════════════════════════════════
@@ -597,7 +384,6 @@ try {
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
     $itemId = (int) $item->id;
-    $created['items'][] = $itemId;
 
     $combinationIds = [];
 
@@ -617,7 +403,6 @@ try {
         ];
         $db->insertObject('#__alfa_item_combinations', $combination, 'id');
         $combinationIds[$letter] = (int) $combination->id;
-        $created['combinations'][] = (int) $combination->id;
     }
 
     $comboA = $combinationIds['A'];
@@ -637,7 +422,7 @@ try {
             quantityDelta: 40.0,
             sourceType:    'manual',
             sourceId:      0,
-        ) !== null;
+        )['operation_id'] !== '';
     }
 
     /** The physical shelf for one variant, summed over every location. */
@@ -668,7 +453,6 @@ try {
     ];
     $db->insertObject('#__alfa_document_series', $series, 'id');
     $seriesId = (int) $series->id;
-    $created['series'][] = $seriesId;
 
     // The document type registry is the authority on what issuing a delivery
     // note means for stock. Read from it, never assumed from the alias: every
@@ -696,7 +480,7 @@ try {
      * @return array{order: int, line: int}
      */
     $makeOrder = static function (string $label, float $quantity, int $combination) use (
-        $db, $p, $itemId, $deducting, $run, $tag, &$created
+        $db, $p, $itemId, $deducting, $run, $tag
     ): array {
         $address = (object) [
             'id_user' => 0,
@@ -704,7 +488,6 @@ try {
             'email'   => 'editintent.' . strtolower($label) . '.' . $run . '@example.test',
         ];
         $db->insertObject('#__alfa_user_info', $address, 'id');
-        $created['userinfo'][] = (int) $address->id;
 
         $order = OrderCreator::create(draft: [
             'id_user'             => 0,
@@ -730,7 +513,6 @@ try {
         ]);
 
         $orderId = (int) $order->orderId;
-        $created['orders'][] = $orderId;
 
         return [
             'order' => $orderId,
@@ -758,7 +540,7 @@ try {
      * @return object The issued document.
      */
     $deliveryNote = static function (string $label, array $order, float $quantity, bool $apply = true) use (
-        $seriesId, $language, $run, &$created
+        $seriesId, $language, $run
     ): object {
         $document = DocumentIssuer::issue(
             draft: [
@@ -779,7 +561,6 @@ try {
             actor:            new SystemActor(policy: 'edit intent suite fixture'),
         );
 
-        $created['documents'][] = (int) $document->id;
 
         return $document;
     };
@@ -1365,7 +1146,7 @@ try {
             quantityDelta: 60.0,
             sourceType:    'manual',
             sourceId:      0,
-        ) !== null;
+        )['operation_id'] !== '';
     }
 
     $shelfToppedA = $shelf($comboA);
@@ -1901,28 +1682,19 @@ try {
     ], [round($openHolds, 6), true]);
 } catch (\Throwable $e) {
     // A throw that reaches here is a red result, not a crash: the tally still
-    // prints, the teardown below still runs, and the exit code is still 1.
+    // prints, the census below still runs, and the exit code is still 1.
     $fail++;
     echo "  FAIL the suite threw before it finished\n";
     echo '    got  ', $e::class, ': ', $e->getMessage(), "\n";
     echo "    want no exception\n";
-} finally {
-    $teardown();
-
-    // The tables whose rows moved, by direction: fewer rows (or the table gone) is something destroyed, more rows or a
-    // table of the run's own is something left behind.
-    $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-    $destroyed = array_filter($counted['moved'], static fn (array $rows): bool => $rows[1] === null || $rows[1] < $rows[0]);
-    $leftBehind = array_diff_key($counted['moved'], $destroyed) + array_fill_keys($counted['left'], 'left');
-    BackgroundTables::say(judged: $counted, arm: 'T-clean');
-
-    $check('[T-destroyed] the suite destroyed nothing that was there before it' . $counted['which'], $destroyed, []);
-    $check('[T-clean] the suite left nothing of its own behind' . $counted['which'], $leftBehind, []);
-    $check('[T-clean] no shop row was changed: the suite\'s three statuses lived in this process only', ProcessSeam::untouched(), []);
-    $check('[T-clean] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $created['orders']), []);
-    $check('[T-clean] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
 
-echo "\nedit intent: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[T-clean] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'T-clean');
+$check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
+
+echo "\nedit intent: {$pass} passed, {$fail} failed\n";
 
 exit($fail === 0 ? 0 : 1);
