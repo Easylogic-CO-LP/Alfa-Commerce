@@ -529,14 +529,20 @@ final class ProcessSeam
             }
 
             self::refuseInTransaction();
+            // Held once its copy is whole (copy()).
             self::copy($table);
-            self::$tables[$table] = true;
             self::$writes[] = ['engage', $table];
         }
 
+        // The folders are the process's that made the copies first: a process that adopts them (adopt()) is handed
+        // their names in its parent's writes, which it replays, and makes none of its own (build 88 and 89: a worker
+        // that adopted the copies made a pair of its own and, killed mid-work as its suite ends it, left them).
         if ($first) {
             self::markReadStart();
-            self::ownFolders();
+
+            if (!self::$adopted) {
+                self::ownFolders();
+            }
         }
 
         self::release();
@@ -545,8 +551,9 @@ final class ProcessSeam
 
     /**
      * The copies' upload folder and download store (harness OwnFolders), as a run has its own: made under the site's
-     * tmp at the first engage, unless this process has its folders already, and named in the component's settings of
-     * the copy of Joomla's extensions, through the seam's own write, so a process that adopts the copies takes them too.
+     * tmp at the first engage of the process that makes the copies, unless it has its folders already, and named in the
+     * component's settings of the copy of Joomla's extensions, through the seam's own write, so a process that adopts
+     * the copies takes them too, and makes none of its own (engage()).
      * The media code and the store of purchased files then write and delete there, never in the shop's folders.
      * Removed at this process's end, however it ends but by SIGKILL; a leftover of a process the word left, older than
      * the tables of kept rows are kept (RowSums::KEPT), is removed by the next one (several sealed processes may run at
@@ -1918,6 +1925,11 @@ final class ProcessSeam
         if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $base)->loadResult() !== $copied) {
             throw new \RuntimeException('the copy of ' . $table . ' is not whole');
         }
+
+        // Held from the moment the name answers with the whole copy: the seam's own steps on it below (its counter,
+        // the runner's gates) are writes to a table it holds (build 89: held only once copy() returned, the counter's
+        // ALTER TABLE was refused by the seal in every suite that held Joomla's users while sealed).
+        self::$tables[$table] = true;
 
         if ($keys !== []) {
             self::$foreignKeys[$table] = $keys;

@@ -19,6 +19,9 @@
  *         PHP printed, or the class and the message of a Throwable Joomla's handler dumped, a message of several lines
  *         by its first; and a suite's process shows its errors on its error output whatever php.ini says (build 88:
  *         exit 255 and "}", or nothing)
+ *   [RS5] ★ a suite starts with the SuiteStart of its own tests folder, so the harness it starts with is the harness it
+ *         requires; a script in no tests folder starts with this one's (build 89: the comparison ran the clean site's
+ *         suites with the demo's SuiteStart, and the clean site's own DefaultSeal could not be declared)
  *
  * Writes only in a folder of its own in the system's temporary folder, removed at the end.
  *
@@ -153,6 +156,20 @@ $check('[RS4] ★ a suite\'s process shows its errors on its error output, and i
     (string) strtok($fatal['output'], "\n"),
     SuiteRun::verdict(code: $fatal['code'], output: $fatal['output'])['last'],
 ], ['stderr', 'Uncaught Error: Class "RunSuitesNoSuchClass" not found in ' . realpath($root) . '/fatal.php:3']);
+
+// ── RS5 ─────────────────────────────────────────────────────────────────────
+echo "RS5 a suite starts with its own tests folder's SuiteStart\n";
+// Another tests folder, as another site's: its SuiteStart says it ran; its suite says which ran.
+$write('other/tests/harness/SuiteStart.php', "<?php\n\$GLOBALS['alfa_rs5_start'] = __FILE__;\n");
+$write('other/tests/setup/rs5-suite.php', "<?php\necho \$GLOBALS['alfa_rs5_start'] ?? 'another SuiteStart', \"\\n\";\n");
+// A script in no tests folder: this folder's SuiteStart, which switches the outbound requests off first.
+$write('plain.php', "<?php\necho class_exists('OutboundOff', false) ? 'this SuiteStart' : 'none', \"\\n\";\n");
+$ran = static fn (array $run): string => trim((string) strtok($run['output'], "\n"));
+$check('[RS5] ★ a suite of another tests folder starts with that folder\'s SuiteStart; a script in none with this one\'s', [
+    $ran(SuiteRun::run(command: [PHP_BINARY, 'other/tests/setup/rs5-suite.php'], cwd: $root, timeout: 30)),
+    $ran(SuiteRun::run(command: [PHP_BINARY, realpath($root) . '/other/tests/setup/rs5-suite.php'], cwd: sys_get_temp_dir(), timeout: 30)),
+    $ran(SuiteRun::run(command: [PHP_BINARY, 'plain.php'], cwd: $root, timeout: 30)),
+], [realpath($root) . '/other/tests/harness/SuiteStart.php', realpath($root) . '/other/tests/harness/SuiteStart.php', 'this SuiteStart']);
 
 echo "\nrun suites: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
