@@ -80,14 +80,14 @@ final class HeldOrders
     public const LEFT = [
         'alfa_currencies' => 'read',
         'alfa_form_fields' => 'read',
-        'alfa_orderstatus_recipients' => 'read',
+        'alfa_orderstatus_recipients' => 'the administrators a status e-mails, read; OwnStatuses holds it for statuses of the run\'s own',
         'alfa_outbound_consumers' => 'read: the outbound feed asks who listens; the deliveries are the runner\'s',
         'alfa_users' => 'read',
         'extensions' => 'read',
         'languages' => 'read',
         'alfa_payments' => 'a method, read; OwnMethods holds it for methods of the run\'s own',
         'alfa_shipment_categories' => 'a method\'s scope, read; OwnMethods holds it for methods of the run\'s own',
-        'alfa_shipment_excluded_categories' => 'a method\'s scope, read; OwnMethods holds it for methods of the run\'s own',
+        'alfa_shipment_excluded_categories' => 'the categories a shipping method does not deliver, read; OwnMethods holds it for methods of the run\'s own',
         'users' => 'a customer\'s account: a real row of the run\'s own, made before the seal',
         'alfa_user_info' => 'a customer\'s address: a real row of the run\'s own, made before the seal; the seam cannot hold it',
     ];

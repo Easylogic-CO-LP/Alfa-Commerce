@@ -9,8 +9,10 @@
  * his customers' mail about the run's orders. Writing the shop's status rows to suit the run would change every order
  * screen while it runs.
  *
- * WHAT IT DOES. It holds the status table and its per-language name tables in this process's own copies
- * (tests/harness/ProcessSeam.php) and writes a status of the run's own there, named in every language table. By default
+ * WHAT IT DOES. It holds the status table, its per-language name tables and the administrator recipients a status's
+ * save rewrites (alfa_orderstatus_recipients) in this process's own copies (tests/harness/ProcessSeam.php): every table
+ * the status's model writes (HELD, read against the model's code by tests/setup/own-statuses-suite.php). It writes a
+ * status of the run's own there, named in every language table. By default
  * the status is quiet: published, neither the initial status nor one of the cancelled or completed families, no
  * customer cancel, no mail to anybody, no document, no delivery note, no download, no payment asked before it, stock
  * as the shop's seeded working statuses leave it (QUIET). A suite asks for the roles and gates an arm needs on top of
@@ -21,9 +23,11 @@
  * status, the status a customer's cancel moves an order to), alone() leaves the run's statuses the only ones it can
  * find: every status of the shop unpublished and holding neither singleton role, in the same copies.
  *
- * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction:
+ * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction; one that
+ * writes statuses through the status's model, and makes none here, holds them with hold():
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+ *   OwnStatuses::hold($db);     // the statuses held, none made
  *   $quiet = OwnStatuses::make($db, 'refund-block');
  *   $refunded = OwnStatuses::make($db, 'refund-block refunded', ['is_cancelled' => 1]);
  *   ...
@@ -50,6 +54,14 @@ final class OwnStatuses
 {
     /** The status table, without the prefix. */
     private const TABLE = 'alfa_orders_statuses';
+
+    /**
+     * The tables held beside the status's name tables, without the prefix: the statuses, and the administrator
+     * recipients a status's save rewrites.
+     *
+     * @var list<string>
+     */
+    public const HELD = [self::TABLE, 'alfa_orderstatus_recipients'];
 
     /**
      * A quiet status: what make() writes unless a column is asked otherwise.
@@ -146,6 +158,20 @@ final class OwnStatuses
     }
 
     /**
+     * Hold the statuses, their names and their recipients in this process's copies, and make none: for a suite that
+     * writes statuses through the status's own model. The statuses the product read before are forgotten.
+     *
+     * @param DatabaseInterface $db The process's driver, outside a transaction.
+     *
+     * @return void
+     */
+    public static function hold(DatabaseInterface $db): void
+    {
+        self::engage($db);
+        self::forget();
+    }
+
+    /**
      * Forget the statuses the product read so far in this process, so its next read sees the copies as they now stand.
      *
      * @return void
@@ -157,7 +183,7 @@ final class OwnStatuses
     }
 
     /**
-     * Hold the status table and its name tables in this process's copies, once.
+     * Hold the status table, its name tables and its recipients in this process's copies, once.
      *
      * @param DatabaseInterface $db The process's driver.
      *
@@ -171,7 +197,7 @@ final class OwnStatuses
 
         // The name tables are listed before any copy exists: a listing never shows a copy.
         $names = ProcessSeam::languageTables($db, self::TABLE);
-        ProcessSeam::engage($db, self::TABLE, ...array_keys($names));
+        ProcessSeam::engage($db, ...self::HELD, ...array_keys($names));
         self::$names = $names;
     }
 }

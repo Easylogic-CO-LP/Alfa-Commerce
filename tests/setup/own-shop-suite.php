@@ -45,6 +45,13 @@
  *          user, a person): a task names it by subject_type and subject_id, read as ShopChanges::namesRun() reads it
  *          (BackgroundTables::aboutRun()); a task about another order, or about a record of another kind with the run's
  *          order's id, stays, and so does every one when the user is not the run's; cleanup() takes such a task too
+ *   [OS13] ★ group(): a group of the run's own in the shop's group table, a child of the root group numbered after the
+ *          last rgt, every shop group's lft and rgt as they were (no rebuild of the nested set), on the fixture line;
+ *          account(): a user of the run's own in the groups given (the run's group and a site's), blocked when asked,
+ *          made as the Super User is, listed with the run's users and never with its Super Users; a census counts
+ *          neither the group nor the account nor their links; cleanup() takes the account, the group and every link to
+ *          it, the shop's groups and the owner's rows as they were; refused while the process holds a copy of the
+ *          groups or the users, an account without a group or with one that is not an id, nothing written
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -121,6 +128,9 @@ $site = static function (string $rules = '{"core.login.site":{"6":1,"2":1},"core
         'CREATE TABLE `#__alfa_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `handler` TEXT NOT NULL, `state` TEXT NOT NULL, `created_by` INTEGER NOT NULL DEFAULT 0,'
         . ' `subject_type` TEXT NOT NULL DEFAULT \'\', `subject_id` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER NOT NULL, `rules` TEXT NOT NULL)',
+        'CREATE TABLE `#__usergroups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `parent_id` INTEGER NOT NULL DEFAULT 0, `lft` INTEGER NOT NULL DEFAULT 0,'
+        . ' `rgt` INTEGER NOT NULL DEFAULT 0, `title` TEXT NOT NULL DEFAULT \'\', UNIQUE (`parent_id`, `title`))',
+        "INSERT INTO `#__usergroups` VALUES (1, 0, 1, 10, 'Public'), (2, 1, 2, 7, 'Registered'), (3, 2, 3, 6, 'Author'), (4, 3, 4, 5, 'Editor'), (8, 1, 8, 9, 'Super Users')",
         "INSERT INTO `#__users` (`id`, `name`, `username`, `email`, `password`, `registerDate`, `params`) VALUES (7, 'The owner', 'owner', 'owner@shop.example', 'x', '2024-01-01 00:00:00', '{}')",
         'INSERT INTO `#__user_usergroup_map` VALUES (7, 8)',
         "INSERT INTO `#__user_profiles` VALUES (7, 'joomlatoken.token', 'his own', 1), (7, 'joomlatoken.enabled', '1', 2)",
@@ -458,6 +468,72 @@ $db->setQuery("INSERT INTO `#__alfa_tasks` (`handler`, `state`, `created_by`, `s
 $check('[OS12] ★ remove() takes the tasks about the run\'s order 9001, the one of no user and the person\'s, and keeps those about order 9002 and about document 9001; asked for a user the run did not make it takes none; cleanup() leaves none and the owner\'s rows stay', [
     \count($all), $notRun === $all, $kept, OwnShop::cleanup($db), $rows($db, '#__alfa_tasks', "subject_type = 'order' AND subject_id = 9001"), $theOwner($db),
 ], [4, true, ['order 9002', 'document 9001'], [], [], $owner]);
+
+// ── OS13 ────────────────────────────────────────────────────────────────────
+echo "OS13 a group and an account of the run's own\n";
+$db = $site();
+$owner = $theOwner($db);
+$tree = static fn (SqliteDriver $db): array => $rows($db, '#__usergroups', 'id <= 8');
+$shopTree = $tree($db);
+$counts = static function () use ($db): array {
+    $counted = [];
+
+    foreach (['users', 'user_usergroup_map', 'usergroups'] as $table) {
+        $counted[$table] = BackgroundTables::rows(db: $db, table: 'os_' . $table, prefix: 'os_');
+    }
+
+    return $counted;
+};
+$first = $counts();
+$runGroup = OwnShop::group($db, 'Staff 13');
+$made = $rows($db, '#__usergroups', 'id = ' . $runGroup)[0] ?? [];
+$staff = OwnShop::account($db, 'Staff 13', [$runGroup, 2], blocked: true);
+$open = OwnShop::account($db, 'Open 13', [2]);
+$staffRow = $rows($db, '#__users', 'id = ' . $staff)[0] ?? [];
+$check('[OS13] ★ the group: a child of the root, numbered after the last rgt, the run\'s title, on the fixture line; every shop group\'s lft and rgt as they were', [
+    (int) $made['parent_id'], (int) $made['lft'], (int) $made['rgt'], (bool) preg_match('/^Alfa test run staff13-[0-9a-f]{8}$/', (string) $made['title']),
+    \in_array((string) $runGroup, FixtureIds::of('usergroups'), true), OwnShop::groups(), $tree($db) === $shopTree,
+], [1, 11, 12, true, true, [$runGroup], true]);
+$check('[OS13] ★ the account: in the groups given, blocked when asked and only then, made as the Super User is, listed with the run\'s users and never with its Super Users', [
+    array_map('intval', array_column($rows($db, '#__user_usergroup_map', 'user_id = ' . $staff . ' ORDER BY group_id'), 'group_id')),
+    (int) $staffRow['block'], (int) ($rows($db, '#__users', 'id = ' . $open)[0]['block'] ?? -1),
+    (int) $staffRow['sendEmail'], trim((string) $staffRow['activation']) . (int) $staffRow['requireReset'],
+    (bool) preg_match('/^alfa-run-staff13-[0-9a-f]{8}@alfa-test-run\.invalid$/', (string) $staffRow['email']),
+    password_verify('', (string) $staffRow['password']), array_values(array_diff(OwnShop::users(), [$staff, $open])), OwnShop::superUsers(),
+], [[2, $runGroup], 1, 0, 0, '0', true, false, [], []]);
+$check('[OS13] ★ a census counts neither the group nor the accounts nor their links', $counts(), $first);
+$before = [$counted($db), \count($rows($db, '#__usergroups'))];
+$seamTables->setValue(null, ['usergroups' => true]);
+$heldGroups = $whyRefused(static fn () => OwnShop::group($db, 'seam'));
+$seamTables->setValue(null, ['user_usergroup_map' => true]);
+$heldLinks = $whyRefused(static fn () => OwnShop::group($db, 'seam'));
+$seamTables->setValue(null, ['users' => true]);
+$heldUsers = $whyRefused(static fn () => OwnShop::account($db, 'seam', [2]));
+$seamTables->setValue(null, []);
+$noGroup = static function (array $groups) use ($db): string {
+    try {
+        OwnShop::account($db, 'nogroup', $groups);
+
+        return 'made';
+    } catch (InvalidArgumentException $e) {
+        return $e->getMessage();
+    }
+};
+$check('[OS13] ★ refused while the process holds a copy of the groups or the users, and an account without a group or with one that is not an id; nothing written', [
+    $heldGroups, $heldLinks, $heldUsers, $noGroup([]), $noGroup(['2']), $noGroup([0]), [$counted($db), \count($rows($db, '#__usergroups'))],
+], [
+    [true, 'OwnShop: this process holds a copy of the groups; make the group before ProcessSeam::engage()'],
+    [true, 'OwnShop: this process holds a copy of the groups; make the group before ProcessSeam::engage()'],
+    [true, 'OwnShop: this process holds a copy of the users or their groups; make the account before ProcessSeam::engage()'],
+    'OwnShop: an account is in one group or more, each by its id', 'OwnShop: an account is in one group or more, each by its id',
+    'OwnShop: an account is in one group or more, each by its id', $before,
+]);
+// A link of a person's to the run's group: the group goes, and every link to it with it.
+$db->setQuery("INSERT INTO `#__user_usergroup_map` VALUES (7, {$runGroup})")->execute();
+$check('[OS13] ★ cleanup() takes the accounts, the group and every link to it; the shop\'s groups and the owner\'s rows as they were; a census as before', [
+    OwnShop::cleanup($db), $rows($db, '#__usergroups', 'id = ' . $runGroup), $rows($db, '#__user_usergroup_map', 'group_id = ' . $runGroup), OwnShop::groups(), OwnShop::users(),
+    $tree($db) === $shopTree, $theOwner($db), $counts(),
+], [[], [], [], [], [], true, $owner, $first]);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -26,12 +26,24 @@
  * taken away with them, and never among its Super Users (superUsers()), so nothing that needs a Super User of the run
  * accepts it.
  *
- * GROUPS. A group a suite needs is made by ProcessSeam::group(), in this process's copy of the group tree: storing a
- * group in the shop's tree renumbers the whole tree. A group of the site's own is read, never named by its number:
- * superUsersGroup() the one the root grants core.admin, registeredGroup() the one com_users puts a user who registers
- * in, a customer's. Each user is made in the shop's own tables, so a process the suite starts (an API request, a page)
- * knows it too; it is refused while this process holds a copy of the users or of their groups, where the shop's row
- * would not be seen: make it before ProcessSeam::engage().
+ * AN ACCOUNT. account() makes a user of the run's own as superUser() does, in the groups a suite names (a group of the
+ * site's, read as below, or one of the run's own), blocked when asked: a staff account, a blocked one, one whose other
+ * group denies what the first allows. It is listed with the run's users and never among its Super Users.
+ *
+ * GROUPS. group() makes a group of the run's own in the shop's own group table, so real users of the run's can be
+ * mapped to it: a child of the root group by its parent, numbered after the last rgt of the tree, with no rebuild.
+ * Joomla keeps the groups as a nested set, and storing a group through its Table rebuilds the whole set, rewriting lft
+ * and rgt of every group of the shop's; this one is written by SQL and moves none of them. Placed after the root's own
+ * range, it inherits nothing by lft and rgt (Access::getGroupsByUser(), the price contexts' lineage), while its path by
+ * parent (UserGroupsHelper) runs through the root. A suite whose arm depends on what a group inherits (view levels, a
+ * group price's lineage) maps its run's accounts to the shop's real groups, read and never changed, as scope-guard's
+ * [SG13] does, and never to a group of the run's. A group a suite needs placed inside the tree is made by
+ * ProcessSeam::group(), in this process's copy of the tree. A group of the site's own is read, never named by its
+ * number: superUsersGroup() the one the root grants core.admin, registeredGroup() the one com_users puts a user who
+ * registers in, a customer's. Each user and group is made in the shop's own tables, so a process the suite starts (an
+ * API request, a page) knows it too; it is refused while this process holds a copy of the users or of their groups,
+ * where the shop's row would not be seen: make it before ProcessSeam::engage(). cleanup() takes the run's groups with
+ * its users, and their links.
  *
  * WHO CALLS IT. A suite that acts as a Super User, and ApiCall, whose token is this user's:
  *
@@ -42,8 +54,8 @@
  *   check('...', OwnShop::cleanup($db), []);       // in the teardown, or left to the end of the run
  *
  * A census of the site's tables (BackgroundTables::census() and ::rows()) does not count the rows of the users this run
- * made and has not removed, in the tables of TABLES: they are the run's own by construction, and this class takes them
- * away at the end of the process. So a suite makes its user wherever it needs it, before its first count or after it,
+ * made and has not removed, in the tables of TABLES, nor those of its groups, in the tables of GROUP_TABLES (notOwn()):
+ * they are the run's own by construction, and this class takes them away at the end of the process. So a suite makes its user wherever it needs it, before its first count or after it,
  * and a row of a user it removed, still there, is counted as any other leak (build 74: checkout-field-delete made its
  * user after its first count and found #__users and #__user_usergroup_map one row up).
  *
@@ -80,11 +92,22 @@ final class OwnShop
      */
     public const TABLES = ['user_usergroup_map' => 'user_id', 'user_profiles' => 'user_id', 'action_logs' => 'user_id', self::QUEUE => 'created_by', 'users' => 'id'];
 
+    /**
+     * The tables a group of the run's has rows in, without the prefix, by the column that names the group: what
+     * cleanup() takes away with it, and what a census does not count of the run's groups.
+     *
+     * @var array<string, string>
+     */
+    public const GROUP_TABLES = ['user_usergroup_map' => 'group_id', 'usergroups' => 'id'];
+
     /** The shop's queue, without the site's prefix. */
     private const QUEUE = 'alfa_tasks';
 
-    /** @var array<int, string> The users this run made and has not removed, each 'super' or 'customer'. */
+    /** @var array<int, string> The users this run made and has not removed, each 'super', 'customer' or 'account'. */
     private static array $users = [];
+
+    /** @var array<int, true> The groups this run made and has not removed. */
+    private static array $groups = [];
 
     /** @var int|null The process that queued the cleanup. */
     private static ?int $owner = null;
@@ -122,23 +145,92 @@ final class OwnShop
     }
 
     /**
-     * A user of this run's own, in the Super Users group or in the registration group.
+     * An account of this run's own in the groups given, blocked when asked.
      *
-     * @param DatabaseInterface $db The suite's driver.
-     * @param string $tag The run's tag, carried in the user's name and username.
-     * @param string $kind 'super' or 'customer'.
+     * @param DatabaseInterface $db      The suite's driver.
+     * @param string            $tag     The run's tag, carried in the user's name and username.
+     * @param list<int>         $groups  The groups it is in: the site's (read, never named by number) or the run's own.
+     * @param bool              $blocked Whether it is blocked.
+     *
+     * @return int The user's id.
+     *
+     * @throws InvalidArgumentException When no group is given, or one is not an id.
+     * @throws RuntimeException         When this process holds a copy of the users or of their groups.
+     */
+    public static function account(DatabaseInterface $db, string $tag, array $groups, bool $blocked = false): int
+    {
+        if ($groups === [] || array_filter($groups, static fn ($group): bool => !\is_int($group) || $group <= 0) !== []) {
+            throw new InvalidArgumentException('OwnShop: an account is in one group or more, each by its id');
+        }
+
+        return self::make(db: $db, tag: $tag, kind: 'account', groups: array_values(array_unique($groups)), block: $blocked ? 1 : 0);
+    }
+
+    /**
+     * A group of this run's own in the shop's own group table: a child of the root group, numbered after the last rgt of
+     * the tree, the tree not rebuilt (the header, GROUPS).
+     *
+     * @param DatabaseInterface $db  The suite's driver.
+     * @param string            $tag The run's tag, carried in the group's title.
+     *
+     * @return int The group's id.
+     *
+     * @throws RuntimeException When this process holds a copy of the groups, or the site has no root group.
+     */
+    public static function group(DatabaseInterface $db, string $tag): int
+    {
+        if (class_exists('ProcessSeam', false) && (ProcessSeam::holds('usergroups') || ProcessSeam::holds('user_usergroup_map'))) {
+            throw new RuntimeException('OwnShop: this process holds a copy of the groups; make the group before ProcessSeam::engage()');
+        }
+
+        $groups = $db->quoteName('#__usergroups');
+        $root = (int) $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $groups . ' WHERE ' . $db->quoteName('parent_id') . ' = 0 ORDER BY ' . $db->quoteName('lft'), 0, 1)->loadResult();
+
+        if ($root <= 0) {
+            throw new RuntimeException('OwnShop: the site has no root group');
+        }
+
+        $last = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('rgt') . ') FROM ' . $groups)->loadResult();
+        $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
+        $row = (object) ['parent_id' => $root, 'lft' => $last + 1, 'rgt' => $last + 2, 'title' => 'Alfa test run ' . $name . '-' . bin2hex(random_bytes(4))];
+        $db->insertObject('#__usergroups', $row, 'id');
+        $id = (int) $row->id;
+
+        if ($id <= 0) {
+            throw new RuntimeException('OwnShop: the group was not made');
+        }
+
+        self::$groups[$id] = true;
+        FixtureIds::id('usergroups', $id);
+        self::queue();
+
+        return $id;
+    }
+
+    /**
+     * A user of this run's own: a Super User, a customer, or an account in the groups given.
+     *
+     * @param DatabaseInterface $db     The suite's driver.
+     * @param string            $tag    The run's tag, carried in the user's name and username.
+     * @param string            $kind   'super', 'customer' or 'account'.
+     * @param list<int>         $groups An account's groups; a Super User's and a customer's are read.
+     * @param int               $block  1 for a blocked account.
      *
      * @return int The user's id.
      */
-    private static function make(DatabaseInterface $db, string $tag, string $kind): int
+    private static function make(DatabaseInterface $db, string $tag, string $kind, array $groups = [], int $block = 0): int
     {
-        $who = $kind === 'super' ? 'the Super User' : 'the customer';
+        $who = ['super' => 'the Super User', 'customer' => 'the customer', 'account' => 'the account'][$kind];
 
         if (class_exists('ProcessSeam', false) && (ProcessSeam::holds('users') || ProcessSeam::holds('user_usergroup_map'))) {
             throw new RuntimeException('OwnShop: this process holds a copy of the users or their groups; make ' . $who . ' before ProcessSeam::engage()');
         }
 
-        $group = $kind === 'super' ? self::superUsersGroup(db: $db) : self::registeredGroup();
+        $groups = match ($kind) {
+            'super' => [self::superUsersGroup(db: $db)],
+            'customer' => [self::registeredGroup()],
+            default => $groups,
+        };
         $name = preg_replace('/[^a-z0-9-]/', '', strtolower($tag)) ?: 'run';
         $unique = $name . '-' . bin2hex(random_bytes(4));
         $user = (object) [
@@ -146,7 +238,7 @@ final class OwnShop
             'username' => 'alfa-run-' . $unique,
             'email' => 'alfa-run-' . $unique . '@' . self::DOMAIN,
             'password' => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT),
-            'block' => 0,
+            'block' => $block,
             'sendEmail' => 0,
             'registerDate' => gmdate('Y-m-d H:i:s'),
             'activation' => '',
@@ -166,7 +258,10 @@ final class OwnShop
         FixtureIds::id('users', $id);
         ShopChanges::actedAs($id);
         self::queue();
-        $db->setQuery('INSERT INTO ' . $db->quoteName('#__user_usergroup_map') . ' (' . $db->quoteName('user_id') . ', ' . $db->quoteName('group_id') . ') VALUES (' . $id . ', ' . $group . ')')->execute();
+
+        foreach ($groups as $group) {
+            $db->setQuery('INSERT INTO ' . $db->quoteName('#__user_usergroup_map') . ' (' . $db->quoteName('user_id') . ', ' . $db->quoteName('group_id') . ') VALUES (' . $id . ', ' . (int) $group . ')')->execute();
+        }
 
         return $id;
     }
@@ -246,12 +341,12 @@ final class OwnShop
     }
 
     /**
-     * Remove every user this run made and has not removed, and say what of them is still there, the tasks about a
-     * record the run made counted with the queue's.
+     * Remove every user and every group this run made and has not removed, and say what of them is still there, the
+     * tasks about a record the run made counted with the queue's.
      *
      * @param DatabaseInterface $db The suite's driver.
      *
-     * @return array<string, int> Per table, the rows of the run's users still there (empty when clean).
+     * @return array<string, int> Per table, the rows of the run's users and groups still there (empty when clean).
      */
     public static function cleanup(DatabaseInterface $db): array
     {
@@ -260,6 +355,15 @@ final class OwnShop
         foreach ($ids as $id) {
             self::remove(db: $db, userId: $id);
         }
+
+        $groups = array_keys(self::$groups);
+
+        // The run's groups after its users: their links first, then the groups. No other group's row is written.
+        foreach ($groups === [] ? [] : self::GROUP_TABLES as $table => $column) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $groups) . ')')->execute();
+        }
+
+        self::$groups = [];
 
         $left = [];
         $about = BackgroundTables::aboutRun(db: $db);
@@ -273,7 +377,47 @@ final class OwnShop
             }
         }
 
+        foreach ($groups === [] ? [] : self::GROUP_TABLES as $table => $column) {
+            $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__' . $table) . ' WHERE ' . $db->quoteName($column) . ' IN (' . implode(',', $groups) . ')')->loadResult();
+
+            if ($count > 0) {
+                $left['#__' . $table] = ($left['#__' . $table] ?? 0) + $count;
+            }
+        }
+
         return $left;
+    }
+
+    /**
+     * What leaves the rows of the run's own users and groups out of a count of a table (BackgroundTables::rows()): a
+     * condition on the column that names them, or '' when the table holds none of theirs.
+     *
+     * @param DatabaseInterface $db    The connection the count runs on.
+     * @param string            $table The table, without the prefix.
+     *
+     * @return string
+     */
+    public static function notOwn(DatabaseInterface $db, string $table): string
+    {
+        $not = [];
+
+        foreach ([[self::TABLES, array_keys(self::$users)], [self::GROUP_TABLES, array_keys(self::$groups)]] as [$tables, $ids]) {
+            if ($ids !== [] && isset($tables[$table])) {
+                $not[] = $db->quoteName($tables[$table]) . ' NOT IN (' . implode(',', $ids) . ')';
+            }
+        }
+
+        return implode(' AND ', $not);
+    }
+
+    /**
+     * The groups this run made and has not removed.
+     *
+     * @return list<int>
+     */
+    public static function groups(): array
+    {
+        return array_keys(self::$groups);
     }
 
     /**
@@ -311,7 +455,7 @@ final class OwnShop
 
         register_shutdown_function(static function () use ($owner): void {
             register_shutdown_function(static function () use ($owner): void {
-                if (getmypid() === $owner && self::$users !== []) {
+                if (getmypid() === $owner && (self::$users !== [] || self::$groups !== [])) {
                     self::cleanup(Factory::getContainer()->get('DatabaseDriver'));
                 }
             });
