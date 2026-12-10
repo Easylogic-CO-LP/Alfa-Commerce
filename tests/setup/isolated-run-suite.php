@@ -60,6 +60,9 @@
  *         there), before and after the suite sets Joomla's components (IsolatedRun::components()); components set
  *         past it fall back to the root's images/commerce (why the rule is one place); the folders are gone once the run
  *         ended; and no suite that starts a run sets Joomla's components but through IsolatedRun::components()
+ *   [IR16] ★ a run in memory leaves no folder of its own however its process ends but by SIGKILL (harness
+ *         ProcessEnd): its end, an exit with a failure, an uncaught exception, a shutdown function of the suite's that
+ *         exits first, SIGTERM (the tables of a run on a site go the same way: [IR4] and process-end [PE1])
  *   [IR15] ★ what a run in memory lacks of an SQLite is read by its version alone, each feature by the version that
  *         brought it: below 3.24.0 UPSERT, below 3.16.0 pragma_table_info() too, nothing from 3.24.0 on; an arm in
  *         memory is skipped only then, naming the version found and what it lacks
@@ -206,6 +209,29 @@ if (isset($options['end'])) {
 
 // [IR14]'s run in memory, in a process of its own: where its media code and its download store work, before and after
 // the suite sets Joomla's components through the run, and once they are set past it.
+// [IR16]'s runs in memory, each in a process of its own, ended the way asked: it says its folders, then ends.
+if (isset($options['ends'])) {
+    IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirends', settings: []);
+    echo json_encode([rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::uploadFolder(), (string) IsolatedRun::downloadStore()], JSON_UNESCAPED_SLASHES), "\n";
+    fflush(STDOUT);
+
+    match ($options['ends']) {
+        'exit' => exit(1),
+        'throw' => throw new RuntimeException('the run stops here, as [IR16] asks'),
+        'shutdown-exit' => register_shutdown_function(static function (): void {
+            exit(1);
+        }),
+        'wait' => (static function (): void {
+            for ($second = 0; $second < 30; $second++) {
+                sleep(1);
+            }
+        })(),
+        default => null,
+    };
+
+    exit(0);
+}
+
 if (isset($options['files'])) {
     $files = IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirfiles', settings: []);
     $files->componentTables(installSql: $installSql, tables: ['alfa_meta']);
@@ -791,6 +817,36 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(_
 
 sort($past);
 $check('[IR14] ★ no suite that starts a run sets Joomla\'s components but through IsolatedRun::components()', $past, []);
+
+// ── IR16 ────────────────────────────────────────────────────────────────────
+echo "IR16 a run leaves nothing however it ends\n";
+
+if (!$noMemory('[IR16]')) {
+    $endings = [];
+
+    foreach (['its end' => ['end', null], 'an exit with a failure' => ['exit', null], 'an uncaught exception' => ['throw', null],
+        'a shutdown function of the suite\'s that exits first' => ['shutdown-exit', null], 'SIGTERM' => ['wait', 15]] as $path => [$mode, $signal]) {
+        if ($signal !== null && !\function_exists('pcntl_signal')) {
+            continue;
+        }
+
+        $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'ends=' . $mode], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+        $folders = json_decode(trim((string) fgets($pipes[1])), true);
+
+        if ($signal !== null) {
+            proc_terminate($process, $signal);
+        }
+
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $endings[$path] = \is_array($folders) && \count($folders) === 2 ? array_values(array_filter($folders, 'file_exists')) : 'the run said no folders';
+    }
+
+    $check('[IR16] ★ a run in memory leaves neither its upload folder nor its download store, whatever ends its process', $endings, array_fill_keys(array_keys($endings), []));
+}
 
 // ── IR15 ────────────────────────────────────────────────────────────────────
 echo "IR15 what a run in memory needs of SQLite\n";

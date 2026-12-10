@@ -102,6 +102,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/MailOff.php';
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/ProcessEnd.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Component\ComponentHelper;
@@ -968,14 +969,38 @@ final class IsolatedRun
             $db->getTableList(),
             static fn (string $table): bool => preg_match($pattern, $table) === 1,
         ));
+        // The run's tables dropped, each child before the table it references, its keys unchecked meanwhile (every one
+        // of them goes); a table that will not drop does not keep the others, and is named at the end. A connection a
+        // process left in a state that answers no statement (an error inside a result it had not read) is opened anew.
         $drop = static function (array $names) use ($db): void {
+            try {
+                $db->setQuery('SELECT 1')->execute();
+            } catch (\Throwable) {
+                $db->disconnect();
+            }
+
             $references = array_map(
                 static fn (array $row): array => [(string) $row[0], (string) $row[1]],
                 $db->setQuery('SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()')->loadRowList() ?: [],
             );
+            $left = [];
+            $db->setQuery('SET @alfa_isolated_drop_checks = @@SESSION.foreign_key_checks')->execute();
+            $db->setQuery('SET SESSION foreign_key_checks = 0')->execute();
 
-            foreach (self::dropOrder(tables: $names, references: $references) as $name) {
-                $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
+            try {
+                foreach (self::dropOrder(tables: $names, references: $references) as $name) {
+                    try {
+                        $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
+                    } catch (\Throwable $e) {
+                        $left[$name] = ErrorText::of($e);
+                    }
+                }
+            } finally {
+                $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_drop_checks')->execute();
+            }
+
+            if ($left !== []) {
+                throw new \RuntimeException('the tables ' . implode(', ', array_keys($left)) . ' were not dropped: ' . (string) reset($left));
             }
         };
 
@@ -991,7 +1016,7 @@ final class IsolatedRun
             fwrite(STDERR, 'IsolatedRun: dropped the ' . \count($swept) . ' tables an earlier run of ' . $word . ' left: ' . implode(', ', $swept) . "\n");
         }
 
-        self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
+        self::atEnd('the run\'s tables (' . $prefix . ')', static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
         self::makeFolders(word: $word, prefix: $prefix);
 
@@ -1056,7 +1081,7 @@ final class IsolatedRun
                 self::stop('The run cannot make its folder ' . $folder . '.');
             }
 
-            self::atEnd(static fn () => self::removeTree($folder));
+            self::atEnd('the run\'s folder ' . $folder, static fn () => self::removeTree($folder));
         }
     }
 
@@ -1154,31 +1179,25 @@ final class IsolatedRun
             self::stop("The run's log folder {$folder} cannot be made.");
         }
 
-        self::atEnd(static fn () => $remove($folder));
+        self::atEnd('the run\'s log folder ' . $folder, static fn () => $remove($folder));
 
         return $folder;
     }
 
     /**
      * Work for the run's end, done in the process that started the run alone, after everything else that process does
-     * at its end: it is queued from inside a shutdown function queued from inside another, so it comes after every
-     * shutdown function a suite registers and after the work the harness's helpers queue one level deep for their own
-     * end (OwnShop, OwnProduct, ProcessSeam, CliSessionRow), whose statements still find the run's tables. A process
-     * forked from the run's ends with the same shutdown functions and does nothing here: the run is its parent's.
+     * at its end and however it ends but by SIGKILL (harness ProcessEnd): after every shutdown function a suite
+     * registers and the work the harness's helpers queue for their own end (OwnShop, OwnProduct, ProcessSeam,
+     * CliSessionRow), whose statements still find the run's tables; after a failure's exit, an uncaught exception, a
+     * fatal error, a shutdown function that exits or throws, and SIGTERM, SIGINT or SIGHUP. A process forked from the
+     * run's does nothing here: the run is its parent's. A run SIGKILL stopped is swept by the next run of its word.
+     *
+     * @param string   $what What the work removes, as a failure names it.
+     * @param \Closure $work The work.
      */
-    private static function atEnd(\Closure $work): void
+    private static function atEnd(string $what, \Closure $work): void
     {
-        $pid = getmypid();
-
-        register_shutdown_function(static function () use ($work, $pid): void {
-            register_shutdown_function(static function () use ($work, $pid): void {
-                register_shutdown_function(static function () use ($work, $pid): void {
-                    if (getmypid() === $pid) {
-                        $work();
-                    }
-                });
-            });
-        });
+        ProcessEnd::last(what: $what, work: $work);
     }
 
     private static function stop(string $reason): never

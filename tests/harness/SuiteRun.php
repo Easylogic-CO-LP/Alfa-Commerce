@@ -37,6 +37,12 @@ final class SuiteRun
     /** The longest a suite may run, in seconds, as the build runs allow it. */
     public const TIMEOUT = 900;
 
+    /**
+     * The seconds a suite stopped past its time is given to end (SIGTERM: its end runs, its run's tables and folders
+     * removed, harness ProcessEnd) before it is killed (SIGKILL), which leaves them for the next run of its word.
+     */
+    public const GRACE = 60;
+
     /** @var string|null The folder of the ini file that names harness/SuiteStart.php, once written. */
     private static ?string $mailOff = null;
 
@@ -79,8 +85,8 @@ final class SuiteRun
             }
 
             if (time() - $started > $timeout) {
-                proc_terminate($process, 9);
                 $timedOut = true;
+                $code = self::stop(process: $process);
 
                 break;
             }
@@ -93,6 +99,34 @@ final class SuiteRun
         @unlink($log);
 
         return ['code' => $code, 'output' => $output, 'timedOut' => $timedOut, 'started' => true];
+    }
+
+    /**
+     * Stop a suite past its time: SIGTERM, so it ends as on any other path, its end done (harness ProcessEnd), then
+     * SIGKILL if it has not ended within GRACE.
+     *
+     * @param resource $process The suite's process.
+     *
+     * @return int Its exit code, -1 when it was killed or none is known.
+     */
+    private static function stop($process): int
+    {
+        proc_terminate($process, 15);
+        $asked = time();
+
+        while (time() - $asked <= self::GRACE) {
+            $status = proc_get_status($process);
+
+            if (!$status['running']) {
+                return (int) $status['exitcode'];
+            }
+
+            usleep(200000);
+        }
+
+        proc_terminate($process, 9);
+
+        return -1;
     }
 
     /**
