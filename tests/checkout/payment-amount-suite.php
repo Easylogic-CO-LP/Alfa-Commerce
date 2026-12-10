@@ -123,7 +123,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 $runSuperUser = OwnShop::superUser($db, 'payment-amount');
 
-// The run's checkout is offered methods of its own only, in this process's copies of the method tables
+// The run's checkout is offered methods of its own only, in the run's method tables
 // (tests/harness/OwnMethods.php): the Standard payment, a carrier that charges 5.00 for any cart to any place, offered
 // first, and one that charges nothing. Every shop method is unpublished there and only there, so no arm depends on how
 // the shop's methods are set up. They are made before the first cart is priced, as the published methods are read
@@ -135,8 +135,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethod
     shipment: ['type' => 'standard', 'name' => 'payment-amount carrier', 'params' => OwnMethods::charging('5.00')],
 );
 $freeCarrier = OwnMethods::shipment(['type' => 'standard', 'name' => 'payment-amount free carrier', 'params' => OwnMethods::charging('0'), 'ordering' => 1]);
-// The status the run's orders are placed in: a quiet one of the run's own (tests/harness/OwnStatuses.php), in this
-// process's copies of the status tables, never one of the shop's.
+// The status the run's orders are placed in: a quiet one of the run's own (tests/harness/OwnStatuses.php), in the
+// run's status tables, never one of the shop's.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 $runStatus = OwnStatuses::make($db, 'payment-amount quiet');
 
@@ -3728,7 +3728,7 @@ $db->insertObject('#__alfa_items_prices', $operatorPrice, 'id');
 // The index keeps its rows by context: a currency class, a place class and a set of pricing groups, the set found by
 // the SHA-1 of its list. A sync only asks for the contexts of a new set and queues their price.set.prepare jobs; until a
 // context is prepared readers do not read it. The contexts of the two new sets are prepared here, in this process,
-// which holds the copy of the group tree the two groups live in, chunk by chunk as the job prepares them; the last
+// on the run's group tree the two groups live in, chunk by chunk as the job prepares them; the last
 // chunk marks the context prepared and switches it live.
 $indexSync = new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService();
 $indexSync->syncItem((int) $items[0]);
@@ -3859,7 +3859,6 @@ check('no task of the run\'s orders is left, in any state', OrderTasks::left(db:
 
 echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', $created['carts']))), '; users=', implode(',', [$memberId, $customerId, $operatorId]), "\n";
 
-check('[SH] no row under the copies changed: the methods and the status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\npayment amount: {$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";
 

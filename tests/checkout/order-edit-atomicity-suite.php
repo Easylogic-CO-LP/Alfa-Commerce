@@ -23,8 +23,7 @@
  * process changed while the form was open.
  *
  * NOTHING HERE CAN SEND MAIL OR BURN A REAL NUMBER. The two order statuses are
- * the run's own, in this process's copies of the status tables
- * (harness/OwnStatuses.php): a quiet one the orders open in and one that
+ * the run's own, in the run's status tables (harness/OwnStatuses.php): a quiet one the orders open in and one that
  * auto-issues into the suite's own document series, both notifying nobody; no
  * shop status is read or written. The series is a fixture of the suite's own.
  *
@@ -119,15 +118,15 @@ $censusBefore = $census();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 $runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 
 // A CONCURRENT WRITER NEEDS ITS OWN CONNECTION. Writing through $db while
 // Transition holds a transaction on it does not simulate another process: the
 // write joins that transaction and disappears with it. Section 7 is about what a
 // webhook on a different connection does to an order, so it gets one. Section 6
-// withdraws a status of the run's own, which lives in this process's copy and
-// which no other connection sees: its withdrawal runs on this connection, as
-// the transition reads it.
+// withdraws a status of the run's own, a row of the run's status table: its
+// withdrawal runs on this connection, as the transition reads it.
 $other = (new \Joomla\Database\DatabaseFactory())->getDriver(
     (string) $app->get('dbtype'),
     [
@@ -269,7 +268,7 @@ final class DeadlockAt implements QueryMonitorInterface
 
         if ($connection instanceof \mysqli) {
             $connection->query('ROLLBACK');
-        } else {
+        } elseif ($connection instanceof \PDO) {
             $connection->exec('ROLLBACK');
         }
 
@@ -399,7 +398,7 @@ try {
 
     $item = $sellable;
 
-    $makeOrder = static function (string $name) use ($db, $p, $plain, $item, &$created): array {
+    $makeOrder = static function (string $name) use ($db, $plain, $item, &$created): array {
         $address = (object) [
             'id_user' => 0,
             'name' => $name,
@@ -733,8 +732,8 @@ try {
 
             $this->fired = true;
 
-            // Straight to the server on this connection, which holds the status's copy, past the driver and this
-            // monitor, so the statement the driver is about to run stays the one it prepared.
+            // Straight to the server on this connection, past the driver and this monitor, so the statement the
+            // driver is about to run stays the one it prepared.
             $withdraw = 'UPDATE `' . $this->prefix . 'alfa_orders_statuses` SET state = 0 WHERE id = ' . $this->statusId;
             $connection = $this->db->getConnection();
 
@@ -753,7 +752,7 @@ try {
     try {
         $outcome = ProcessSeam::monitored($db, $unpublishOnLock, static fn (): array => $save($refused['order'], ['id_order_status' => $issuing], ['name' => 'Refused Buyer ' . $run]));
     } finally {
-        ProcessSeam::update('alfa_orders_statuses', ['state' => 1], ['id' => $issuing]);
+        OwnRows::update($db, 'alfa_orders_statuses', ['state' => 1], ['id' => $issuing]);
     }
 
     $check('the withdrawal fired', $unpublishOnLock->fired, true);
@@ -1548,7 +1547,6 @@ try {
     $check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $censusDb, orderIds: $created['orders']), []);
 }
 
-$check('[SH2] no row under the copies changed: the run\'s statuses lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\n", "order edit atomicity: {$pass} passed, {$fail} failed\n";
 
