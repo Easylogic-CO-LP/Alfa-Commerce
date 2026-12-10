@@ -53,7 +53,6 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
@@ -75,8 +74,6 @@ use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
-
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')

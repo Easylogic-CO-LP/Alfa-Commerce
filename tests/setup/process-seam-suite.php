@@ -52,12 +52,12 @@
  * its runner among them, changes real rows while a suite runs and names no one (build 79: a bell of the shop's, raised
  * during a run). Every other change is shown as an ENV line naming the table, the row and the columns.
  *
- *   [PS8] ★ two claims of the run's own in the shop's one-time keys, written in the shop's table before the table is
- *         held and changed there afterwards on another connection, as another process would: the one that names the
- *         run's user is counted, naming the table, the row, the column and why it is the run's; the one that names no
- *         one of the run is not counted and is shown as an ENV line naming the table, the row and the column; the
- *         claims are planted (BackgroundTables::plant()), and once taken away no later judge counts their removal or
- *         shows it as another writer's
+ *   [PS8] ★ in a process on a run of its own tables (harness IsolatedRun), two claims in the run's one-time keys,
+ *         written in the run's table before the table is held and changed there afterwards on another connection, as
+ *         another process would: the one that names the run's user is counted, naming the table, the row, the column
+ *         and why it is the run's; the one that names no one of the run is not counted and is shown as an ENV line
+ *         naming the table, the row and the column. Nothing is written in the shop's tables: the claims are the run's,
+ *         and the run's drop takes them
  *
  * That a row gone from a table the run holds is another writer's rests on a proof: every process of the run holds the
  * copies. A process the suite starts states what it holds (ProcessSeam::adoption()) and the suite checks it
@@ -111,23 +111,23 @@
  *          nothing; the same process with the registry taken out of its copies (the seam as it was) is refused the
  *          run's own type, and untouched() counts it, naming the table
  *
- * The shop's receivers (alfa_outbound_consumers) are held empty with the runner's tables: a sealed suite that runs the
+ * The receivers (alfa_outbound_consumers) are held empty with the runner's tables: a sealed suite that runs the
  * delivery job must never reach a receiver of the shop's, nor sign with its secret.
- *   [PS18] ★ a receiver planted in the shop's table, as the shop's are (its secret sealed), then a sealed process: a
- *          change of the receiver's topic owes it nothing, the delivery job for it posts nothing, its copy of the
- *          receivers holds no row, and untouched() counts nothing; the same process with the receivers taken out of
- *          its copies (the seam as it was) owes it the change, posts it to the receiver (a stand-in that counts, never
- *          the network), and the job's write to the shop's receiver is refused and counted
+ *   [PS18] ★ in a process on a run of its own tables, a receiver in the run's table, as the shop's are (its secret
+ *          sealed), then sealed: a change of the receiver's topic owes it nothing, the delivery job for it posts
+ *          nothing, its copy of the receivers holds no row, and untouched() counts nothing; the same process with the
+ *          receivers taken out of its copies (the seam as it was) owes it the change and posts it to the receiver (a
+ *          stand-in that counts, never the network). Nothing is written in the shop's tables
  *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
  * Joomla's extensions are held with every first copy, the settings of the payment and shipping plugins blank
  * (ProcessSeam::BLANKED, which IsolatedRun's tables take blank too): an event the run's work defers never reaches a
  * gateway with the shop's keys.
- *   [PS19] ★ a payment plugin of the run's own planted in the shop's extensions with settings (disabled, its files none),
- *          then a process that holds the copies: its copy holds the planted plugin's settings blank, and every payment
- *          and shipping plugin's; every other extension keeps its settings, as the shop's rows hold them (the
- *          component's row takes the copies' own folders, [PS21]); the shop's planted row keeps its settings;
- *          untouched() counts nothing
+ *   [PS19] ★ in a process on a run of its own tables, a payment plugin of the run's own in the run's extensions with
+ *          settings (disabled, its files none), then the copies held: the copy holds that plugin's settings blank, and
+ *          every payment and shipping plugin's; every other extension keeps its settings, as the run's rows hold them
+ *          (the component's row takes the copies' own folders, [PS21]); the run's row keeps its settings; untouched()
+ *          counts nothing. Nothing is written in the shop's tables
  *
  * The log lines of the run's processes are written in a folder of the seam's own, never in the site's log folder.
  *   [PS20] ★ a process that holds the copies writes its log lines in the seam's folder, and so does a process it
@@ -192,7 +192,6 @@ if ($installed) {
     \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $repository . '/site/src');
 }
 
-require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/ApiCall.php';
@@ -219,12 +218,20 @@ $db = null;
 $app = null;
 
 if ($installed) {
-    CliSessionRow::watch();
     $container = Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')
         ->alias(Session::class, 'session.cli')
         ->alias(SessionInterface::class, 'session.cli');
+
+    // [PS8]'s, [PS18]'s and [PS19]'s processes are on a run of their own tables (harness IsolatedRun), started before
+    // anything reads the database: what they write before the seam holds a table is the run's, never the shop's.
+    if (\in_array($options['child'] ?? '', ['claims', 'receivers', 'blanked'], true)) {
+        require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+        require_once \dirname(__DIR__) . '/harness/OwnShop.php';
+        IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpsrun', settings: [])->siteTables();
+    }
+
     $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
     Factory::$application = $app;
     $app->createExtensionNamespaceMap();
@@ -460,9 +467,9 @@ if (\in_array($options['child'] ?? '', ['logs', 'logwriter'], true)) {
     exit(0);
 }
 
-// [PS19]'s process: a payment plugin of the run's own planted in the shop's extensions with settings, disabled and with
-// no files (BackgroundTables::plant(), on the census connection), then the copies held: it answers what its copy and
-// the shop's table hold of the plugins' settings, read in SQL, and what untouched() counted, and takes the row away.
+// [PS19]'s process, on a run: a payment plugin of the run's own in the run's extensions with settings, disabled and with
+// no files (on the census connection, which names the run's tables), then the copies held: it answers what its copy and
+// the run's table hold of the plugins' settings, read in SQL, and what untouched() counted. The run's drop takes the row.
 if (($options['child'] ?? '') === 'blanked') {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -470,11 +477,12 @@ if (($options['child'] ?? '') === 'blanked') {
     $element = 'ps19' . bin2hex(random_bytes(3));
     $settings = '{"key":"' . $element . '"}';
     $gateways = "`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')";
-    BackgroundTables::plant(db: $census, table: '#__extensions', row: [
+    $plugin = (object) [
         'package_id' => 0, 'name' => $element, 'type' => 'plugin', 'element' => $element, 'folder' => 'alfa-payments',
         'client_id' => 0, 'enabled' => 0, 'access' => 1, 'protected' => 0, 'locked' => 0,
         'manifest_cache' => '{}', 'params' => $settings, 'custom_data' => '', 'ordering' => 0, 'state' => 0,
-    ]);
+    ];
+    $census->insertObject('#__extensions', $plugin);
     // Every other extension but the component, whose row in the copy takes the copies' own folders (OwnFolders, [PS21]).
     $others = static fn (\Joomla\Database\DatabaseInterface $on): string => (string) json_encode($on->setQuery(
         "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', extension_id, params))), 0) FROM " . $on->quoteName($extensions)
@@ -485,43 +493,84 @@ if (($options['child'] ?? '') === 'blanked') {
     try {
         ProcessSeam::engage($db);
         $said = [
-            'planted' => (string) $db->setQuery('SELECT params FROM ' . $db->quoteName($extensions) . ' WHERE element = ' . $db->quote($element))->loadResult(),
+            'copy' => (string) $db->setQuery('SELECT params FROM ' . $db->quoteName($extensions) . ' WHERE element = ' . $db->quote($element))->loadResult(),
             'gateways' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($extensions) . " WHERE {$gateways} AND params <> '{}'")->loadResult(),
             'others' => $others($db) === $others($census),
-            'shop' => (string) $census->setQuery('SELECT params FROM ' . $census->quoteName($extensions) . ' WHERE element = ' . $census->quote($element))->loadResult() === $settings,
+            'kept' => (string) $census->setQuery('SELECT params FROM ' . $census->quoteName($extensions) . ' WHERE element = ' . $census->quote($element))->loadResult() === $settings,
+            'run' => str_starts_with($p, 'zpsrun'),
         ];
         ob_start();
         $said['counted'] = ProcessSeam::untouched();
         ob_end_clean();
     } catch (\Throwable $e) {
         $said['error'] = $e::class . ': ' . $e->getMessage();
-    } finally {
-        BackgroundTables::uproot(db: $census, table: '#__extensions', row: ['element' => $element, 'folder' => 'alfa-payments']);
     }
 
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
 }
 
-// [PS18]'s process: a receiver of the run's own planted in the shop's table as a shop's receiver is (its secret sealed;
-// BackgroundTables::plant(), on the census connection), then sealed: a change of the receiver's topic recorded, and the
-// delivery job's run for it, its address vetted and posted to by stand-ins that count and never reach the network;
+// [PS8]'s process, on a run: two claims in the run's one-time keys written on the census connection (which names the
+// run's tables) before the table is held, one naming the run's own Super User and one naming no one, then changed there
+// as another process would. It answers the claims, what untouched() counted and what it showed. The run's drop takes them.
+if (($options['child'] ?? '') === 'claims') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $key = bin2hex(random_bytes(8));
+    $claims = ['ours' => [OwnShop::superUser($db, 'process-seam PS8'), hash('sha256', $key . '-ours')], 'theirs' => [0, hash('sha256', $key . '-theirs')]];
+    $claimed = static fn (int $later): string => gmdate('Y-m-d H:i:s', time() + $later);
+    $said = ['claims' => $claims, 'run' => str_starts_with($p, 'zpsrun')];
+
+    try {
+        foreach ($claims as [$user, $hash]) {
+            $claim = (object) ['id_user' => $user, 'key_hash' => $hash, 'claimed' => $claimed(0)];
+            $census->insertObject('#__alfa_action_once', $claim);
+        }
+
+        ProcessSeam::engage($db, 'alfa_action_once');
+
+        foreach ($claims as [$user, $hash]) {
+            $census->setQuery("UPDATE `{$p}alfa_action_once` SET claimed = " . $census->quote($claimed(60)) . " WHERE id_user = {$user} AND key_hash = " . $census->quote($hash))->execute();
+        }
+
+        ob_start();
+
+        try {
+            $said['counted'] = ProcessSeam::untouched();
+        } finally {
+            $said['shown'] = array_values(array_filter(array_map(
+                static fn (string $line): string => (string) preg_replace('/^\s*ENV\s+/', '', $line),
+                preg_split('~\r\n|\r|\n~', (string) ob_get_clean()) ?: [],
+            ), static fn (string $line): bool => $line !== ''));
+        }
+    } catch (\Throwable $e) {
+        $said['error'] = $e::class . ': ' . $e->getMessage();
+    }
+
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS18]'s process, on a run: a receiver of the run's own in the run's table as a shop's receiver is (its secret sealed;
+// on the census connection, which names the run's tables), then sealed: a change of the receiver's topic recorded, and
+// the delivery job's run for it, its address vetted and posted to by stand-ins that count and never reach the network;
 // with hold=0 the receivers are first taken out of its copies, as the seam was before it held them. It answers what it
-// owed the receiver, what reached the stand-in, what its copy of the receivers holds and what untouched() counted, and
-// takes the receiver away.
+// owed the receiver, what reached the stand-in, what its copy of the receivers holds and what untouched() counted. The
+// run's drop takes the receiver.
 if (($options['child'] ?? '') === 'receivers') {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
     $receivers = $p . 'alfa_outbound_consumers';
     $hold = ($options['hold'] ?? '1') === '1';
     $name = 'PS18 receiver ' . bin2hex(random_bytes(3));
-    BackgroundTables::plant(db: $census, table: '#__alfa_outbound_consumers', row: [
+    $made = (object) [
         'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => $name, 'url' => 'https://' . bin2hex(random_bytes(3)) . '.invalid/hook',
         'secret' => WebhookSecretVault::seal(secret: $name), 'topics' => OutboundTopics::ORDER_DISPUTE, 'state' => 1,
         'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
-    ]);
-    $receiver = (int) $census->setQuery('SELECT id FROM ' . $census->quoteName($receivers) . ' WHERE name = ' . $census->quote($name))->loadResult();
-    $said = ['owed' => null, 'posted' => 0, 'job' => 'ran'];
+    ];
+    $census->insertObject('#__alfa_outbound_consumers', $made, 'id');
+    $receiver = (int) $made->id;
+    $said = ['owed' => null, 'posted' => 0, 'job' => 'ran', 'run' => str_starts_with($p, 'zpsrun')];
 
     try {
         ProcessSeam::engage($db);
@@ -560,8 +609,6 @@ if (($options['child'] ?? '') === 'receivers') {
         ob_end_clean();
     } catch (\Throwable $e) {
         $said['error'] = $e::class . ': ' . $e->getMessage();
-    } finally {
-        BackgroundTables::uproot(db: $census, table: '#__alfa_outbound_consumers', row: ['name' => $name]);
     }
 
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
@@ -1288,66 +1335,25 @@ if (!$installed) {
         $check('[PS7] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     }
 
-    // [PS8] Two claims of the run's own in the shop's one-time keys, inert rows (no one presents their keys), planted
-    // on the census's connection before the table is held (BackgroundTables::plant()), then changed there as another
-    // process would change them: one names the run's user, the other names no one of the run (user 0). Both are taken
-    // away at the end, and their removal is the run's own: no later judge counts it or shows it as another writer's.
+    // [PS8] In a process on a run of its own tables: nothing of it is written in the shop's tables.
     echo "PS8 a change of a real row is counted only when it is the run's\n";
-    $claims = ['ours' => [(int) $api->userId, hash('sha256', $key . '-ours')], 'theirs' => [0, hash('sha256', $key . '-theirs')]];
-    $claimed = static fn (int $later): string => gmdate('Y-m-d H:i:s', time() + $later);
-
-    try {
-        foreach ($claims as [$user, $hash]) {
-            BackgroundTables::plant(db: $census, table: '#__alfa_action_once', row: ['id_user' => $user, 'key_hash' => $hash, 'claimed' => $claimed(0)]);
-        }
-
-        ProcessSeam::engage($db, 'alfa_action_once');
-
-        foreach ($claims as [$user, $hash]) {
-            $census->setQuery("UPDATE `{$p}alfa_action_once` SET claimed = " . $census->quote($claimed(60)) . " WHERE id_user = {$user} AND key_hash = " . $census->quote($hash))->execute();
-        }
-
-        ob_start();
-
-        try {
-            $counted = ProcessSeam::untouched();
-        } finally {
-            $shown = (string) ob_get_clean();
-            echo $shown;
-        }
-
-        $row = static fn (string $whose): string => 'alfa_action_once ' . $claims[$whose][0] . '/' . $claims[$whose][1] . ': claimed changed in the shop';
-        $about = static fn (array $lines, string $whose): array => array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, $row($whose))));
-        $shownLines = array_map(static fn (string $line): string => (string) preg_replace('/^\s*ENV\s+/', '', $line), preg_split('~\r\n|\r|\n~', $shown) ?: []);
-        $check('[PS8] ★ the change that names the run\'s user is counted, naming the table, the row, the column and why; the change that names no one of the run is not counted and is shown as an ENV line naming them', [
-            \count($about($counted, 'ours')), str_contains((string) ($about($counted, 'ours')[0] ?? ''), 'by the run (id_user names users ' . $claims['ours'][0]),
-            $about($counted, 'theirs'), \count($about($shownLines, 'theirs')), str_contains((string) ($about($shownLines, 'theirs')[0] ?? ''), 'not by the run'),
-        ], [1, true, [], 1, true]);
-    } catch (\Throwable $e) {
-        $check('[PS8] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-    } finally {
-        foreach ($claims as [$user, $hash]) {
-            BackgroundTables::uproot(db: $census, table: '#__alfa_action_once', row: ['id_user' => $user, 'key_hash' => $hash]);
-        }
-    }
-
-    $shownAfter = '';
-    ob_start();
-
-    try {
-        $afterwards = ProcessSeam::untouched();
-    } finally {
-        $shownAfter = (string) ob_get_clean();
-        echo $shownAfter;
-    }
-
-    $naming = static fn (string $text): array => array_values(array_filter(
-        array_map(static fn (array $claim): string => 'alfa_action_once ' . $claim[0] . '/' . $claim[1], $claims),
-        static fn (string $row): bool => str_contains($text, $row),
-    ));
-    $check('[PS8] ★ the claims the run planted and took away are its own: their removal is neither counted nor shown as another writer\'s', [
-        $naming(implode("\n", $afterwards)), $naming($shownAfter),
-    ], [[], []]);
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=claims'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $claimsSaid = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $claims = (array) ($claimsSaid['claims'] ?? []);
+    $row = static fn (string $whose): string => 'alfa_action_once ' . ($claims[$whose][0] ?? '?') . '/' . ($claims[$whose][1] ?? '?') . ': claimed changed in the shop';
+    $about = static fn (array $lines, string $whose): array => array_values(array_filter(array_map('strval', $lines), static fn (string $line): bool => str_starts_with($line, $row($whose))));
+    $counted = (array) ($claimsSaid['counted'] ?? []);
+    $shownLines = (array) ($claimsSaid['shown'] ?? []);
+    $check('[PS8] ★ on a run: the change that names the run\'s user is counted, naming the table, the row, the column and why; the change that names no one of the run is not counted and is shown as an ENV line naming them', [
+        $claimsSaid['run'] ?? $claimsSaid, \count($about($counted, 'ours')), str_contains((string) ($about($counted, 'ours')[0] ?? ''), 'by the run (id_user names users ' . ($claims['ours'][0] ?? '?')),
+        $about($counted, 'theirs'), \count($about($shownLines, 'theirs')), str_contains((string) ($about($shownLines, 'theirs')[0] ?? ''), 'not by the run'),
+    ], [true, 1, true, [], 1, true]);
 
     // [PS9] A run of this suite's own, in a process of its own: what it counts never reaches this run's verdict.
     echo "PS9 a process of the run that did not hold the copies fails the run\n";
@@ -1490,8 +1496,9 @@ if (!$installed) {
         $firstUse['0']['own'] ?? $firstUse['0'], $firstUse['0']['shop'] ?? null, $naming($firstUse['0']) >= 1,
     ], ['refused', true, true]);
 
-    // [PS18] In processes of their own, so what their untouched() counts never reaches this run's.
-    echo "PS18 the shop's receivers are held empty\n";
+    // [PS18] In processes of their own, each on a run of its own tables, so what their untouched() counts never reaches
+    // this run's.
+    echo "PS18 the receivers are held empty\n";
     $sent = [];
 
     foreach (['1', '0'] as $hold) {
@@ -1505,15 +1512,14 @@ if (!$installed) {
         $sent[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     }
 
-    $check('[PS18] ★ held empty: a change of the planted receiver\'s topic owes it nothing, the job posts nothing, the copy holds no receiver, nothing counted', [
-        $sent['1']['owed'] ?? $sent['1'], $sent['1']['posted'] ?? null, $sent['1']['job'] ?? null, $sent['1']['copy'] ?? null, $sent['1']['counted'] ?? null,
-    ], [0, 0, 'ran', 0, []]);
-    $check('[PS18] ★ taken out of the copies, as the seam was: the change is owed to the shop\'s receiver and posted to it, and the job\'s write to it is refused and counted', [
-        $sent['0']['owed'] ?? $sent['0'], $sent['0']['posted'] ?? null, $sent['0']['job'] ?? null,
-        \count(array_filter(array_map('strval', (array) ($sent['0']['counted'] ?? [])), static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_outbound_consumers,'))) >= 1,
-    ], [1, 1, 'refused', true]);
+    $check('[PS18] ★ on a run, held empty: a change of the run\'s receiver\'s topic owes it nothing, the job posts nothing, the copy holds no receiver, nothing counted', [
+        $sent['1']['run'] ?? $sent['1'], $sent['1']['owed'] ?? null, $sent['1']['posted'] ?? null, $sent['1']['job'] ?? null, $sent['1']['copy'] ?? null, $sent['1']['counted'] ?? null,
+    ], [true, 0, 0, 'ran', 0, []]);
+    $check('[PS18] ★ taken out of the copies, as the seam was: the change is owed to the run\'s receiver and posted to it', [
+        $sent['0']['run'] ?? $sent['0'], $sent['0']['owed'] ?? null, $sent['0']['posted'] ?? null, $sent['0']['job'] ?? null,
+    ], [true, 1, 1, 'ran']);
 
-    // [PS19] In a process of its own, whose first copy is taken after the plugin is planted.
+    // [PS19] In a process of its own on a run of its own tables, whose first copy is taken after the plugin is made.
     echo "PS19 the payment and shipping plugins' settings blank in the copies\n";
     $process = proc_open([PHP_BINARY, __FILE__, 'child=blanked'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
     $said = (string) stream_get_contents($pipes[1]);
@@ -1523,9 +1529,9 @@ if (!$installed) {
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
     $blanked = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
-    $check('[PS19] ★ the copy holds the planted payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings (the component\'s row takes the copies\' folders, [PS21]); the shop\'s row keeps its own; nothing counted', [
-        $blanked['planted'] ?? $blanked, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['shop'] ?? null, $blanked['counted'] ?? null,
-    ], ['{}', 0, true, true, []]);
+    $check('[PS19] ★ on a run, the copy holds the run\'s payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings (the component\'s row takes the copies\' folders, [PS21]); the run\'s row keeps its own; nothing counted', [
+        $blanked['run'] ?? $blanked, $blanked['copy'] ?? null, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['kept'] ?? null, $blanked['counted'] ?? null,
+    ], [true, '{}', 0, true, true, []]);
 
     // [PS20] In a process of its own, so its folder's end is seen.
     echo "PS20 the run's log lines in the seam's own folder\n";

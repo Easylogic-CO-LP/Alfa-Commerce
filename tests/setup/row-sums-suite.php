@@ -52,7 +52,6 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/RowSums.php';
@@ -63,7 +62,6 @@ use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Session\SessionInterface;
 
-CliSessionRow::watch();
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')

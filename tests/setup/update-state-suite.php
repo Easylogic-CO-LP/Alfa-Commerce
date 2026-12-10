@@ -97,9 +97,6 @@ use Joomla\CMS\Installer\Installer;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
-
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
@@ -237,7 +234,7 @@ try {
     foreach (MissingAddressesUpdate::TABLES as $table => $key) {
         $main = $db->quoteName($db->replacePrefix($table));
         $defaultTable = $db->replacePrefix($table . '_' . $defaultTag);
-        $scope = array_map(static fn (string $column): string => $db->quoteName('m.' . $column), MultilingualAliasConfig::SCOPE[$table] ?? []);
+        $scope = array_map(static fn (string $column): string => $db->quoteName('m.' . $column), MultilingualAliasConfig::SCOPE[$table]);
 
         foreach ($languages as $language) {
             $langTable = $db->replacePrefix($table . '_' . $language);
@@ -458,7 +455,7 @@ try {
                 return $this->askedPhp;
             }
 
-            protected function installedVersion(): ?string
+            protected function installedVersion(): string
             {
                 return $this->askedAlfa;
             }
@@ -473,7 +470,7 @@ try {
                 return 1;
             }
 
-            protected function resetPhase(): ?string
+            protected function resetPhase(): string
             {
                 return 'failed';
             }

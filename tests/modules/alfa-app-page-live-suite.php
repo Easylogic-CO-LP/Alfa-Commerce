@@ -80,8 +80,6 @@ if (($argv[1] ?? '') === '--page') {
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
     // The suite's run, which this process inherits, before anything reads the database (harness IsolatedRun).
     IsolatedRun::adopt();
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-    CliSessionRow::watch();
 
     error_reporting(E_ALL);
     ini_set('display_errors', '0');
@@ -150,7 +148,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', JPATH_ADMINISTRATOR . '/components/com_alfa/src');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', JPATH_SITE . '/components/com_alfa/src');
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
@@ -165,7 +162,6 @@ $isolated->heldOrders();
 $isolated->shopTables(['menu', 'menu_types', 'modules', 'modules_menu']);
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
-CliSessionRow::watch();
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;

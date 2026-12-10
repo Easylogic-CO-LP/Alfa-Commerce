@@ -90,8 +90,6 @@
  *     person's change, a row only renumbered in its tree (lft and rgt, which
  *     Joomla renumbers in a whole nested set when a row is added or removed
  *     anywhere in it), and a row gone, which names no one once it is gone.
- *     A row the run planted itself (BackgroundTables::plant()) and took away
- *     is the run's own removal, neither counted nor shown.
  *     That a row gone is another writer's rests on the proof below that every
  *     process of the run held the copies; when one did not, every change and
  *     every row gone in these tables is counted as possibly its. Every row of
@@ -213,8 +211,8 @@
  * table the product writes there (OWN_CONNECTIONS);
  * tests/setup/process-seam-suite.php [PS10] reads the product's code and fails
  * when another place opens a connection of its own. An arm that changes such
- * a table runs only on a site the relay laid fresh for the run
- * (harness/DisposableSite.php), and prints SKIP everywhere else.
+ * a table runs on a run of its own tables (harness IsolatedRun), where that
+ * connection takes the run's prefix from the configuration the run sets.
  * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
  * STDERR, so a probe that stops the run from outside knows a change is in force.
  *
@@ -1297,11 +1295,6 @@ final class ProcessSeam
                 foreach ($sums->differences(db: self::real(), table: '#__' . $table) as ['kind' => $kind, 'key' => $key, 'row' => $row, 'columns' => $columns]) {
                     if ($kind === 'gone') {
                         $stock = self::stock($table, 'removed');
-
-                        if (BackgroundTables::wasPlanted(table: $table, keys: $keys, key: (string) $key)) {
-                            // A row the run planted and took away itself (BackgroundTables::plant()): its own removal.
-                            continue;
-                        }
 
                         if ($stock !== null) {
                             $differences[] = $table . ' ' . $key . ': gone from the shop while the run ran: ' . $stock;

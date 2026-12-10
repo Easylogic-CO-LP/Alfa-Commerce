@@ -28,22 +28,26 @@
  *         row and no column (it threw, and the edit screen showed an error page).
  *   [FS9] ★ a rename keeps the column's type, collation and comment, read from the column as it stands (it kept only
  *         the type).
- *   [FS10] ★ a place field's column gets its key in the table the model works on, the stand-in here; the shop's
- *         customers' details keep the keys they had (the keys were made on the shop's table whatever the model's).
- *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables), and no table of the run is left: the stand-in is dropped.
+ *   [FS10] ★ a place field's column gets its key in the table the model works on, the stand-in here; the customers'
+ *         details keep the keys they had (the keys were made on that table whatever the model's).
+ *   [T1]  every table of the shop's holds exactly the rows it held, read on a second connection by the shop's prefix,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table was made there; no
+ *         statement of the run named a table outside its prefix.
  *
  * Fixtures: the run's own checkout fields, saved through the edit screen's path (the form, its validation, the
  * model's save), and a stand-in for the customers' details (#__alfa_user_info_fs<run>: an id per address, and the
- * run's columns) that the model is pointed at. A schema change commits by itself, so the run holds no transaction:
- * every fixture is removed at the end, whatever failed. A save that makes a column keys the place columns of the
- * stand-in only. Both connections wait for a table at most 30 seconds, so a save
- * that waits longer fails here instead of holding the run. FS1 and FS3 each wait SchemaChange::LOCK_WAIT seconds.
+ * run's columns) that the model is pointed at. A schema change commits by itself, so the run holds no transaction. A
+ * save that makes a column keys the place columns of the stand-in only. Both connections wait for a table at most 30
+ * seconds, so a save that waits longer fails here instead of holding the run. FS1 and FS3 each wait
+ * SchemaChange::LOCK_WAIT seconds.
  *
- * WHERE IT RUNS. The run's fields are saved as the edit screen saves them, in the shop's real table of checkout fields:
- * published, and shown in the delivery section to every visitor. For as long as the run lasts, every checkout of the
- * site would show them. The suite therefore runs only on a site the relay laid fresh for the run
- * (harness/DisposableSite.php). Everywhere else it ends with 2 (skipped) before its first fixture, saying why.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table of the site under the run's prefix, the configuration with the shop's rows, the rest empty.
+ * The run's fields are saved as the edit screen saves them, in the run's table of checkout fields, so no checkout of
+ * the shop ever shows them; the stand-in is one of the run's tables, and the connection of its own a schema change
+ * runs on (SchemaChange) takes the run's prefix from the configuration the run sets. A statement that names a table
+ * outside the run's prefix is refused and counted, and one that writes a table of the shop's is refused by the
+ * default seal (harness DefaultSeal). The run's drop takes every row and the stand-in, the one end there is.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/checkout-field-save-suite.php
  *
@@ -81,18 +85,21 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DisposableSite.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database (the header, THE RUN).
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zfieldsave', settings: []);
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -108,17 +115,8 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
+// A second connection: the run's tables as committed (its prefix the run's).
 $oracle = BackgroundTables::second();
-
-// The run's fields are the edit screen's: published and shown in the delivery section to every visitor, from the
-// shop's real table of checkout fields. Only a site laid fresh for the run may show them (the header).
-$notFresh = DisposableSite::refusal(root: JPATH_ROOT, database: (string) $conf->get('db'), prefix: $p);
-
-if ($notFresh !== null) {
-    echo "skipped: the run's checkout fields would show in the delivery section of every checkout while it runs; {$notFresh}\n";
-    exit(2);
-}
 
 foreach ([$db, $oracle] as $connection) {
     $connection->setQuery('SET SESSION lock_wait_timeout = 30')->execute();
@@ -154,8 +152,8 @@ function skip(string $reason): void
 
 echo "A checkout field is saved with its column, or not at all\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection (BackgroundTables). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's and its row count, on the second connection by the shop's prefix (BackgroundTables). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $runSuperUser = OwnShop::superUser($db, 'checkout-field-save');
 $before = $census();
@@ -174,8 +172,6 @@ $languageTables = array_values(array_filter(
     static fn (string $tag): bool => MultilingualHelper::hasLanguageTable(tableName: '#__alfa_form_fields', langTag: $tag),
 ));
 $languageTables = array_map(static fn (string $tag): string => '#__alfa_form_fields_' . $tag, $languageTables);
-$madeIds = [];
-$madeNames = [];
 $busy = Text::sprintf('COM_ALFA_FORMFIELD_TABLE_BUSY', SchemaChange::LOCK_WAIT);
 
 /** The edit screen's data of a checkout field: its type, its column name, its label in every language, a group that sees it. */
@@ -196,12 +192,11 @@ $fieldData = static function (string $name, string $label, int $id = 0, string $
 };
 
 /** The edit screen's save, its model pointed at the stand-in: the form, its validation, the model's save, the post as the screen sends it. */
-$formSave = static function (array $data) use ($app, $factory, $scratch, &$madeIds, &$madeNames): array {
+$formSave = static function (array $data) use ($app, $factory, $scratch): array {
     $model = $factory->createModel('Formfield', 'Administrator', ['ignore_request' => true]);
     (new ReflectionProperty(FormfieldModel::class, 'orderUserInfoTableName'))->setValue($model, $scratch);
     $app->getInput()->post->set('jform', $data);
     $app->getMessageQueue(true);
-    $madeNames[] = (string) $data['field_name'];
 
     try {
         $form = $model->getForm($data, false);
@@ -214,10 +209,6 @@ $formSave = static function (array $data) use ($app, $factory, $scratch, &$madeI
         $saved = (bool) $model->save($valid);
         $error = $model->getError(null, false);
         $id = $saved ? (int) $model->getState($model->getName() . '.id') : 0;
-
-        if ($id > 0) {
-            $madeIds[$id] = true;
-        }
 
         return [
             'saved' => $saved,
@@ -458,7 +449,7 @@ try {
         $place = 'fs' . $run . '_place';
         $placed = $formSave($fieldData($place, 'FS place ' . $run, 0, FieldsHelper::PLACE_FIELD_TYPE, 'int(11)'));
         check(
-            '[FS10] ★ saved; its column is keyed in the stand-in (idx_ and its name), the shop\'s customers\' details keep their keys',
+            '[FS10] ★ saved; its column is keyed in the stand-in (idx_ and its name), the customers\' details keep their keys',
             [$placed['saved'], $placed['error'], \in_array('idx_' . $place . '(1:' . $place . ')', $keysOf($scratch), true), $keysOf('#__alfa_user_info') === $shopKeys],
             [true, '', true, true],
         );
@@ -469,39 +460,19 @@ try {
 } finally {
     Factory::$application = $app;
 
-    // A transaction a failure left open would hold the run's tables.
+    // A transaction a failure left open would hold the run's tables; the run's drop takes its rows and the stand-in.
     if (TransactionState::isOpen(TransactionState::driver($db))) {
         $db->transactionRollback();
     }
 
-    // Every fixture, whatever failed: the fields' rows (by id, and by the run's names), texts and visibility, and the
-    // stand-in table.
-    $names = array_values(array_unique($madeNames));
-    $ids = array_map('intval', array_keys($madeIds));
-
-    if ($names !== []) {
-        $ids = array_values(array_unique(array_merge($ids, array_map('intval', $oracle->setQuery(
-            'SELECT ' . $oracle->quoteName('id') . ' FROM ' . $oracle->quoteName('#__alfa_form_fields') . ' WHERE ' . $oracle->quoteName('field_name')
-            . ' IN (' . implode(',', array_map([$oracle, 'quote'], $names)) . ')',
-        )->loadColumn() ?: []))));
-    }
-
-    if ($ids !== []) {
-        $in = implode(',', $ids);
-
-        foreach (array_merge(['#__alfa_form_fields' => 'id', '#__alfa_form_fields_usergroups' => 'field_id', '#__alfa_form_fields_users' => 'field_id'], array_fill_keys($languageTables, 'id_formfield')) as $table => $key) {
-            $oracle->setQuery('DELETE FROM ' . $oracle->quoteName($table) . ' WHERE ' . $oracle->quoteName($key) . " IN ({$in})")->execute();
-        }
-    }
-
-    $oracle->setQuery('DROP TABLE IF EXISTS ' . $oracle->quoteName($scratch))->execute();
     $app->getMessageQueue(true);
 }
 
 // ── T1 ──────────────────────────────────────────────────────────────────────
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a second connection, by the shop\'s prefix), and no table was made there' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\ncheckout field save: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);
