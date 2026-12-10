@@ -3,13 +3,14 @@
 /**
  * ON A RUN THE KITS OF THE RUN'S OWN WRITE THE RUN'S TABLES AND HOLD NO COPY; OFF A RUN THEY NEVER WRITE THE SHOP'S.
  *
- * tests/harness/OwnRows.php is the one rule of the kits that make rows of the run's own (OwnStatuses, OwnMethods): on
- * a run of its own tables (harness IsolatedRun) the run's tables are the process's own, so nothing is held in the
- * seam's copies there and the rows are written in the run's tables; off a run they are written in this process's
- * copies (harness ProcessSeam), and a table the seam does not hold is never written (build 88: the kits held copies on
- * the run's driver, temporary tables under the run's own names, which hid the run's rows from its workers and which
- * the run's drop took in place of its tables). This suite is on a run: its database is SQLite in memory, the run's
- * tables, and IsolatedRun says so (its run set as a site's run records itself).
+ * tests/harness/OwnRows.php is the one rule of the kits (OwnShop, OwnStatuses, OwnMethods, OwnCatalogue,
+ * OwnCurrencies, OwnTaxes, HeldRules, HeldPlaces): on a run of its own tables (harness IsolatedRun) the run's tables
+ * are the process's own, so nothing is held in the seam's copies there and the rows are written in the run's tables;
+ * off a run they are written in this process's copies (harness ProcessSeam), and a table the seam does not hold is
+ * never written (build 88: the kits held copies on the run's driver, temporary tables under the run's own names,
+ * which hid the run's rows from its workers and which the run's drop took in place of its tables). This suite is on
+ * a run: its database is SQLite in memory, the run's tables, and IsolatedRun says so (its run set as a site's run
+ * records itself).
  *
  *   [OR1] ★ OwnStatuses on a run: alone() unpublishes the statuses the run laid and takes their singleton roles away,
  *         make() writes a quiet status of the run's own in the run's status table with its name in every language
@@ -19,6 +20,15 @@
  *         method's tax Fixed; shipment() adds one more; no table is held in a copy
  *   [OR3] ★ off a run, a table the seam does not hold is never written: insert(), link() and update() refuse before
  *         any statement, the table as it was
+ *   [OR4] ★ HeldRules on a run: engage() holds no copy, quiet() switches the run's published rules off in its table
+ *   [OR5] ★ HeldPlaces on a run: engage() names the run's tables of the places and holds none of them
+ *   [OR6] ★ OwnCatalogue on a run: a category of the run's own in the run's table, its name and alias in every language
+ *         table, no copy held
+ *   [OR7] ★ OwnCurrencies on a run: a currency of the run's own in the run's table, its code one the table does not
+ *         use, no copy held
+ *   [OR8] ★ OwnTaxes on a run: a tax of the run's own in the run's tables, its name, its categories and the 0 row of
+ *         every other scope, no copy held
+ *   [OR9] ★ one rule: no kit calls the seam's writers itself, and OwnShop has no run test of its own (OwnRows::onRun())
  *
  *   php tests/setup/own-rows-suite.php joomla=<docroot>     (from the repository)
  *
@@ -52,11 +62,17 @@ require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/OwnRows.php';
 require_once \dirname(__DIR__) . '/harness/OwnStatuses.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
+require_once \dirname(__DIR__) . '/harness/OwnCatalogue.php';
+require_once \dirname(__DIR__) . '/harness/OwnCurrencies.php';
+require_once \dirname(__DIR__) . '/harness/OwnTaxes.php';
+require_once \dirname(__DIR__) . '/harness/HeldRules.php';
+require_once \dirname(__DIR__) . '/harness/HeldPlaces.php';
 require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 // The component's classes, from the repository or from an installed component.
 $component = \dirname(__DIR__, 2);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($component . '/administrator/src') ? $component . '/administrator/src' : $component . '/src');
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', is_dir($component . '/site/src') ? $component . '/site/src' : \dirname($component, 3) . '/components/com_alfa/src');
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
@@ -135,6 +151,32 @@ foreach (OwnMethods::tables() as $table) {
     }
 }
 
+// The rules, the places, the catalogue, the currencies and the taxes, as the run lays them.
+array_push(
+    $statements,
+    'CREATE TABLE `#__alfa_discounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `state` INTEGER)',
+    'CREATE TABLE `#__alfa_discounts_en_gb` (`id_discount` INTEGER NOT NULL, `name` TEXT)',
+    'CREATE TABLE `#__alfa_discount_places` (`discount_id` INTEGER NOT NULL, `place_id` INTEGER NOT NULL)',
+    'INSERT INTO `#__alfa_discounts` (`id`, `state`) VALUES (1, 1), (2, 1), (3, 0)',
+    'CREATE TABLE `#__alfa_places` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `code2` TEXT)',
+    'CREATE TABLE `#__alfa_places_en_gb` (`id_place` INTEGER NOT NULL, `name` TEXT)',
+    'CREATE TABLE `#__alfa_categories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `parent_id` INTEGER, `state` INTEGER, `modified` TEXT)',
+    'CREATE TABLE `#__alfa_categories_en_gb` (`id_category` INTEGER NOT NULL, `name` TEXT, `alias` TEXT)',
+    "INSERT INTO `#__alfa_categories` (`id`, `parent_id`, `state`) VALUES (1, 0, 1)",
+    'CREATE TABLE `#__alfa_currencies` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `name` TEXT, `code` TEXT, `number` INTEGER, `symbol` TEXT,'
+    . ' `decimal_place` INTEGER, `decimal_separator` TEXT, `thousand_separator` TEXT, `format_pattern` TEXT, `ordering` INTEGER, `state` INTEGER,'
+    . ' `created_by` INTEGER, `modified_by` INTEGER)',
+    "INSERT INTO `#__alfa_currencies` (`id`, `name`, `code`, `number`) VALUES (1, 'Euro', 'EUR', 978), (2, 'An earlier run''s', 'QMA', NULL)",
+    'CREATE TABLE `#__alfa_taxes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `value` TEXT, `behavior` INTEGER, `state` INTEGER, `created_by` INTEGER,'
+    . ' `modified` TEXT, `modified_by` INTEGER, `ordering` INTEGER)',
+    'CREATE TABLE `#__alfa_taxes_en_gb` (`id_tax` INTEGER NOT NULL, `name` TEXT)',
+    "INSERT INTO `#__alfa_taxes` (`id`, `value`, `state`) VALUES (1, '24.000', 1)",
+);
+
+foreach (['categories' => 'category_id', 'manufacturers' => 'manufacturer_id', 'places' => 'place_id', 'usergroups' => 'usergroup_id', 'users' => 'user_id'] as $scope => $column) {
+    $statements[] = 'CREATE TABLE `#__alfa_tax_' . $scope . '` (`tax_id` INTEGER NOT NULL, `' . $column . '` INTEGER NOT NULL)';
+}
+
 foreach ($statements as $statement) {
     $db->setQuery($statement)->execute();
 }
@@ -203,6 +245,92 @@ $check('[OR2] ★ OwnMethods on a run: the laid methods unpublished, the run\'s 
     [[0]],
     [2, 2, 3],
 ]);
+
+/** What a kit answered, or what it threw. */
+$attempt = static function (callable $call): mixed {
+    try {
+        return $call();
+    } catch (Throwable $e) {
+        return 'threw ' . $e::class . ': ' . $e->getMessage();
+    }
+};
+
+// ── OR4 ─────────────────────────────────────────────────────────────────────
+echo "OR4 the rules on a run\n";
+$check('[OR4] ★ HeldRules on a run: engage() holds no copy, quiet() switches the run\'s published discounts off in its table', $attempt(static function () use ($db, $rows, $held): array {
+    HeldRules::engage($db, 'discount');
+
+    return [$held(HeldRules::tables('discount')), HeldRules::quiet('discount'), $rows('SELECT `id`, `state` FROM `#__alfa_discounts` ORDER BY `id`')];
+}), [[], 2, [[1, 0], [2, 0], [3, 0]]]);
+
+// ── OR5 ─────────────────────────────────────────────────────────────────────
+echo "OR5 the places on a run\n";
+$check('[OR5] ★ HeldPlaces on a run: engage() names the run\'s tables of the places and holds none of them', $attempt(static function () use ($db, $held): array {
+    $tables = HeldPlaces::engage($db);
+
+    return [$tables, $held($tables)];
+}), [['alfa_discount_places', 'alfa_payment_places', 'alfa_places', 'alfa_places_en_gb', 'alfa_shipment_places', 'alfa_tax_places'], []]);
+
+// ── OR6 ─────────────────────────────────────────────────────────────────────
+echo "OR6 the catalogue on a run\n";
+$check('[OR6] ★ OwnCatalogue on a run: a category of the run\'s own in the run\'s table with its name and alias, no copy held', $attempt(static function () use ($db, $rows, $held): array {
+    $category = OwnCatalogue::category($db, name: 'Own rows shelf');
+
+    return [
+        $held(['alfa_categories', 'alfa_categories_en_gb']), $category,
+        $rows('SELECT `parent_id`, `state` FROM `#__alfa_categories` WHERE `id` = ' . $category),
+        $rows('SELECT `name`, `alias` FROM `#__alfa_categories_en_gb` WHERE `id_category` = ' . $category),
+    ];
+}), [[], 2, [[0, 1]], [['Own rows shelf', 'own-rows-shelf']]]);
+
+// ── OR7 ─────────────────────────────────────────────────────────────────────
+echo "OR7 the currencies on a run\n";
+$check('[OR7] ★ OwnCurrencies on a run: a currency of the run\'s own in the run\'s table, a code the table does not use, no copy held', $attempt(static function () use ($db, $rows, $held): array {
+    $currency = OwnCurrencies::make($db, name: 'Own rows money', decimals: 3);
+
+    return [$held(['alfa_currencies']), $rows('SELECT `id`, `code`, `symbol`, `decimal_place`, `number` FROM `#__alfa_currencies` WHERE `id` = ' . $currency)];
+}), [[], [[3, 'QMB', 'QMB', 3, null]]]);
+
+// ── OR8 ─────────────────────────────────────────────────────────────────────
+echo "OR8 the taxes on a run\n";
+$check('[OR8] ★ OwnTaxes on a run: a tax of the run\'s own in the run\'s tables, its name, its category and the 0 row of every other scope, no copy held', $attempt(static function () use ($db, $rows, $held): array {
+    $tax = OwnTaxes::make($db, name: 'Own rows 13', value: 13.0, behavior: 1, categories: [5]);
+
+    return [
+        $held(['alfa_taxes', 'alfa_taxes_en_gb', 'alfa_tax_categories', 'alfa_tax_users']), $tax,
+        $rows('SELECT `value`, `behavior`, `state` FROM `#__alfa_taxes` WHERE `id` = ' . $tax),
+        $rows('SELECT `name` FROM `#__alfa_taxes_en_gb` WHERE `id_tax` = ' . $tax),
+        $rows('SELECT `category_id` FROM `#__alfa_tax_categories` WHERE `tax_id` = ' . $tax),
+        $rows('SELECT `manufacturer_id` FROM `#__alfa_tax_manufacturers` WHERE `tax_id` = ' . $tax),
+        $rows('SELECT `user_id` FROM `#__alfa_tax_users` WHERE `tax_id` = ' . $tax),
+    ];
+}), [[], 2, [['13.000', 1, 1]], [['Own rows 13']], [[5]], [[0]], [[0]]]);
+
+// ── OR9 ─────────────────────────────────────────────────────────────────────
+echo "OR9 one rule\n";
+/** A harness file's code, its comments left out. */
+$code = static function (string $kit): string {
+    $kept = '';
+
+    foreach (token_get_all((string) file_get_contents(\dirname(__DIR__) . '/harness/' . $kit . '.php')) as $token) {
+        $kept .= \is_array($token) ? (\in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token;
+    }
+
+    return $kept;
+};
+$kits = ['OwnShop', 'OwnStatuses', 'OwnMethods', 'OwnCatalogue', 'OwnCurrencies', 'OwnTaxes', 'HeldRules', 'HeldPlaces', 'InventoryFixtures', 'OwnProduct'];
+$writers = [];
+
+foreach ($kits as $kit) {
+    if (preg_match_all('/ProcessSeam::(engage|insert|link|update|delete|group)\(/', $code($kit), $found) > 0) {
+        $writers[$kit] = $found[1];
+    }
+}
+
+$ownShop = $code('OwnShop');
+$check('[OR9] ★ one rule: no kit calls the seam\'s writers itself, and OwnShop asks OwnRows whether it is on a run, with no run test of its own', [
+    $writers, str_contains($ownShop, 'function onRun('), str_contains($ownShop, 'if (OwnRows::onRun()) {'),
+], [[], false, true]);
 
 // ── OR3 ─────────────────────────────────────────────────────────────────────
 echo "OR3 off a run\n";

@@ -57,7 +57,7 @@
  * time a product or a location is made, so a run that ends early still removes what was
  * recorded, after its own teardown has given the stock back. A suite that
  * compares its product's stock after its teardown calls cleanup() after that
- * comparison. On a run of its own tables (harness IsolatedRun, OwnShop::onRun())
+ * comparison. On a run of its own tables (harness IsolatedRun, OwnRows::onRun())
  * nothing is queued: the run's drop takes the products and locations with its
  * tables, the one end there is.
  *
@@ -73,7 +73,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/FixtureIds.php';
-require_once __DIR__ . '/OwnShop.php';
+require_once __DIR__ . '/OwnRows.php';
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/DisposableSite.php';
@@ -330,7 +330,7 @@ final class OwnProduct
      */
     public static function refusal(DatabaseInterface $db): ?string
     {
-        if (OwnShop::onRun() || ProcessSeam::sealed()) {
+        if (OwnRows::onRun() || ProcessSeam::sealed()) {
             return null;
         }
 
@@ -457,7 +457,7 @@ final class OwnProduct
 
     /**
      * Whether this process queued cleanup() for its end: once it made a product or a location, and never on a run
-     * (OwnShop::onRun()).
+     * (OwnRows::onRun()).
      *
      * @return bool True when it is queued.
      *
@@ -475,7 +475,7 @@ final class OwnProduct
      */
     private static function queue(): void
     {
-        if (self::$queued || OwnShop::onRun()) {
+        if (self::$queued || OwnRows::onRun()) {
             return;
         }
 

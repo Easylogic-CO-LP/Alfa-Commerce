@@ -7,15 +7,18 @@
  * the run's guard keeps the shop's out and the run's drop takes them all. A kit that held the seam's copies there made
  * temporary tables under the run's own names (build 88): they hid the run's rows from its workers, and the run's drop
  * took the copy in place of the table, so the run's tables stayed behind it. The seam (harness ProcessSeam) is for a
- * process on no run. The kits that make rows of the run's own (OwnStatuses, OwnMethods) ask here, one rule for both.
+ * process on no run. Every kit asks here, one rule for all: OwnShop, OwnStatuses, OwnMethods, OwnCatalogue,
+ * OwnCurrencies, OwnTaxes, HeldRules, HeldPlaces, InventoryFixtures, OwnProduct, and the run suites that hold tables of
+ * their own.
  *
- * WHAT IT DOES. hold() makes this process's copies of the tables off a run (ProcessSeam::engage()) and nothing on a
- * run. A write goes where the table is: to the seam when it holds a copy of the table (ProcessSeam::insert(), link(),
- * update(), which number a row from the run's range and hand it down to the processes that adopt the seam), else, on
- * a run, to the run's own table, as it is. Off a run, a table the seam does not hold is never written: that would be
- * the shop's own table, and the write is refused before any statement.
+ * WHAT IT DOES. onRun() says whether this process is on a run of its own tables. hold() makes this process's copies of
+ * the tables off a run (ProcessSeam::engage()) and nothing on a run. A write goes where the table is: to the seam when
+ * it holds a copy of the table (ProcessSeam::insert(), link(), update(), group(), which number a row from the run's
+ * range and hand it down to the processes that adopt the seam), else, on a run, to the run's own table, as it is. Off a
+ * run, a table the seam does not hold is never written: that would be the shop's own table, and the write is refused
+ * before any statement.
  *
- * WHO CALLS IT. A kit, never a suite:
+ * WHO CALLS IT. A kit, or a run suite for tables of its own:
  *
  *   require_once __DIR__ . '/OwnRows.php';
  *   OwnRows::hold($db, 'alfa_orders_statuses', ...);
@@ -34,12 +37,24 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
-require_once __DIR__ . '/OwnShop.php';
 
 use Joomla\Database\DatabaseInterface;
 
 final class OwnRows
 {
+    /**
+     * Whether this process is on a run of its own tables (harness IsolatedRun, on a site): the run's tables are the
+     * process's own, and the run's drop takes them whole.
+     *
+     * @return bool True on a run.
+     *
+     * @since  2.3.0
+     */
+    public static function onRun(): bool
+    {
+        return class_exists('IsolatedRun', false) && IsolatedRun::site() !== null;
+    }
+
     /**
      * Hold the tables in this process's copies off a run; on a run nothing, the run's tables being the process's own.
      *
@@ -52,7 +67,7 @@ final class OwnRows
      */
     public static function hold(DatabaseInterface $db, string ...$tables): void
     {
-        if (!OwnShop::onRun()) {
+        if (!self::onRun()) {
             ProcessSeam::engage($db, ...$tables);
         }
     }
@@ -117,10 +132,11 @@ final class OwnRows
      * Columns set on the rows that match (every row when $where is empty): in the seam's copy when it holds one, else
      * in the run's own table.
      *
-     * @param DatabaseInterface              $db    The process's driver.
-     * @param string                         $table The table, without the prefix.
-     * @param array<string, int|string|null> $set   The columns and their values.
-     * @param array<string, int|string>      $where Column => value, all of them to match.
+     * @param DatabaseInterface                          $db    The process's driver.
+     * @param string                                     $table The table, without the prefix.
+     * @param array<string, int|string|null>             $set   The columns and their values.
+     * @param array<string, int|string|list<int|string>> $where Column => value, or column => list of values, all of
+     *                                                          them to match.
      *
      * @return int The rows changed.
      *
@@ -135,16 +151,56 @@ final class OwnRows
         }
 
         self::onRunOnly($table);
-        $pairs = static fn (array $columns, string $glue): string => implode($glue, array_map(
+        $assigned = implode(', ', array_map(
             static fn (string $column, int|string|null $value): string => $db->quoteName($column) . ' = ' . self::value($db, $value),
-            array_keys($columns),
-            $columns,
+            array_keys($set),
+            $set,
         ));
-        $db->setQuery(
-            'UPDATE ' . $db->quoteName('#__' . $table) . ' SET ' . $pairs($set, ', ') . ($where === [] ? '' : ' WHERE ' . $pairs($where, ' AND ')),
-        )->execute();
+        $matched = implode(' AND ', array_map(
+            static function (string $column, int|string|array $value) use ($db): string {
+                if (!\is_array($value)) {
+                    return $db->quoteName($column) . ' = ' . self::value($db, $value);
+                }
+
+                if ($value === []) {
+                    throw new \InvalidArgumentException('an empty list addresses no row: ' . $column);
+                }
+
+                return $db->quoteName($column) . ' IN (' . implode(', ', array_map(static fn (int|string $one): string => self::value($db, $one), $value)) . ')';
+            },
+            array_keys($where),
+            $where,
+        ));
+        $db->setQuery('UPDATE ' . $db->quoteName('#__' . $table) . ' SET ' . $assigned . ($matched === '' ? '' : ' WHERE ' . $matched))->execute();
 
         return $db->getAffectedRows();
+    }
+
+    /**
+     * A group of users: in the seam's copy of the tree when it holds the groups (ProcessSeam::group(), the tree
+     * rebuilt there), else in the run's own group table, a child of the parent numbered after the last rgt of the tree,
+     * the tree not rebuilt (no other group's lft or rgt moves).
+     *
+     * @param DatabaseInterface $db     The process's driver.
+     * @param string            $title  Its title.
+     * @param int               $parent The group it sits in.
+     *
+     * @return int The group's id.
+     *
+     * @throws \LogicException When the process is on no run and the seam holds no copy of the groups.
+     *
+     * @since  2.3.0
+     */
+    public static function group(DatabaseInterface $db, string $title, int $parent): int
+    {
+        if (ProcessSeam::holds('usergroups')) {
+            return ProcessSeam::group($title, $parent);
+        }
+
+        self::onRunOnly('usergroups');
+        $last = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('rgt') . ') FROM ' . $db->quoteName('#__usergroups'))->loadResult();
+
+        return self::insert($db, 'usergroups', ['parent_id' => $parent, 'lft' => $last + 1, 'rgt' => $last + 2, 'title' => $title]);
     }
 
     /**
@@ -157,7 +213,7 @@ final class OwnRows
      */
     private static function onRunOnly(string $table): void
     {
-        if (!OwnShop::onRun()) {
+        if (!self::onRun()) {
             throw new \LogicException('OwnRows: ' . $table . ' is held in no copy of this process\'s and the process is on no run: hold() it first, the shop\'s own table is never written');
         }
     }
