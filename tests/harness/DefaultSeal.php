@@ -13,9 +13,11 @@
  * WHAT IT DOES. SuiteStart attaches it (tests/harness/SuiteStart.php) once Joomla's container stands with Joomla's
  * configuration, and the harness's first step on the database begins it at the latest (begin()): the site's database
  * driver, as Joomla's container makes it, gets a watch (a query monitor) before every statement, keyed to the site's
- * table prefix as the configuration names it at that moment, before a run takes the prefix of its own. At the driver's
- * first statement the watch holds #__session as an empty copy of the process's own, so the row Joomla writes for the
- * process's session, and its removal, stay in the process. A statement that writes or locks rows (reaches()) of a table
+ * table prefix as the configuration names it at that moment, before a run takes the prefix of its own. At the first
+ * statement of the driver that names #__session the watch holds that table as an empty copy of the process's own, so
+ * the row Joomla writes for the process's session, and its removal, stay in the process; never while the driver
+ * connects, whose own statement comes before it selects its database (build 90: a copy made there failed with "No
+ * database selected", the failure left the driver connected to no database, and 76 suites stopped on it). A statement that writes or locks rows (reaches()) of a table
  * of the site's prefix the process does not own is refused before it runs, and named: what it is (a write, or a locked
  * read: a locking SELECT, or a write into a table of the process's own that reads the shop's), the tables, the
  * process's script and the statement's first 160 characters, on the error output and, where the runner names one
@@ -400,7 +402,9 @@ final class DefaultSeal
                 self::$unseen = 0;
             }
 
-            if ($connection instanceof DatabaseDriver) {
+            // At the first statement that names the session's table: Joomla's driver runs a statement of its own while it
+            // connects, before it selects its database, and none of them names a table.
+            if ($connection instanceof DatabaseDriver && preg_match('/(?<![\w$])' . preg_quote($state['prefix'] . 'session', '/') . '(?![\w$])/', $sql) === 1) {
                 self::holdSession(db: $connection, prefix: $state['prefix']);
             }
         }
@@ -445,9 +449,11 @@ final class DefaultSeal
     }
 
     /**
-     * Hold #__session as an empty copy of this process's own, once per driver, at its first statement: the row Joomla
-     * writes for the process's session, and its removal, stay in the process, whenever the session starts. Made on the
-     * driver's own connection, past the driver, so the statement it comes before is not touched.
+     * Hold #__session as an empty copy of this process's own, once per driver, at its first statement that names the
+     * table: the row Joomla writes for the process's session, and its removal, stay in the process, whenever the session
+     * starts. Made on the driver's own connection, past the driver, so the statement it comes before is not touched. A
+     * copy that cannot be made is not counted as made: the statement is refused, and the next one that names the table
+     * tries again, so no statement reaches the shop's #__session.
      *
      * @param DatabaseDriver $db     The driver.
      * @param string         $prefix The site's prefix.
@@ -462,15 +468,14 @@ final class DefaultSeal
             return;
         }
 
-        // Held before it is made: a failure is thrown once, and the statements after it are not held up again.
-        self::temporary(connection: $db, table: $table, made: true);
         $stage = $prefix . 'zdefaultseal_session';
         /** @var \mysqli|\PDO|null $connection Joomla's docblock says a resource: on the site's MySQL a mysqli or a PDO. */
         $connection = $db->getConnection();
 
         try {
             // A temporary table LIKE a table of the same name: through a stage, as the seam makes its copies.
-            foreach (['CREATE TEMPORARY TABLE `' . $stage . '` LIKE `' . $table . '`', 'CREATE TEMPORARY TABLE `' . $table . '` LIKE `' . $stage . '`', 'DROP TEMPORARY TABLE `' . $stage . '`'] as $statement) {
+            // The stage a failed try left goes first.
+            foreach (['DROP TEMPORARY TABLE IF EXISTS `' . $stage . '`', 'CREATE TEMPORARY TABLE `' . $stage . '` LIKE `' . $table . '`', 'CREATE TEMPORARY TABLE `' . $table . '` LIKE `' . $stage . '`', 'DROP TEMPORARY TABLE `' . $stage . '`'] as $statement) {
                 match (true) {
                     $connection instanceof \mysqli => $connection->query($statement),
                     $connection instanceof \PDO => $connection->exec($statement),
@@ -480,6 +485,8 @@ final class DefaultSeal
         } catch (\Throwable $e) {
             throw new \RuntimeException('DefaultSeal: the process\'s session cannot be held in a copy of ' . $table . ': ' . $e->getMessage(), 0, $e);
         }
+
+        self::temporary(connection: $db, table: $table, made: true);
     }
 
     /**
