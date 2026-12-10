@@ -558,7 +558,8 @@ if (!$installed) {
 \Joomla\CMS\Factory::getLanguage()->load('com_alfa', $wordsRoot);
 
 if (!$installed) {
-    exec('rm -rf ' . escapeshellarg($wordsRoot));
+    require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+    ProcessEnd::removeTree($wordsRoot);
 }
 $draw = static function (string $layout, array $displayData) use ($siteLayouts): string {
     ob_start();

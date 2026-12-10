@@ -178,13 +178,8 @@ $check('[NP1] it reads a compressed copy and leaves out a third-party library', 
     'clean.php' => $plant . '/clean.php',
 ]), ['a.min.js.gz' => 'spotlight']);
 
-foreach (['a.min.js.gz', 'media/com_alfa/js/libraries/lib.min.js', 'clean.php'] as $file) {
-    @unlink($plant . '/' . $file);
-}
-
-foreach (['media/com_alfa/js/libraries', 'media/com_alfa/js', 'media/com_alfa', 'media', ''] as $folder) {
-    @rmdir(rtrim($plant . '/' . $folder, '/'));
-}
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+ProcessEnd::removeTree($plant);
 
 $check('[NP1] the planted folder is gone', is_dir($plant), false);
 

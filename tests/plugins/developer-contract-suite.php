@@ -160,17 +160,8 @@ namespace {
     define('JPATH_SITE', $scratch);
     define('JPATH_PLUGINS', $scratch . '/plugins');
     define('JPATH_ADMINISTRATOR', $scratch . '/administrator');
-    $removeScratch = static function () use ($scratch): void {
-        if (!is_dir($scratch)) {
-            return;
-        }
-        $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($scratch, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
-        foreach ($items as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
-        }
-        rmdir($scratch);
-    };
-    register_shutdown_function($removeScratch);
+    require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+    ProcessEnd::folder($scratch);
 
     $pass = 0;
     $fail = 0;

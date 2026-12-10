@@ -117,9 +117,7 @@ $check('[CA2] CHROME_BIN=none says there is none', (static function (): string {
 echo "CA3 the runner, where there is no Chrome\n";
 $root = sys_get_temp_dir() . '/alfa-chrome-absent-' . bin2hex(random_bytes(4));
 mkdir($root, 0700, true);
-register_shutdown_function(static function () use ($root): void {
-    exec('rm -rf ' . escapeshellarg($root));
-});
+ProcessEnd::folder($root);
 file_put_contents($root . '/list.txt', implode("\n", $measuring) . "\n");
 $named = getenv('CHROME_BIN');
 putenv('CHROME_BIN=none');

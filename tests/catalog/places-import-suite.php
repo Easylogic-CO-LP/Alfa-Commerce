@@ -674,13 +674,7 @@ try {
     PlaceTree::forget();
 
     // The suite's lists, removed from the temporary directory.
-    $files = is_dir($tmp) ? new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) : [];
-
-    foreach ($files as $file) {
-        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-    }
-
-    is_dir($tmp) && rmdir($tmp);
+    ProcessEnd::removeTree($tmp);
 }
 
 $check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');

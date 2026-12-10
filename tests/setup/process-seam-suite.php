@@ -911,9 +911,7 @@ file_put_contents($markFile, DisposableSite::mark('other_db', 'abc_') . "\n");
 $verdicts['another database'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
 file_put_contents($markFile, DisposableSite::mark('site_db', 'abc_') . "\n");
 $verdicts['its own'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
-unlink($markFile);
-rmdir($root . '/tmp');
-rmdir($root);
+ProcessEnd::removeTree($root);
 $other = 'the mark in ' . DisposableSite::MARKER . ' is for another database or table prefix, not this site\'s';
 $check('[PS12] ★ no mark, or the mark of another prefix or database: refused, saying why; the mark of the site\'s own database and prefix: taken', $verdicts, [
     'none' => 'this site was not laid fresh for the run: the relay marks such a site with ' . DisposableSite::MARKER . ', and this site has no such file',

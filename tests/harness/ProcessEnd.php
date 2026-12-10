@@ -76,13 +76,20 @@ final class ProcessEnd
     }
 
     /**
-     * A folder removed with everything in it, now; nothing when it is not there: the one way a suite's process removes
-     * a folder of its own (folder(), and a sweep of what an earlier process left).
+     * A path removed now: a folder with everything in it, a file, or a link (the link alone, never what it leads to:
+     * a link inside a folder is removed as a link too); nothing when it is not there. The one way a suite's process
+     * removes a folder or a file of its own (folder(), and a sweep of what an earlier process left).
      *
-     * @param string $folder The folder's path.
+     * @param string $folder The path.
      */
     public static function removeTree(string $folder): void
     {
+        if (is_link($folder) || is_file($folder)) {
+            unlink($folder);
+
+            return;
+        }
+
         if (!is_dir($folder)) {
             return;
         }

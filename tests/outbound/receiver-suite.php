@@ -523,11 +523,7 @@ try {
         proc_close($server);
     }
 
-    foreach (glob($dir . '/*') ?: [] as $file) {
-        unlink($file);
-    }
-
-    rmdir($dir);
+    ProcessEnd::removeTree($dir);
 }
 
 echo "the shop\n";

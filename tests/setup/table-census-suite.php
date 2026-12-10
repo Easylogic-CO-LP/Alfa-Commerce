@@ -585,18 +585,9 @@ $check('[TC10] ★ plantedAbout(): with no order of the run\'s it answers why, w
 // ── TC11 to TC14 ────────────────────────────────────────────────────────────
 echo "TC11 to TC14 the media files\n";
 $siteRoot = sys_get_temp_dir() . '/table-census-site-' . bin2hex(random_bytes(3));
-$remove = static function (string $path) use (&$remove): void {
-    if (is_dir($path) && !is_link($path)) {
-        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $name) {
-            $remove($path . '/' . $name);
-        }
-
-        rmdir($path);
-    } elseif (file_exists($path) || is_link($path)) {
-        unlink($path);
-    }
-};
-register_shutdown_function(static fn () => $remove($siteRoot));
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+$remove = ProcessEnd::removeTree(...);
+ProcessEnd::folder($siteRoot);
 // images/commerce.jpg beside the folder images/commerce: a folder's paths come before the file, though a whole path's
 // bytes would put the file first ('.' before '/').
 $shopFiles = ['images/a.jpg' => 'a', 'images/B.jpg' => 'B', 'images/commerce.jpg' => 'cj', 'images/commerce/b.jpg' => 'bbb', 'images/commerce/sub/c.jpg' => 'ccccc', 'templates/t.php' => 'ttt'];
@@ -687,7 +678,7 @@ $store = sys_get_temp_dir() . '/table-census-store-' . bin2hex(random_bytes(3));
 mkdir($store . '/aa/bb', 0700, true);
 file_put_contents($store . '/.htaccess', 'Require all denied');
 file_put_contents($store . '/aa/bb/kept', 'k');
-register_shutdown_function(static fn () => $remove($store));
+ProcessEnd::folder($store);
 $realStore = (string) realpath($store);
 /** What a file left in the store makes of a census whose store is named by the Options' path or by the recorded root. */
 $leftInStore = static function (string $options, ?string $recorded) use ($settings, $siteRoot, $store, $remove): array {
@@ -720,7 +711,7 @@ echo "TC17 a census in a suite's own end\n";
 // its census after the first one (build 86: late-coupon-claims, shipping-tax-documents, shipping-tax-split).
 $endSite = sys_get_temp_dir() . '/table-census-end-' . bin2hex(random_bytes(3));
 mkdir($endSite . '/images', 0700, true);
-register_shutdown_function(static fn () => $remove($endSite));
+ProcessEnd::folder($endSite);
 $endScript = '\\define("_JEXEC", 1); \\define("JPATH_BASE", ' . var_export($docroot . '/administrator', true) . ');'
     . ' require ' . var_export($docroot . '/administrator/includes/defines.php', true) . '; require JPATH_LIBRARIES . "/bootstrap.php";'
     . ' require ' . var_export(\dirname(__DIR__) . '/harness/BackgroundTables.php', true) . ';'
