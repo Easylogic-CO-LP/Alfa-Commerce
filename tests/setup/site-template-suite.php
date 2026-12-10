@@ -19,6 +19,16 @@
  *         is there), a default style whose folder holds no index.php, a folder that is neither the site's templates
  *         folder nor the administrator's; pin() then ends the suite red, a FAIL line naming why and exit 1, never
  *         skipped, in a process of its own
+ *   [ST6] ★ a child template of the suite's own, on a run: its folder <word>_<six hex digits> under the site's
+ *         templates, its templateDetails.xml naming the site's default as its parent (the default's own parent when the
+ *         default is a child), holding only the files given; its style the site's default (home 1, the parent's
+ *         settings) in the run's table, the parent's no longer the default there; pin() then draws with it, inheriting
+ *         from the parent; the shop's templates folder, the child aside, as it was (shopState()); the folder's removal
+ *         kept for the process's end (ProcessEnd)
+ *   [ST7] ★ off a run and outside the seal, refused before anything is written, naming the suite: no folder, no
+ *         statement
+ *   [ST8] ★ a child folder of the same word a killed run left, marked as a suite's, is swept when the next is made; a
+ *         folder of another word, or one without the mark, stays; a file outside html/ or a path with .. is refused
  *
  * A database of its own: SQLite in memory, with Joomla's template styles table or without it, and a site's folder
  * and an administrator's folder of its own in the system's temporary folder, removed at the end.
@@ -53,6 +63,7 @@ require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 
 use Joomla\Application\AbstractApplication;
 use Joomla\CMS\Application\CMSApplication;
@@ -78,7 +89,8 @@ $database = static function (?array $styles): SqliteDriver {
 
     $db->setQuery(
         'CREATE TABLE `#__template_styles` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `template` TEXT NOT NULL, `client_id` INTEGER NOT NULL,'
-        . " `home` TEXT NOT NULL DEFAULT '0', `params` TEXT NOT NULL DEFAULT '{}', `parent` TEXT NOT NULL DEFAULT '', `inheritable` INTEGER NOT NULL DEFAULT 0)",
+        . " `home` TEXT NOT NULL DEFAULT '0', `title` TEXT NOT NULL DEFAULT '', `params` TEXT NOT NULL DEFAULT '{}', `parent` TEXT NOT NULL DEFAULT '',"
+        . ' `inheritable` INTEGER NOT NULL DEFAULT 0)',
     )->execute();
 
     foreach ($styles as [$template, $client, $home, $params, $parent]) {
@@ -199,6 +211,109 @@ $check('[ST5] ★ refused naming why: a table with no default style for the clie
     ["SiteTemplate: {$root} is neither the site's templates folder nor the administrator's"],
     [1, 'FAIL the template to draw with: SiteTemplate: the template styles hold no default style of the site to draw with'],
 ]);
+
+// ── ST6 ─────────────────────────────────────────────────────────────────────
+echo "ST6 a child template of the suite's own, on a run\n";
+/** The run this process is on, as IsolatedRun keeps it (a site's run records itself so): set, or none. */
+$onRun = static function (?array $state): void {
+    (new \ReflectionProperty(IsolatedRun::class, 'run'))->setValue(null, $state);
+};
+$styles = [['cassiopeia', 0, '1', '{"brand":"1"}', ''], ['zeta', 0, '0', '{}', ''], ['atum', 1, '1', '{}', '']];
+$runDb = $database($styles);
+$shopDb = $database($styles);
+$homes = static fn (SqliteDriver $db): array => array_map(
+    static fn (array $row): array => [(string) $row['template'], (string) $row['home'], (string) $row['parent'], (string) $row['params']],
+    $db->setQuery('SELECT template, home, parent, params FROM `#__template_styles` WHERE client_id = 0 ORDER BY id')->loadAssocList() ?: [],
+);
+$shopBefore = SiteTemplate::shopState(db: $shopDb, prefix: 'st_', site: $root);
+$pending = ProcessEnd::pending();
+$onRun(['prefix' => 'zsitetemplate00_', 'site' => 'st_', 'log' => sys_get_temp_dir()]);
+
+try {
+    $child = SiteTemplate::child(db: $runDb, word: 'zsttest', files: ['html/plg_system_alfaspotlight/card.php' => '<?php echo "child";'], site: $root);
+} finally {
+    $onRun(null);
+}
+
+$name = basename($child);
+$xml = (string) file_get_contents($child . '/templateDetails.xml');
+$held = [];
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($child, FilesystemIterator::SKIP_DOTS)) as $file) {
+    $held[] = substr($file->getPathname(), \strlen($child) + 1);
+}
+
+sort($held);
+$app = $application();
+$pinned = SiteTemplate::pin($app, $runDb, $siteThemes, $root, $root . '/administrator');
+$check('[ST6] ★ the child: its folder under the site\'s templates, its templateDetails.xml naming cassiopeia, only the file given', [
+    preg_match('/^zsttest_[0-9a-f]{6}$/', $name), \dirname($child) === $siteThemes, str_contains($xml, '<parent>cassiopeia</parent>'),
+    str_contains($xml, '<author>' . SiteTemplate::CHILD_AUTHOR . '</author>'), $held,
+], [1, true, true, true, ['html/plg_system_alfaspotlight/card.php', 'templateDetails.xml']]);
+$check('[ST6] ★ its style the site\'s default in the run\'s table, with the parent\'s settings; the parent\'s no longer the default; pin() draws with it, inheriting from cassiopeia', [
+    $homes($runDb), [$pinned->template, $pinned->parent, $pinned->params->get('brand')],
+], [[['cassiopeia', '0', '', '{"brand":"1"}'], ['zeta', '0', '', '{}'], [$name, '1', 'cassiopeia', '{"brand":"1"}']], [$name, 'cassiopeia', '1']]);
+$check('[ST6] ★ the shop\'s styles and templates folder, the child aside, as they were; the child\'s removal kept for the process\'s end', [
+    SiteTemplate::shopState(db: $shopDb, prefix: 'st_', site: $root) === $shopBefore, ProcessEnd::pending() - $pending,
+], [true, 1]);
+
+// ── ST7 ─────────────────────────────────────────────────────────────────────
+echo "ST7 refused off a run and outside the seal\n";
+$offDb = $database($styles);
+$watch = new \Joomla\Database\Monitor\DebugMonitor();
+$offDb->setMonitor($watch);
+$foldersBefore = glob($siteThemes . '/zstoff_*') ?: [];
+
+try {
+    SiteTemplate::child(db: $offDb, word: 'zstoff', site: $root);
+    $offRefused = 'made';
+} catch (RuntimeException $e) {
+    $offRefused = $e->getMessage();
+}
+
+$offDb->setMonitor(null);
+$check('[ST7] ★ refused before anything is written, naming the suite: no folder, no statement', [
+    str_starts_with($offRefused, 'SiteTemplate: site-template-suite.php would register a template style in the shop\'s own table'),
+    glob($siteThemes . '/zstoff_*') ?: [], $watch->getLogs(),
+], [true, $foldersBefore, []]);
+
+// ── ST8 ─────────────────────────────────────────────────────────────────────
+echo "ST8 a killed run's child, swept\n";
+$plant = static function (string $name, bool $marked) use ($siteThemes): string {
+    mkdir($siteThemes . '/' . $name);
+    file_put_contents($siteThemes . '/' . $name . '/templateDetails.xml', $marked ? '<extension><author>' . SiteTemplate::CHILD_AUTHOR . '</author></extension>' : '<extension/>');
+
+    return $siteThemes . '/' . $name;
+};
+$killed = $plant('zstsweep_abc123', true);
+$unmarked = $plant('zstsweep_def456', false);
+$other = $plant('zstother_abc123', true);
+$onRun(['prefix' => 'zsitetemplate00_', 'site' => 'st_', 'log' => sys_get_temp_dir()]);
+
+try {
+    $next = SiteTemplate::child(db: $database($styles), word: 'zstsweep', site: $root);
+    $refusedFiles = [];
+
+    foreach (['templateDetails.xml', 'html/../index.php'] as $path) {
+        try {
+            SiteTemplate::child(db: $database($styles), word: 'zstsweep', files: [$path => ''], site: $root);
+            $refusedFiles[] = 'made';
+        } catch (InvalidArgumentException $e) {
+            $refusedFiles[] = $e->getMessage();
+        }
+    }
+} finally {
+    $onRun(null);
+}
+
+$check('[ST8] ★ the killed run\'s child is swept; one without the mark, and another word\'s, stay; a file outside html/ or with .. refused', [
+    is_dir($killed), is_dir($unmarked), is_dir($other), is_dir($next), $refusedFiles,
+], [false, true, true, true, [
+    'SiteTemplate: a child template holds overrides under html/ alone, never templateDetails.xml',
+    'SiteTemplate: a child template holds overrides under html/ alone, never html/../index.php',
+]]);
+ProcessEnd::removeTree($unmarked);
+ProcessEnd::removeTree($other);
 
 echo "\nsite template: {$pass} passed, {$fail} failed\n";
 
