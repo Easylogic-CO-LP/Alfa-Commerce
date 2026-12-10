@@ -340,11 +340,13 @@ $container->alias('session', 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
 // The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
-// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
-// IsolatedRun); every page process adopts it. The shop's tables are read once more, on a connection of their own under
-// the site's prefix, for [X2].
+// their rows, the site's menus with theirs (a page process routes by them: build 88, an empty menu left the router with
+// no home item and warned on every page), people's and orders' data and the shop's methods empty, Joomla's other
+// tables empty (harness IsolatedRun); every page process adopts it. The shop's tables are read once more, on a
+// connection of their own under the site's prefix, for [X2].
 $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpag', settings: []);
 $isolated->heldOrders();
+$isolated->shopTables(['menu', 'menu_types']);
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
 
