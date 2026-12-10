@@ -21,8 +21,11 @@
  *
  * No PHP process of a suite it runs reaches the mailer: the suite, and every PHP process the suite starts, runs
  * harness/SuiteStart.php first (mail off, webhooks' requests off), named in an ini file of its own that PHP_INI_SCAN_DIR adds to PHP's own folders of
- * ini files. The file is written once, in a folder of its own in the system's temporary folder, and removed when the
- * process that wrote it ends.
+ * ini files. The SuiteStart is the one of the tests folder the suite's script is in, so the harness it starts with is
+ * the harness the suite requires (build 89: the comparison ran the clean site's suites with the demo's SuiteStart, and
+ * the clean site's own DefaultSeal could not be declared); a script in no tests folder starts with this one's. Each
+ * file is written once, in a folder of its own in the system's temporary folder, and removed when the process that
+ * wrote it ends.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -46,8 +49,8 @@ final class SuiteRun
      */
     public const GRACE = 60;
 
-    /** @var string|null The folder of the ini file that names harness/SuiteStart.php, once written. */
-    private static ?string $mailOff = null;
+    /** @var array<string, string> Per SuiteStart.php, the folder of the ini file that names it, once written. */
+    private static array $mailOff = [];
 
     public const PASSED = 'passed';
     public const FAILED = 'failed';
@@ -76,7 +79,7 @@ final class SuiteRun
 
         $log = (string) tempnam(sys_get_temp_dir(), 'alfa-suite-');
         $record = (string) tempnam(sys_get_temp_dir(), 'alfa-seal-');
-        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, [...self::environment(), DefaultSeal::RECORD => $record]);
+        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, [...self::environment(start: self::startOf(command: $command, cwd: $cwd)), DefaultSeal::RECORD => $record]);
 
         if (!\is_resource($process)) {
             @unlink($log);
@@ -146,19 +149,50 @@ final class SuiteRun
     }
 
     /**
+     * The SuiteStart.php a command's suite starts with: the one of the tests folder its PHP script is in, found by
+     * walking up from the script to a folder that holds harness/SuiteStart.php; this one's when the command names no
+     * script in a tests folder (a script of its own in the temporary folder, php -r).
+     *
+     * @param list<string> $command The command and its arguments.
+     * @param string       $cwd     The folder it runs in, which a relative script is read from.
+     */
+    public static function startOf(array $command, string $cwd): string
+    {
+        foreach (\array_slice($command, 1) as $argument) {
+            if (!str_ends_with($argument, '.php') || str_starts_with($argument, '-')) {
+                continue;
+            }
+
+            $script = realpath(str_starts_with($argument, '/') ? $argument : rtrim($cwd, '/') . '/' . $argument);
+
+            for ($folder = $script === false ? '' : \dirname($script); $folder !== '' && $folder !== '/' && $folder !== '.'; $folder = \dirname($folder)) {
+                if (is_file($folder . '/harness/SuiteStart.php')) {
+                    return $folder . '/harness/SuiteStart.php';
+                }
+            }
+
+            break;
+        }
+
+        return __DIR__ . '/SuiteStart.php';
+    }
+
+    /**
      * The environment a suite runs in: this process's, and PHP's folders of ini files with one more, whose ini file
      * prepends harness/SuiteStart.php to every PHP script of the suite. The folders this process read stay first, by
      * name: the ones the environment names, else the one PHP was built with (PHP_CONFIG_FILE_SCAN_DIR), whose files load
      * the extensions on many servers (mysqli among them): a list without it would start PHP without them. A file this
-     * process's configuration prepends, but SuiteStart itself, is named to SuiteStart, which runs it first.
+     * process's configuration prepends, but SuiteStart itself, is named to SuiteStart, which runs it first. The folder
+     * of this one comes last, so its file is the one PHP prepends.
+     *
+     * @param string $start The SuiteStart.php to prepend (startOf()).
      *
      * @return array<string, string>
      */
-    private static function environment(): array
+    private static function environment(string $start): array
     {
-        if (self::$mailOff === null) {
+        if (!isset(self::$mailOff[$start])) {
             $folder = sys_get_temp_dir() . '/alfa-mail-off-' . bin2hex(random_bytes(4));
-            $start = __DIR__ . '/SuiteStart.php';
 
             if (!is_file($start) || !mkdir($folder, 0700) || file_put_contents($folder . '/alfa-mail-off.ini', 'auto_prepend_file="' . $start . "\"\n") === false) {
                 throw new RuntimeException('SuiteRun: mail cannot be switched off for the suites (' . $folder . ')');
@@ -166,7 +200,7 @@ final class SuiteRun
 
             // Removed at this process's end, however it ends but by SIGKILL (harness ProcessEnd).
             ProcessEnd::folder($folder);
-            self::$mailOff = $folder;
+            self::$mailOff[$start] = $folder;
         }
 
         $folders = getenv('PHP_INI_SCAN_DIR');
@@ -174,7 +208,7 @@ final class SuiteRun
         $earlier = (string) ini_get('auto_prepend_file');
 
         return array_merge(getenv(), [
-            'PHP_INI_SCAN_DIR' => ($folders !== '' ? $folders . PATH_SEPARATOR : '') . self::$mailOff,
+            'PHP_INI_SCAN_DIR' => ($folders !== '' ? $folders . PATH_SEPARATOR : '') . self::$mailOff[$start],
             // A runner run by a runner prepends SuiteStart already: what it ran first is still run first, once.
             'ALFA_MAIL_OFF_EARLIER' => basename($earlier) === 'SuiteStart.php' ? (string) getenv('ALFA_MAIL_OFF_EARLIER') : $earlier,
         ]);
