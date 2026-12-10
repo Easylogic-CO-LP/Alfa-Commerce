@@ -7,8 +7,9 @@
  * models and services, on the install's own catalogue. It writes nothing of the shop's and consumes no stock; what it
  * finds depends on the shop, so an arm whose subject the shop does not have (no category, no manufacturer) says so
  * and is skipped, never passed. [CL6]'s sale is the run's own: a published product of the run's own under a
- * manufacturer of the run's own, and an order with a line of it, in this process's own copies of their tables
- * (harness ProcessSeam), read sealed; [T1] no row of the shop's changed (ProcessSeam::untouched()).
+ * manufacturer of the run's own, and an order with a line of it in a status of the run's own, in this process's own
+ * copies of their tables (harness ProcessSeam, OwnStatuses), read sealed; [T1] no row of the shop's changed
+ * (ProcessSeam::untouched()).
  *
  * A count of statements is only judged where it is the same on every run. The component keeps what it learns on
  * first use, so nothing is measured on a first read; each measured read is one whose cost the code fixes (a named
@@ -66,6 +67,7 @@ use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -263,9 +265,11 @@ $ranker = static function (array $state) use ($app): object {
     return $model;
 };
 // A sale of the run's own, so the ranking always has one: a published product of the run's own under a manufacturer of
-// the run's own, and an order with a line of it, in this process's copies of their tables. The name tables are read
-// before their copies are made; the reads are sealed.
+// the run's own, and an order with a line of it, in this process's copies of their tables. The order is in a status of
+// the run's own (OwnStatuses), never a cancelled one: the ranking leaves out the cancelled, and an order with no status
+// with them. The name tables are read before their copies are made; the reads are sealed.
 $ownTag = bin2hex(random_bytes(3));
+$placed = OwnStatuses::make($db, 'CL6 placed ' . $ownTag);
 $names = ['alfa_items' => ProcessSeam::languageTables($db, 'alfa_items'), 'alfa_manufacturers' => ProcessSeam::languageTables($db, 'alfa_manufacturers')];
 ProcessSeam::engage($db, 'alfa_items', 'alfa_items_manufacturers', 'alfa_manufacturers', 'alfa_orders', 'alfa_order_items', ...array_keys($names['alfa_items']), ...array_keys($names['alfa_manufacturers']));
 ProcessSeam::seal();
@@ -286,7 +290,7 @@ $named('alfa_manufacturers', 'id_manufacturer', $seller, 'maker');
 $sold = ProcessSeam::insert('alfa_items', ['id_category_default' => 0, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
 $named('alfa_items', 'id_item', $sold, 'product');
 ProcessSeam::link('alfa_items_manufacturers', ['item_id' => $sold, 'manufacturer_id' => $seller]);
-$order = ProcessSeam::insert('alfa_orders', ['id_currency' => 0, 'state' => 1, 'created' => $now, 'modified' => $now]);
+$order = ProcessSeam::insert('alfa_orders', ['id_currency' => 0, 'id_order_status' => $placed, 'state' => 1, 'created' => $now, 'modified' => $now]);
 ProcessSeam::insert('alfa_order_items', ['id_order' => $order, 'id_item' => $sold, 'id_shipment_method' => 0, 'name' => 'CL6 product ' . $ownTag, 'quantity' => 3]);
 echo "fixture ids: alfa_manufacturers={$seller} alfa_items={$sold} alfa_orders={$order} (in this process's copies)\n";
 
