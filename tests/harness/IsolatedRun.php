@@ -1017,6 +1017,10 @@ final class IsolatedRun
             try {
                 foreach (self::dropOrder(tables: $names, references: $references) as $name) {
                     try {
+                        // A copy this connection holds of the table (the seam's, a kit engaged on the run's driver) has
+                        // its name, and a DROP TABLE drops that copy, the run's table staying (build 88: the tables
+                        // every run left were the seam's held ones): the copy goes first, then the table.
+                        $db->setQuery('DROP TEMPORARY TABLE IF EXISTS ' . $db->quoteName($name))->execute();
                         $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
                     } catch (\Throwable $e) {
                         $left[$name] = ErrorText::of($e);

@@ -303,6 +303,14 @@ final class ProcessSeam
     /** The word the copies' folders are named by (ownFolders()). */
     public const FOLDERS = 'zseam';
 
+    /**
+     * Seconds after which the copies' folders an earlier process left are removed by the next one: no process of a
+     * suite outlives the runner's limit and the time it is given to end (SuiteRun::TIMEOUT and GRACE, 16 minutes), so
+     * an hour leaves a suite run by hand its own (build 88: build 87's folders, under two hours old when the last seam
+     * process of the night started, stayed).
+     */
+    public const FOLDERS_KEPT = 3600;
+
     /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, the receivers that work goes to, its bells (see the header). */
     public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_outbound_consumers', 'alfa_notifications'];
 
@@ -559,7 +567,7 @@ final class ProcessSeam
     private static function ownFolders(): void
     {
         if (OwnFolders::upload() === null) {
-            OwnFolders::make(word: self::FOLDERS, prefix: self::FOLDERS . bin2hex(random_bytes(3)) . '_', olderThan: RowSums::KEPT);
+            OwnFolders::make(word: self::FOLDERS, prefix: self::FOLDERS . bin2hex(random_bytes(3)) . '_', olderThan: self::FOLDERS_KEPT);
         }
 
         $db = self::$db;
@@ -1598,11 +1606,15 @@ final class ProcessSeam
     }
 
     /**
-     * Whether a statement of this process may write a table by the seal's rule: one this process holds a copy of, a
-     * table it made (made()) or a temporary table it made, the seam's own table, and any while the seam copies a
-     * table. The one rule, which the seal (guard()) and the record of the default seal (DefaultSeal) read.
+     * Whether a statement of this process may write a table by the seal's rule: what the process owns. That is a table
+     * it holds a copy of, a table it made (made()) or a temporary table it made, the seam's own table, any while the
+     * seam copies a table, every table of the run it is on (a run's driver names its own tables alone, dropped with
+     * it, and the run's guard keeps the shop's out, IsolatedRun), and its session row (#__session, the row Joomla
+     * writes as the process starts its session, which CliSessionRow removes by its id at the end). The one rule, which
+     * the seal (guard()) and the record of the default seal (DefaultSeal) read. Build 88: the seal refused a run's own
+     * users and session tables, and its drop, and the shop's session row at a process's end.
      *
-     * @param string $table The table, with the site's prefix.
+     * @param string $table The table, with the prefix of the seam's driver.
      *
      * @return bool
      *
@@ -1619,9 +1631,14 @@ final class ProcessSeam
         }
 
         $prefix = (string) self::$db->getPrefix();
+        $run = class_exists('IsolatedRun', false) ? IsolatedRun::adoption() : null;
 
-        return $table === $prefix . 'alfa_process_seam' || isset(self::$temporary[$table]) || isset(self::$made[$table])
-            || (str_starts_with($table, $prefix) && isset(self::$tables[substr($table, \strlen($prefix))]));
+        if ($run !== null && $run === $prefix && str_starts_with($table, $prefix)) {
+            return true;
+        }
+
+        return $table === $prefix . 'alfa_process_seam' || $table === $prefix . 'session' || isset(self::$temporary[$table])
+            || isset(self::$made[$table]) || (str_starts_with($table, $prefix) && isset(self::$tables[substr($table, \strlen($prefix))]));
     }
 
     /**
@@ -1951,6 +1968,10 @@ final class ProcessSeam
         $db->setQuery('CREATE TEMPORARY TABLE ' . $base . ' LIKE ' . $stage)->execute();
         $db->setQuery('INSERT INTO ' . $base . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $stage)->execute();
         $db->setQuery('DROP TEMPORARY TABLE ' . $stage)->execute();
+        // A copy is a table this process holds (self::$tables), not a temporary table it made: once taken out of the
+        // copies, its name is the shop's again and the seal refuses it (build 88: PS17 and PS18, the shop's registry
+        // written after its copy was dropped).
+        unset(self::$temporary[$db->replacePrefix('#__' . $table)], self::$temporary[$db->replacePrefix('#__alfa_process_seam_stage')]);
 
         // From here on the name must answer with the copy, or nothing below may run.
         $created = (string) ($db->setQuery('SHOW CREATE TABLE ' . $base)->loadRow()[1] ?? '');

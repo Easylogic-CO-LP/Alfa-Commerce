@@ -125,13 +125,17 @@
  * gateway with the shop's keys.
  *   [PS19] ★ a payment plugin of the run's own planted in the shop's extensions with settings (disabled, its files none),
  *          then a process that holds the copies: its copy holds the planted plugin's settings blank, and every payment
- *          and shipping plugin's; every other extension keeps its settings, as the shop's rows hold them; the shop's
- *          planted row keeps its settings; untouched() counts nothing
+ *          and shipping plugin's; every other extension keeps its settings, as the shop's rows hold them (the
+ *          component's row takes the copies' own folders, [PS21]); the shop's planted row keeps its settings;
+ *          untouched() counts nothing
  *
  * The log lines of the run's processes are written in a folder of the seam's own, never in the site's log folder.
  *   [PS20] ★ a process that holds the copies writes its log lines in the seam's folder, and so does a process it
  *          starts that adopts them; the site's log folder holds neither line; the folder is gone once the process that
  *          made it ended
+ *   [PS22] ★ what the seal lets a process write is what it owns (ProcessSeam::lets()): beside its copies and the tables
+ *          it made, its session row (#__session) and every table of the run it is on; another table of the shop's,
+ *          not (build 88: the seal refused a run's users, session and drop, and the shop's session row at the end)
  *   [PS21] ★ the copies have an upload folder and a download store of their own (harness OwnFolders), as a run has:
  *          made at the first engage under the site's tmp, named in the component's settings of the copy of the
  *          extensions; a sealed save of a product's image lands in the copies' folder, the shop's upload folder
@@ -228,6 +232,22 @@ if ($installed) {
 }
 
 // [PS2]'s process: it holds the suite's copies, raises one notice and answers what it wrote to the runner's tables.
+// [PS22]'s process: the seal's rule (lets()) asked of a driver on the site's prefix, then of one on a run's, on SQLite
+// in memory (the rule reads names alone).
+if (($options['child'] ?? '') === 'lets') {
+    require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+    $seamDb = new ReflectionProperty(ProcessSeam::class, 'db');
+    $memory = static fn (string $prefix) => (new \Joomla\Database\DatabaseFactory())->getDriver('sqlite', ['database' => ':memory:', 'prefix' => $prefix]);
+    $ask = static fn (string ...$tables): array => array_combine($tables, array_map(static fn (string $table): bool => ProcessSeam::lets($table), $tables));
+    $seamDb->setValue(null, $memory('ps22_'));
+    $onSite = $ask('ps22_session', 'ps22_users', 'ps22_alfa_items');
+    (new ReflectionProperty(IsolatedRun::class, 'run'))->setValue(null, ['prefix' => 'zpsrun000000_', 'site' => 'ps22_', 'log' => sys_get_temp_dir()]);
+    $seamDb->setValue(null, $memory('zpsrun000000_'));
+    $onRun = $ask('zpsrun000000_users', 'zpsrun000000_session', 'zpsrun000000_alfa_items');
+    echo json_encode(['site' => $onSite, 'run' => $onRun]) . "\n";
+    exit(0);
+}
+
 if (($options['child'] ?? '') === 'notice') {
     ProcessSeam::adopt($db);
     NotificationHelper::push((string) $options['key'], (string) $options['title'], ['severity' => 'info']);
@@ -454,8 +474,10 @@ if (($options['child'] ?? '') === 'blanked') {
         'client_id' => 0, 'enabled' => 0, 'access' => 1, 'protected' => 0, 'locked' => 0,
         'manifest_cache' => '{}', 'params' => $settings, 'custom_data' => '', 'ordering' => 0, 'state' => 0,
     ]);
+    // Every other extension but the component, whose row in the copy takes the copies' own folders (OwnFolders, [PS21]).
     $others = static fn (\Joomla\Database\DatabaseInterface $on): string => (string) json_encode($on->setQuery(
-        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', extension_id, params))), 0) FROM " . $on->quoteName($extensions) . " WHERE NOT ({$gateways})",
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', extension_id, params))), 0) FROM " . $on->quoteName($extensions)
+        . " WHERE NOT ({$gateways}) AND NOT (`type` = 'component' AND `element` = 'com_alfa')",
     )->loadRow());
     $said = [];
 
@@ -977,6 +999,17 @@ $check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran u
     $kept, $ranUnder, $after(static fn (): mixed => $withoutFinally($standIn, $theirs, $fails)), $after(static fn (): int => ProcessSeam::monitored($standIn, null, static fn (): int => 7)),
 ], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
 
+// ── PS22 ────────────────────────────────────────────────────────────────────
+echo "PS22 what the seal lets a process write: what it owns\n";
+$letsOut = [];
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' child=lets' . ($installed ? '' : ' ' . escapeshellarg('joomla=' . ($options['joomla'] ?? ''))) . ' 2>&1', $letsOut, $letsCode);
+$check('[PS22] ★ the process\'s session row and every table of the run it is on, not another table of the shop\'s (build 88: a run\'s users, session and drop, and the shop\'s session row at the end, were refused)', [
+    $letsCode, json_decode((string) end($letsOut), true),
+], [0, [
+    'site' => ['ps22_session' => true, 'ps22_users' => false, 'ps22_alfa_items' => false],
+    'run' => ['zpsrun000000_users' => true, 'zpsrun000000_session' => true, 'zpsrun000000_alfa_items' => true],
+]]);
+
 // ── PS13 ────────────────────────────────────────────────────────────────────
 echo "PS13 the seal reads off a statement every table it writes or locks, those a write reads included\n";
 $reached = [
@@ -1054,8 +1087,15 @@ if (!$installed) {
 
     try {
         ProcessSeam::engage($db);
-        // The run's own Super User and its token, in the seam's copies (OwnShop), which each request's process adopts.
-        $api = ApiCall::open($db, (string) $app->get('secret'));
+        // The run's own Super User and its token, in the seam's copies (OwnShop, which makes them only under the seal),
+        // which each request's process adopts; the arms below write as each says (build 88: PS0, refused unsealed).
+        ProcessSeam::seal();
+
+        try {
+            $api = ApiCall::open($db, (string) $app->get('secret'));
+        } finally {
+            ProcessSeam::unseal();
+        }
 
         // [PS1]
         echo "PS1 a REST request holds the suite's copies, and the suite reads what it wrote\n";
@@ -1176,8 +1216,6 @@ if (!$installed) {
         ], [0, []]);
     } catch (\Throwable $e) {
         $check('[PS0] the run reached its arms', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-    } finally {
-        $api?->close();
     }
 
     // [PS5] The memberships of the copy of the group map, the run's own Super User's among them (OwnShop made it there).
@@ -1483,7 +1521,7 @@ if (!$installed) {
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
     $blanked = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
-    $check('[PS19] ★ the copy holds the planted payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings; the shop\'s row keeps its own; nothing counted', [
+    $check('[PS19] ★ the copy holds the planted payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings (the component\'s row takes the copies\' folders, [PS21]); the shop\'s row keeps its own; nothing counted', [
         $blanked['planted'] ?? $blanked, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['shop'] ?? null, $blanked['counted'] ?? null,
     ], ['{}', 0, true, true, []]);
 
