@@ -96,7 +96,6 @@ $db = $k->db;
 $p = $k->p;
 $run = 'OP' . $k->run;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
-register_shutdown_function(static fn () => $api->close());
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 $logs = [];
@@ -638,9 +637,7 @@ try {
 
 // [OP11]
 $k->check('[OP11] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_map(static fn ($log): array => (array) $log, $logs ?: [[]])))), []);
-// The run's Super User and its token go now (ApiCall::close()); the shop's default series are read on a connection of the
-// census's own, on the shop's prefix.
-$api->close();
+// The shop's default series are read on a connection of the census's own, on the shop's prefix.
 $oracle = BackgroundTables::second();
 $k->check('[OP11] the shop\'s default receipt series are as they were (second connection)', array_map('intval', $oracle->setQuery('SELECT id FROM ' . $oracle->quoteName(IsolatedRun::site() . 'alfa_document_series') . ' WHERE is_default = 1 AND doc_type = ' . $oracle->quote($receiptType))->loadColumn() ?: []), $defaults);
 $k->finish();

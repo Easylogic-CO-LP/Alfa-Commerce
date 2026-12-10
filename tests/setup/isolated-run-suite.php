@@ -411,33 +411,29 @@ if ($lock) {
     $refusedBefore = \count(IsolatedRun::refused());
 
     try {
+        // The run's Super User and its token: the run's drop takes them (nothing to close on a run, ApiCall::close()).
         $api = ApiCall::open($ldb, (string) Factory::getContainer()->get('config')->get('secret'));
+        $taken = array_map('strval', $ldb->setQuery('SELECT `code` FROM `#__alfa_currencies`')->loadColumn() ?: []);
+        $numbers = array_map('intval', $ldb->setQuery('SELECT `number` FROM `#__alfa_currencies` WHERE `number` IS NOT NULL')->loadColumn() ?: []);
 
-        try {
-            $taken = array_map('strval', $ldb->setQuery('SELECT `code` FROM `#__alfa_currencies`')->loadColumn() ?: []);
-            $numbers = array_map('intval', $ldb->setQuery('SELECT `number` FROM `#__alfa_currencies` WHERE `number` IS NOT NULL')->loadColumn() ?: []);
+        do {
+            $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
+        } while (\in_array($code, $taken, true));
 
-            do {
-                $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
-            } while (\in_array($code, $taken, true));
-
-            for ($number = 990; \in_array($number, $numbers, true) && $number > 900; $number--) {
-            }
-
-            $made = $api->request('POST', 'v1/alfa/currencies', ['name' => 'IR12 currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0]);
-            $read = $api->request('GET', 'v1/alfa/currencies/' . (int) ($made['json']['data']['id'] ?? 0));
-            $shop = BackgroundTables::second();
-            $said['rest'] = [
-                'made' => [$made['status'], $made['isolated'] === $ldb->getPrefix()],
-                'read' => [$read['status'], ($read['json']['data']['attributes']['code'] ?? null) === $code, $read['isolated'] === $ldb->getPrefix()],
-                'in the run' => (int) $ldb->setQuery('SELECT COUNT(*) FROM `#__alfa_currencies` WHERE `code` = ' . $ldb->quote($code))->loadResult(),
-                'in the shop' => (int) $shop->setQuery('SELECT COUNT(*) FROM ' . $shop->quoteName($site . 'alfa_currencies') . ' WHERE `code` = ' . $shop->quote($code))->loadResult(),
-                'named outside' => \count(IsolatedRun::refused()) - $refusedBefore,
-            ];
-            $shop->disconnect();
-        } finally {
-            $api->close();
+        for ($number = 990; \in_array($number, $numbers, true) && $number > 900; $number--) {
         }
+
+        $made = $api->request('POST', 'v1/alfa/currencies', ['name' => 'IR12 currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0]);
+        $read = $api->request('GET', 'v1/alfa/currencies/' . (int) ($made['json']['data']['id'] ?? 0));
+        $shop = BackgroundTables::second();
+        $said['rest'] = [
+            'made' => [$made['status'], $made['isolated'] === $ldb->getPrefix()],
+            'read' => [$read['status'], ($read['json']['data']['attributes']['code'] ?? null) === $code, $read['isolated'] === $ldb->getPrefix()],
+            'in the run' => (int) $ldb->setQuery('SELECT COUNT(*) FROM `#__alfa_currencies` WHERE `code` = ' . $ldb->quote($code))->loadResult(),
+            'in the shop' => (int) $shop->setQuery('SELECT COUNT(*) FROM ' . $shop->quoteName($site . 'alfa_currencies') . ' WHERE `code` = ' . $shop->quote($code))->loadResult(),
+            'named outside' => \count(IsolatedRun::refused()) - $refusedBefore,
+        ];
+        $shop->disconnect();
     } catch (RuntimeException $e) {
         $said['rest'] = 'the requests did not complete: ' . $e->getMessage();
     }

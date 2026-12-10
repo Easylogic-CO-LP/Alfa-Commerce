@@ -35,7 +35,6 @@ use Joomla\CMS\Factory;
 $k = new DisputeKit('order-api-coupons-sync', run: 'zocs');
 $db = $k->db;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
-register_shutdown_function(static fn () => $api->close());
 $call = static fn (string $method, string $path, ?array $body = null): array => $api->request($method, $path, $body, raw: true);
 $error = static fn (array $answer): array => [
     (int) $answer['status'],

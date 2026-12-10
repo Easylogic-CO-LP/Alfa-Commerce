@@ -61,7 +61,6 @@ $p = $k->p;
 $run = 'LA' . $k->run;
 $currency = $k->currency;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
-register_shutdown_function(static fn () => $api->close());
 
 /** @var OrderModel $model The order screen's model, as the order screen and the REST API run it. */
 $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);

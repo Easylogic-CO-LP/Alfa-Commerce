@@ -362,7 +362,6 @@ $check('[BC12] ★ each action taken over REST, for the categories and the manuf
     'remove' => [200, [], [[$a], $a], [$m1]],
     'replace' => [200, [], [[$c], $c], [$m3]],
 ]);
-$api->close();
 
 // ── BC11 ────────────────────────────────────────────────────────────────────
 echo "BC11 the dialog\n";
