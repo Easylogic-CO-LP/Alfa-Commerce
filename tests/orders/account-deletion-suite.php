@@ -6,13 +6,13 @@
  * The account is deleted the way Users deletes one (com_users' own model, as a Super User), so Joomla raises
  * onUserAfterDelete and the system plugin runs AccountDeletion::forget(), the one path.
  *
- * THE QUEUE. The singles and jobs the run's writes queued in the shop's queue, as its Super User or as the account,
- * and those about the run's order whoever queued them (a task names its record by subject_type and subject_id,
- * BackgroundTables::aboutRun()), are the run's, in any state: the shop's runner may run them on the run's rows, and
- * the Super User's go with it (ApiCall::close()). The end arm reads that none is left; a job of the run's Super User
- * and a single of no user about the run's order, each left behind for a moment, turn it red.
- * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
- * (BackgroundTables::others()): nothing proves it the run's.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the extensions and the user groups among them), the accounts, the addresses,
+ * the orders and the queue empty; Joomla's other tables empty. Every request's process adopts the run
+ * (ApiCallWorker). A statement that names a table outside the run's prefix is refused and counted. The account, its
+ * rows, the run's Super User and what the deletion writes (Joomla's action log, the queue) are all in the run's
+ * tables; the run's drop takes them, the one end there is.
  *
  *   [AD1] ★ before: the credit account reads as the live account's, over the ledger and over REST
  *         (GET v1/alfa/credit-accounts/:id), its balance 25.00.
@@ -28,17 +28,15 @@
  *   [AD8] ★ the kept account takes no new entry: a manual entry, a payment from credit of the order and a credit
  *         note of the order into the credit account are refused with the sentence that says the account was deleted
  *         (never as a guest's order), and the balance stays 25.00.
- *   [AD9] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables), and no table of the run is left; nor is a line of the run's Super
- *         User or of the deleted account in the action log, which the count leaves out, or a single or job either
- *         queued, or one about the run's order whoever queued it, in the shop's queue; a line of the run's Super User,
- *         a job it queued and a single of no user about the run's order, each left behind for a moment, turn it red
+ *   [AD9] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
+ *         the shop's prefix, no table was made there, and the media folders and the download store hold the files
+ *         they held; no statement of the run, in any of its processes, named a table outside its prefix
+ *         (IsolatedRun::refused())
  *
  * Fixtures: a Joomla account of the run's own (Registered), its customer profile, two saved addresses, an order of
  * its own naming the second (no lines), a cart with one line of no product, a one-time key, and 30.00 added and 5.00
- * deducted on its credit account. Mail is off. Everything is removed by id on every exit path; no shop stock is read
- * or moved. What Joomla's action log wrote of the deletion, as the run's Super User, goes with that user
- * (ApiCall::close()); the account is named by no rule, method or price row, so the deletion raises no bell.
+ * deducted on its credit account, all in the run's tables. Mail is off. No stock is read or moved; the account is
+ * named by no rule, method or price row, so the deletion raises no bell.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/account-deletion-suite.php
  *
@@ -63,14 +61,11 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
@@ -88,6 +83,14 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zaccountdel', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(AdministratorApplication::class);
 Factory::$application = $app;
@@ -111,16 +114,14 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-// The census's own connection: the real tables, what is committed, never a copy this process holds.
+// The census's own connection, by the configuration's prefix, the run's: what is committed; the shop's tables are
+// counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -130,67 +131,20 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 echo "A customer's account deleted: the addresses go, the credit stays and reads\n", str_repeat('=', 70), "\n";
 
-/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
-$queueOpened = BackgroundTables::opens(db: $oracle);
+/** Every table of the shop's and its files, on the census's own connection, by the shop's own prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 $run = 'AD' . strtoupper(bin2hex(random_bytes(3)));
 $since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-$api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
+// The run's Super User and its token, rows of the run's: every request signs in on the run.
+$api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 // Users deletes as the Super User the requests run as.
 $app->loadIdentity(new User($api->userId));
 
-// The run's rows, removed by id on every exit path; the run's order is also kept for the census after the teardown.
-$owned = ['user' => 0, 'addresses' => [], 'order' => 0, 'cart' => 0];
-// The run's account, kept after the teardown for [AD9].
-$runAccount = 0;
-$orders = [];
-$teardown = static function () use (&$owned, $db, $p, $since): void {
-    $user = (int) $owned['user'];
-
-    if ($user > 0) {
-        foreach (['alfa_customer_credit_transactions', 'alfa_customer_credit_accounts', 'alfa_users', 'alfa_action_once', 'alfa_user_info'] as $table) {
-            $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_user = {$user}")->execute();
-        }
-
-        $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = {$user}")->execute();
-        $db->setQuery("DELETE FROM `{$p}user_profiles` WHERE user_id = {$user}")->execute();
-        // The singles and jobs it queued, in any state, by its id, as the run's own users' go (OwnShop::remove()).
-        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE created_by = {$user}")->execute();
-        $db->setQuery("DELETE FROM `{$p}users` WHERE id = {$user}")->execute();
-        // What Joomla's action log wrote of the deletion, if it was listening.
-        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE item_id = {$user} AND extension = 'com_users' AND log_date >= " . $db->quote($since))->execute();
-        $owned['user'] = 0;
-    }
-
-    $addresses = array_values(array_filter(array_map('intval', $owned['addresses'])));
-
-    if ($addresses !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute();
-        $owned['addresses'] = [];
-    }
-
-    if ((int) $owned['cart'] > 0) {
-        $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = " . (int) $owned['cart'])->execute();
-        $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = " . (int) $owned['cart'])->execute();
-        $owned['cart'] = 0;
-    }
-
-    if ((int) $owned['order'] > 0) {
-        // The work the order's changes owed after their commit, in any state, goes with the order.
-        OrderTasks::remove(db: $db, orderIds: [(int) $owned['order']]);
-        $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $owned['order'])->execute();
-        $owned['order'] = 0;
-    }
-};
-register_shutdown_function($teardown);
 
 $count = static fn (string $table, string $where): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}")->loadResult();
 $decimal = static fn ($value): ?string => $value === null ? null : number_format((float) $value, 2, '.', '');
@@ -209,7 +163,7 @@ try {
         'registerDate' => $now, 'params' => '{}',
     ];
     $db->insertObject('#__users', $account, 'id');
-    $owned['user'] = $runAccount = $user = (int) $account->id;
+    $user = (int) $account->id;
     $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$user}, " . OwnShop::registeredGroup() . ")")->execute();
 
     $db->setQuery("INSERT INTO `{$p}alfa_users` (id_user, note) VALUES ({$user}, " . $db->quote($run . ' note') . ')')->execute();
@@ -218,7 +172,6 @@ try {
     $db->insertObject('#__alfa_user_info', $home, 'id');
     $delivered = (object) ['id_user' => $user, 'name' => $run . ' delivered'];
     $db->insertObject('#__alfa_user_info', $delivered, 'id');
-    $owned['addresses'] = [(int) $home->id, (int) $delivered->id];
 
     $order = (object) [
         'id_user' => $user, 'customer_is_guest' => 0, 'customer_name' => $name, 'customer_email' => $email,
@@ -226,16 +179,12 @@ try {
         'id_currency' => $wallet->getId(), 'created' => $now, 'modified' => $now,
     ];
     $db->insertObject('#__alfa_orders', $order, 'id');
-    $owned['order'] = (int) $order->id;
-    $orders[] = (int) $order->id;
-    FixtureIds::record('alfa_orders', (int) $order->id);
 
     $cart = (object) [
         'id_customer' => $user, 'id_user_info_delivery' => (int) $home->id, 'id_user_info_invoice' => (int) $home->id,
         'id_currency' => $wallet->getId(), 'added' => $now, 'updated' => $now, 'recognize_key' => hash('sha256', $run),
     ];
     $db->insertObject('#__alfa_cart', $cart, 'id');
-    $owned['cart'] = (int) $cart->id;
     $db->setQuery("INSERT INTO `{$p}alfa_cart_items` (id_cart, id_item, quantity) VALUES (" . (int) $cart->id . ', 0, 1)')->execute();
     $db->setQuery("INSERT INTO `{$p}alfa_action_once` (id_user, key_hash, claimed) VALUES ({$user}, " . $db->quote(hash('sha256', $run . ' key')) . ', ' . $db->quote($now) . ')')->execute();
 
@@ -246,12 +195,12 @@ try {
         $oracle->setQuery("SELECT id, amount, note FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$user} ORDER BY id")->loadAssocList() ?: [],
     );
     $entriesBefore = $entries();
-    check('fixture: the credit account holds 30.00 added and 5.00 deducted',
+    $check('fixture: the credit account holds 30.00 added and 5.00 deducted',
         array_map(static fn (array $entry): array => [$entry[1], $entry[2]], $entriesBefore), [['30.00', $run . ' goodwill'], ['-5.00', $run . ' correction']]);
 
     // [AD1]
     $live = $api->request('GET', 'v1/alfa/credit-accounts/' . $user);
-    check('[AD1] ★ before: the account reads as the live account\'s, over the ledger and over REST, its balance 25.00', [
+    $check('[AD1] ★ before: the account reads as the live account\'s, over the ledger and over REST, its balance 25.00', [
         CustomerCreditLedger::holder(userId: $user),
         [(int) $live['status'], $attributes($live)['holder']['kind'] ?? null, $decimal($attributes($live)['balance'] ?? null), \count((array) ($attributes($live)['entries'] ?? [])), $live['log']],
     ], [
@@ -263,7 +212,7 @@ try {
     $users = $app->bootComponent('com_users')->getMVCFactory()->createModel('User', 'Administrator', ['ignore_request' => true]);
     $pks = [$user];
     $deleted = (bool) $users->delete($pks);
-    check('[AD2] ★ Users deletes the account: the model answers true and the account is gone',
+    $check('[AD2] ★ Users deletes the account: the model answers true and the account is gone',
         [$deleted, (string) $users->getError(), $count('users', "id = {$user}")], [true, '', 0]);
 
     // [AD3]
@@ -271,27 +220,27 @@ try {
     // The kept address's id_user as the column defines it, a number: one driver answers it as a string, another
     // (mysqli with native types) as an int. A missing row stays null, so it still fails.
     $deliveredOwner = $oracle->setQuery("SELECT id_user FROM `{$p}alfa_user_info` WHERE id = " . (int) $delivered->id)->loadResult();
-    check('[AD3] ★ the address no order names is deleted, the one the order names stays no longer the customer\'s, the order keeps its customer and its link is cleared', [
+    $check('[AD3] ★ the address no order names is deleted, the one the order names stays no longer the customer\'s, the order keeps its customer and its link is cleared', [
         $count('alfa_user_info', 'id = ' . (int) $home->id),
         $deliveredOwner === null ? null : (int) $deliveredOwner,
         $orderRow,
     ], [0, 0, ['id_user' => null, 'customer_name' => $name, 'customer_email' => $email]]);
 
     // [AD4]
-    check('[AD4] ★ the profile, the cart, its line and the one-time key are deleted', [
+    $check('[AD4] ★ the profile, the cart, its line and the one-time key are deleted', [
         $count('alfa_users', "id_user = {$user}"), $count('alfa_cart', 'id = ' . (int) $cart->id),
         $count('alfa_cart_items', 'id_cart = ' . (int) $cart->id), $count('alfa_action_once', "id_user = {$user}"),
     ], [0, 0, 0, 0]);
 
     // [AD5]
     $kept = $oracle->setQuery("SELECT customer_name, customer_email, holder_deleted FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$user}")->loadAssocList() ?: [];
-    check('[AD5] ★ the credit account and its entries stay as they were; the account keeps the name, the address and when', [
+    $check('[AD5] ★ the credit account and its entries stay as they were; the account keeps the name, the address and when', [
         $entries(), \count($kept), $kept[0]['customer_name'] ?? null, $kept[0]['customer_email'] ?? null, ($kept[0]['holder_deleted'] ?? null) !== null && $kept[0]['holder_deleted'] >= $since,
     ], [$entriesBefore, 1, $name, $email, true]);
 
     // [AD6]
     $holder = CustomerCreditLedger::holder(userId: $user);
-    check('[AD6] ★ the ledger still reads them: the balance, the two entries, the holder of kind deleted', [
+    $check('[AD6] ★ the ledger still reads them: the balance, the two entries, the holder of kind deleted', [
         CustomerCreditLedger::balanceMoney($user)->format(false) === Money::of('25.00', $wallet)->format(false),
         array_map(static fn (object $row): string => (string) $row->note, CustomerCreditLedger::transactions($user)),
         [$holder['kind'], $holder['name'], $holder['email'], $holder['deleted'] === ($kept[0]['holder_deleted'] ?? '')],
@@ -302,7 +251,7 @@ try {
     $nobody = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}users`")->loadResult();
     $missing = $api->request('GET', 'v1/alfa/credit-accounts/' . $nobody);
     $readHolder = (array) ($attributes($read)['holder'] ?? []);
-    check('[AD7] ★ REST reads the kept account as a deleted customer\'s; a number with nothing under it answers 404', [
+    $check('[AD7] ★ REST reads the kept account as a deleted customer\'s; a number with nothing under it answers 404', [
         (int) $read['status'], $readHolder['kind'] ?? null, $readHolder['name'] ?? null, $readHolder['email'] ?? null,
         $decimal($attributes($read)['balance'] ?? null),
         array_map(static fn (array $entry): string => (string) ($entry['note'] ?? ''), (array) ($attributes($read)['entries'] ?? [])),
@@ -331,38 +280,18 @@ try {
         currencyCode: $wallet->getCode(),
         amount: 1.0,
     );
-    check('[AD8] ★ the kept account takes no new entry: a manual entry, a payment from credit and a credit note into it are refused as a deleted account\'s, the balance 25.00', [
+    $check('[AD8] ★ the kept account takes no new entry: a manual entry, a payment from credit and a credit note into it are refused as a deleted account\'s, the balance 25.00', [
         str_contains($manual, 'was deleted'), str_contains($spend, 'was deleted'), str_contains($note, 'was deleted') && !str_contains($note, 'guest'), $entries() === $entriesBefore,
     ], [true, true, true, true]);
 } catch (\Throwable $e) {
-    check('[AD0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
+    $check('[AD0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 }
 
 // [AD9]
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
-// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
-// environment (others()), never counted, never removed.
-$runUsers = array_values(array_filter([$api->userId, $runAccount]));
-$runIds = ['user_id' => $runUsers, 'created_by' => $runUsers];
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'AD9', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
-check('[AD9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-// What the shop derives from the run's rows in the tables the count leaves out: the lines of the run's Super User and
-// of the deleted account in the action log and the singles and jobs either queued, in any state (the Super User's go
-// with it, ApiCall::close()), and a price context of either, which nothing here makes.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[AD9] nor in the tables the count leaves out: no line of the run\'s Super User or of the deleted account in Joomla\'s action log, and no single or job either queued or about the run\'s order, in any state, in the shop\'s queue', $runLeft(), []);
-check('[AD9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s Super User in the action log, a job it queued, a single of no user about the run\'s order', [
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_users', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-    BackgroundTables::plantedAbout(db: $db, left: $runLeft, kind: 'order'),
-], [[], [], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'AD9');
+$check('[AD9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[AD9] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\naccount deletion: {$pass} passed, {$fail} failed\n";
 

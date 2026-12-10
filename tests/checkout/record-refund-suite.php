@@ -915,7 +915,7 @@ $check(
     [['message' => Text::sprintf('COM_ALFA_REPORT_RECONCILED_DONE', $A['id'], $stubId, $R[0]), 'success' => true, 'reload' => true, 'key used' => true], 0, [['reconciled', $R[0], '3.00000000', 0, $A['id'], 'the earlier refund was this provider refund', $superId]], $liftedWant],
 );
 
-$R = $isolated(static function () use ($existing, $reported, $A, $B, $reconcile, $stubId, $untouched): array {
+$R = $isolated(static function () use ($existing, $reported, $A, $B, $reconcile, $stubId): array {
     [$here, $there, $failed] = $existing();
     $reported($A, $B);
     $other = $reconcile($stubId, $A['reportId'], $there, 'another order');
@@ -1013,7 +1013,7 @@ $check(
 );
 $R = $isolated(static fn (): array => [$record($stubId, $A['reportId'])['outcome'], $record($stubId, $A['reportId'])['outcome'], \count($refundRows($stubId))]);
 $check('[RR7] the verb asked twice: recorded, then duplicate', $R, [PaymentLedger::OUTCOME_OK, PaymentLedger::OUTCOME_DUPLICATE, 1]);
-$R = $isolated(static function () use ($stubId, $A, $methodId, $orderMixed, $reportActions, $refusalOf, $reported, $recordId, $field): array {
+$R = $isolated(static function () use ($stubId, $A, $methodId, $orderMixed, $reportActions, $refusalOf, $reported, $recordId): array {
     $reported($A);
     PaymentLedger::create(['id_order' => $orderMixed, 'payment_type' => 'refund', 'transaction_status' => 'failed', 'amount' => 5.0, 'id_refunded_payment' => $stubId, 'id_payment_method' => $methodId, 'payment_method' => 'Record refund failed', 'transaction_id' => $A['id']]);
 
@@ -1106,7 +1106,7 @@ $check('[RR11] a payment edited into a refund: refused, the row unchanged', $R, 
 
 // A failed refund row, written before anything was reported, brought back.
 $reported();
-$R = $isolated(static function () use ($typed, $settle, $orderMixed, $methodId, $db, $p, $reported, $A, $refusal, $run): array {
+$R = $isolated(static function () use ($typed, $settle, $orderMixed, $methodId, $db, $p, $reported, $A, $run): array {
     $failedRow = (int) PaymentLedger::create(['id_order' => $orderMixed, 'payment_type' => 'refund', 'transaction_status' => 'failed', 'amount' => 3.0, 'id_payment_method' => $methodId, 'payment_method' => 'Record refund F', 'transaction_id' => 'failed-rr' . $run]);
     $reported($A);
     $form = $typed(['id' => $failedRow, 'id_order' => $orderMixed, 'transaction_status' => 'refunded'])['saved'];

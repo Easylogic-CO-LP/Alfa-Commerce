@@ -53,6 +53,20 @@
  * the run is on neither type is what the product picks for a shop document
  * [T0].
  *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the shop's document types among them),
+ * the accounts, the addresses and the orders empty; Joomla's other tables
+ * empty. A statement that names a table outside the run's prefix is refused
+ * and counted. The fixture types, their series, the orders, their addresses,
+ * the product (OwnProduct, unpublished, managing no stock) and the documents
+ * are all the run's own, written to the run's tables; the orders stand in a
+ * quiet status of the run's own (OwnStatuses, in this process's copies of the
+ * run's status tables). The run's drop takes every row, the one end there is;
+ * every table of the shop's is counted on a connection of the census's own,
+ * by the shop's prefix [T1].
+ *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
@@ -78,12 +92,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFil
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-// 2026-10-06 (SUITE-HAZARD-3): every id this run records is printed as it is
-// recorded, and its order lines name a product of the run's own
-// (tests/harness/OwnProduct.php), never a shop product.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
+// The order lines name a product of the run's own (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
@@ -103,16 +113,22 @@ use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zincrcorr', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -128,11 +144,11 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// A SECOND CONNECTION: what another request can see is what is COMMITTED.
+// A SECOND CONNECTION: what another request can see is what is COMMITTED, in the run's tables (its prefix the run's).
 $oracle = BackgroundTables::second();
-// Every table's row count before the run's first row, but those the shop writes on its own, without the rows of the
-// run's own users (BackgroundTables): [T1] compares it after the teardown.
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+// Every table of the shop's and its files, before the run's first row, by the shop's own prefix (BackgroundTables):
+// [T1] compares it at the end.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $censusBefore = $census();
 
 $pass = 0;
@@ -169,87 +185,11 @@ $minor = static fn ($v): int => (int) round((float) $v * $unit);
 echo "§4A incremental correction — issue only the difference\n", str_repeat('=', 74), "\n\n";
 
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
-$state = ['orders' => [], 'userinfo' => [], 'documents' => [], 'series' => [], 'types' => []];
+// The aliases of the run's own document types, for [T0].
+$runTypes = [];
 // [CA-i3]'s own numbering series (unit B fix pass F7), then the default series
 // of the two fixture types every other arm issues on (2026-09-28, HYGIENE).
 $seriesCodes = ['ICI' . strtoupper($run), 'ICN' . strtoupper($run), 'ICS' . strtoupper($run), 'ICC' . strtoupper($run)];
-$torn = false;
-
-$sweep = static function () use ($db, $p, &$state, &$torn, $seriesCodes): void {
-    if ($torn) {
-        return;
-    }
-
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
-    $sweepFailed = false;
-    $guarded = static function (callable $statement) use (&$sweepFailed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $sweepFailed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    // Every document of a fixture order, captured or not: an arm that failed
-    // between issue() and recording the id must not leave its document behind.
-    $documents = array_map('intval', $state['documents']);
-
-    foreach ($state['orders'] as $orderId) {
-        foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order = " . (int) $orderId)->loadColumn() ?: [] as $documentId) {
-            $documents[] = (int) $documentId;
-        }
-    }
-
-    foreach (array_unique($documents) as $documentId) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = " . (int) $documentId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = " . (int) $documentId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = " . (int) $documentId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = " . (int) $documentId)->execute());
-    }
-
-    foreach ($state['orders'] as $orderId) {
-        // alfa_order_contributions is outside the gate's census: [T1] counts it.
-        foreach ([
-            'alfa_order_activity_log', 'alfa_order_items', 'alfa_order_downloads', 'alfa_order_item_fields',
-            'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_contributions', 'alfa_order_cart_rule',
-        ] as $table) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
-    }
-
-    foreach ($state['userinfo'] as $infoId) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = " . (int) $infoId)->execute());
-    }
-
-    foreach ($state['series'] as $seriesId) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId)->execute());
-    }
-
-    // The codes carry this run's random suffix: this reaches a series whose id
-    // was never captured. Asked first (2026-10-02, HYGIENE-2 H9): a sweep
-    // entered before the run made anything issues no statement at all.
-    $byCode = "FROM `{$p}alfa_document_series` WHERE code IN ("
-        . implode(',', array_map(static fn (string $code): string => $db->quote($code), $seriesCodes)) . ')';
-
-    if ((int) $db->setQuery('SELECT COUNT(*) ' . $byCode)->loadResult() > 0) {
-        $guarded(static fn () => $db->setQuery('DELETE ' . $byCode)->execute());
-    }
-
-    foreach ($state['types'] as $alias) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias))->execute());
-    }
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
-    $torn = !$sweepFailed;
-};
-
-register_shutdown_function($sweep);
 
 try {
     // ══ FIXTURE TYPES FIRST: DocumentHelper caches the registry on first read ══
@@ -300,7 +240,7 @@ try {
             provider: 'alfa-tests.incrementalcorrection',
             providerVersion: '1.0.0',
         );
-        $state['types'][] = FixtureIds::id('alfa_document_types', $alias);
+        $runTypes[] = $alias;
     }
 
     if (!DocumentHelper::isIssuerEnabled()) {
@@ -329,7 +269,6 @@ try {
             'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0,
         ];
         $db->insertObject('#__alfa_document_series', $rowFx, 'id');
-        $state['series'][] = FixtureIds::id('alfa_document_series', (int) $rowFx->id);
         $typeFx === $fxSales ? $salesSeries = (int) $rowFx->id : $creditSeries = (int) $rowFx->id;
     }
 
@@ -341,7 +280,7 @@ try {
     }
 
     $check('[I0b] the order lines name a product of this run\'s own: unpublished, managing no stock, never a shop product',
-        $itemId > 0 ? $db->setQuery("SELECT LEFT(sku, 5) AS mark, state, manage_stock FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadAssoc() : null,
+        $db->setQuery("SELECT LEFT(sku, 5) AS mark, state, manage_stock FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadAssoc(),
         ['mark' => 'OWNP-', 'state' => 0, 'manage_stock' => 0]);
 
     // 2026-09-29 (HYGIENE fix pass): while this run is on, neither of its
@@ -349,7 +288,6 @@ try {
     // takes the first type that fits meets every shop type before one of this
     // run's, and no alias of the run carries the name of a shop type.
     $position = array_flip(array_keys(DocumentHelper::typeRows()));
-    $runTypes = $state['types'];
 
     $check('[T0] ★ while this run is on, the product still picks a shop type for a shop document: every type the run registers sorts after every type the shop has, the first credit and sales types are the shop\'s, and no alias of the run carries the name of a shop type',
         [
@@ -370,14 +308,13 @@ try {
 
     /** A disposable order with one line at the given quantity. */
     $makeOrder = static function (string $arm, float $qty, float $excl, float $incl, float $rate)
-    use ($db, $itemId, $quietStatus, $run, &$state): array {
+    use ($db, $itemId, $quietStatus, $run): array {
         $address = (object) [
             'id_user' => 0,
             'name'    => "Incremental {$arm} {$run}",
             'email'   => 'incremental.' . strtolower($arm) . '.' . $run . '@example.test',
         ];
         $db->insertObject('#__alfa_user_info', $address, 'id');
-        $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $address->id);
 
         $created = OrderCreator::create(draft: [
             'id_user'             => 0,
@@ -404,14 +341,13 @@ try {
             ]],
         ]);
 
-        $state['orders'][] = FixtureIds::id('alfa_orders', (int) $created->orderId);
 
         return [(int) $created->orderId, (int) ($created->lineIds[0] ?? 0)];
     };
 
     /** Invoice the whole order. */
     $invoiceAll = static function (int $orderId, int $lineId, float $qty)
-    use ($fxSales, $salesSeries, $language, &$state): object {
+    use ($fxSales, $salesSeries, $language): object {
         $document = DocumentIssuer::issue([
             'doc_type'  => $fxSales,
             'id_order'  => $orderId,
@@ -422,7 +358,6 @@ try {
                 picks: [$lineId => ['selected' => 1, 'quantity' => $qty]], language: $language,
             ),
         ], true, false);
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $document->id);
 
         return $document;
     };
@@ -473,7 +408,6 @@ try {
     $previewIncl = $minor((float) $negative->preview->totals->incl);
     $previewLines = \count($negative->preview->lines);
     $creditDoc = DocumentIssuer::issue($negative->draft, true, false);
-    $state['documents'][] = FixtureIds::id('alfa_documents', (int) $creditDoc->id);
 
     $check('[I6] the issued correction is, to the minor unit, the document that was previewed',
         [
@@ -655,7 +589,7 @@ try {
 
     /** Invoice the whole order, its shipping included. */
     $invoiceWithShipping = static function (int $orderId, int $lineId, int $shipmentId)
-    use ($fxSales, $salesSeries, $language, &$state): object {
+    use ($fxSales, $salesSeries, $language): object {
         $document = DocumentIssuer::issue([
             'doc_type'  => $fxSales,
             'id_order'  => $orderId,
@@ -670,7 +604,6 @@ try {
                 language:    $language,
             ),
         ], true, false);
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $document->id);
 
         return $document;
     };
@@ -856,7 +789,7 @@ try {
      * transmission plugin does before issue: [line_type => [column => value]].
      */
     $invoiceWith = static function (int $orderId, array $picks, array $chargePicks, array $vat = [])
-    use ($fxSales, $salesSeries, $language, &$state): object {
+    use ($fxSales, $salesSeries, $language): object {
         $lines = DocumentDraft::lines(
             orderId:     $orderId,
             docType:     $fxSales,
@@ -877,7 +810,6 @@ try {
             'language'  => $language,
             'lines'     => $lines,
         ], true, false);
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $document->id);
 
         return $document;
     };
@@ -908,13 +840,12 @@ try {
     };
 
     /** Issue a proposal's own draft, credits without a stock effect; null when there is none. */
-    $issueProposal = static function (object $proposal) use (&$state): ?object {
+    $issueProposal = static function (object $proposal): ?object {
         if (!$proposal->available || !\is_array($proposal->draft)) {
             return null;
         }
 
         $document = DocumentIssuer::issue($proposal->draft, true, false);
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $document->id);
 
         return $document;
     };
@@ -1160,7 +1091,6 @@ try {
     if ($forged !== null) {
         try {
             $forgedDocument = DocumentIssuer::issue($forged, true, false);
-            $state['documents'][] = FixtureIds::id('alfa_documents', (int) $forgedDocument->id);
             $forgedIssue = 'issued #' . $forgedDocument->id;
         } catch (\Throwable $refusal) {
             $forgedIssue = $refusal->getMessage();
@@ -1881,12 +1811,11 @@ try {
     $creditCounter = static fn (): int => (int) $oracle->setQuery(
         "SELECT next_number FROM `{$p}alfa_document_series` WHERE id = {$creditSeries}"
     )->loadResult();
-    $confirm = static function (string $fingerprint) use ($orderV, $invoiceV, $super, &$state): object {
+    $confirm = static function (string $fingerprint) use ($orderV, $invoiceV, $super): object {
         try {
             $outcome = IncrementalCorrection::issue($orderV, (int) $invoiceV->id, $fingerprint, $super);
 
             if ($outcome->issued !== null) {
-                $state['documents'][] = FixtureIds::id('alfa_documents', (int) $outcome->issued->id);
             }
 
             return $outcome;
@@ -1926,13 +1855,24 @@ try {
     // parcel is then edited to a pair no longer consistent with 24%. The
     // proposer refuses it as semantic drift, and the facts name the charge.
     // The 1,00/0,81 reduction at the same rate still credits ([I15]).
-    $chargeMismatches = static fn (int $orderId): array => array_values(array_map(
-        static fn (object $m): array => [$m->kind, $m->line_type, $m->id_source, $m->order_states, $m->document_states],
-        array_filter(
-            ReconciliationFacts::forOrder($orderId)->mismatches,
-            static fn (object $m): bool => ($m->line_type ?? DocumentHelper::LINE_ITEM) !== DocumentHelper::LINE_ITEM,
-        ),
-    ));
+    $chargeMismatches = static function (int $orderId): array {
+        $mismatches = ReconciliationFacts::forOrder($orderId)->mismatches;
+
+        // The facts are an object of no declared shape: a list that is not there is a red arm, never an empty one.
+        if (!\is_array($mismatches)) {
+            return ['the facts hold no list of mismatches'];
+        }
+
+        $charges = [];
+
+        foreach ($mismatches as $m) {
+            if (\is_object($m) && ($m->line_type ?? DocumentHelper::LINE_ITEM) !== DocumentHelper::LINE_ITEM) {
+                $charges[] = [$m->kind, $m->line_type, $m->id_source, $m->order_states, $m->document_states];
+            }
+        }
+
+        return $charges;
+    };
     $refusalOf = static fn (object $proposal): array => [
         'available' => $proposal->available, 'reason' => $proposal->reason,
         'detail' => $proposal->detail, 'draft' => $proposal->draft,
@@ -2021,7 +1961,6 @@ try {
         'email'   => 'incremental.opposite.' . $run . '@example.test',
     ];
     $db->insertObject('#__alfa_user_info', $addressOpp, 'id');
-    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $addressOpp->id);
 
     $oppositeLine = static fn (string $name, int $qty): array => [
         'id_item'              => $itemId,
@@ -2049,7 +1988,6 @@ try {
         'lines'               => [$oppositeLine('Opposite A', 3), $oppositeLine('Opposite B', 2)],
     ]);
     $orderO = (int) $createdOpp->orderId;
-    $state['orders'][] = FixtureIds::id('alfa_orders', $orderO);
     [$lineA, $lineB] = array_map('intval', $createdOpp->lineIds);
 
     $invoiceO = DocumentIssuer::issue([
@@ -2062,7 +2000,6 @@ try {
             picks: [$lineA => ['selected' => 1, 'quantity' => 3], $lineB => ['selected' => 1, 'quantity' => 2]], language: $language,
         ),
     ], true, false);
-    $state['documents'][] = FixtureIds::id('alfa_documents', (int) $invoiceO->id);
 
     $setQuantity($lineA, 2, 10.00, 12.40);
     $setQuantity($lineB, 3, 10.00, 12.40);
@@ -2105,7 +2042,6 @@ try {
     $creditIssuedO = IncrementalCorrection::issue($orderO, (int) $invoiceO->id, $creditO->fingerprint, $super);
 
     if ($creditIssuedO->issued !== null) {
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $creditIssuedO->issued->id);
     }
 
     $factsO2 = ReconciliationFacts::forOrder($orderO);
@@ -2132,7 +2068,6 @@ try {
     $positiveIssuedO = IncrementalCorrection::issue($orderO, 0, $positiveO->fingerprint, $super);
 
     if ($positiveIssuedO->issued !== null) {
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $positiveIssuedO->issued->id);
     }
 
     $check('[I35d] and after B\'s invoice everything is reconciled: every member FULL, no reason, no drift',
@@ -2175,11 +2110,10 @@ try {
         return ['state' => $facts->coverage->sales->pools->discounts->state, 'needs' => $facts->needs_reconciliation];
     };
     $netIsOrder = static fn (int $orderId): array => [$documentsNet($orderId), $minor(OrderTotalHelper::getOrderTotal($orderId)->getAmount())];
-    $issueCorrection = static function (int $orderId, int $sourceId, object $proposal) use ($super, &$state): ?object {
+    $issueCorrection = static function (int $orderId, int $sourceId, object $proposal) use ($super): ?object {
         $result = IncrementalCorrection::issue($orderId, $sourceId, $proposal->fingerprint, $super);
 
         if ($result->issued !== null) {
-            $state['documents'][] = FixtureIds::id('alfa_documents', (int) $result->issued->id);
         }
 
         return $result->issued;
@@ -2310,7 +2244,6 @@ try {
     // ── [I44]/[I45] a multi-line, multi-rate coupon, and one minor unit ─────
     $addressML = (object) ['id_user' => 0, 'name' => "Incremental multirate {$run}", 'email' => 'incremental.multirate.' . $run . '@example.test'];
     $db->insertObject('#__alfa_user_info', $addressML, 'id');
-    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $addressML->id);
     $rateLine = static fn (string $name, float $incl, float $rate): array => [
         'id_item' => $itemId, 'quantity' => 2, 'name' => json_encode(['en_gb' => $name], JSON_UNESCAPED_UNICODE),
         'sku' => 'ICR-ML-' . $run, 'unit_price_tax_excl' => 10.00, 'unit_price_tax_incl' => $incl,
@@ -2324,7 +2257,6 @@ try {
         'lines' => [$rateLine('At 24', 12.40, 24.0), $rateLine('At 13', 11.30, 13.0), $rateLine('At 6', 10.60, 6.0)],
     ]);
     $orderML = (int) $createdML->orderId;
-    $state['orders'][] = FixtureIds::id('alfa_orders', $orderML);
     $linesML = array_map('intval', $createdML->lineIds);
     $ruleML = $addOrderRule($orderML, 6.86, 6.00);
     $invoiceML = $invoiceWith(
@@ -2517,7 +2449,7 @@ try {
     ];
     /** Invoice the whole order, made out to the given buyer. */
     $invoiceTo = static function (int $orderId, int $lineId, float $qty, array $buyer)
-    use ($fxSales, $salesSeries, $language, &$state): object {
+    use ($fxSales, $salesSeries, $language): object {
         $document = DocumentIssuer::issue($buyer + [
             'doc_type'  => $fxSales,
             'id_order'  => $orderId,
@@ -2528,7 +2460,6 @@ try {
                 picks: [$lineId => ['selected' => 1, 'quantity' => $qty]], language: $language,
             ),
         ], true, false);
-        $state['documents'][] = FixtureIds::id('alfa_documents', (int) $document->id);
 
         return $document;
     };
@@ -2606,7 +2537,6 @@ try {
     $staleBC = IncrementalCorrection::propose($orderBC, 0, $super);
     $invoicee = (object) ['id_user' => 0, 'name' => "ICR Invoicee {$run}", 'email' => "icr.invoicee.{$run}@example.test"];
     $db->insertObject('#__alfa_user_info', $invoicee, 'id');
-    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $invoicee->id);
     $db->setQuery("UPDATE `{$p}alfa_orders` SET id_address_invoice = " . (int) $invoicee->id . " WHERE id = {$orderBC}")->execute();
     $refusedBC = IncrementalCorrection::issue($orderBC, 0, $staleBC->fingerprint, $super);
     $freshBC = IncrementalCorrection::propose($orderBC, 0, $super);
@@ -2698,14 +2628,13 @@ try {
     // w16-credit-more-than-document-left A asks for a proposal arm on a split
     // line. Both orders have two lines, so this block builds its own.
     /** A disposable order of several lines: [key => [qty, excl, incl, rate]]. */
-    $makeOrderLines = static function (string $arm, array $lines) use ($db, $itemId, $quietStatus, $run, &$state): array {
+    $makeOrderLines = static function (string $arm, array $lines) use ($db, $itemId, $quietStatus, $run): array {
         $address = (object) [
             'id_user' => 0,
             'name'    => "Incremental {$arm} {$run}",
             'email'   => 'incremental.' . strtolower($arm) . '.' . $run . '@example.test',
         ];
         $db->insertObject('#__alfa_user_info', $address, 'id');
-        $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $address->id);
 
         $rows = [];
 
@@ -2738,7 +2667,6 @@ try {
             'lines'               => $rows,
         ]);
 
-        $state['orders'][] = FixtureIds::id('alfa_orders', (int) $created->orderId);
 
         return [(int) $created->orderId, array_combine(array_keys($lines), array_map('intval', $created->lineIds))];
     };
@@ -2758,7 +2686,6 @@ try {
             : null;
 
         if ($splitAIssued !== null) {
-            $state['documents'][] = FixtureIds::id('alfa_documents', (int) $splitAIssued->id);
         }
 
         $splitB = IncrementalCorrection::propose($orderK12, (int) $invoiceKB->id, $super);
@@ -2835,7 +2762,6 @@ try {
                 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0,
             ];
             $db->insertObject('#__alfa_document_series', $rowI3, 'id');
-            $state['series'][] = FixtureIds::id('alfa_document_series', (int) $rowI3->id);
             $seriesI3[$typeI3] = (int) $rowI3->id;
         }
 
@@ -2853,9 +2779,8 @@ try {
             $parcelsI3[$name] = (int) $parcelI3->id;
         }
 
-        $issueI3 = static function (array $draft) use (&$state): object {
+        $issueI3 = static function (array $draft): object {
             $document = DocumentIssuer::issue($draft, true, false);
-            $state['documents'][] = FixtureIds::id('alfa_documents', (int) $document->id);
 
             return $document;
         };
@@ -2902,73 +2827,17 @@ try {
         $fail++;
         echo '  FAIL [CA-i3] raised ', $e::class, ': ', $e->getMessage(), "\n";
     }
-
-    // ══ CENSUS ═════════════════════════════════════════════════════════════
-    $documentIds = $state['documents'];
-    $orderIds = $state['orders'];
-
-    $sweep();
-
-    // The run's own product goes once its orders and documents are gone.
-    $check('[T2] the run\'s own product is gone, and the inventory is exactly as found', [OwnProduct::cleanup($db), OwnProduct::asFound()], [[], []]);
-
-    // 2026-09-24 (review tests#9): read through the SECOND connection, so a
-    // delete still inside an open transaction cannot pass for a committed one,
-    // and counting the order-item, activity-log, document-item and
-    // document-tax rows the run wrote as well.
-    $orderList = implode(',', array_map('intval', $orderIds)) ?: '0';
-    $documentList = implode(',', array_map('intval', $documentIds)) ?: '0';
-    $left = static fn (string $table, string $where): int => (int) $oracle->setQuery(
-        "SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$where}"
-    )->loadResult();
-
-    $check('[T1] every table this run wrote is empty of it again, read through the second connection',
-        [
-            'documents'      => $left('alfa_documents', "id_order IN ({$orderList})"),
-            'document_items' => $left('alfa_document_items', "id_document IN ({$documentList})"),
-            'document_taxes' => $left('alfa_document_taxes', "id_document IN ({$documentList})"),
-            'orders'         => $left('alfa_orders', "id IN ({$orderList})"),
-            'order_items'    => $left('alfa_order_items', "id_order IN ({$orderList})"),
-            'activity_log'   => $left('alfa_order_activity_log', "id_order IN ({$orderList})"),
-            'userinfo'       => $left('alfa_user_info', "email LIKE '%.{$run}@example.test'"),
-            'inventory'      => $left('alfa_inventory_operations', "source_type = 'document' AND source_id IN ({$documentList})"),
-            // 2026-09-25 (review): the stock-effect obligation every issue()
-            // with the effect on writes beside its document, by document and
-            // by order, so one of an uncaptured document is counted too.
-            'effect_outbox'  => $left(
-                'alfa_inventory_effect_outbox',
-                "order_id IN ({$orderList}) OR (source_type = 'document' AND source_id IN ({$documentList}))",
-            ),
-            // The charge rows: alfa_order_contributions is outside the gate's
-            // census, so this count is its only proof.
-            'parcels'        => $left('alfa_order_shipments', "id_order IN ({$orderList})"),
-            'fees'           => $left('alfa_order_contributions', "id_order IN ({$orderList})"),
-            'rules'          => $left('alfa_order_cart_rule', "id_order IN ({$orderList})"),
-            // 2026-10-02 (HYGIENE-2 H9): the three order tables the sweep
-            // names that no key here counted, so every table it names is read.
-            'downloads'      => $left('alfa_order_downloads', "id_order IN ({$orderList})"),
-            'line_fields'    => $left('alfa_order_item_fields', "id_order IN ({$orderList})"),
-            'payments'       => $left('alfa_order_payments', "id_order IN ({$orderList})"),
-            'series'         => $left('alfa_document_series', "code IN ('" . implode("','", $seriesCodes) . "')"),
-            'types'          => $left('alfa_document_types', 'alias IN (' . $oracle->quote($fxSales) . ', ' . $oracle->quote($fxCredit) . ')'),
-        ],
-        [
-            'documents' => 0, 'document_items' => 0, 'document_taxes' => 0, 'orders' => 0, 'order_items' => 0,
-            'activity_log' => 0, 'userinfo' => 0, 'inventory' => 0, 'effect_outbox' => 0, 'parcels' => 0, 'fees' => 0,
-            'rules' => 0, 'downloads' => 0, 'line_fields' => 0, 'payments' => 0, 'series' => 0, 'types' => 0,
-        ]);
-    $check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
-    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
-    BackgroundTables::say(judged: $counted, arm: 'T1');
-    $check('[T1] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    $check('[T1] no shop row changed: the run\'s status was this process\'s copies alone', ProcessSeam::untouched(), []);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
         "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
-} finally {
-    $sweep();
 }
+
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T1] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\nincremental correction: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 

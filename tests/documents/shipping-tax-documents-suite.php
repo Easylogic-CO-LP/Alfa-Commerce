@@ -23,16 +23,23 @@
  *   [D8] the order reconciliation takes each part's line at its own rate as consistent.
  *   [D9] the customer's order view and the order e-mail print the shipping's tax at each rate; free shipping prints
  *        none.
- *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue,
- *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
- *        own rows is left.
+ *   [T1] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
+ *        the shop's prefix, no table was made there, and the media folders and the download store hold the files they
+ *        held; no statement of the run named a table outside its prefix (IsolatedRun::refused()); the run's status,
+ *        this process's copy of the status tables, changed no row outside it (ProcessSeam::untouched()).
  *
  * SEEDED, and why. The parcels are written as rows, with the figures the one calculation (ShippingTaxSplit) makes for
  * the order's items, as the placement freezes them: the demo's carrier does not price these orders. Every expected
  * figure is this suite's own integer arithmetic in minor units, never a figure the code under test hands back. The
- * run's products (unpublished, no stock), orders, parcels, rules, series, documents and addresses are its own and are
- * removed by id on every exit path. The orders stand in a quiet status of the run's own, in this process's copies of
- * the status tables (harness OwnStatuses), and the run acts as a Super User of its own (OwnShop).
+ * run's products (unpublished, no stock), orders, parcels, rules, series, documents and addresses are its own. The
+ * orders stand in a quiet status of the run's own, in this process's copies of the status tables (harness
+ * OwnStatuses), and the run acts as a Super User of its own (OwnShop).
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows, the accounts, the addresses and the orders empty; Joomla's other tables empty.
+ * A statement that names a table outside the run's prefix is refused and counted. Every row the suite seeds is
+ * written to the run's tables; the run's drop takes them, the one end there is.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/documents/shipping-tax-documents-suite.php
  *
@@ -56,8 +63,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -83,16 +90,21 @@ use Alfa\Component\Alfa\Site\Service\Summary\SummaryRow;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
-
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zshiptaxdocs', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -113,17 +125,8 @@ $p = $db->getPrefix();
 $pass = 0;
 $fail = 0;
 
-/**
- * One assertion, compared strictly.
- *
- * @param string $label The check label.
- * @param mixed  $got   What happened.
- * @param mixed  $want  What had to happen.
- */
-function std_check(string $label, $got, $want): bool
-{
-    global $pass, $fail;
-
+/** One assertion, compared strictly; true when it held. */
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): bool {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$label}\n";
@@ -135,7 +138,7 @@ function std_check(string $label, $got, $want): bool
     echo "  FAIL {$label}\n       got:  " . var_export($got, true) . "\n       want: " . var_export($want, true) . "\n";
 
     return false;
-}
+};
 
 /** @param string $title The section about to run. */
 function std_section(string $title): void
@@ -145,13 +148,8 @@ function std_section(string $title): void
 
 echo "A shipping charge split over several tax rates is documented one line per rate\n", str_repeat('=', 78), "\n";
 
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+// A connection of its own, by the configuration's prefix, the run's: what another request can see is what is committed.
+$oracle = BackgroundTables::second();
 $op = $oracle->getPrefix();
 $run = bin2hex(random_bytes(4));
 $tag = 'STD' . strtoupper($run);
@@ -167,191 +165,11 @@ $itemNameTables = array_values(array_filter($existing, static function (string $
     return \in_array('id_item', $columns, true) && \in_array('name', $columns, true);
 }));
 
-// The census: every table of the site, on the oracle's connection, which never counts this process's copies
+// The census: every table of the shop's and its files, on the oracle's connection, by the shop's own prefix
 // (harness BackgroundTables).
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $openingCensus = $census();
-$userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 $seriesCodes = ['STDI' . strtoupper($run), 'STDC' . strtoupper($run)];
-
-// Teardown, registered before the first fixture.
-$state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => [], 'series' => [], 'documents' => []];
-
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMark, $seriesCodes): void {
-    try {
-        while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
-            $db->transactionRollback();
-        }
-    } catch (\Throwable) {
-    }
-
-    if ($state['torn']) {
-        return;
-    }
-
-    $failed = false;
-    $group = static function (callable $work) use (&$failed): void {
-        try {
-            $work();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note [T-sweep] a teardown group did not complete: ', $e->getMessage(), "\n";
-        }
-    };
-    $ids = static fn (string $key): array => array_values(array_filter(array_unique(array_map('intval', $state[$key])), static fn (int $id): bool => $id > 0));
-    $orders = $ids('orders');
-
-    if ($orders !== []) {
-        $group(static function () use (&$state, $db, $p, $orders, $userInfoMark): void {
-            $list = implode(',', $orders);
-
-            foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->loadColumn() ?: [] as $documentId) {
-                $state['documents'][] = FixtureIds::id('alfa_documents', (int) $documentId);
-            }
-
-            foreach ($db->setQuery(
-                "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-                 UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-            )->loadColumn() ?: [] as $addressId) {
-                if ((int) $addressId > $userInfoMark) {
-                    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $addressId);
-                }
-            }
-        });
-    }
-
-    $documents = $ids('documents');
-
-    if ($documents !== []) {
-        $group(static function () use ($db, $p, $documents): void {
-            $list = implode(',', $documents);
-            $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE source_type = 'credit_note' AND source_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id IN ({$list})")->execute();
-        });
-    }
-
-    foreach ($orders as $orderId) {
-        $group(static function () use ($db, $p, $orderId): void {
-            foreach (['alfa_order_item_cart_rule', 'alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_cart_rule', 'alfa_order_activity_log',
-                'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_contributions', 'alfa_order_item_fields'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = {$orderId}")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
-        });
-    }
-
-    foreach ($ids('userinfo') as $addressId) {
-        $group(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_user_info` WHERE id = {$addressId}
-               AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o WHERE o.id_address_delivery = {$addressId} OR o.id_address_invoice = {$addressId})",
-        )->execute());
-    }
-
-    $items = $ids('items');
-
-    if ($items !== []) {
-        $group(static function () use ($db, $p, $items, $itemNameTables): void {
-            $list = implode(',', $items);
-
-            // The stock ledger of the run's products, with the stock records it moved: by product, never by order or
-            // document, so a movement of the run's on a product that is not the run's is left for the census to name.
-            foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_stock'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})")->execute();
-            }
-
-            foreach ($itemNameTables as $table) {
-                $db->setQuery('DELETE FROM `' . $table . '` WHERE id_item IN (' . $list . ')')->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id IN ({$list})")->execute();
-        });
-    }
-
-    $group(static function () use ($db, $p, $ids, $seriesCodes): void {
-        $series = $ids('series');
-
-        if ($series !== []) {
-            $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id IN (" . implode(',', $series) . ')')->execute();
-        }
-
-        // The codes carry this run's random suffix, so they name no series of the shop's.
-        $db->setQuery(
-            "DELETE FROM `{$p}alfa_document_series` WHERE code IN (" . implode(',', array_map([$db, 'quote'], $seriesCodes)) . ')',
-        )->execute();
-    });
-
-    $state['torn'] = !$failed;
-};
-
-$verified = false;
-
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
-    if ($verified) {
-        return;
-    }
-
-    $verified = true;
-    $ids = static fn (string $key): array => array_values(array_filter(array_unique(array_map('intval', $state[$key])), static fn (int $id): bool => $id > 0));
-    $countIn = static fn (string $table, string $column, array $rows): int => $rows === [] ? 0
-        : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}{$table}` WHERE `{$column}` IN (" . implode(',', $rows) . ')')->loadResult();
-
-    std_section('[T] teardown');
-    std_check('[T1] no document, document line or VAT summary row of the run is left, nor a series of its own',
-        $countIn('alfa_documents', 'id', $ids('documents')) + $countIn('alfa_documents', 'id_order', $ids('orders'))
-        + $countIn('alfa_document_items', 'id_document', $ids('documents')) + $countIn('alfa_document_taxes', 'id_document', $ids('documents'))
-        + $countIn('alfa_document_series', 'id', $ids('series')), 0);
-    std_check('[T2] no order, line, parcel, rule, history row, address or product of the run is left',
-        $countIn('alfa_orders', 'id', $ids('orders')) + $countIn('alfa_order_items', 'id_order', $ids('orders'))
-        + $countIn('alfa_order_shipments', 'id_order', $ids('orders')) + $countIn('alfa_order_cart_rule', 'id_order', $ids('orders'))
-        + $countIn('alfa_order_activity_log', 'id_order', $ids('orders')) + $countIn('alfa_user_info', 'id', $ids('userinfo'))
-        + $countIn('alfa_items', 'id', $ids('items')), 0);
-
-    $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $op);
-    $moved = $counted['moved'] + array_fill_keys($counted['left'], 'left');
-
-    // The task queue, the bells and the price index are written by the shop meanwhile: the run's own rows in them are
-    // counted instead, by its orders and its products.
-    $orders = $ids('orders');
-    $orderList = implode(',', $orders ?: [0]);
-    $notices = array_merge(
-        array_map(static fn (int $id): string => $oracle->quote('order:' . $id), $orders),
-        array_map(static fn (int $id): string => $oracle->quote('orders.activitylog.' . $id), $orders),
-    );
-    $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
-    $ownRows = [
-        // Its orders' tasks: the queue is this process's copy (ProcessSeam), so none may be in the shop's.
-        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
-        'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
-            "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
-        )->loadResult(),
-        'alfa_items_price_index' => $countIn('alfa_items_price_index', 'item_id', $ids('items')),
-    ];
-
-    foreach (array_filter($ownRows) as $table => $rows) {
-        $moved[$op . $table] = ['rows of the run' => $rows];
-    }
-
-    BackgroundTables::say(judged: $counted, arm: 'T3');
-    std_check('[T3] every table of the site holds exactly the rows it held, and no shop row of the status tables changed (' . \count($openingCensus) . ' tables)' . $counted['which'], [$moved, ProcessSeam::untouched()], [[], []]);
-    echo "\nshipping tax documents: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
-};
-
-register_shutdown_function(static function () use ($sweep, $verify): void {
-    $sweep();
-    $verify();
-
-    if ($GLOBALS['fail'] > 0) {
-        exit(1);
-    }
-});
 
 // The oracle's arithmetic: whole minor units and thousandths of a percent, rounded half away from zero.
 $half = static fn (int $numerator, int $denominator): int => intdiv(2 * $numerator + $denominator, 2 * $denominator);
@@ -391,7 +209,7 @@ $superUserId = OwnShop::superUser($db, 'shipping-tax-documents');
 $quietStatus = OwnStatuses::make($db, 'shipping-tax-documents quiet');
 $currency = Currency::getDefault();
 
-$ready = std_check('[0a] the run can judge: com_alfa issues, the credit type draws on the credit pool, a Super User, a quiet status, a two-place currency, the parcel columns of the Shipping tax',
+$ready = $check('[0a] the run can judge: com_alfa issues, the credit type draws on the credit pool, a Super User, a quiet status, a two-place currency, the parcel columns of the Shipping tax',
     [
         DocumentHelper::isIssuerEnabled(),
         DocumentHelper::poolOf(DocumentHelper::TYPE_CREDIT_INVOICE),
@@ -409,13 +227,12 @@ if (!$ready) {
 $app->loadIdentity(new User($superUserId));
 $m = static fn (string $amount): Money => Money::of($amount, $currency);
 
-$makeItem = static function (string $sku) use ($db, $itemNameTables, &$state): int {
+$makeItem = static function (string $sku) use ($db, $itemNameTables): int {
     $item = (object) [
         'id_category_default' => 0, 'sku' => $sku, 'quantity_min' => 1, 'quantity_step' => 1, 'manage_stock' => 0,
         'low_stock_notify' => 0, 'weight' => 0.5, 'is_virtual' => 0, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    $state['items'][] = FixtureIds::id('alfa_items', (int) $item->id);
 
     foreach ($itemNameTables as $table) {
         $row = (object) ['id_item' => (int) $item->id, 'name' => 'Shipping tax documents ' . $sku, 'alias' => 'shipping-tax-documents-' . (int) $item->id];
@@ -429,14 +246,13 @@ $bookItem = $makeItem($tag . '-BOOK');
 $lampItem = $makeItem($tag . '-LAMP');
 $exemptItem = $makeItem($tag . '-EXEMPT');
 
-$makeSeries = static function (string $docType, string $code) use ($db, $run, &$state): int {
+$makeSeries = static function (string $docType, string $code) use ($db, $run): int {
     $series = (object) [
         'doc_type' => $docType, 'code' => $code, 'title' => 'shipping tax documents fixture ' . $run, 'prefix' => $code . '-',
         'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'current_year' => null, 'is_default' => 0, 'state' => 1,
         'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0,
     ];
     $db->insertObject('#__alfa_document_series', $series, 'id');
-    $state['series'][] = FixtureIds::id('alfa_document_series', (int) $series->id);
 
     return (int) $series->id;
 };
@@ -454,17 +270,15 @@ $line = static fn (int $itemId, string $excl, string $incl, float $rate, string 
 $bookLine = $line($bookItem, '10.00', '10.60', 6.0, $names[0]);
 $lampLine = $line($lampItem, '50.00', '62.00', 24.0, $names[1]);
 
-$makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag, &$state): int {
+$makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag): int {
     $address = (object) ['id_user' => 0, 'name' => 'Shipping Tax Documents ' . $who . ' ' . $tag, 'email' => 'shipping.tax.documents.' . strtolower($who) . '@example.test'];
     $db->insertObject('#__alfa_user_info', $address, 'id');
-    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $address->id);
 
     $created = OrderCreator::create(draft: [
         'id_user' => 0, 'customer_name' => (string) $address->name, 'customer_email' => (string) $address->email, 'customer_is_guest' => 1,
         'id_order_status' => $quietStatus, 'id_address_delivery' => (int) $address->id, 'id_address_invoice' => (int) $address->id,
         'source' => 'admin', 'created_by' => 0, 'actor_name' => 'Shipping tax documents suite', 'id_currency' => 0, 'lines' => $lines,
     ]);
-    $state['orders'][] = FixtureIds::id('alfa_orders', (int) $created->orderId);
 
     return (int) $created->orderId;
 };
@@ -519,13 +333,12 @@ $orderItemLines = static function (int $orderId, ?array $only = null) use ($orac
 $lineIds = static fn (int $orderId): array => array_map('intval', $oracle->setQuery("SELECT id FROM `{$op}alfa_order_items` WHERE id_order = {$orderId} ORDER BY id")->loadColumn() ?: []);
 
 /** A draft issued through the one write path; its id, or the error that refused it. */
-$issue = static function (array $draft) use (&$state): array {
+$issue = static function (array $draft): array {
     try {
         $document = DocumentIssuer::issue($draft);
         $id = (int) ($document->id ?? 0);
 
         if ($id > 0) {
-            $state['documents'][] = FixtureIds::id('alfa_documents', $id);
         }
 
         return ['doc' => $id, 'error' => ''];
@@ -587,14 +400,14 @@ $parcelM = $parcel($orderM, $proportional($orderM, '5.00'), 'Courier ' . $tag);
 $invM = $invoice($orderM, $orderItemLines($orderM), true);
 $shippingM = $invM['doc'] > 0 ? $linesOf($invM['doc'], DocumentHelper::LINE_SHIPPING) : [];
 
-std_check('[D1a] the invoice is issued', $invM['error'], '');
-std_check('[D1b] its shipping is two lines of the one parcel: 0.83 + 0.05 at 6% and 4.17 + 1.00 at 24%, each naming the rule the items at its rate carry',
+$check('[D1a] the invoice is issued', $invM['error'], '');
+$check('[D1b] its shipping is two lines of the one parcel: 0.83 + 0.05 at 6% and 4.17 + 1.00 at 24%, each naming the rule the items at its rate carry',
     $shippingM,
     [
         ['6.000', $mixedParts[0][2], $mixedParts[0][3], $mixedParts[0][2] + $mixedParts[0][3], $parcelM, $names[0]],
         ['24.000', $mixedParts[1][2], $mixedParts[1][3], $mixedParts[1][2] + $mixedParts[1][3], $parcelM, $names[1]],
     ]);
-std_check('[D1c] each rate\'s VAT summary carries its part: 6% on 10.83 is 0.65, 24% on 54.17 is 13.00; the invoice totals 78.65',
+$check('[D1c] each rate\'s VAT summary carries its part: 6% on 10.83 is 0.65, 24% on 54.17 is 13.00; the invoice totals 78.65',
     [$invM['doc'] > 0 ? $summaryOf($invM['doc']) : [], $invM['doc'] > 0 ? $totalOf($invM['doc']) : 0],
     [['6.000' => [1000 + $mixedParts[0][2], 60 + $mixedParts[0][3]], '24.000' => [5000 + $mixedParts[1][2], 1200 + $mixedParts[1][3]]], 7260 + 605]);
 
@@ -608,14 +421,14 @@ $invP1 = $invoice($orderP, $orderItemLines($orderP, [$bookId]), false);
 $leftP = OrderChargeLines::remaining(orderId: $orderP)->shipping[0] ?? null;
 $invP2 = $invoice($orderP, $orderItemLines($orderP, [$lampId]), true);
 
-std_check('[D2a] the first partial (the book) carries the whole shipping, a line per rate, and the parcel has nothing left at either rate',
+$check('[D2a] the first partial (the book) carries the whole shipping, a line per rate, and the parcel has nothing left at either rate',
     [
         $invP1['error'],
         $invP1['doc'] > 0 ? array_map(static fn (array $l): array => [$l[0], $l[3]], $linesOf($invP1['doc'], DocumentHelper::LINE_SHIPPING)) : [],
         $leftP === null ? null : [ExactAmount::of((string) $leftP->remaining_incl)->text(), array_map(static fn (object $part): string => ExactAmount::of((string) $part->remaining_incl)->text(), $leftP->parts)],
     ],
     ['', [['6.000', 88], ['24.000', 517]], ['0', ['0', '0']]]);
-std_check('[D2b] the second partial (the lamp) claims no shipping again; its summary is the lamp\'s alone',
+$check('[D2b] the second partial (the lamp) claims no shipping again; its summary is the lamp\'s alone',
     [$invP2['error'], $invP2['doc'] > 0 ? $linesOf($invP2['doc'], DocumentHelper::LINE_SHIPPING) : null, $invP2['doc'] > 0 ? $summaryOf($invP2['doc']) : null],
     ['', [], ['24.000' => [5000, 1200]]]);
 
@@ -626,15 +439,15 @@ $credit1 = $invM['doc'] > 0 ? $credit($orderM, $invM['doc'], $parcelM, '3,00') :
 // 3.00 over what each rate has left (0.88 and 5.17), cumulatively; each part's net by its own net over its gross.
 $share = $cumulative(300, [88, 517]);
 $net1 = [$half(83 * $share[0], 88), $half(417 * $share[1], 517)];
-std_check('[D3a] a credit of 3.00 of the shipping gives it back rate by rate: 0.44 at 6% and 2.56 at 24%, each net at its own line\'s ratio',
+$check('[D3a] a credit of 3.00 of the shipping gives it back rate by rate: 0.44 at 6% and 2.56 at 24%, each net at its own line\'s ratio',
     [$credit1['error'], $credit1['doc'] > 0 ? array_map(static fn (array $l): array => [$l[0], $l[1], $l[2], $l[3], $l[4]], $linesOf($credit1['doc'], DocumentHelper::LINE_SHIPPING)) : []],
     ['', [['6.000', $net1[0], $share[0] - $net1[0], $share[0], $parcelM], ['24.000', $net1[1], $share[1] - $net1[1], $share[1], $parcelM]]]);
 
 $credit2 = $invM['doc'] > 0 ? $credit($orderM, $invM['doc'], $parcelM, '3,05') : ['doc' => 0, 'error' => 'no invoice'];
-std_check('[D3b] the credit of the rest takes each rate\'s exact remainder, so the two notes give back the invoice\'s shipping whole, net and tax',
+$check('[D3b] the credit of the rest takes each rate\'s exact remainder, so the two notes give back the invoice\'s shipping whole, net and tax',
     [$credit2['error'], $credit2['doc'] > 0 ? array_map(static fn (array $l): array => [$l[0], $l[1], $l[3]], $linesOf($credit2['doc'], DocumentHelper::LINE_SHIPPING)) : []],
     ['', [['6.000', 83 - $net1[0], 88 - $share[0]], ['24.000', 417 - $net1[1], 517 - $share[1]]]]);
-std_check('[D3c] and nothing of it is left to credit',
+$check('[D3c] and nothing of it is left to credit',
     $invM['doc'] > 0 ? ExactAmount::of((string) (OrderChargeLines::correctedCharges(correctsId: $invM['doc'])->shipping[0]->remaining_incl ?? '-1'))->text() : null,
     '0');
 
@@ -650,10 +463,10 @@ $freeRow = (object) [
 $db->insertObject('#__alfa_order_cart_rule', $freeRow, 'id_order_cart_rule');
 $invF = $invoice($orderF, $orderItemLines($orderF), true);
 
-std_check('[D4a] the free shipping discount follows the shipping\'s two rates and cancels each part, net and tax',
+$check('[D4a] the free shipping discount follows the shipping\'s two rates and cancels each part, net and tax',
     [$invF['error'], $invF['doc'] > 0 ? array_map(static fn (array $l): array => [$l[0], $l[1], $l[3]], $linesOf($invF['doc'], DocumentHelper::LINE_ADJUSTMENT)) : []],
     ['', [['6.000', -83, -88], ['24.000', -417, -517]]]);
-std_check('[D4b] so the VAT summary is the goods\' alone and the invoice totals the goods',
+$check('[D4b] so the VAT summary is the goods\' alone and the invoice totals the goods',
     [$invF['doc'] > 0 ? $summaryOf($invF['doc']) : [], $invF['doc'] > 0 ? $totalOf($invF['doc']) : 0],
     [['6.000' => [1000, 60], '24.000' => [5000, 1200]], 7260]);
 
@@ -671,7 +484,7 @@ $orderS = $makeOrder('S', [$lampLine]);
 $parcelS = $parcel($orderS, $proportional($orderS, '5.00'), 'Courier ' . $tag);
 $invS = $invoice($orderS, $orderItemLines($orderS), true);
 
-std_check('[D5a] Highest: one line at 24% naming the lamp\'s rule; Fixed: one line at the method\'s rule, 8.06 + 1.94; Proportional over the lamp alone: one line at 24%',
+$check('[D5a] Highest: one line at 24% naming the lamp\'s rule; Fixed: one line at the method\'s rule, 8.06 + 1.94; Proportional over the lamp alone: one line at 24%',
     [
         [$invH['error'], $invH['doc'] > 0 ? $linesOf($invH['doc'], DocumentHelper::LINE_SHIPPING) : []],
         [$invX['error'], $invX['doc'] > 0 ? $linesOf($invX['doc'], DocumentHelper::LINE_SHIPPING) : []],
@@ -691,7 +504,7 @@ $parcelZ = $parcel($orderZ, $proportional($orderZ, '6.00'), 'Courier ' . $tag);
 $invZ = $invoice($orderZ, $orderItemLines($orderZ), true);
 $zeroParts = $splitNet(600, [['0', 2000, 0], ['24', 4000, 24000]]);
 
-std_check('[D6a] the 0% item\'s part is an untaxed line at 0%, and the 0% summary carries it untaxed',
+$check('[D6a] the 0% item\'s part is an untaxed line at 0%, and the 0% summary carries it untaxed',
     [
         $invZ['error'],
         $invZ['doc'] > 0 ? array_map(static fn (array $l): array => [$l[0], $l[1], $l[2]], $linesOf($invZ['doc'], DocumentHelper::LINE_SHIPPING)) : [],
@@ -711,7 +524,7 @@ $parcelD = $parcel($orderD, $proportional($orderD, '5.00'), 'Courier ' . $tag);
 $invD = $invoice($orderD, $orderItemLines($orderD), true);
 $discountParts = $splitNet(500, [['6', 1000, 6000], ['24', 4000, 24000]]);
 
-std_check('[D7a] the lamp sold at 40.00 after its discount weighs 40.00: 1.00 + 0.06 at 6% and 4.00 + 0.96 at 24%',
+$check('[D7a] the lamp sold at 40.00 after its discount weighs 40.00: 1.00 + 0.06 at 6% and 4.00 + 0.96 at 24%',
     [$invD['error'], $invD['doc'] > 0 ? array_map(static fn (array $l): array => [$l[0], $l[1], $l[2]], $linesOf($invD['doc'], DocumentHelper::LINE_SHIPPING)) : []],
     ['', [['6.000', $discountParts[0][2], $discountParts[0][3]], ['24.000', $discountParts[1][2], $discountParts[1][3]]]]);
 
@@ -722,7 +535,7 @@ $mismatches = array_values(array_filter(
     (array) (ReconciliationFacts::forOrder(orderId: $orderM)->mismatches ?? []),
     static fn (object $mismatch): bool => (string) ($mismatch->line_type ?? '') === DocumentHelper::LINE_SHIPPING,
 ));
-std_check('[D8a] a split parcel\'s lines at their parts\' rates are consistent: no shipping tax rate mismatch', $mismatches, []);
+$check('[D8a] a split parcel\'s lines at their parts\' rates are consistent: no shipping tax rate mismatch', $mismatches, []);
 
 // [D9] the customer's order view and the order e-mail
 std_section('[D9] the order view and the e-mail');
@@ -732,12 +545,12 @@ $parcelRows = static fn (int $orderId): array => $oracle->setQuery(
 )->loadObjectList() ?: [];
 $byRate = static fn (array $rows): array => array_map(static fn (array $row): array => [$row['rate'], $row['net']->getMinorUnits(), $row['tax']->getMinorUnits()], $rows);
 
-std_check('[D9a] the shipping per rate the order charges: the parts as frozen; free shipping charges none',
+$check('[D9a] the shipping per rate the order charges: the parts as frozen; free shipping charges none',
     [$byRate(ShippingTaxBreakdown::charged(parcels: $parcelRows($orderM), charged: $m('6.05'))), $byRate(ShippingTaxBreakdown::charged(parcels: $parcelRows($orderF), charged: $m('0')))],
     [[['6', $mixedParts[0][2], $mixedParts[0][3]], ['24', $mixedParts[1][2], $mixedParts[1][3]]], []]);
 
 $emailRows = (new \ReflectionMethod(EmailService::class, 'shippingTaxParts'))->invoke(null, $orderM, $m('6.05'));
-std_check('[D9b] the order e-mail prints one row a rate under the shipping, naming the rate, its amount the tax',
+$check('[D9b] the order e-mail prints one row a rate under the shipping, naming the rate, its amount the tax',
     array_map(static fn (object $row): array => [str_contains((string) $row->label, '%'), $row->amount->getMinorUnits()], $emailRows),
     [[true, $mixedParts[0][3]], [true, $mixedParts[1][3]]]);
 
@@ -751,4 +564,16 @@ try {
     $summaryRows = 'refused: ' . $e->getMessage();
 }
 
-std_check('[D9c] the customer\'s order view shows the shipping\'s tax at each rate under the shipping row', $summaryRows, [$mixedParts[0][3], $mixedParts[1][3]]);
+$check('[D9c] the customer\'s order view shows the shipping\'s tax at each rate under the shipping row', $summaryRows, [$mixedParts[0][3], $mixedParts[1][3]]);
+
+// [T]
+std_section('[T] the shop');
+$counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($openingCensus) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[T1] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
+
+echo "\nshipping tax documents: {$pass} passed, {$fail} failed\n";
+
+exit($fail === 0 ? 0 : 1);
