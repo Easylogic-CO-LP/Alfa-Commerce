@@ -17,8 +17,13 @@
  *   AL6  ★ the order's Table writes an order whose name the database splits (customer_name_rest): the save succeeds and
  *        the later words follow the name;
  *   AL7    every table holds exactly the rows it held, read on a second connection, but those the shop writes on
- *        its own meanwhile (harness BackgroundTables), and no table of the run is left: everything ran in one
- *        transaction that is rolled back.
+ *        its own meanwhile (harness BackgroundTables), and no table of the run is left; no row of the shop's changed
+ *        and nothing was written outside this process's copies (ProcessSeam::untouched()).
+ *
+ * The account is a customer of the run's own (harness OwnShop), with its customer record: real rows, made before the
+ * seal and removed after it, as the run's addresses are. Everything else is written in this process's copies of the
+ * orders, the documents and the catalogue (harness HeldOrders), the work sealed (ProcessSeam::seal()): a statement that
+ * would reach a table no copy holds is refused and named. Nothing is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/admin-lists-search-suite.php
  *
@@ -70,6 +75,8 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -128,7 +135,16 @@ $keyed = static function (string $table, string $column) use ($db, $p): bool {
     return false;
 };
 
-$db->transactionStart();
+// The account, a customer of the run's own, and its customer record: real rows, made before the seal.
+$account = OwnShop::customer($db, 'qu' . $run);
+$accountRow = $db->setQuery("SELECT name, username, email FROM `{$p}users` WHERE id = {$account}")->loadAssoc();
+$customerRow = (object) ['id_user' => $account, 'note' => ''];
+$db->insertObject('#__alfa_users', $customerRow, 'id');
+$customer = (int) $customerRow->id;
+
+// The orders, the documents and the catalogue in this process's copies; then the seal.
+HeldOrders::engage($db);
+ProcessSeam::seal();
 
 try {
     $state = WordIndex::advance();
@@ -166,12 +182,10 @@ try {
     // AL2
     echo "AL2 orders\n";
     $currency = (int) $db->setQuery("SELECT id FROM `{$p}alfa_currencies` ORDER BY id", 0, 1)->loadResult();
-    $user = static function (string $name, string $username, string $email) use ($db, $p): int {
-        $db->setQuery("INSERT INTO `{$p}users` (name, username, email, password, registerDate, params) VALUES (" . $db->quote($name) . ', ' . $db->quote($username) . ', ' . $db->quote($email) . ", '', UTC_TIMESTAMP(), '{}')")->execute();
-
-        return (int) $db->insertid();
-    };
-    $account = $user('Qu' . $run . ' Account', 'qu' . $run, 'qu' . $run . '@example.test');
+    // The account's name, username and e-mail begin with the run's word (OwnShop): their beginnings name it alone.
+    $nameBegins = substr((string) $accountRow['name'], 0, (int) strpos((string) $accountRow['name'], 'qu' . $run) + 2 + \strlen($run));
+    $usernameBegins = substr((string) $accountRow['username'], 0, (int) strpos((string) $accountRow['username'], 'qu' . $run) + 2 + \strlen($run));
+    $emailBegins = substr((string) $accountRow['email'], 0, (int) strpos((string) $accountRow['email'], '@') + 3);
     $order = static function (string $reference, ?int $userId, string $name, string $email) use ($db, $p, $currency): int {
         $db->setQuery(
             "INSERT INTO `{$p}alfa_orders` (reference, id_user, customer_name, customer_email, id_currency, created, modified) VALUES ("
@@ -189,9 +203,9 @@ try {
     $check('AL2 ★ the beginning of the customer\'s e-mail', $listed('Orders', 'qg' . $run)['ids'], [$guest]);
     $check('AL2 ★ the beginning of the customer\'s name', \in_array($guest, $listed('Orders', 'Γιώργος Qp' . $run)['ids'], true), true);
     $check('AL2 ★ a later word of the name: the surname, typed without its accent', $listed('Orders', 'qp' . $run . 'πουλ')['ids'], [$guest]);
-    $check('AL2 ★ the account\'s name', $listed('Orders', 'Qu' . $run . ' Acc')['ids'], [$member]);
-    $check('AL2 ★ the account\'s username', $listed('Orders', 'qu' . $run)['ids'], [$member]);
-    $check('AL2 ★ the account\'s e-mail', $listed('Orders', 'qu' . $run . '@example')['ids'], [$member]);
+    $check('AL2 ★ the account\'s name', $listed('Orders', $nameBegins)['ids'], [$member]);
+    $check('AL2 ★ the account\'s username', $listed('Orders', $usernameBegins)['ids'], [$member]);
+    $check('AL2 ★ the account\'s e-mail', $listed('Orders', $emailBegins)['ids'], [$member]);
     $check('AL2 ★ the list\'s query holds no leading wildcard', $listed('Orders', 'qp' . $run)['wildcard'], false);
     $check('AL2 ★ every column it reads is keyed', [
         $keyed('alfa_orders', 'reference'), $keyed('alfa_orders', 'customer_email'), $keyed('alfa_orders', 'customer_name'),
@@ -201,12 +215,10 @@ try {
 
     // AL3
     echo "AL3 customers\n";
-    $db->setQuery("INSERT INTO `{$p}alfa_users` (id_user, note) VALUES ({$account}, '')")->execute();
-    $customer = (int) $db->insertid();
-    $check('AL3 ★ the beginning of the account\'s name', $listed('Users', 'Qu' . $run)['ids'], [$customer]);
-    $check('AL3 ★ the beginning of the username', $listed('Users', 'qu' . $run)['ids'], [$customer]);
-    $check('AL3 ★ the beginning of the e-mail', $listed('Users', 'qu' . $run . '@ex')['ids'], [$customer]);
-    $check('AL3 ★ no leading wildcard', $listed('Users', 'qu' . $run)['wildcard'], false);
+    $check('AL3 ★ the beginning of the account\'s name', $listed('Users', $nameBegins)['ids'], [$customer]);
+    $check('AL3 ★ the beginning of the username', $listed('Users', $usernameBegins)['ids'], [$customer]);
+    $check('AL3 ★ the beginning of the e-mail', $listed('Users', $emailBegins)['ids'], [$customer]);
+    $check('AL3 ★ no leading wildcard', $listed('Users', $usernameBegins)['wildcard'], false);
 
     // AL4
     echo "AL4 documents\n";
@@ -251,14 +263,17 @@ try {
     $fail++;
     echo '  FAIL  the run stopped: ' . $e::class . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine() . "\n";
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
     WordIndex::forget();
+    // The customer record goes before the census; the account goes with the run's users (OwnShop).
+    $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id = {$customer}")->execute();
 }
 
 echo "AL7 the tables\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'AL7');
 $check('AL7 every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('AL7 no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nadmin lists search: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

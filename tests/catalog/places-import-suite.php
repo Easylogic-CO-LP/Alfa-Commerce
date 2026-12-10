@@ -56,10 +56,13 @@
  *
  * Fixtures: places of this run's own with the codes ISO keeps for users (QS to QZ), a list of the suite's own written
  * the way the package and the CDN files are written, in a folder of the system's temporary directory removed at the
- * end, its downloads answered by the suite. The places, their name tables and their tree, and the runner's tables,
- * are this process's own copies (harness ProcessSeam) from before the fixtures: the run's places are made there, and
- * the list's meta rows, the background jobs it asks for and every place of the shop's the suite's list does not name
- * (marked retired) are written there alone. Everything else is written inside the fixture transaction and rolled back.
+ * end, its downloads answered by the suite. The places, their name tables and their tree, with the place scopes of
+ * the rules and the methods (harness HeldPlaces), and the runner's tables are this process's own copies (harness
+ * ProcessSeam) from before the fixtures: the run's places are made there, and the list's meta rows, the background
+ * jobs it asks for and every place of the shop's the suite's list does not name (marked retired) are written there
+ * alone. Everything else is written in this process's copies of the orders, the catalogue and the rules (harness
+ * InventoryFixtures), the work sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is
+ * refused and named. Nothing is rolled back.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-import-suite.php
  *
@@ -102,6 +105,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -210,10 +214,10 @@ $region = static fn (string $key, string $parent, int $level, string $code, stri
 $runSuperUser = OwnShop::superUser($db, 'places-import');
 $before = $census();
 $fx = new InventoryFixtures(db: $db, token: 'PI' . $run, superUserId: $runSuperUser);
-// The places, their name tables and their tree, this process's copies, with the runner's tables (its own rows, where
-// the list's release is kept, and its queue): the import retires every place of the shop's its list does not name, and
-// it does so there alone. The name tables are listed before any copy exists: a listing never shows a copy.
-ProcessSeam::engage($db, 'alfa_places', 'alfa_places_tree', ...array_keys(ProcessSeam::languageTables($db, 'alfa_places')));
+// The places, their name tables and their tree, this process's copies (HeldPlaces), with the runner's tables (its own
+// rows, where the list's release is kept, and its queue): the import retires every place of the shop's its list does
+// not name, and it does so there alone. Then the fixtures' copies and the seal.
+HeldPlaces::engage($db);
 $fx->begin();
 
 try {
@@ -260,7 +264,7 @@ try {
     $languages = MultilingualHelper::publishedLanguages();
     $suffixes = array_values($languages);
     $missing = array_values(array_filter($suffixes, static fn (string $suffix): bool => !MultilingualHelper::hasLanguageTable('#__alfa_places', $suffix)));
-    check('fixture: every content language has its places table (made by the installation; none is made inside the fixture transaction)', $missing, []);
+    check('fixture: every content language has its places table (made by the installation; none is made by the run)', $missing, []);
 
     $tables = array_map(static fn (string $suffix): string => '#__alfa_places_' . $suffix, $suffixes);
 
@@ -298,7 +302,7 @@ try {
         'SELECT id, COALESCE(parent_id, 0) AS parent_id, state, code2, code3, subdivision_code FROM ' . $db->quoteName('#__alfa_places') . ' WHERE source_key = ' . $db->quote($key),
     )->loadAssoc() ?: null;
 
-    /** The scope keys of a handler's jobs that wait or run, read inside the fixture transaction. */
+    /** The scope keys of a handler's jobs that wait or run, read in this process's copy of the queue. */
     $scopes = static fn (string $handler): array => array_map('strval', $db->setQuery(
         'SELECT scope_key FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE handler = ' . $db->quote($handler)
         . ' AND state IN (' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_RUNNING) . ')',
