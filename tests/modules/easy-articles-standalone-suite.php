@@ -438,11 +438,8 @@ $check('[EA7] ★ both lines are in mod_easy_articles.php, and the tab lists not
 ], [true, true, []]);
 $check('[EA7] and no Alfa class was asked for', $askedAlfa, []);
 
-if (is_file($logs . '/mod_easy_articles.php')) {
-    unlink($logs . '/mod_easy_articles.php');
-}
-
-rmdir($logs);
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+ProcessEnd::removeTree($logs);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 exit($fail ? 1 : 0);
