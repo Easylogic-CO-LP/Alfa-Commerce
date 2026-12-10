@@ -108,7 +108,6 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -139,7 +138,8 @@ $strings = new ReflectionProperty(Language::class, 'strings');
 $strings->setValue($language, $english + $strings->getValue($language));
 
 // The shop: out of stock products hidden, backorders denied; the product of the overlay asks for the notify button.
-(new ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, [
+// Joomla's components, as a suite of a run sets them: the component's settings take the run's folders too.
+IsolatedRun::components([
     'com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1,
         'params' => json_encode(['stock_action' => StockVisibilityPolicy::ACTION_HIDE_OUT_OF_STOCK, 'backorder' => 'deny', 'min_qty' => 0])]),
 ]);

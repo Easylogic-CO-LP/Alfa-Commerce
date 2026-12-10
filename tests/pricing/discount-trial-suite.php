@@ -190,7 +190,8 @@ $strings->setValue($language, $english + $strings->getValue($language));
 $app->loadDocument();
 // The template the layouts draw with (harness SiteTemplate).
 SiteTemplate::pin($app);
-(new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+// Joomla's components, as a suite of a run sets them: the component's settings take the run's folders too.
+IsolatedRun::components([
     'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => json_encode(['default_currency' => 978, 'new_days' => 30])]),
     'com_users' => new \Joomla\CMS\Component\ComponentRecord(['id' => 2, 'option' => 'com_users', 'enabled' => 1, 'params' => json_encode(['guest_usergroup' => 9, 'new_usertype' => 2])]),
     'com_languages' => new \Joomla\CMS\Component\ComponentRecord(['id' => 3, 'option' => 'com_languages', 'enabled' => 1, 'params' => json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]),

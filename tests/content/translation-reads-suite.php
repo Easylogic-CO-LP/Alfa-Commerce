@@ -211,7 +211,8 @@ $container->alias('session', 'session.cli')
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 \Joomla\CMS\Factory::$application = $app;
 $app->loadLanguage();
-(new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+// Joomla's components, as a suite of a run sets them: the component's settings take the run's folders too.
+IsolatedRun::components([
     'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
     'com_languages' => new \Joomla\CMS\Component\ComponentRecord(['id' => 2, 'option' => 'com_languages', 'enabled' => 1, 'params' => json_encode(['site' => 'en-GB', 'administrator' => 'en-GB'])]),
 ]);
