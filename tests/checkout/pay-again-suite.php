@@ -46,22 +46,22 @@
  *         order and no Pay now; its e-mail carries none; Send payment link refuses, staff's as well, with the sentence
  *         that names Online sales; and its link followed answers 403 (CartController refuses every storefront cart
  *         task), the session naming no order, no gateway asked.
- *   [X2]  ★ the run left nothing: every table holds the rows it held, counted on a second connection (harness
- *         BackgroundTables for the rows the shop writes on its own), no notification about the order is left, every
- *         inventory table reads as before the run's product was made, no delayed run the run owed is left, no shop row
- *         changed by the stand-ins, methods and status (ProcessSeam::untouched()), and no PHP warning or error in this process
- *         or in any page process.
+ *   [X2]  ★ the shop is as it was: every table of the shop holds the rows it held, counted on a second connection
+ *         under the site's prefix (harness BackgroundTables for the rows the shop writes on its own), no statement of
+ *         the run or of a page process named a table of the shop's (IsolatedRun::refused()), and no PHP warning or
+ *         error in this process or in any page process.
  *
  * What it writes, all of it the run's own and removed on every way the run ends (its end, a failure, SIGTERM, SIGINT):
  * a product made from nothing the shop holds (harness OwnProduct, it moves no stock), one guest order of one line (test@easylogic.gr, placed without
  * stock) with its failed payment, and the order's own columns changed for an arm (its customer account, its gateway of
  * record) and put back. The two stand-in gateways, their #__extensions rows, the run's payment and shipping methods
- * and its order status (unpublished, nothing e-mailed, no stock operation) live in this process's copies of those
- * tables alone (harness ProcessSeam, OwnMethods and OwnStatuses), which every page process adopts; the shop's own rows are never written. Online sales are set in the same copy: sell online for [PA1] to
- * [PA10], catalogue only for [PA11], whatever the shop chose. Mail is off in every process. The order's language is a published
- * language other than the site's default when the language filter is on, the default otherwise. The account of
- * [PA7] is a customer of the run's own (harness OwnShop), made before the first count and taken away at the run's end;
- * no account of the shop is read.
+ * and its order status (unpublished, nothing e-mailed, no stock operation) are rows of a run of the suite's own tables
+ * (harness IsolatedRun, word zpag; OwnMethods and OwnStatuses), which every page process adopts; the shop's own rows
+ * are never written, and the run's tables are dropped at its end. Online sales are set in the run's component Options:
+ * sell online for [PA1] to [PA10], catalogue only for [PA11], whatever the shop chose. Mail is off in every process.
+ * The order's language is a published language other than the site's default when the language filter is on, the
+ * default otherwise. The account of [PA7] is a customer of the run's own (harness OwnShop); no account of the shop is
+ * read.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/pay-again-suite.php
  *
@@ -212,9 +212,9 @@ if (($argv[1] ?? '') === 'child') {
     \define('JPATH_BASE', $cwd);
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-    CliSessionRow::watch();
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    // The run's tables, as the parent's: before anything reads the database.
+    IsolatedRun::adopt();
 
     error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
     ini_set('display_errors', '0');
@@ -238,9 +238,12 @@ if (($argv[1] ?? '') === 'child') {
     $app->createExtensionNamespaceMap();
     $app->set('mailonline', false);
 
-    // The parent's copies, with every write it made in them: the stand-ins' #__extensions rows and the run's methods.
+    // The run's tables, with every row the parent made in them: the stand-ins' #__extensions rows and the run's methods.
     $db = $container->get('DatabaseDriver');
-    ProcessSeam::adopt($db);
+    /** What waits about the order in the run's queue, read before this request and after it: what it queued. */
+    $queuedAbout = static fn (): int => (int) $db->setQuery(
+        'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_tasks') . " WHERE subject_type = 'order' AND subject_id = " . (int) $orderId,
+    )->loadResult();
 
     pa_stubs();
     \PayAgainOpenStub::$run = (string) $run;
@@ -266,7 +269,9 @@ if (($argv[1] ?? '') === 'child') {
     $level = ob_get_level();
     ob_start();
 
-    register_shutdown_function(static function () use ($app, $db, $level, $errorLog, $orderId): void {
+    $queuedBefore = $queuedAbout();
+
+    register_shutdown_function(static function () use ($app, $db, $level, $errorLog, $orderId, $queuedAbout, $queuedBefore): void {
         $buffered = '';
 
         while (ob_get_level() > $level) {
@@ -314,14 +319,10 @@ if (($argv[1] ?? '') === 'child') {
             'messages' => array_values(array_map(static fn ($message): string => (string) ($message['message'] ?? ''), $app->getMessageQueue())),
             'asked' => ['open' => \PayAgainOpenStub::$asked, 'plain' => \PayAgainPlainStub::$asked],
             'made' => $made,
-            // The copies this process held, which its parent checks (ProcessSeam::adopted()).
-            'seam' => ProcessSeam::adoption(),
-            // What this request queued about the order, in this process's copy of the queue, which its parent never reads
-            // (ProcessSeam::runnerWrites()).
-            'queued' => \count(array_filter(
-                ProcessSeam::runnerWrites()['alfa_tasks'] ?? [],
-                static fn (?array $task): bool => $task !== null && $task['subject_type'] === 'order' && (int) $task['subject_id'] === (int) $orderId,
-            )),
+            // The run this process worked on, which its parent checks (IsolatedRun::adopted()).
+            'isolated' => IsolatedRun::adoption(),
+            // What this request queued about the order, in the run's queue.
+            'queued' => $queuedAbout() - $queuedBefore,
             'fatal' => \in_array($error['type'] ?? 0, [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true) ? (string) strtok((string) $error['message'], "\n") : '',
             'log' => $logged,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
@@ -375,16 +376,12 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OrderNotifications.php';
-CliSessionRow::watch();
 
 // This process's own PHP warnings and errors, kept for [X2]; PHP still handles each as it would.
 $warnings = [];
@@ -402,6 +399,15 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun); every page process adopts it. The shop's tables are read once more, on a connection of their own under
+// the site's prefix, for [X2].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpag', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(SiteApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -410,7 +416,6 @@ $app->getLanguage()->load('com_alfa', JPATH_SITE);
 $app->createExtensionNamespaceMap();
 $app->loadDocument();
 $app->loadIdentity(new User(0));
-MailOff::engage();
 
 \defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
@@ -419,7 +424,7 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-// The census's own connection: it reads what is committed, in the real tables, never this process's copies.
+// The census's own connection: it reads the shop's tables, under the site's prefix.
 $oracle = BackgroundTables::second();
 $live = rtrim(trim((string) $conf->get('live_site')), '/');
 $site = $live !== '' ? $live : 'https://alfa.demosites.gr';
@@ -457,7 +462,7 @@ function check(string $what, $got, $want): void
  * @return array|null The answer of the last request, its body what the process printed before its report and what
  *                    its buffer held; null when a process did not answer.
  *
- * @throws RuntimeException When a process did not hold the run's copies (ProcessSeam::adopted()).
+ * @throws RuntimeException When a process did not work on the run's tables (IsolatedRun::adopted()).
  */
 function pa_page(string $site, string $target, int $viewer, string $run, int $orderId, array $carry, array &$problems): ?array
 {
@@ -490,7 +495,7 @@ function pa_page(string $site, string $target, int $viewer, string $run, int $or
             return null;
         }
 
-        ProcessSeam::adopted(stated: $answer['seam'] ?? null, process: 'the page process of ' . $target);
+        IsolatedRun::adopted(stated: $answer['isolated'] ?? null, process: 'the page process of ' . $target);
         $answer['body'] = substr($output, 0, $at) . base64_decode((string) $answer['buffered']);
 
         foreach (array_filter([(string) $answer['fatal'], trim((string) $answer['log'])]) as $logged) {
@@ -533,98 +538,39 @@ function pa_pay_now(string $body): ?array
 
 echo "Pay again: an order that owes money is paid at its own payment step, through a gateway that declares it\n", str_repeat('=', 70), "\n";
 
-// The account of [PA7]: a customer of the run's own (OwnShop), made before the first count and before this process
-// holds a copy of any table, so the page processes know it too.
+// The account of [PA7]: a customer of the run's own (OwnShop), in the run's tables, which the page processes adopt.
 $customerId = OwnShop::customer($db, 'pay-again');
 
-// Every table's row count, on the second connection, before this process holds a copy of any table.
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+// Every table of the shop's, counted on the second connection under the site's prefix.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
-
-$owned = ['orders' => []];
-$torn = false;
-
-// The run's rows, whatever ends it: the order and what hangs off it (the order last), and its product. The copies of
-// the seam go with the connection, the run's status, the work the run's writes owed and the notices they raised among
-// them.
-$teardown = static function () use (&$torn, &$owned, $db, $p): void {
-    if ($torn) {
-        return;
-    }
-
-    $torn = true;
-
-    try {
-        $orders = array_values(array_filter(array_map('intval', $owned['orders'])));
-
-        if ($orders !== []) {
-            $list = implode(',', $orders);
-
-            foreach (['alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})")->execute();
-            }
-
-            $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-                "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list}) UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-            )->loadColumn() ?: [])));
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute();
-
-            if ($addresses !== []) {
-                $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute();
-            }
-        }
-
-        // The run's product, after the order that named it.
-        OwnProduct::cleanup(db: $db);
-    } catch (Throwable $e) {
-        echo '  note the run\'s rows could not all be removed: ', ErrorText::of($e), "\n";
-    }
-
-    unset(ExtensionHelper::$extensions[PluginInterface::class][PA_OPEN . ':alfa-payments'], ExtensionHelper::$extensions[PluginInterface::class][PA_PLAIN . ':alfa-payments']);
-};
-
-register_shutdown_function($teardown);
-
-if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal')) {
-    pcntl_async_signals(true);
-
-    foreach ([\SIGTERM, \SIGINT] as $signal) {
-        pcntl_signal($signal, static function (int $signo) use ($teardown): void {
-            pcntl_signal(\SIGTERM, \SIG_IGN);
-            pcntl_signal(\SIGINT, \SIG_IGN);
-            $teardown();
-            exit(128 + $signo);
-        });
-    }
-}
 
 $problems = [];
 
 try {
-    // THE STAND-INS: installed and enabled for this process and its page processes only. Alfa boots a payment plugin
-    // only when Joomla lists it as enabled; the rows are in this process's copy of #__extensions, which each page
-    // process adopts, and Joomla's plugin list and the payment policy's memo are read again from the copy.
-    ProcessSeam::engage($db, 'extensions');
-
+    // THE STAND-INS: installed and enabled on the run's tables, for this process and its page processes only. Alfa
+    // boots a payment plugin only when Joomla lists it as enabled; the rows are in the run's #__extensions, and
+    // Joomla's plugin list and the payment policy's memo are read again.
     foreach ([PA_OPEN, PA_PLAIN] as $element) {
-        ProcessSeam::insert('extensions', [
+        $standIn = (object) [
             'package_id' => 0, 'name' => $element, 'type' => 'plugin', 'element' => $element, 'folder' => 'alfa-payments',
             'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
             'manifest_cache' => json_encode(['name' => $element, 'type' => 'plugin', 'version' => '1.0.0']),
             'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
-        ]);
+        ];
+        $db->insertObject('#__extensions', $standIn, 'extension_id');
     }
 
     (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
     OperatorPaymentPolicy::forget();
 
-    // Online sales, in this process's copy of the component's Options, which every page process adopts: sell online
-    // until [PA11], whatever the shop chose. This process reads the Options again from the copy.
+    // Online sales, in the run's component Options, which every page process reads: sell online until [PA11], whatever
+    // the shop chose. This process reads the Options again.
     $shopOptions = (string) $db->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult();
-    $sellOnline = static function (bool $online) use ($shopOptions): void {
+    $sellOnline = static function (bool $online) use ($db, $p, $shopOptions): void {
         $options = json_decode($shopOptions) ?: new stdClass();
         $options->catalogue_only = $online ? 0 : 1;
-        ProcessSeam::update('extensions', ['params' => json_encode($options)], ['type' => 'component', 'element' => 'com_alfa']);
+        $db->setQuery("UPDATE `{$p}extensions` SET params = " . $db->quote((string) json_encode($options)) . " WHERE type = 'component' AND element = 'com_alfa'")->execute();
         (new ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, []);
     };
     $sellOnline(true);
@@ -683,7 +629,7 @@ try {
         'deduct_stock' => false,
         'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
     ]);
-    $owned['orders'][] = $orderId = (int) $made->orderId;
+    $orderId = (int) $made->orderId;
 
     // Its payment, failed at the gateway.
     $failedId = (int) PaymentLedger::create([
@@ -715,7 +661,7 @@ try {
     // [PA2]
     $link = PayAgain::link(order: $order);
     check('[PA2] ★ (changelog: Pay again) Pay now\'s link carries the order\'s payment token, which opens the order, and never its key, which does not', [
-        $link !== '', str_contains($link, $token), str_contains($link, $key), (int) (PayAgain::orderFromLink(orderId: $orderId, token: $token)?->id ?? 0),
+        $link !== '', str_contains($link, $token), str_contains($link, $key), (int) (PayAgain::orderFromLink(orderId: $orderId, token: $token)->id ?? 0),
         PayAgain::orderFromLink(orderId: $orderId, token: $key),
     ], [true, true, false, $orderId, null]);
 
@@ -784,8 +730,8 @@ try {
             'order lines' => $one("SELECT COUNT(*) FROM `{$p}alfa_order_items`"),
             'stock movements' => $has('alfa_inventory_movements') ? $one("SELECT COUNT(*) FROM `{$p}alfa_inventory_movements`") : 0,
             'the order\'s payments' => $one("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId}"),
-            // None may reach the shop's queue: each process's queue is its own copy (ProcessSeam).
-            'the order\'s tasks in the shop\'s queue' => $one("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}"),
+            // Each page process works on the run's queue: neither page may queue work about the order.
+            'the order\'s tasks in the run\'s queue' => $one("SELECT COUNT(*) FROM `{$p}alfa_tasks` WHERE subject_type = 'order' AND subject_id = {$orderId}"),
         ];
     };
     $countsBefore = $counts();
@@ -804,7 +750,7 @@ try {
     ], [303, 'https://pay.invalid/' . $run . '/order-' . $orderId . '/' . $orderTag, $orderTag, ['open' => [$orderId], 'plain' => []]]);
     check('[PA6] ★ (changelog: Pay again) from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
     check('[PA6] and neither page queued any work about the order (an e-mail, a stock single), as each request answers of its own queue', [$paid['queued'] ?? null, $step['queued'] ?? null], [0, 0]);
-    check('[PA6] and every table holds the rows it held (second connection; the shop\'s own background tables aside)', BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p)['moved'], []);
+    check('[PA6] and every table of the shop holds the rows it held (second connection; the shop\'s own background tables aside)', BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix)['moved'], []);
 
     // [PA7]
     echo "\nan account's order\n";
@@ -912,18 +858,14 @@ try {
     $sellOnline(true);
 } catch (Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . ErrorText::of($e) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
-} finally {
-    $teardown();
 }
 
 // [X2]
-echo "\nnothing of the run is left\n";
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+echo "\nthe shop is as it was\n";
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'X2');
-check('[X2] ★ every table holds exactly the rows it held, and no table of this run is left (' . \count($before) . ' read on a second connection)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[X2] ★ no notification about the run\'s order is in the shop\'s bells (its own were this process\'s copy)', OrderNotifications::left(db: $oracle, orderIds: array_values(array_filter(array_map('intval', [$orderId ?? 0])))), 0);
-check('[X2] ★ every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-check('[X2] ★ no shop row changed: the stand-ins\' #__extensions rows, the run\'s methods and its status were this process\'s copies alone', ProcessSeam::untouched(), []);
+check('[X2] ★ every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[X2] ★ no statement of the run or of a page process named a table outside the run\'s prefix: the stand-ins\' #__extensions rows, the run\'s methods and its status were the run\'s', IsolatedRun::refused(), []);
 check('[X2] ★ no PHP warning or error in this process or in any page process', array_values(array_merge($warnings, $problems)), []);
 
 echo "\npay again: {$pass} passed, {$fail} failed\n";
