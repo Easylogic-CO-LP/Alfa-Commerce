@@ -1,0 +1,30 @@
+# The suites and their harness, analysed with the component's own settings (phpstan.neon) and the component's classes
+# known: its source is scanned, so a suite's use of a component class is checked, never reported as a class not found.
+# Run it on the test files a change touches; the gate is no finding at all in them:
+#   phpstan analyse --configuration=phpstan-tests.neon --memory-limit=2G <the changed files under tests/>
+# The paths here and the ones scanned are the suites' shared code only, never the suites themselves: a suite that runs
+# without Joomla declares stand-ins of Joomla's own classes (Joomla\CMS\Factory among them), which would take the place
+# of Joomla's for every other file.
+includes:
+    - phpstan.neon
+
+parameters:
+    paths:
+        - tests/harness
+        - tests/background
+
+    scanDirectories:
+        - administrator/src
+        - site/src
+        - api/src
+        - plugins
+        - modules
+        - tests/harness
+        - tests/background
+
+    scanFiles:
+        - tests/disputes/DisputeKit.php
+
+    # Beside phpstan.neon's: a Joomla docblock the suites' loggers read, stated as the code holds it.
+    stubFiles:
+        - .github/phpstan-stubs/LogEntry.stub
