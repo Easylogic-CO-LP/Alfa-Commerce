@@ -58,14 +58,19 @@
  * FIXTURES. Every type this run registers sorts after the shop's types and
  * is paired only with this run's own types; the documents of a core type are
  * issued on series of this run's own that are never the default, and a
- * proposal on a shop series is previewed only, never issued. The status
- * rules the R2 arms read exist only inside one transaction that is rolled
- * back: the shop's published statuses are blanked there and statuses of this
- * run published there, and after the rollback every shop status is read
- * again and must hold the rules it held before. A fixture whose create fails
- * stops the run; only positive ids are recorded, and every teardown statement
- * keyed by ids skips a list with none. Everything is removed by the ids this
- * run recorded.
+ * proposal on a shop series is previewed only, never issued. The types, the
+ * series, the orders, their documents and the run's product are this
+ * process's copies of their tables (harness/HeldOrders.php) and go with the
+ * connection. The run's real rows are made first: its Super User, the two
+ * buyers the R2 arms place for and an address for each order (the seam holds
+ * no address), removed by their ids; then the process is sealed, so a
+ * statement that would write a table it holds no copy of is refused and
+ * counted ([SH2]). The status rules the R2 arms read exist only inside one
+ * transaction that is rolled back, over the copies: the shop's published
+ * statuses are blanked there and statuses of this run published there, and
+ * after the rollback every shop status is read again on the second
+ * connection and must hold the rules it held before. A fixture whose create
+ * fails stops the run; only positive ids are recorded.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -155,13 +160,17 @@ $p  = $db->getPrefix();
 // process's own copy of the statuses table, never in the shop's, not even inside a
 // transaction that is rolled back (tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 
-// A SECOND CONNECTION: what another request can see is what is COMMITTED.
+// A SECOND CONNECTION: the shop's real tables, never this process's copies.
 $oracle = BackgroundTables::second();
 // Every table's row count before the run's first row, but those the shop writes on its own, without the rows of the
 // run's own users (BackgroundTables): [T1] compares it after the teardown.
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: (string) $app->get('dbprefix'));
 $censusBefore = $census();
+
+// The orders, their documents, the document types and series, with the catalogue they reach, in this process's copies.
+HeldOrders::engage($db);
 
 $pass = 0;
 $fail = 0;
@@ -233,15 +242,17 @@ $typeAux = array_map('strval', $oracle->setQuery(
     . ' AND COLUMN_NAME = ' . $oracle->quote('id_document_type'),
 )->loadColumn() ?: []);
 
-$sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeAux, $provider): void {
+// What the run writes is this process's copies and goes with the connection. The sweep ends the seal and removes the
+// run's real rows by their ids: its orders' addresses and its two buyers. Called at the end and as a shutdown function.
+$sweep = static function () use ($db, $p, &$state, &$torn): void {
     if ($torn) {
         return;
     }
 
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
+    ProcessSeam::unseal();
+
+    // EVERY STATEMENT IS GUARDED: a statement that throws is noted and the sweep goes on with the next one; the sweep
+    // is final only after a pass in which every statement ran, so a shutdown pass retries what failed.
     $sweepFailed = false;
     $guarded = static function (callable $statement) use (&$sweepFailed): void {
         try {
@@ -261,72 +272,64 @@ $sweep = static function () use ($db, $p, &$state, &$torn, &$seriesCodes, $typeA
         }
     };
 
-    // Every document of a fixture order, captured or not.
-    $documents = $state['documents'];
-    $orders = $in($state['orders']);
-
-    if ($orders !== '') {
-        foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order IN ({$orders})")->loadColumn() ?: [] as $documentId) {
-            $documents[] = (int) $documentId;
-        }
-    }
-
-    $documentList = $in($documents);
-
-    if ($documentList !== '') {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ({$documentList})")->execute());
-    }
-
-    $guarded(static fn () => $delete('alfa_document_taxes', 'id_document', $documents));
-    $guarded(static fn () => $delete('alfa_document_items', 'id_document', $documents));
-    $guarded(static fn () => $delete('alfa_documents', 'id', $documents));
-
-    foreach ([
-        'alfa_order_activity_log', 'alfa_order_items', 'alfa_order_downloads', 'alfa_order_item_fields',
-        'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_contributions', 'alfa_order_cart_rule',
-    ] as $table) {
-        $guarded(static fn () => $delete($table, 'id_order', $state['orders']));
-    }
-
-    $guarded(static fn () => $delete('alfa_orders', 'id', $state['orders']));
-    // The run's product, after the orders and documents that named it: its rows, its stock ledger and its location,
-    // by their ids.
-    $guarded(static fn () => OwnProduct::cleanup(db: $db));
     $guarded(static fn () => $delete('alfa_user_info', 'id', $state['userinfo']));
     $guarded(static fn () => $delete('user_usergroup_map', 'user_id', $state['users']));
     $guarded(static fn () => $delete('users', 'id', $state['users']));
-    $guarded(static fn () => $delete('alfa_document_series', 'id', $state['series']));
 
-    // The codes carry this run's suffix: a series whose id was never captured.
-    if ($seriesCodes !== []) {
-        $byCode = "FROM `{$p}alfa_document_series` WHERE code IN ("
-            . implode(',', array_map(static fn (string $code): string => $db->quote($code), $seriesCodes)) . ')';
-
-        if ((int) $db->setQuery('SELECT COUNT(*) ' . $byCode)->loadResult() > 0) {
-            $guarded(static fn () => $db->setQuery('DELETE ' . $byCode)->execute());
-        }
-    }
-
-    foreach ($typeAux as $auxTable) {
-        $list = $in(array_merge($state['typeIds'], $state['merchantTypes']));
-
-        if ($list !== '') {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$auxTable}` WHERE id_document_type IN ({$list})")->execute());
-        }
-    }
-
-    // The merchant's own types of this run, by their ids; the provider's by the
-    // provider this run invented, which no row anybody else owns carries.
-    $guarded(static fn () => $delete('alfa_document_types', 'id', $state['merchantTypes']));
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE provider = " . $db->quote($provider))->execute());
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
     $torn = !$sweepFailed;
 };
 
 register_shutdown_function($sweep);
 
 try {
+    // ══ THE RUN'S REAL ROWS, ALL BEFORE THE SEAL ══════════════════════════════
+    // Its Super User; the two buyers of [DP11]/[DP12]; the address of each order, one an arm, which the seam cannot
+    // hold. Every other row the run writes is this process's copies.
+    $superId = OwnShop::superUser($db, 'credit-pairing');
+
+    $makeUser = static function (string $who, array $groups) use ($db, $p, $run, $record): int {
+        $user = (object) [
+            'name' => "Credit Pairing {$who} {$run}", 'username' => 'dcpair_' . $who . '_' . $run,
+            'email' => 'dcpair.' . $who . '.' . $run . '@example.test', 'password' => '', 'block' => 1,
+            'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'activation' => '', 'params' => '{}',
+        ];
+        $db->insertObject('#__users', $user, 'id');
+        $userId = $record('users', $user->id ?? 0, 'user ' . $who);
+
+        foreach ($groups as $groupId) {
+            $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$userId}, " . (int) $groupId . ')')->execute();
+        }
+
+        return $userId;
+    };
+
+    $registered = 2;
+    $business = 3;
+    $groupsExist = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}usergroups` WHERE id IN ({$registered}, {$business})")->loadResult() === 2;
+
+    if (!$groupsExist) {
+        throw new \RuntimeException('the usergroups Registered (2) and Author (3) these rules name do not exist here: the run stops.');
+    }
+
+    $consumerId = $makeUser('consumer', [$registered]);
+    $businessId = $makeUser('business', [$registered, $business]);
+
+    $addressOf = [];
+
+    foreach (['rr', 'in', 'a', 'n', 'd', 't', 'w', 's', 'y', 'guest', 'consumer', 'business', 'voided', 'mixed', 'kept'] as $arm) {
+        $address = (object) [
+            'id_user' => 0,
+            'name'    => "Credit Pairing {$arm} {$run}",
+            'email'   => 'creditpairing.' . strtolower($arm) . '.' . $run . '@example.test',
+        ];
+        $db->insertObject('#__alfa_user_info', $address, 'id');
+        $record('userinfo', $address->id ?? 0, 'address ' . $arm);
+        $addressOf[$arm] = $address;
+    }
+
+    // Every real row of the run's is made: from here the process writes only its copies.
+    ProcessSeam::seal();
+
     // ══ FIXTURE TYPES FIRST: DocumentHelper caches the registry on first read ══
     $shopTypes = [];
 
@@ -469,7 +472,7 @@ try {
     )->execute());
 
     // ══ [DP2] the registry refuses a pairing that breaks its rule ══════════
-    $refusal = static function (array $definition) use ($registry, $provider, $oracle, $p): array {
+    $refusal = static function (array $definition) use ($registry, $provider, $db, $p): array {
         $message = '';
 
         try {
@@ -479,7 +482,7 @@ try {
         }
 
         return [
-            'row'     => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias = " . $oracle->quote((string) $definition['alias']))->loadResult(),
+            'row'     => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote((string) $definition['alias']))->loadResult(),
             'message' => $message,
         ];
     };
@@ -499,7 +502,7 @@ try {
         ['sales_type' => [0, true], 'not_sales' => [0, true], 'unknown' => [0, true], 'in_params' => [0, true]]);
 
     // ══ [DP1] a declared pairing is stored and read back ═══════════════════
-    $stored = static fn (string $alias) => $oracle->setQuery("SELECT corrects FROM `{$p}alfa_document_types` WHERE alias = " . $oracle->quote($alias))->loadResult();
+    $stored = static fn (string $alias) => $db->setQuery("SELECT corrects FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias))->loadResult();
     $storedNow = static fn (string $alias) => $try(static fn () => $stored($alias));
 
     $check('[DP1] ★ a provider\'s declared pairing is stored on the credit type, by the array route and by the fluent ->corrects(), once and sorted, and DocumentHelper reads it back',
@@ -568,7 +571,6 @@ try {
         ]);
 
     // ══ the fixture shop: an identity, series, orders ═══════════════════════
-    $superId = OwnShop::superUser($db, 'credit-pairing');
     // The orders' line is a product of the run's own, made from nothing the shop holds: unpublished and tracking no
     // stock, so no storefront lists it and no line of the run reaches a shop product.
     $itemId = OwnProduct::make(db: $db, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]);
@@ -614,16 +616,11 @@ try {
     $series[DocumentHelper::TYPE_INVOICE] = $makeSeries(DocumentHelper::TYPE_INVOICE, 'IN', false);
     $series[DocumentHelper::TYPE_RETAIL_RECEIPT] = $makeSeries(DocumentHelper::TYPE_RETAIL_RECEIPT, 'RR', false);
 
-    /** A disposable order with one line; a customer account makes it a known buyer's. */
+    /** A disposable order with one line, at its arm's address; a customer account makes it a known buyer's. */
     $makeOrder = static function (string $arm, float $qty, int $userId = 0)
-    use ($db, $itemId, $quietStatus, $run, $record): array {
-        $address = (object) [
-            'id_user' => 0,
-            'name'    => "Credit Pairing {$arm} {$run}",
-            'email'   => 'creditpairing.' . strtolower($arm) . '.' . $run . '@example.test',
-        ];
-        $db->insertObject('#__alfa_user_info', $address, 'id');
-        $addressId = $record('userinfo', $address->id ?? 0, 'address ' . $arm);
+    use ($itemId, $quietStatus, $run, $record, $addressOf): array {
+        $address = $addressOf[$arm] ?? throw new \RuntimeException("no address was made for the order of arm {$arm} before the seal: the run stops here.");
+        $addressId = (int) $address->id;
 
         $created = OrderCreator::create(draft: [
             'id_user'             => $userId,
@@ -696,18 +693,19 @@ try {
     };
 
     /**
-     * The counters a misdirected correction could move, committed: the
-     * default series of every shop type, and every series of this run.
+     * The counters a misdirected correction could move, as this process
+     * sees them: the default series of every shop type, and every series
+     * of this run (all in this process's copy of the series).
      */
     $watched = array_values(array_unique(array_merge($state['series'], array_filter(array_map(
         static fn (string $alias): int => (int) DocumentHelper::defaultSeriesId($alias),
         array_keys($shopTypes),
     )))));
-    $counters = static fn (): array => array_map('intval', $oracle->setQuery(
+    $counters = static fn (): array => array_map('intval', $db->setQuery(
         "SELECT id, next_number FROM `{$p}alfa_document_series` WHERE id IN (" . implode(',', $watched) . ') ORDER BY id'
     )->loadAssocList('id', 'next_number') ?: []);
 
-    $docCount = static fn (int $orderId): int => (int) $oracle->setQuery(
+    $docCount = static fn (int $orderId): int => (int) $db->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = " . $orderId
     )->loadResult();
 
@@ -1003,32 +1001,7 @@ try {
     // guest, a consumer (an account in Registered) or a business buyer (an
     // account in Registered and Author, Author being the business group of
     // these rules). The rules exist only inside a transaction rolled back.
-    $makeUser = static function (string $who, array $groups) use ($db, $p, $run, $record): int {
-        $user = (object) [
-            'name' => "Credit Pairing {$who} {$run}", 'username' => 'dcpair_' . $who . '_' . $run,
-            'email' => 'dcpair.' . $who . '.' . $run . '@example.test', 'password' => '', 'block' => 1,
-            'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'activation' => '', 'params' => '{}',
-        ];
-        $db->insertObject('#__users', $user, 'id');
-        $userId = $record('users', $user->id ?? 0, 'user ' . $who);
-
-        foreach ($groups as $groupId) {
-            $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$userId}, " . (int) $groupId . ')')->execute();
-        }
-
-        return $userId;
-    };
-
-    $registered = 2;
-    $business = 3;
-    $groupsExist = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}usergroups` WHERE id IN ({$registered}, {$business})")->loadResult() === 2;
-
-    if (!$groupsExist) {
-        throw new \RuntimeException('the usergroups Registered (2) and Author (3) these rules name do not exist here: the run stops.');
-    }
-
-    $consumerId = $makeUser('consumer', [$registered]);
-    $businessId = $makeUser('business', [$registered, $business]);
+    // The two buyers are made with the run's other real rows, before the seal.
     [$orderGuest, ] = $makeOrder('guest', 1);
     [$orderConsumer, ] = $makeOrder('consumer', 1, $consumerId);
     [$orderBusiness, ] = $makeOrder('business', 1, $businessId);
@@ -1201,8 +1174,8 @@ try {
     // type of the merchant's own is edited on the form. The build's arms
     // edited a provider's type; they edit the merchant's here, and [DP23]
     // holds the provider's.
-    $typeId = static fn (string $alias): int => (int) $oracle->setQuery(
-        "SELECT id FROM `{$p}alfa_document_types` WHERE alias = " . $oracle->quote($alias)
+    $typeId = static fn (string $alias): int => (int) $db->setQuery(
+        "SELECT id FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias)
     )->loadResult();
     $formOf = static function (string $alias) use ($factory, $typeId, $render): string {
         $model = $factory->createModel('Documenttype', 'Administrator', ['ignore_request' => true]);
@@ -1431,7 +1404,7 @@ foreach ($typeAux as $auxTable) {
 
 $documentList = $in($documentIds);
 
-$check('[T1] every table the teardown names holds nothing of this run, read through the second connection after it',
+$check('[T1] no row of the run is in the shop\'s tables, read through the second connection after the sweep: its orders, documents, series and types were this process\'s copies, its addresses and buyers are removed',
     [
         'documents'      => $left('alfa_documents', 'id_order', $orderIds) + $left('alfa_documents', 'id', $documentIds),
         'document_items' => $left('alfa_document_items', 'id_document', $documentIds),
@@ -1468,7 +1441,7 @@ $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), pref
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[T1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH2] no shop row was changed, and nothing written outside this process\'s copies: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\ncredit pairing: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 
