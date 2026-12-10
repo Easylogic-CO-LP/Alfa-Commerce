@@ -19,10 +19,9 @@
  * the stock's ledgers and the queue empty; Joomla's other tables empty. Every request's process adopts the run
  * (ApiCallWorker) and turns mail off, so what one request writes is there for the next; the run's runner gates are
  * shut, so no request runs the work its writes owe. The run's drop takes every row the suite and its requests wrote,
- * the one end there is. The files the fetch stores are not the run's tables: it writes them in the site's own upload
- * folder (a run has no folder of its own for pictures), so the picture and the thumbnail it stored, recorded at once
- * by the paths the run's product's row names, are removed when the run ends, those two and no other (a person's
- * upload meanwhile is never touched).
+ * the one end there is, the files the fetch stores with them: a run's settings name an upload folder of its own
+ * (IsolatedRun::uploadFolder(), tmp/<the run's prefix>media), removed with the run, so no file of the run is in the
+ * shop's upload folder.
  *
  *   [IU0]  the fixtures were made
  *   [IU1]  ★ a product that tracks stock and holds none reads stock 0 and available_quantity 0, not null; one that
@@ -53,14 +52,14 @@
  *   [IU8]  ★ (changelog: deleting from the trash a product that holds stock answers 409) DELETE from the trash of a
  *          product holding stock answers 409 with the reason (the shop's sentence naming the product and its stock),
  *          not 500; the product stays
- *   [IU9]  ★ (changelog: a product's image given by its address) a media row {"type": "image", "url": ...} is fetched
- *          and stored as an upload is (the catalogue folder, a thumbnail, the dominant colour), the row keeping the
- *          address (source_url) and its hash; the same address again is not fetched again; an address the shop may not
- *          fetch answers 422 at its pointer with the product's id in meta.id, the product saved with everything else
- *          the request sent
+ *   [IU9]  ★ (changelog: a product's image given by its address) a media row {"type": "image", "url": ...} is
+ *          fetched and stored as an upload is (the upload folder, the run's own and none of it in the shop's; a
+ *          thumbnail; the dominant colour), the row keeping the address (source_url) and its hash; the same address
+ *          again is not fetched again; an address the shop may not fetch answers 422 at its pointer with the
+ *          product's id in meta.id, the product saved with everything else the request sent
  *   [IU10] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
  *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
- *          hold the files they held, the fetch's two removed (BackgroundTables::FILES); no statement of the run, in
+ *          hold the files they held (BackgroundTables::FILES); no statement of the run, in
  *          any of its processes, named a table outside its prefix (IsolatedRun::refused())
  *
  * Not proved here: the permissions the routes ask (Items: Edit for the units, Items: View for the list): the run's
@@ -169,8 +168,13 @@ $run = 'IU' . strtoupper(bin2hex(random_bytes(3)));
 $api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 $languages = array_map(static fn (string $one): string => MultilingualHelper::normaliseTag(tag: $one), MultilingualHelper::getLanguageTags());
 
-// The image the shop fetches: a picture the package ships, at the site's own address.
+// The image the shop fetches: a picture the package ships, at the site's own address. The upload folder the run's
+// settings name, the run's own (IsolatedRun::uploadFolder()); the shop's own, read from the shop's settings.
 $saveFolder = trim((string) ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'), '/');
+$runFolder = (string) IsolatedRun::uploadFolder();
+$shopFolder = trim((string) ((json_decode((string) $oracle->setQuery(
+    "SELECT params FROM `{$sitePrefix}extensions` WHERE type = 'component' AND element = 'com_alfa'",
+)->loadResult(), true) ?: [])['media_save_location'] ?? '') ?: 'images/commerce', '/');
 $imageUrl = rtrim(Uri::root(), '/') . '/media/com_alfa/images/placeholders/no-image.webp';
 
 $logs = [];
@@ -182,22 +186,6 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 
     return $answer;
 };
-
-// The files the fetch stores in the site's upload folder, by the paths the run's product's row names (from the site's
-// root): the run's drop takes its tables and never a file, so these, recorded as the fetch stores them and no other
-// file, are removed when the run ends (and before the end's census).
-/** @var list<string> $fetchedFiles */
-$fetchedFiles = [];
-$removeFetched = static function () use (&$fetchedFiles): void {
-    foreach ($fetchedFiles as $file) {
-        if (is_file(JPATH_ROOT . '/' . $file)) {
-            unlink(JPATH_ROOT . '/' . $file);
-        }
-    }
-
-    $fetchedFiles = [];
-};
-register_shutdown_function($removeFetched);
 
 $attributes = static fn (array $answer): array => (array) ($answer['json']['data']['attributes'] ?? []);
 $title = static fn (array $answer): string => ApiCall::errorTitle($answer);
@@ -455,22 +443,19 @@ try {
     $stored = $media();
     $one = (array) ($stored[0] ?? []);
 
-    // The files the fetch stored, recorded at once by the paths the run's product's row names: the picture and its
-    // thumbnail, each under a name the fetch made for it in the save folder (no file had it; a product fetches an
-    // address once).
-    foreach ([(string) ($one['path'] ?? ''), (string) ($one['thumbnail'] ?? '')] as $file) {
+    // Where the fetch stored its picture and thumbnail: the run's upload folder, and no file of those names in the
+    // shop's.
+    $where = static function (string $file) use ($runFolder, $shopFolder): array {
         $file = ltrim($file, '/');
 
-        if (str_starts_with($file, $saveFolder . '/') && !\in_array($file, $fetchedFiles, true)) {
-            $fetchedFiles[] = $file;
-        }
-    }
+        return [$file !== '' && str_starts_with($file, $runFolder . '/') && is_file(JPATH_ROOT . '/' . $file), $file !== '' && is_file(JPATH_ROOT . '/' . $shopFolder . '/' . basename($file))];
+    };
 
-    check('[IU9] ★ (changelog: a product\'s image given by its address) an image given by its address is fetched and stored as an upload: in the catalogue folder, with a thumbnail and its colour, the row keeping the address and its hash', [
-        $fetched['status'], $title($fetched), \count($stored), (string) ($one['type'] ?? ''), str_starts_with(ltrim((string) ($one['path'] ?? ''), '/'), $saveFolder . '/'),
-        is_file(JPATH_ROOT . '/' . ltrim((string) ($one['path'] ?? ''), '/')), (string) ($one['thumbnail'] ?? '') !== '' && is_file(JPATH_ROOT . '/' . ltrim((string) $one['thumbnail'], '/')),
+    check('[IU9] ★ (changelog: a product\'s image given by its address) an image given by its address is fetched and stored as an upload: in the upload folder the run\'s settings name, the run\'s own, and none of it in the shop\'s, with a thumbnail and its colour, the row keeping the address and its hash', [
+        $fetched['status'], $title($fetched), \count($stored), (string) ($one['type'] ?? ''), $saveFolder === $runFolder,
+        $where((string) ($one['path'] ?? '')), $where((string) ($one['thumbnail'] ?? '')),
         (string) ($one['color'] ?? '') !== '', (string) ($one['source_url'] ?? ''), (string) ($one['source_url_hash'] ?? ''),
-    ], [200, '', 1, 'image', true, true, true, true, $imageUrl, MediaFetch::urlHash($imageUrl)]);
+    ], [200, '', 1, 'image', true, [true, false], [true, false], true, $imageUrl, MediaFetch::urlHash($imageUrl)]);
 
     $again = $ask('PATCH', $route, ['media' => [['type' => 'image', 'url' => $imageUrl, 'alt' => $run]]]);
     $refusedUrl = 'http://127.0.0.1/media/com_alfa/images/placeholders/no-image.webp';
@@ -481,8 +466,6 @@ try {
     ], [200, 1, 422, '/media/0/url', true, $priced, 7.0]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $removeFetched();
 }
 
 // [IU10]

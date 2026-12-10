@@ -35,18 +35,20 @@
  * The census reads on a connection of its own (second()): a copy a suite holds in its own connection (ProcessSeam) is
  * never counted in place of the shop's table, and what the suite's open transaction holds is not yet the shop's.
  *
- * THE MEDIA FILES. The census also lists the files of the site's media folders, the ones the shop's media code works
- * in (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), as
- * the site's settings name them, read on the census's connection: every file with its size and time, every folder by
- * its path. It is one entry of the census (FILES), whose value stands for the listing it took. The listing is never
- * held in memory: the folders are walked depth first, each folder's entries in the byte order of their names
- * (strcmp), and written as they are found to a file of the census's own; judge() reads two of them line by line,
- * comparing paths one part at a time in the same order. What the census holds is one folder's names at each level of
- * the walk: it grows with the largest folder, never with the shop's files. A file or folder only the second listing
- * has is left, a file of the shop's that is gone or whose size or time changed is moved, each named in the arm's
- * label. The files of every process are on the disk, so a request's or a worker's files are counted as the suite's
- * own. The run's own files, made and removed between the two counts, leave it as it was: a folder's own time is not
- * read. A site whose database has no extensions table (no Joomla) has no such entry.
+ * THE MEDIA FILES. The census also lists the files of the site's media folders, the ones the shop's media code works in
+ * (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), and of its
+ * download store (Storage::root(): the Options' path, else the root the install recorded), as the site's settings name
+ * them, read on the census's connection: every file with its size and time, every folder by its path (from the site's
+ * root; one outside it, as the download store is as a rule, by its full path). It is one entry of the census (FILES),
+ * whose value stands for the listing it took. The listing is never held in memory: the folders are walked depth first,
+ * each folder's entries in the byte order of their names (strcmp), and written as they are found to a file of the
+ * census's own; judge() reads two of them line by line, comparing paths one part at a time in the same order. What the
+ * census holds is one folder's names at each level of the walk: it grows with the largest folder, never with the shop's
+ * files. A file or folder only the second listing has is left, a file of the shop's that is gone or whose size or time
+ * changed is moved, each named in the arm's label. The files of every process are on the disk, so a request's or a
+ * worker's files are counted as the suite's own. The run's own files, made and removed between the two counts, leave it
+ * as it was: a folder's own time is not read. A site whose database has no extensions table (no Joomla) has no such
+ * entry.
  *
  * The shop's queue keeps the singles and jobs of everyone. A run's own there are those its ids name, and those about a
  * record the run made, whoever queued them: a task names the record it is about by its subject_type and subject_id,
@@ -78,6 +80,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
 
+use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
@@ -425,7 +428,7 @@ final class BackgroundTables
     public static function census(DatabaseInterface $db, string $prefix, ?string $site = null): array
     {
         $out = [];
-        $tables = array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: []);
+        $tables = self::tables(db: $db, prefix: $prefix);
 
         foreach ($tables as $table) {
             if (!str_contains($table, 'session')) {
@@ -435,37 +438,37 @@ final class BackgroundTables
 
         if (\in_array($prefix . 'extensions', $tables, true)) {
             $site = (string) realpath($site ?? JPATH_ROOT);
-            $out[self::FILES] = self::listing(roots: self::mediaRoots(db: $db, prefix: $prefix, site: $site), site: $site);
+            $out[self::FILES] = self::listing(roots: self::roots(db: $db, prefix: $prefix, site: $site, tables: $tables), site: $site);
         }
 
         return $out;
     }
 
     /**
-     * The site's media folders as the shop's media code takes them (MediaHelper::mediaRoots()), from the settings in
-     * the site's extensions table: the Media component's file and image folders and Alfa Commerce's upload folder,
-     * each that is there and is neither the site's root nor holds it; one inside another is walked with it.
+     * The folders the census lists, from the shop's settings: its media folders as the shop's media code takes them
+     * (MediaHelper::mediaRoots(): the Media component's file and image folders, Alfa Commerce's upload folder), and its
+     * download store as Storage::root() takes it (the Options' path, else the root the install recorded in alfa_meta;
+     * an absolute path, outside the site's root as a rule). Each that is there and is neither the site's root nor holds
+     * it; one inside another is walked with it.
      *
      * @param DatabaseInterface $db The census's connection.
      * @param string $prefix The site's table prefix.
      * @param string $site The site's root folder, resolved.
+     * @param list<string> $tables The site's tables, as the census listed them.
      *
      * @return list<string> Their real paths.
      */
-    private static function mediaRoots(DatabaseInterface $db, string $prefix, string $site): array
+    private static function roots(DatabaseInterface $db, string $prefix, string $site, array $tables): array
     {
-        $params = [];
-
-        foreach ($db->setQuery('SELECT ' . $db->quoteName('element') . ', ' . $db->quoteName('params') . ' FROM ' . $db->quoteName($prefix . 'extensions')
-            . ' WHERE ' . $db->quoteName('type') . " = 'component' AND " . $db->quoteName('element') . " IN ('com_media', 'com_alfa')")->loadAssocList() ?: [] as $row) {
-            $params[(string) $row['element']] = (array) (json_decode((string) $row['params'], true) ?: []);
-        }
-
+        $params = self::settings(db: $db, prefix: $prefix);
         $setting = static fn (string $component, string $name, string $default): string => trim((string) (($params[$component][$name] ?? '') ?: $default), '/');
         $roots = [];
+        $store = self::store(db: $db, prefix: $prefix, params: $params, tables: $tables);
+        $folders = [$setting('com_media', 'file_path', 'images'), $setting('com_media', 'image_path', 'images'), $setting('com_alfa', 'media_save_location', 'images/commerce')];
+        $absolute = $store === '' ? [] : [$store];
 
-        foreach ([$setting('com_media', 'file_path', 'images'), $setting('com_media', 'image_path', 'images'), $setting('com_alfa', 'media_save_location', 'images/commerce')] as $folder) {
-            $real = $folder === '' || $site === '' ? false : realpath($site . '/' . $folder);
+        foreach ([...array_map(static fn (string $folder): string => $folder === '' ? '' : $site . '/' . $folder, $folders), ...$absolute] as $path) {
+            $real = $path === '' || $site === '' ? false : realpath($path);
 
             if ($real !== false && is_dir($real) && $real !== $site && !str_starts_with($site, rtrim($real, \DIRECTORY_SEPARATOR) . \DIRECTORY_SEPARATOR)) {
                 $roots[$real] = $real;
@@ -474,6 +477,75 @@ final class BackgroundTables
 
         $inside = static fn (string $root): bool => array_filter($roots, static fn (string $other): bool => $other !== $root && str_starts_with($root, $other . \DIRECTORY_SEPARATOR)) !== [];
         return array_values(array_filter($roots, static fn (string $root): bool => !$inside($root)));
+    }
+
+    /**
+     * The shop's download store as Storage::root() takes it, read from the settings under the prefix given: the
+     * Options' path (downloads_storage_path) when it names one, else the root the install recorded in alfa_meta
+     * (Storage::META_ROOT). The census walks it (roots()); a suite reads by it that a file of its run is not there.
+     *
+     * @param DatabaseInterface $db A connection that reads the tables under the prefix.
+     * @param string $prefix The site's table prefix.
+     *
+     * @return string Its path as recorded, '' when neither names one.
+     */
+    public static function downloadStore(DatabaseInterface $db, string $prefix): string
+    {
+        return self::store(db: $db, prefix: $prefix, params: self::settings(db: $db, prefix: $prefix), tables: self::tables(db: $db, prefix: $prefix));
+    }
+
+    /**
+     * The tables under the prefix given, by their full names.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     *
+     * @return list<string>
+     */
+    private static function tables(DatabaseInterface $db, string $prefix): array
+    {
+        return array_map('strval', $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $prefix) . '%'))->loadColumn() ?: []);
+    }
+
+    /**
+     * The settings of the Media component and of Alfa Commerce in the extensions table under the prefix given.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     *
+     * @return array<string, array<mixed>> By the component's element.
+     */
+    private static function settings(DatabaseInterface $db, string $prefix): array
+    {
+        $params = [];
+
+        foreach ($db->setQuery('SELECT ' . $db->quoteName('element') . ', ' . $db->quoteName('params') . ' FROM ' . $db->quoteName($prefix . 'extensions')
+            . ' WHERE ' . $db->quoteName('type') . " = 'component' AND " . $db->quoteName('element') . " IN ('com_media', 'com_alfa')")->loadAssocList() ?: [] as $row) {
+            $params[(string) $row['element']] = (array) (json_decode((string) $row['params'], true) ?: []);
+        }
+
+        return $params;
+    }
+
+    /**
+     * The download store by the settings and tables already read (downloadStore()).
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $prefix The prefix.
+     * @param array<string, array<mixed>> $params The components' settings (settings()).
+     * @param list<string> $tables The tables under the prefix (tables()).
+     */
+    private static function store(DatabaseInterface $db, string $prefix, array $params, array $tables): string
+    {
+        $store = trim((string) ($params['com_alfa']['downloads_storage_path'] ?? ''));
+
+        if ($store === '' && \in_array($prefix . 'alfa_meta', $tables, true)) {
+            $store = trim((string) $db->setQuery(
+                'SELECT ' . $db->quoteName('value') . ' FROM ' . $db->quoteName($prefix . 'alfa_meta') . ' WHERE ' . $db->quoteName('name') . ' = ' . $db->quote(Storage::META_ROOT),
+            )->loadResult());
+        }
+
+        return rtrim($store, '/\\');
     }
 
     /**
