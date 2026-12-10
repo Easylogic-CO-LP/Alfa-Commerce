@@ -10,9 +10,13 @@
  *        ends fails the step with the engine named and the seconds, and the retry waits in a window of its own;
  *   SR3  ★ the runner's whole finish still refuses an engine that does not settle, and still refuses an engine that
  *        rejected documents after acknowledging them.
+ *   SR4    no row of the shop's changed and nothing was written outside this process's copies
+ *        (ProcessSeam::untouched()).
  *
  * A stand-in indexer (it settles after a given number of waits, and records how long each wait was allowed) and a
- * stand-in document source; the rebuild's store row is written inside a transaction that is rolled back.
+ * stand-in document source; the rebuild's store rows are written in this process's copies of the shop's search tables
+ * (harness HeldCatalogue), the work sealed (ProcessSeam::seal()). Nothing is rolled back; the copies go with the
+ * connection.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/search-rebuild-finish-suite.php
  *
@@ -37,6 +41,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Search\DocumentSourceInterface;
 use Alfa\Component\Alfa\Administrator\Service\Search\IndexGeneration;
@@ -183,7 +188,9 @@ $step = static fn (?array $checkpoint, float $budget, SearchIndexerInterface $en
     $progress,
 );
 
-$db->transactionStart();
+// The shop's search tables, among the catalogue's, in this process's copies; then the seal.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     $store = new RebuildStore();
@@ -238,8 +245,11 @@ try {
     $check('SR3 ★ an engine that does not settle is refused', $refused(static fn () => (new RebuildRunner($source, $indexer(PHP_INT_MAX)))->finish($progress, 0.1)), true);
     $check('SR3 ★ an engine that rejected documents after acknowledging them is refused', $refused(static fn () => (new RebuildRunner($source, $indexer(1, ['7' => 'rejected'])))->finish($progress, 0.1)), true);
 } finally {
-    $db->transactionRollback();
+    ProcessSeam::unseal();
 }
+
+echo "SR4 the shop's tables\n";
+$check('SR4 no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nsearch rebuild finish: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
