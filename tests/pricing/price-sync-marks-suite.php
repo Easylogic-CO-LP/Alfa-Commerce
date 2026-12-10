@@ -25,6 +25,9 @@
  *
  *   [M1] ★ when the second chunk asks its locks, the first chunk's products are written and no longer marked, and
  *          the product of the second chunk is still marked: marked before the first chunk, cleared chunk by chunk.
+ *          Every run says, on a note line, what the writer ran under (its chunk size and the work policy's budget, the
+ *          contexts, the units and whether the run's products fit), what was read at the second chunk's lock, and the
+ *          writer's lock asks before it (the chunks they named, and the first that named no product of the run).
  *   [M2] ★ after the interrupted write the product left is still owed: its mark stands.
  *   [M3]   a write that runs to its end clears every mark and reports nothing pending.
  *   [T1]   every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
@@ -46,6 +49,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
@@ -106,7 +110,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "The price index writer leaves the rest owed when it stops between chunks\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $like = str_replace('_', '\\_', $p);
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
@@ -179,6 +183,12 @@ final class LockWatch implements QueryMonitorInterface
     /** @var array{marked: int[], written: int}|null What was read at the second chunk's lock ask. */
     public ?array $seen = null;
 
+    /** How many lock asks the writer sent before the second chunk's, or in all when it sent none. */
+    public int $asks = 0;
+
+    /** @var list<string> The first lock asks that named no product of the run, each by its first 160 characters. */
+    public array $unnamed = [];
+
     /**
      * @param array<string, int> $lockNames Each of the run's products' lock name => its chunk's number.
      * @param string $secondLock The lock name of the second chunk's product.
@@ -199,13 +209,22 @@ final class LockWatch implements QueryMonitorInterface
             return;
         }
 
+        $named = false;
+
         foreach ($this->lockNames as $name => $chunk) {
             if (str_contains($sql, "'" . $name . "'")) {
                 $this->chunks[$chunk] = true;
+                $named = true;
             }
         }
 
         if (!str_contains($sql, "'" . $this->secondLock . "'")) {
+            $this->asks++;
+
+            if (!$named && \count($this->unnamed) < 3) {
+                $this->unnamed[] = substr($sql, 0, 160);
+            }
+
             return;
         }
 
@@ -262,6 +281,16 @@ try {
         $lockNames[$locks->name(itemId: $itemId)] = intdiv($position, 50);
     }
 
+    // What the writer runs under, read before it runs (build 86: M1 and M2 red on the demo alone): its chunk size, and
+    // the work policy's budget, the contexts it divides, the units it leaves each product's write, the run's products'
+    // units and whether they fit, the one judgement that writes them now or marks them owed.
+    $policy = new PriceIndexWorkPolicy();
+    $contexts = $policy->contexts();
+    $ranUnder = [
+        'chunk size' => (int) (new \ReflectionClassConstant(PriceIndexSyncService::class, 'CHUNK_SIZE'))->getValue(),
+        'rows' => $policy->rows, 'seconds' => $policy->seconds, 'contexts' => $contexts, 'units' => $policy->units($contexts),
+        'run units' => PriceIndexSyncService::unitsUpTo(itemIds: $runIds, limit: \count($runIds) * 4), 'fits' => $policy->fits($runIds, $contexts),
+    ];
     $watch = new LockWatch(connection: $db->getConnection(), prefix: $p, itemIds: $runIds, firstChunk: $firstChunk, lockNames: $lockNames, secondLock: $locks->name(itemId: $last));
     $service = new PriceIndexSyncService();
     ProcessSeam::monitored($db, $watch, static fn (): mixed => $service->syncItems($runIds));
@@ -280,12 +309,17 @@ try {
     $result = [
         'seen' => $watch->seen,
         'chunks' => array_keys($watch->chunks),
+        'asks' => $watch->asks,
+        'unnamed' => $watch->unnamed,
         'last' => $last,
         'interrupted' => ['products' => $interrupted->products, 'pending' => $interrupted->pending],
         'markedAfter' => $markedAfter,
         'writtenAfter' => $writtenAfter,
         'completed' => ['products' => $completed->products, 'pending' => $completed->pending],
         'markedWhole' => $markedWhole,
+        'ranUnder' => $ranUnder,
+        'firstChunk' => \count($firstChunk),
+        'ids' => ['first' => $firstChunk],
     ];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
@@ -297,6 +331,13 @@ if (isset($result['error'])) {
     $check('the fixtures and the writes', $result, 'writes');
 } else {
     echo "\nbetween two chunks\n";
+    // What the arm read at the second chunk's lock, said whatever M1 and M2 decide.
+    $seenAt = $result['seen'];
+    echo '  note [M1] the writer ran under ', json_encode($result['ranUnder']), '; the first chunk named ', $result['firstChunk'], ' products; ',
+        $seenAt === null ? 'the second chunk\'s lock was never asked' : 'at the second chunk\'s lock ' . $seenAt['written'] . ' of them were written and '
+        . \count(array_diff($result['ids']['first'], $seenAt['marked'])) . ' unmarked, ' . \count($seenAt['marked']) . ' of the run\'s products still marked',
+        '; the chunks whose locks were asked: ', json_encode($result['chunks']), ', in ', $result['asks'], ' lock asks before the second chunk\'s',
+        $result['unnamed'] === [] ? '' : ', the first naming no product of the run: ' . json_encode($result['unnamed'], JSON_UNESCAPED_SLASHES), "\n";
     $check('[M1] ★ at the second chunk\'s lock ask the first chunk is written and unmarked, the product left is still marked',
         [$result['seen']['written'] ?? null, $result['seen']['marked'] ?? null], [50, [$result['last']]]);
     $check('[M1] the writer asked the locks of two chunks, the first and the second', $result['chunks'], [0, 1]);
@@ -340,15 +381,14 @@ foreach (array_keys($moved) as $table) {
     $found = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}` WHERE " . implode(' OR ', $where))->loadResult();
 
     if ($found > 0) {
-        $oracle->setQuery("DELETE FROM `{$table}` WHERE " . implode(' OR ', $where))->execute();
         $outlived[$table] = $found;
     }
 }
 
-$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is removed and named)', $outlived, []);
+$check('[T1] ★ nothing of the run is in the shop\'s tables, by the ids it knows (a row found is named, never removed: the shop\'s tables are not written)', $outlived, []);
 // The tables the census leaves out (BackgroundTables), read by the run's products whether their count moved or not.
 $check('[T1] no row of the run\'s products is in a table the shop writes on its own', BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['item_id' => $runIds, 'id_item' => $runIds]), []);
-// Every other table as it was, counted again once what left the copies is removed.
+// Every other table as it was.
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

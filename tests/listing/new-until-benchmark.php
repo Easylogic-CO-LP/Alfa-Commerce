@@ -15,7 +15,9 @@
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/new-until-benchmark.php [label] [products] [runs]
  *
- * The fixture, inside one transaction that is rolled back: four categories of the run's own (120 days, 14 days, as the
+ * The fixture, in this process's copies of the catalogue (harness HeldCatalogue), the work sealed (ProcessSeam::seal():
+ * a write of any other table is refused), so nothing of it reaches the shop's tables and the copies go with the
+ * connection: four categories of the run's own (120 days, 14 days, as the
  * shop, 0 days, where the database has the categories' days column), 2,000 published products spread over them and
  * over the last 400 days, one in ten with a date of its own where the database has that column, one in fifty always
  * new and one in fifty never new, each with a price row, its names in every language table and its rows in the price
@@ -28,7 +30,9 @@
  * prints one JSON line at the end, beginning with BENCH, for the two runs to be compared.
  *
  *   [B1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables).
+ *         writes on its own meanwhile and those another writer added (harness BackgroundTables), and no table of the
+ *         run is left; no row of the shop's changed and nothing was written outside this process's copies
+ *         (ProcessSeam::untouched()).
  */
 
 PHP_SAPI === 'cli' or exit;
@@ -43,7 +47,6 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
-use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexWorkPolicy;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
@@ -52,13 +55,13 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -84,11 +87,7 @@ MailOff::engage();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $label = preg_replace('/[^a-z0-9_-]/i', '', (string) ($argv[1] ?? 'run')) ?: 'run';
 $count = max(1, (int) ($argv[2] ?? 2000));
@@ -97,10 +96,7 @@ $runs = max(3, (int) ($argv[3] ?? 15));
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -110,24 +106,12 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "What makes a product new, on a list page of {$count} products ({$label})\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection (harness BackgroundTables). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 /** Whether the database has a column. */
@@ -159,7 +143,9 @@ $categoryTables = array_values(array_filter(
 ));
 
 $result = ['error' => 'not run'];
-$db->transactionStart();
+// The catalogue, this process's copies from here, the work sealed.
+HeldCatalogue::engage($db);
+ProcessSeam::seal();
 
 try {
     // The four categories: 120 days, 14 days, as the shop, 0 days.
@@ -313,28 +299,23 @@ try {
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
-    TransactionState::rollBackLevel(db: $db);
+    ProcessSeam::unseal();
     $params->set('new_product_days', $kept['days']);
     $params->set('new_product_from', $kept['from']);
 }
 
 if (isset($result['error'])) {
-    check('the fixture and the measures', $result, 'measures');
+    $check('the fixture and the measures', $result, 'measures');
 } else {
     echo 'BENCH ' . json_encode(['label' => $label, 'products' => $count, 'runs' => $runs, 'columns' => $columns, 'measured' => $result['measured']], JSON_UNESCAPED_UNICODE) . "\n";
 }
 
 echo "\n";
-$after = $census();
-$diff = [];
-
-foreach ($after as $table => $rows) {
-    if (($before[$table] ?? null) !== $rows && !BackgroundTables::owns(table: $table, prefix: $p)) {
-        $diff[$table] = [$before[$table] ?? null, $rows];
-    }
-}
-
-check('[B1] every table holds exactly the rows it held (read on a second connection)', $diff, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'B1');
+$check('[B1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'],
+    [$counted['moved'], $counted['left']], [[], []]);
+$check('[B1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nnew until benchmark: {$pass} passed, {$fail} failed\n";
 

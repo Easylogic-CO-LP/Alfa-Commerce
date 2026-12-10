@@ -170,7 +170,7 @@ final class VariantsOwnerProbe extends ItemController
 
 echo "The variants as the owner asked for them: SKU from the list, the right tab, a delete that answers at once\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();

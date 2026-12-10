@@ -109,6 +109,7 @@ use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Language;
+use Joomla\CMS\Language\LanguageFactoryInterface;
 
 /**
  * The application's language, recording each load: the extension and the language it was asked in.
@@ -281,7 +282,27 @@ try {
     $greek = $ini(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini', 'COM_ALFA_SETUP_MENU_TITLE_SHOP');
     $first = static fn (string $tag): string => (string) $attempt(static fn (): string => MultilingualHelper::firstTranslated(key: 'COM_ALFA_SETUP_MENU_TITLE_SHOP', langTag: $tag));
     $check('[T3] ★ a path never makes a Language: its localise.php never runs, the text is English\'s', [$first($defaultsPath), $ran('defaults')], [$english, false]);
-    $check('[T3] an installed tag (el-GR) still answers in its language', [$first('el-GR') === $greek, $greek !== null && $greek !== $english], [true, true]);
+    // What the arm saw, said whatever it decides (build 86: red on the demo alone, with no override there): the key,
+    // the text firstTranslated() answered and the shipped Greek and English texts, each by a prefix; whether Alfa takes
+    // el-GR for an installed administrator language; and the files a Language of el-GR made as the helper makes it
+    // loaded com_alfa from, each with whether it was loaded.
+    $answered = $first('el-GR');
+    $prefix = static fn (?string $text): string => $text === null ? '(none)' : '"' . mb_substr($text, 0, 40) . '"';
+    $loadedFrom = $attempt(static function (): array {
+        $greekLanguage = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage('el-GR');
+        $greekLanguage->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR);
+        $files = [];
+
+        foreach ($greekLanguage->getPaths('com_alfa') as $file => $loaded) {
+            $files[] = str_replace(JPATH_ROOT . '/', '', (string) $file) . ($loaded ? ' (loaded)' : ' (not loaded)');
+        }
+
+        return ['files' => $files, 'says' => $greekLanguage->_('COM_ALFA_SETUP_MENU_TITLE_SHOP')];
+    });
+    echo '  note [T3] key COM_ALFA_SETUP_MENU_TITLE_SHOP: answered ', $prefix($answered), ', shipped el-GR ', $prefix($greek), ', shipped en-GB ', $prefix($english),
+        '; InstalledLanguage::tag(el-GR) ', var_export($tag('el-GR'), true), '; a Language of el-GR loaded com_alfa from ',
+        \is_array($loadedFrom) ? (implode(', ', $loadedFrom['files']) ?: 'no file') . ' and says ' . $prefix((string) $loadedFrom['says']) : (string) $loadedFrom, "\n";
+    $check('[T3] an installed tag (el-GR) still answers in its language', [$answered === $greek, $greek !== null && $greek !== $english], [true, true]);
 
     // ── T4 ──────────────────────────────────────────────────────────────────────
     echo "T4 a notice's own language\n";

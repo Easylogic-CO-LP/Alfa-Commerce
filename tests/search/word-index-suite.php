@@ -118,7 +118,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 
 echo "The shop's own search index\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
@@ -187,7 +187,7 @@ try {
     $runIds = [$greek, $alpha, $coded, $hidden, $gone, $fallback, $codeFirst, $nameFirst, $nameLater, $namePrefix, $renamed, $marked];
 
     // A searchable field's value on $alpha, and a field's value that is not searchable on $greek.
-    $field = static function (int $searchable, string $value) use ($db, $p, $run, $languages): array {
+    $field = static function (int $searchable, string $value) use ($db, $p, $languages): array {
         $db->setQuery("INSERT INTO `{$p}alfa_item_fields` (type, searchable, state) VALUES ('choice', " . $searchable . ', 1)')->execute();
         $fieldId = (int) $db->insertid();
         $db->setQuery("INSERT INTO `{$p}alfa_item_field_values` (item_field_id, state) VALUES (" . $fieldId . ', 1)')->execute();

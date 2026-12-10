@@ -90,10 +90,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -103,11 +100,11 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got), "\n    want ", json_encode($want), "\n";
-}
+};
 
 echo "A plugin's job asked again: joined while it waits, run once more once it has started\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
@@ -137,7 +134,7 @@ try {
         $reruns[$name] = $handler instanceof PluginJob ? $handler->policy()->rerunOnMerge : null;
     }
 
-    check('[PR1] ★ every job the plugin declares reruns on a request after its start: light, heavy, and one that calls out', $reruns,
+    $check('[PR1] ★ every job the plugin declares reruns on a request after its start: light, heavy, and one that calls out', $reruns,
         ['stock.check' => true, 'heavy.walk' => true, 'remote.call' => true]);
 
     /** A request for the product's check, as BackgroundWork writes it for the plugin: 15 minutes ahead. */
@@ -156,20 +153,20 @@ try {
     // [PR2]
     $first = $ask(42, 'first');
     $second = $ask(42, 'second');
-    check('[PR2] ★ a second request while the job waits joins it: the same job, its data kept, nothing to run again', [
+    $check('[PR2] ★ a second request while the job waits joins it: the same job, its data kept, nothing to run again', [
         $second->id === $first->id, $first->merged, $second->merged, $dataOf($first->id), (int) ($row($first->id)['rerun'] ?? -1),
     ], [true, false, true, ['item' => 42, 'note' => 'first'], 0]);
 
     // [PR3]
     ProcessSeam::update(substr(Tasks::TABLE, 3), ['state' => Tasks::STATE_RUNNING], ['id' => $first->id]);
     $third = $ask(42, 'third');
-    check('[PR3] ★ a request once the job has started joins it and marks it to run once more from the start', [
+    $check('[PR3] ★ a request once the job has started joins it and marks it to run once more from the start', [
         $third->id === $first->id, $third->merged, (int) ($row($first->id)['rerun'] ?? -1), $dataOf($first->id), $row($first->id)['state'] ?? null,
     ], [true, true, 1, ['item' => 42, 'note' => 'first'], Tasks::STATE_RUNNING]);
 
     // [PR4]
     $otherProduct = $ask(43, 'other');
-    check('[PR4] a request for another product is a job of its own', [$otherProduct->id !== $first->id, $otherProduct->merged], [true, false]);
+    $check('[PR4] a request for another product is a job of its own', [$otherProduct->id !== $first->id, $otherProduct->merged], [true, false]);
 
     // [PR5] core's stored results.
     $stored = [];
@@ -183,18 +180,18 @@ try {
     }
 
     ksort($stored);
-    check('[PR5] the stored results\' jobs were found among core\'s handlers', \count($stored) >= 5, true);
-    check('[PR5] ★ the job of every stored result reruns on a request after its start', array_keys(array_filter($stored, static fn (bool $reruns): bool => !$reruns)), []);
+    $check('[PR5] the stored results\' jobs were found among core\'s handlers', \count($stored) >= 5, true);
+    $check('[PR5] ★ the job of every stored result reruns on a request after its start', array_keys(array_filter($stored, static fn (bool $reruns): bool => !$reruns)), []);
 
     // [PR6] a probe of the price check's handler on a scope of its own, as an ask writes it.
     $probe = static fn () => Runner::enqueue(handler: PriceAuditJob::NAME, scopeKey: PriceAuditJob::NAME . ':rerunprobe' . $run, payload: []);
     $waiting = $probe();
     $again = $probe();
-    check('[PR6] ★ asked again while it waits, the stored result\'s job is joined and nothing is marked to run again',
+    $check('[PR6] ★ asked again while it waits, the stored result\'s job is joined and nothing is marked to run again',
         [$again->id === $waiting->id, $again->merged, (int) ($row($waiting->id)['rerun'] ?? -1)], [true, true, 0]);
     ProcessSeam::update(substr(Tasks::TABLE, 3), ['state' => Tasks::STATE_RUNNING], ['id' => $waiting->id]);
     $during = $probe();
-    check('[PR6] ★ asked once it has started, it is joined and marked to run once more from the start',
+    $check('[PR6] ★ asked once it has started, it is joined and marked to run once more from the start',
         [$during->id === $waiting->id, $during->merged, (int) ($row($waiting->id)['rerun'] ?? -1), $row($waiting->id)['state'] ?? null],
         [true, true, 1, Tasks::STATE_RUNNING]);
 } finally {
@@ -209,16 +206,16 @@ $queued = static fn (): array => array_filter([$p . 'alfa_tasks' => (int) $oracl
     'SELECT COUNT(*) FROM ' . $oracle->quoteName(Tasks::TABLE) . ' WHERE owner = ' . $oracle->quote($owner)
     . ' OR scope_key = ' . $oracle->quote(PriceAuditJob::NAME . ':rerunprobe' . $run),
 )->loadResult()]);
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left' . $counted['which']
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left' . $counted['which']
     . ', and no job of the run\'s plugin or its probe is in the queue, which the count leaves out', [$counted['moved'], $counted['left'], $queued()], [[], [], []]);
-check('[T1] a job of each kind the run writes, left behind for a moment, turns the queue\'s read red: one of the run\'s plugin, the probe', [
+$check('[T1] a job of each kind the run writes, left behind for a moment, turns the queue\'s read red: one of the run\'s plugin, the probe', [
     BackgroundTables::planted(db: $oracle, left: $queued, rows: ['#__alfa_tasks' => ['type' => 'job', 'handler' => 'stock.check', 'state' => 'done', 'owner' => $owner,
         'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]]),
     BackgroundTables::planted(db: $oracle, left: $queued, rows: ['#__alfa_tasks' => ['type' => 'job', 'handler' => PriceAuditJob::NAME, 'state' => 'done', 'owner' => 'com_alfa',
         'scope_key' => PriceAuditJob::NAME . ':rerunprobe' . $run, 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'), 'created_at' => gmdate('Y-m-d H:i:s'),
         'updated_at' => gmdate('Y-m-d H:i:s')]]),
 ], [[], []]);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nplugin job rerun: {$pass} passed, {$fail} failed\n";
 

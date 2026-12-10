@@ -199,7 +199,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "A discount rule reaches the products it names and never the ones left out\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();

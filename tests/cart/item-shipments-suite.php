@@ -160,7 +160,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "A cart is offered the shipping methods every line allows\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 /** A product's name in the request's language, as a cart line and a sentence name it. */

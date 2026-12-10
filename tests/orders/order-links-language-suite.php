@@ -93,10 +93,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -106,11 +103,11 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "A customer's links open in the order's language\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
@@ -146,7 +143,7 @@ try {
     $orderId = (int) $order->orderId;
     $row = $db->setQuery("SELECT id, id_user, secure_key, id_language FROM `{$p}alfa_orders` WHERE id = {$orderId}")->loadObject();
     $key = (string) ($row->secure_key ?? '');
-    check('fixture: a guest order of this run, with its key, in the order\'s language', [$orderId > 0, $key !== '', (int) ($row->id_language ?? 0)], [true, true, (int) ($languages[$orderTag] ?? 0)]);
+    $check('fixture: a guest order of this run, with its key, in the order\'s language', [$orderId > 0, $key !== '', (int) ($row->id_language ?? 0)], [true, true, (int) ($languages[$orderTag] ?? 0)]);
 
     // One download entitlement of the order, available: a row as the grant writes one.
     $hash = hash('sha256', 'order links suite ' . bin2hex(random_bytes(16)));
@@ -169,8 +166,8 @@ try {
     // [OL1]
     echo "\nthe download link\n";
     $in = $download();
-    check('[OL1] the order has one download link, with its token', [$in['count'], \strlen($in['token'])], [1, 64]);
-    check('[OL1] ★ the download link is the route of its address in the order\'s language, the token and the key kept', $in['url'], $route($addressIn($in['token'], $orderTag)));
+    $check('[OL1] the order has one download link, with its token', [$in['count'], \strlen($in['token'])], [1, 64]);
+    $check('[OL1] ★ the download link is the route of its address in the order\'s language, the token and the key kept', $in['url'], $route($addressIn($in['token'], $orderTag)));
 
     if ($otherTag !== '') {
         $apart = $route($addressIn($in['token'], $otherTag)) !== $route($addressIn($in['token'], $defaultTag));
@@ -183,25 +180,25 @@ try {
     $none = $download();
     ProcessSeam::update('alfa_orders', ['id_language' => $goneId], ['id' => $orderId]);
     $gone = $download();
-    check('[OL2] ★ an order that names no language links its downloads in the site\'s default language', $none['url'], $route($addressIn($none['token'], $defaultTag)));
-    check('[OL2] ★ and so does one whose language is gone', $gone['url'], $route($addressIn($gone['token'], $defaultTag)));
+    $check('[OL2] ★ an order that names no language links its downloads in the site\'s default language', $none['url'], $route($addressIn($none['token'], $defaultTag)));
+    $check('[OL2] ★ and so does one whose language is gone', $gone['url'], $route($addressIn($gone['token'], $defaultTag)));
     ProcessSeam::update('alfa_orders', ['id_language' => (int) ($languages[$orderTag] ?? 0)], ['id' => $orderId]);
 
     // [OL3]
     echo "\nPay now and the order's page\n";
     $orderRow = (object) ['id' => $orderId, 'id_user' => 0, 'secure_key' => $key, 'id_language' => (int) ($languages[$orderTag] ?? 0)];
-    check('[OL3] ★ Pay now names the order\'s language',
+    $check('[OL3] ★ Pay now names the order\'s language',
         PayAgain::link(order: $orderRow),
         $route('index.php?option=com_alfa&task=cart.pay&id_order=' . $orderId . '&token=' . PaymentToken::for($orderId, $key) . '&lang=' . $orderTag));
-    check('[OL3] ★ the order\'s page names it too',
+    $check('[OL3] ★ the order\'s page names it too',
         OrderConfirmation::pageUrl(order: $orderRow),
         $route('index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key) . '&lang=' . $orderTag));
     $emails = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Order/EmailService.php');
-    check('[OL3] ★ the order\'s e-mail builds Pay now from the order\'s row, its language with it, never from a row without it',
+    $check('[OL3] ★ the order\'s e-mail builds Pay now from the order\'s row, its language with it, never from a row without it',
         [str_contains($emails, 'PayAgain::link(order: $order)'), str_contains($emails, 'PayAgain::link((object)')],
         [true, false]);
 } catch (\Throwable $e) {
-    check('[OL0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
+    $check('[OL0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {
     ProcessSeam::unseal();
 }
@@ -210,8 +207,8 @@ try {
 echo "\nthe tables as they were\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row changed and no table of the shop\'s was reached: the order, its status, its download and what it owed were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row changed and no table of the shop\'s was reached: the order, its status, its download and what it owed were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\norder links language: {$pass} passed, {$fail} failed\n";
 

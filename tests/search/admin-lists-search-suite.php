@@ -95,7 +95,7 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 
 echo "The admin lists search by keys\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
@@ -139,12 +139,11 @@ $keyed = static function (string $table, string $column) use ($db, $p): bool {
 HeldOrders::engage($db);
 ProcessSeam::seal();
 
-// The account, a customer of the run's own, and its customer record: in this process's copies, after the seal.
+// The account, a customer of the run's own, and its customer record, which OwnShop writes as a save leaves it: in this
+// process's copies, after the seal.
 $account = OwnShop::customer($db, 'qu' . $run);
 $accountRow = $db->setQuery("SELECT name, username, email FROM `{$p}users` WHERE id = {$account}")->loadAssoc();
-$customerRow = (object) ['id_user' => $account, 'note' => ''];
-$db->insertObject('#__alfa_users', $customerRow, 'id');
-$customer = (int) $customerRow->id;
+$customer = (int) $db->setQuery("SELECT id FROM `{$p}alfa_users` WHERE id_user = {$account}")->loadResult();
 
 try {
     $state = WordIndex::advance();

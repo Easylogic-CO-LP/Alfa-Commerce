@@ -154,7 +154,7 @@ function skip(string $reason): void
 
 echo "A checkout field is saved with its column, or not at all\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'checkout-field-save');

@@ -16,8 +16,9 @@
  *        again, Cancel refuses nothing and changes nothing; a task that does not exist is refused as finished
  *   [C3] ★ Cancel's refusals are its own: no reason refused with Cancel's sentence; no refusal of Cancel uses a key or
  *        a sentence of Mark resolved; each has its sentence in the language
- *   [T1] every table holds exactly the rows it held, read on a second connection; no row of the shop's changed and
- *        nothing was written outside this process's copies (ProcessSeam::untouched())
+ *   [T1] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
+ *        own meanwhile and those another writer added (harness BackgroundTables), and no table of the run is left; no
+ *        row of the shop's changed and nothing was written outside this process's copies (ProcessSeam::untouched())
  *
  * Fixtures: rows of the run's own in this process's copy of the tasks table (harness ProcessSeam, which holds the
  * runner's tables, the queue empty): an extension's owner no installed plugin has, and one of core's jobs that is never
@@ -52,11 +53,11 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -77,19 +78,12 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -99,24 +93,12 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 echo "Background offers Cancel only where Cancel can work, and Cancel refuses in words of its own\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection (harness BackgroundTables). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = strtolower(bin2hex(random_bytes(3)));
@@ -159,7 +141,7 @@ try {
     ];
     $asked = $task(['type' => Tasks::TYPE_JOB, 'state' => Tasks::STATE_RUNNING, 'started_at' => gmdate('Y-m-d H:i:s'), 'cancel_requested' => 1]);
 
-    check('core\'s reconciliation is work that is never cancelled (its policy)', Runner::handler(name: ReconciliationJob::NAME)?->policy()->cancellable, false);
+    $check('core\'s reconciliation is work that is never cancelled (its policy)', Runner::handler(name: ReconciliationJob::NAME)?->policy()->cancellable, false);
 
     /** The rows as Background reads and describes them. */
     $described = static function (array $ids) use ($db): array {
@@ -197,7 +179,7 @@ try {
     }
 
     $notCancellable = static fn (string $key): array => [$key, TaskStaff::REFUSED_NOT_CANCELLABLE, true];
-    check('[C1] ★ each row: offered Cancel, what Cancel answers, its state after', $outcomes, [
+    $check('[C1] ★ each row: offered Cancel, what Cancel answers, its state after', $outcomes, [
         'a waiting task of an extension' => [true, '', [Tasks::STATE_CANCELLED, 0]],
         'a running task of an extension' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_RUNNING_TASK'), [Tasks::STATE_RUNNING, 0]],
         'a waiting job of an extension' => [true, '', [Tasks::STATE_CANCELLED, 0]],
@@ -205,14 +187,14 @@ try {
         'a finished task of an extension' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_FINISHED'), [Tasks::STATE_FAILED, 0]],
         'core\'s waiting reconciliation' => [false, $notCancellable('COM_ALFA_TASKS_CANCEL_NEVER'), [Tasks::STATE_PENDING, 0]],
     ]);
-    check('[C1] ★ the one rule: Cancel is offered on a row exactly where it goes through', array_map(
+    $check('[C1] ★ the one rule: Cancel is offered on a row exactly where it goes through', array_map(
         static fn (array $outcome): bool => $outcome[0] === ($outcome[1] === ''),
         $outcomes,
     ), array_fill_keys(array_keys($rows), true));
 
     // [C2]
     $missing = (int) $db->setQuery('SELECT COALESCE(MAX(id), 0) + 1000 FROM ' . $db->quoteName(Tasks::TABLE))->loadResult();
-    check('[C2] a running job whose cancel was asked: not offered again; asked again, nothing refused and nothing changed; a task that does not exist refused as finished', [
+    $check('[C2] a running job whose cancel was asked: not offered again; asked again, nothing refused and nothing changed; a task that does not exist refused as finished', [
         (bool) ($offered[$asked]['cancellable'] ?? true), $cancel($asked), $state($asked), $cancel($missing),
     ], [false, '', [Tasks::STATE_RUNNING, 1], $notCancellable('COM_ALFA_TASKS_CANCEL_FINISHED')]);
 
@@ -225,32 +207,26 @@ try {
         static fn (array|string $outcome): string => \is_array($outcome) ? (string) $outcome[0] : '',
         [...array_column($outcomes, 1), $noReason],
     ))));
-    check('[C3] ★ no reason: refused with Cancel\'s own sentence (the reason refusal), the job kept waiting', [$noReason, $state($unreasoned)], [
+    $check('[C3] ★ no reason: refused with Cancel\'s own sentence (the reason refusal), the job kept waiting', [$noReason, $state($unreasoned)], [
         ['COM_ALFA_TASKS_CANCEL_REASON_REQUIRED', TaskStaff::REFUSED_NO_REASON, true], [Tasks::STATE_PENDING, 0],
     ]);
-    check('[C3] ★ no refusal of Cancel uses a key or a sentence of Mark resolved; each has its sentence', [
+    $check('[C3] ★ no refusal of Cancel uses a key or a sentence of Mark resolved; each has its sentence', [
         array_values(array_intersect($refusedWith, $resolveKeys)),
         array_values(array_intersect(array_map([Text::class, '_'], $cancelKeys), array_map([Text::class, '_'], $resolveKeys))),
         array_values(array_filter($cancelKeys, static fn (string $key): bool => Text::_($key) === $key)),
     ], [[], [], []]);
 } catch (\Throwable $e) {
-    check('[run] the run went through', $e::class . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')', 'no Throwable');
+    $check('[run] the run went through', $e::class . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')', 'no Throwable');
 } finally {
     ProcessSeam::unseal();
 }
 
 // [T1]
-$after = $census();
-$moved = [];
-
-foreach ($before as $table => $count) {
-    if (($after[$table] ?? null) !== $count) {
-        $moved[$table] = [$count, $after[$table] ?? null];
-    }
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
-check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'],
+    [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no row of the shop\'s changed and nothing was written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo str_repeat('=', 70), "\ncancel offered: {$pass} passed, {$fail} failed\n";
 

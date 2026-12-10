@@ -157,7 +157,7 @@ echo "A product shows the labels it ticks, each in its corner, and the list filt
 // made them yet, so no label save below runs DDL, which the seal refuses.
 MultilingualHelper::ensureLangSchema(tableName: '#__alfa_labels', primaryColumnName: 'id_label', fields: ['name']);
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();

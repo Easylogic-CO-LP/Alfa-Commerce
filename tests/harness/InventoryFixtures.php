@@ -15,44 +15,35 @@
  * existed) is staged here, on rows this helper created or adopted and on
  * nothing else.
  *
- * THE COPIES AND THE SEAL. begin() holds the shop's catalogue, orders and
- * rules in this process's own copies (harness HeldOrders, which holds the
- * catalogue with them, and HeldRules for the taxes and the discounts), once a
- * process, and seals the work (ProcessSeam::seal()): from there every fixture
- * row, and every row the code under test writes, is a row of the copies, which
- * no other process sees, and a statement that would reach a table no copy
- * holds is refused before it runs and counted. No transaction is opened: the
+ * THE COPIES AND THE SEAL. Off a run the helper holds the shop's catalogue,
+ * orders and rules in this process's own copies when it is built, before any
+ * row is written (harness HeldOrders, which holds the catalogue with them, and
+ * HeldRules for the taxes and the discounts), once a process: every fixture row
+ * is a row of the copies, which no other process sees, from the first one.
+ * begin() seals the work (ProcessSeam::seal(); on a run it holds the copies
+ * first): from there every row the code under test writes is a row of the
+ * copies too, and a statement that would reach a table no copy holds is
+ * refused before it runs and counted. No transaction is opened: the
  * kernel's own transactions, and the work that runs after their commit, run
- * as they do in the shop. end() lifts the seal, removes the addresses made
- * for the work (address()) and reads, in this one place for every suite,
+ * as they do in the shop. end() lifts the seal and reads, in this one place
+ * for every suite,
  * whether the run changed a row of the shop's or wrote outside its copies
  * (ProcessSeam::untouched()): it throws, naming each, when it did. Nothing is
  * rolled back; the copies, with the run's rows, go with the connection.
  *
- * LIFETIME. The constructor registers the teardown as a shutdown function
- * before any row exists and, where pcntl is available, on SIGTERM and SIGINT,
- * so a fatal, an exit or a stopped gate run still ends the seal and removes
- * the addresses. A suite that never calls begin() writes its fixtures to the
- * shop's own tables, and the teardown removes them: it is idempotent and
- * id-scoped; residue() reports what is left in the shop's tables (read on a
- * second connection once the copies hold the run's rows) and is read after
- * every transaction has closed. Only the process that built the helper tears
- * down: a forked worker inherits the shutdown function and the signal
- * handlers, and its exit must never remove the parent's fixtures. A worker
- * stopped by SIGTERM or SIGINT dies of the signal itself, without PHP's
- * shutdown. On a run of its own tables (harness IsolatedRun, OwnShop::onRun())
- * the constructor registers neither: the run's drop takes the helper's rows
- * with the run's tables, the one end there is (queuesOwnEnd()).
+ * LIFETIME. The copies, with every fixture row, go with the connection, and a
+ * run's tables with the run (harness IsolatedRun, OwnShop::onRun()): nothing
+ * of the fixtures is swept, and no row of the shop's is ever made (an
+ * address neither: ADDRESSES). What end() or teardown() lifts is the seal.
+ * residue() reports what is left of the run in the shop's tables (read on a
+ * second connection once the copies are held) and is read after every
+ * transaction has closed.
  *
- * VISIBILITY. Fixture items are unpublished unless a suite says otherwise.
- * An enabled location, a published category, a claimable stock-effect
- * obligation or a fixture order out of the trash is made only after begin(),
- * in the copies, because in the shop's tables it would be live: an enabled
- * location takes part in every product's stock, a live drain would claim the
- * obligation, and an order out of the trash is listed in the back office and
- * counted as open, completed or cancelled. Storefront fixtures a suite writes
- * without begin() are restricted to the Super Users group through
- * restrictToGroup(). A fixture tax or catalogue discount is published only
+ * VISIBILITY. Fixture items are unpublished unless a suite says otherwise; an
+ * enabled location, a published category, a claimable stock-effect obligation
+ * or an order out of the trash is a row of the copies or of a run's tables,
+ * never live in the shop. Storefront fixtures can be restricted to the Super
+ * Users group through restrictToGroup(). A fixture tax or catalogue discount is published only
  * once its scope to a fixture category exists, so it prices that category's
  * fixture products and nothing else; a fixture coupon applies only to a cart
  * that holds its code, which carries this run's token.
@@ -67,8 +58,7 @@
  * or a location title, customerEmail() on an order, context() on a kernel
  * command) are this run's too, whether or not adopt() ran.
  *
- * OPERATOR. The kernel commands that need an operator, and the teardown's
- * delete of adopted products through the item model, act as the run's own
+ * OPERATOR. The kernel commands that need an operator act as the run's own
  * Super User (OwnShop::superUser()); never as a person of the shop. Off a run
  * OwnShop makes it only under the seal, so a suite names none and begin()
  * makes it in this process's copies once it has sealed the work (operator());
@@ -80,9 +70,12 @@
  * the suite makes before its first fixture; never in one of the shop's.
  *
  * ADDRESSES. A customer's address (alfa_user_info) is a table no copy can
- * hold (ProcessSeam::OWN_CONNECTIONS): address() makes one of the run's own
- * as a real row, before begin(), for the run's orders to name; the seal
- * refuses one made after. end() and the teardown remove them.
+ * hold (ProcessSeam::OWN_CONNECTIONS), so address() makes one only where the
+ * table is the run's: on a run of its own tables (harness IsolatedRun), or on
+ * a site laid fresh for the run (harness DisposableSite), before begin(), for
+ * the run's orders to name; the seal refuses one made after. Anywhere else it
+ * refuses before any statement, naming the suite: a real row of the shop's
+ * would be made. The run's drop, or the disposable site, is its end.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -115,6 +108,7 @@ use Joomla\Database\DatabaseInterface;
 
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/OwnShop.php';
+require_once __DIR__ . '/DisposableSite.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/HeldOrders.php';
 require_once __DIR__ . '/HeldRules.php';
@@ -150,9 +144,6 @@ final class InventoryFixtures
 
     /** Outbox states a staged obligation may take. */
     private const OUTBOX_STATUSES = ['pending', 'claimed', 'applied', 'failed', 'refused'];
-
-    /** Outbox states that are neither claimable nor stranded, so they may be staged in the shop's own tables. */
-    private const OUTBOX_STATUSES_COMMITTABLE = ['claimed', 'refused'];
 
     /** Reservation states a raw reservation may take. */
     private const RESERVATION_STATES = ['active', 'fulfilled', 'released', 'expired', 'cancelled'];
@@ -193,10 +184,10 @@ final class InventoryFixtures
     ];
 
     /**
-     * Order-keyed rows the teardown does not remove (table => [order column,
+     * Order-keyed rows that are not the fixture's (table => [order column,
      * source type the row must carry, or null]): payments, shipments,
      * documents, credit and the like. An order holding any of them is not
-     * adopted, and the teardown leaves it in place with its lines and reports it.
+     * adopted, and residue() reports such rows by the order holding them.
      */
     private const ORDER_DEPENDENTS = [
         '#__alfa_order_payments'               => ['id_order', null],
@@ -256,19 +247,6 @@ final class InventoryFixtures
     /** Whether this process holds the copies begin() made: every fixture row after it is a row of the copies. */
     private bool $held = false;
 
-    /** Whether this fixture wrote a row to the shop's own tables (a write before any begin()). */
-    private bool $shopRows = false;
-
-    /** @var list<int> The run's addresses (address()), real rows of the shop's, removed at end() or by the teardown. */
-    private array $addresses = [];
-
-    private bool $torn = false;
-
-    private bool $lateClearRegistered = false;
-
-    /** Whether the teardown is queued for the process's end: always but on a run of its own tables (OwnShop::onRun()). */
-    private readonly bool $endQueued;
-
     /** @var array<int, string> Items this helper inserted: id => sku. */
     private array $items = [];
 
@@ -316,19 +294,13 @@ final class InventoryFixtures
     /** @var array<int, true> Cart lines found holding fixture items. */
     private array $cartLines = [];
 
-    /** @var array<string, int> Rows removed by the teardown in progress: table => count. */
-    private array $removed = [];
-
-    /** @var string[] Notification keys of the last teardown, cleared again at shutdown. */
-    private array $lastNoticeKeys = [];
-
-    /** @var string[]|null Real table names, read once per teardown or residue. */
+    /** @var string[]|null Real table names, read once per residue. */
     private ?array $tableList = null;
 
     /** @var array<string, string[]> Column names per table. */
     private array $columns = [];
 
-    /** @var int The run's own Super User (OwnShop::superUser()): the operator of the kernel commands and of the teardown. */
+    /** @var int The run's own Super User (OwnShop::superUser()): the operator of the kernel commands. */
     private ?int $superUserId = null;
 
     private ?int $superUserGroup = null;
@@ -393,7 +365,7 @@ final class InventoryFixtures
     /**
      * @param DatabaseInterface $db          The site database driver the suite and the kernel share.
      * @param string            $token       This run's token (4-32 letters or digits); every marker carries it.
-     * @param int|null          $superUserId The operator of the kernel commands and of the teardown: the run's own
+     * @param int|null          $superUserId The operator of the kernel commands: the run's own
      *                                       Super User (OwnShop::superUser()), or null for the one begin() makes in
      *                                       this process's copies once the work is sealed (operator()).
      *
@@ -417,42 +389,11 @@ final class InventoryFixtures
         $this->superUserId = $superUserId;
         $this->pid = self::processId();
 
-        // On a run of its own tables (harness IsolatedRun) the run's end drops them whole, and this helper's rows with
-        // them: no end of its own is queued, nor a signal taken from the run.
-        $this->endQueued = !OwnShop::onRun();
-
-        if (!$this->endQueued) {
-            return;
-        }
-
-        // Registered before anything can write, so every exit path cleans up.
-        register_shutdown_function([$this, 'teardown']);
-
-        // PHP runs no shutdown function on a signal it does not handle. A forked
-        // worker inherits the handler: there it restores the default action and
-        // raises the signal again, so the worker dies of it without running PHP's
-        // shutdown (its destructors would close the connection it shares with the
-        // parent).
-        if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal')) {
-            pcntl_async_signals(true);
-
-            foreach ([\SIGTERM, \SIGINT] as $signal) {
-                pcntl_signal($signal, function (int $signo): void {
-                    if (self::processId() !== $this->pid) {
-                        pcntl_signal($signo, \SIG_DFL);
-
-                        if (\function_exists('posix_kill')) {
-                            posix_kill(self::processId(), $signo);
-                        }
-
-                        return;
-                    }
-
-                    $this->teardown();
-
-                    exit(130);
-                });
-            }
+        // Off a run of its own tables the copies are held now, before any row is written (the header, THE COPIES AND
+        // THE SEAL): every fixture row is a row of the copies from the first one, and goes with the connection. On a
+        // run (harness IsolatedRun) the run's drop takes the helper's rows with the run's tables.
+        if (!OwnShop::onRun()) {
+            $this->hold();
         }
     }
 
@@ -468,19 +409,6 @@ final class InventoryFixtures
     public function token(): string
     {
         return $this->token;
-    }
-
-    /**
-     * Whether the teardown is queued for the end of the process that built the helper: always but on a run of its own
-     * tables (OwnShop::onRun()), whose drop is the one end there.
-     *
-     * @return bool True when it is queued.
-     *
-     * @since  2.3.0
-     */
-    public function queuesOwnEnd(): bool
-    {
-        return $this->endQueued;
     }
 
     /**
@@ -513,7 +441,7 @@ final class InventoryFixtures
      * token as the movement note and 'INVFX-<token>' as the correlation the
      * kernel writes on every row of the command. A suite passes it to the
      * kernel commands it runs directly, so their operation rows are this
-     * run's (adoptOperation() accepts them and the teardown removes them).
+     * run's (adoptOperation() accepts them).
      *
      * @return InventoryContext
      *
@@ -557,9 +485,8 @@ final class InventoryFixtures
      *
      * @return void
      *
-     * @throws \LogicException When the work is already sealed, when a transaction is open (the copies are made
-     *                         outside one), or when this fixture already wrote rows to the shop's own tables: the
-     *                         copies would shadow them, and nothing would remove them.
+     * @throws \LogicException When the work is already sealed, or when a transaction is open (the copies are made
+     *                         outside one).
      *
      * @since  2.3.0
      */
@@ -575,23 +502,39 @@ final class InventoryFixtures
             throw new \LogicException('InventoryFixtures: begin() inside a transaction; the copies are made outside one.');
         }
 
-        if ($this->shopRows) {
-            throw new \LogicException('InventoryFixtures: begin() after fixtures written to the shop\'s own tables; the copies would shadow them. Call begin() first.');
-        }
-
-        if (!$this->held) {
-            HeldOrders::engage($this->db);
-            HeldRules::engage($this->db, 'tax');
-            HeldRules::engage($this->db, 'discount');
-            $this->held = true;
-        }
-
+        $this->hold();
         ProcessSeam::seal();
         $this->begun = true;
 
         // The operator, when the suite named none: the run's own Super User, made in this process's copies now that the
         // work is sealed (OwnShop makes nothing in the shop's tables).
         $this->superUserId ??= OwnShop::superUser($this->db, $this->token);
+    }
+
+    /**
+     * Hold the shop's catalogue, orders and rules in this process's own copies, once a process (the header, THE COPIES
+     * AND THE SEAL): off a run when the helper is built, before any row is written; on a run at begin().
+     *
+     * @throws \LogicException When a transaction is open: the copies are made outside one.
+     *
+     * @since  2.3.0
+     */
+    private function hold(): void
+    {
+        if ($this->held) {
+            return;
+        }
+
+        $depth = $this->driverDepth();
+
+        if ($depth !== null && $depth > 0) {
+            throw new \LogicException('InventoryFixtures: the copies are made outside a transaction; build the fixture, or call begin(), before opening one.');
+        }
+
+        HeldOrders::engage($this->db);
+        HeldRules::engage($this->db, 'tax');
+        HeldRules::engage($this->db, 'discount');
+        $this->held = true;
     }
 
     /**
@@ -611,8 +554,8 @@ final class InventoryFixtures
     }
 
     /**
-     * End the sealed work: the seal is lifted, the run's addresses are removed, and what the run did to the shop is
-     * read, in this one place for every suite. The copies keep the run's rows until the process ends; nothing is
+     * End the sealed work: the seal is lifted, and what the run did to the shop is read, in this one place for every
+     * suite. The copies keep the run's rows until the process ends; nothing is
      * rolled back.
      *
      * @return void
@@ -631,7 +574,6 @@ final class InventoryFixtures
 
         $this->begun = false;
         ProcessSeam::unseal();
-        $this->removeAddresses();
         $touched = ProcessSeam::untouched();
 
         if ($touched !== []) {
@@ -650,14 +592,15 @@ final class InventoryFixtures
     }
 
     /**
-     * A customer's address of the run's own, a real row of the shop's (the header, ADDRESSES), made before begin() for
-     * the run's orders to name (id_address_delivery, id_address_invoice).
+     * A customer's address of the run's own, made before begin() for the run's orders to name (id_address_delivery,
+     * id_address_invoice), only where the address table is the run's (the header, ADDRESSES).
      *
      * @param array<string, mixed> $columns The address's columns.
      *
      * @return int The address's id.
      *
-     * @throws \LogicException While the work is sealed: the seal refuses the table.
+     * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run and a site laid
+     *                         fresh for the run, before any statement: it would be a real row of the shop's.
      *
      * @since  2.3.0
      */
@@ -667,9 +610,19 @@ final class InventoryFixtures
             throw new \LogicException('InventoryFixtures: an address is made before begin(); no copy holds alfa_user_info, and the seal refuses it.');
         }
 
+        if (!OwnShop::onRun()) {
+            $database = class_exists('JConfig', false) ? (string) (new \JConfig())->db : '';
+            $fresh = $database === '' ? 'no site configuration names a database' : DisposableSite::refusal(root: JPATH_ROOT, database: $database, prefix: $this->db->getPrefix());
+
+            if ($fresh !== null) {
+                $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
+
+                throw new \LogicException('InventoryFixtures: ' . $suite . ' would make an address in the shop\'s own alfa_user_info, which no copy can hold. An address is made on a run of the suite\'s own tables (IsolatedRun) or on a site laid fresh for the run (DisposableSite), never in the shop\'s: ' . $fresh);
+            }
+        }
+
         $row = (object) $columns;
         $this->db->insertObject('#__alfa_user_info', $row, 'id');
-        $this->addresses[] = (int) $row->id;
 
         return (int) $row->id;
     }
@@ -718,7 +671,6 @@ final class InventoryFixtures
         $sku = $this->requireSku(value: $values['sku'], caller: 'item()');
         $itemId = $this->insertRow(table: '#__alfa_items', values: $values);
         $this->items[$itemId] = $sku;
-        $this->touched();
 
         $this->nameRows(
             base: '#__alfa_items',
@@ -801,7 +753,6 @@ final class InventoryFixtures
 
         $itemId = (int) $this->db->insertid();
         $this->items[$itemId] = $sku;
-        $this->touched();
 
         $this->nameRows(
             base: '#__alfa_items',
@@ -850,7 +801,6 @@ final class InventoryFixtures
 
         $combinationId = $this->insertRow(table: '#__alfa_item_combinations', values: $values);
         $this->combinations[$combinationId] = $itemId;
-        $this->touched();
 
         return $combinationId;
     }
@@ -882,8 +832,6 @@ final class InventoryFixtures
             }
         }
 
-        $this->touched();
-
         foreach (array_unique(array_map('intval', $valueIds)) as $valueId) {
             $this->insertRow(
                 table: '#__alfa_item_combination_values',
@@ -900,13 +848,11 @@ final class InventoryFixtures
      *
      * @return int The category id.
      *
-     * @throws \LogicException When a published category is asked for before begin().
      *
      * @since  1.10.0
      */
     public function category(int $state): int
     {
-        $this->assertNotLive(state: $state, what: 'published category');
 
         $n = $this->next();
         $marker = $this->categoryMarker();
@@ -922,7 +868,6 @@ final class InventoryFixtures
             'ordering'     => 0,
         ]);
         $this->categories[$categoryId] = $marker;
-        $this->touched();
 
         $this->nameRows(
             base: '#__alfa_categories',
@@ -990,7 +935,6 @@ final class InventoryFixtures
             'ordering'        => 0,
         ]);
         $this->fields[$fieldId] = $marker;
-        $this->touched();
 
         $this->nameRows(base: '#__alfa_item_fields', id: $fieldId, name: self::MARKER . ' ' . $this->token . ' field ' . $n, alias: null);
         $this->insertRow(table: '#__alfa_item_field_categories', values: ['item_field_id' => $fieldId, 'category_id' => $categoryId]);
@@ -1062,7 +1006,6 @@ final class InventoryFixtures
             'state'          => 1,
             'ordering'       => 0,
         ]);
-        $this->touched();
 
         return $priceId;
     }
@@ -1091,8 +1034,7 @@ final class InventoryFixtures
         )->loadResult();
 
         if ($present === 0) {
-            $this->touched();
-            $this->insertRow(table: '#__alfa_items_usergroups', values: ['item_id' => $itemId, 'usergroup_id' => $groupId]);
+                $this->insertRow(table: '#__alfa_items_usergroups', values: ['item_id' => $itemId, 'usergroup_id' => $groupId]);
         }
     }
 
@@ -1125,8 +1067,7 @@ final class InventoryFixtures
         )->loadResult();
 
         if ($present === 0) {
-            $this->touched();
-            $this->insertRow(table: '#__alfa_items_users', values: ['item_id' => $itemId, 'user_id' => $userId]);
+                $this->insertRow(table: '#__alfa_items_users', values: ['item_id' => $itemId, 'user_id' => $userId]);
         }
     }
 
@@ -1183,7 +1124,6 @@ final class InventoryFixtures
             'ordering'    => $this->orderingBelowAll(table: '#__alfa_taxes'),
         ]);
         $this->taxes[$taxId] = $categoryId;
-        $this->touched();
 
         $this->nameRows(base: '#__alfa_taxes', id: $taxId, name: $name, alias: null, extra: ['desc' => $this->markerFor(n: $n)]);
         $this->scopeAndPublish(table: '#__alfa_taxes', ruleId: $taxId, categoryId: $categoryId);
@@ -1233,7 +1173,6 @@ final class InventoryFixtures
             'ordering'         => $this->orderingBelowAll(table: '#__alfa_discounts'),
         ]);
         $this->discounts[$discountId] = $categoryId;
-        $this->touched();
 
         $this->nameRows(base: '#__alfa_discounts', id: $discountId, name: $name, alias: null);
         $this->scopeAndPublish(table: '#__alfa_discounts', ruleId: $discountId, categoryId: $categoryId);
@@ -1292,7 +1231,6 @@ final class InventoryFixtures
             'modified_by'          => 0,
         ]);
         $this->coupons[$ruleId] = $code;
-        $this->touched();
 
         $this->nameRows(base: '#__alfa_cart_rules', id: $ruleId, name: $name, alias: null);
 
@@ -1319,13 +1257,11 @@ final class InventoryFixtures
      *
      * @return int The location id.
      *
-     * @throws \LogicException When an enabled location is asked for before begin().
      *
      * @since  1.10.0
      */
     public function location(string $title, int $state): int
     {
-        $this->assertNotLive(state: $state, what: 'enabled location');
 
         $fullTitle = $this->markerFor(n: $this->next()) . ($title !== '' ? ' ' . $title : '');
         $locationId = $this->insertRow(table: '#__alfa_inventory_locations', values: [
@@ -1339,7 +1275,6 @@ final class InventoryFixtures
             'created'       => $this->now(),
         ]);
         $this->locations[$locationId] = $fullTitle;
-        $this->touched();
 
         return $locationId;
     }
@@ -1354,8 +1289,6 @@ final class InventoryFixtures
      * @return void
      *
      * @throws \InvalidArgumentException On a location this helper did not make.
-     * @throws \LogicException           When enabling before begin(), in the shop's own tables (disabling is
-     *                                   always allowed).
      *
      * @since  1.10.0
      */
@@ -1364,8 +1297,6 @@ final class InventoryFixtures
         if (!isset($this->locations[$locationId])) {
             throw new \InvalidArgumentException('InventoryFixtures: location #' . $locationId . ' is not a fixture of this run.');
         }
-
-        $this->assertNotLive(state: $state, what: 'enabled location');
 
         $this->db->setQuery(
             'UPDATE ' . $this->db->quoteName('#__alfa_inventory_locations')
@@ -1398,7 +1329,6 @@ final class InventoryFixtures
     public function receive(int $itemId, ?int $combinationId, float $quantity, ?int $locationId = null): ?array
     {
         $this->assertFixtureItem(itemId: $itemId);
-        $this->touched();
 
         $adjustment = InventoryCommands::adjust()
             ->source(type: self::SOURCE_TYPE, id: 0)
@@ -1438,7 +1368,6 @@ final class InventoryFixtures
     public function adjust(int $itemId, ?int $combinationId, float $quantityDelta, ?int $locationId = null): array
     {
         $this->assertFixtureItem(itemId: $itemId);
-        $this->touched();
 
         $result = (new InventoryService())->adjust(
             itemId: $itemId,
@@ -1474,7 +1403,6 @@ final class InventoryFixtures
     {
         $this->assertFixtureItem(itemId: $itemId);
         $this->assertOrderAnchor(sourceType: self::SOURCE_TYPE, sourceId: $sourceId, lineId: $lineId);
-        $this->touched();
 
         $result = (new InventoryService())->reserve(
             lines: [[
@@ -1508,7 +1436,6 @@ final class InventoryFixtures
     public function reconcile(int $itemId): array
     {
         $this->assertFixtureItem(itemId: $itemId);
-        $this->touched();
 
         $result = (new InventoryService())->reconcile(
             itemId: $itemId,
@@ -1540,7 +1467,6 @@ final class InventoryFixtures
     public function archiveItem(int $itemId): array
     {
         $this->assertFixtureItem(itemId: $itemId);
-        $this->touched();
 
         $sku = $this->items[$itemId] ?? $this->adoptedItems[$itemId];
 
@@ -1669,7 +1595,6 @@ final class InventoryFixtures
             'modified'            => $now,
         ]);
         $this->orders[$orderId] = $reference;
-        $this->touched();
 
         $language = (string) ComponentHelper::getParams('com_languages')->get('site', 'en-GB');
         $lineIds = [];
@@ -1736,7 +1661,6 @@ final class InventoryFixtures
      * @return int The outbox row id.
      *
      * @throws \InvalidArgumentException On an order that is not a fixture or an unknown status.
-     * @throws \LogicException           On a claimable status before begin(), in the shop's own tables.
      *
      * @since  1.10.0
      */
@@ -1748,14 +1672,6 @@ final class InventoryFixtures
 
         if (!\in_array($status, self::OUTBOX_STATUSES, true)) {
             throw new \InvalidArgumentException('InventoryFixtures: unknown obligation status "' . $status . '".');
-        }
-
-        if (!\in_array($status, self::OUTBOX_STATUSES_COMMITTABLE, true)) {
-            if (!$this->held) {
-                throw new \LogicException(
-                    'InventoryFixtures: a "' . $status . '" obligation is claimable; it is staged only after begin(), in this process\'s copies.',
-                );
-            }
         }
 
         return $this->outboxRow(orderId: $orderId, status: $status);
@@ -1816,7 +1732,6 @@ final class InventoryFixtures
 
         $outboxId = (int) $this->db->insertid();
         $this->outbox[$outboxId] = $orderId;
-        $this->touched();
 
         return $outboxId;
     }
@@ -1836,7 +1751,6 @@ final class InventoryFixtures
      *
      * @throws \InvalidArgumentException On an order that is not a fixture, or a status that is not a published one of
      *                                   the run's own.
-     * @throws \LogicException           Before begin(), in the shop's own tables.
      *
      * @since  2.3.0
      */
@@ -1856,15 +1770,8 @@ final class InventoryFixtures
             throw new \InvalidArgumentException('InventoryFixtures: order status #' . $statusId . ' is not a published status of the run\'s own (OwnStatuses::make()).');
         }
 
-        if (!$this->held) {
-            throw new \LogicException(
-                'InventoryFixtures: orderStatus() takes an order out of the trash only after begin(), in this process\'s copies; in the shop\'s tables it would be live in the back office.',
-            );
-        }
-
         $reference = $this->orders[$orderId];
 
-        $this->touched();
         $this->db->setQuery(
             'UPDATE ' . $this->db->quoteName('#__alfa_orders')
             . ' SET ' . $this->db->quoteName('id_order_status') . ' = ' . $statusId . ', ' . $this->db->quoteName('state') . ' = 1'
@@ -2212,8 +2119,8 @@ final class InventoryFixtures
      * Delete a fixture item's row and its name rows, and keep everything else
      * keyed by it: order lines, combinations, stock rows, movements,
      * reservations and memberships (a product that no longer exists while
-     * order history still names it). The item stays this run's, so the
-     * teardown still removes what is left of it.
+     * order history still names it). The item stays this run's, so residue()
+     * still counts what is left of it.
      *
      * @param int $itemId A fixture item.
      *
@@ -2236,8 +2143,6 @@ final class InventoryFixtures
         if ($current !== null && (string) $current !== $sku) {
             throw new \LogicException('InventoryFixtures: item #' . $itemId . ' no longer carries this run\'s sku; nothing was deleted.');
         }
-
-        $this->touched();
 
         foreach ($this->languageTables(base: '#__alfa_items') as $table) {
             $this->db->setQuery(
@@ -2332,7 +2237,6 @@ final class InventoryFixtures
     ): int {
         $this->assertFixtureItem(itemId: $itemId);
         $this->assertOrderAnchor(sourceType: $sourceType, sourceId: $sourceId, lineId: $lineId);
-        $this->touched();
 
         $this->db->setQuery(
             'INSERT INTO ' . $this->db->quoteName('#__alfa_inventory_movements')
@@ -2367,7 +2271,6 @@ final class InventoryFixtures
     public function rawStockRow(int $itemId, ?int $combinationId, int $locationId, float $quantity): int
     {
         $this->assertFixtureItem(itemId: $itemId);
-        $this->touched();
         $now = $this->db->quote($this->now());
 
         $this->db->setQuery(
@@ -2417,7 +2320,6 @@ final class InventoryFixtures
             throw new \InvalidArgumentException('InventoryFixtures: unknown reservation state "' . $state . '".');
         }
 
-        $this->touched();
         $now = $this->db->quote($this->now());
 
         $this->db->setQuery(
@@ -2489,13 +2391,13 @@ final class InventoryFixtures
     // =========================================================================
 
     /**
-     * Register a row made by code under test so the teardown removes it.
+     * Register a row made by code under test as this run's, so residue() counts it.
      *
      * Accepted: #__alfa_items (sku starting 'INVFX-<token>-', see nextMarker());
      * #__alfa_item_combinations (of a fixture item); #__alfa_inventory_locations
      * (title starting 'INVFX-<token>-'); #__alfa_orders (this run's reference or
-     * customer e-mail, and no row in a table of ORDER_DEPENDENTS, which the
-     * teardown does not remove); #__alfa_inventory_operations (a row tied to
+     * customer e-mail, and no row in a table of ORDER_DEPENDENTS, rows that are
+     * not the fixture's); #__alfa_inventory_operations (a row tied to
      * this run, see adoptOperation()).
      *
      * @param string $table The table, with the #__ prefix.
@@ -2553,7 +2455,7 @@ final class InventoryFixtures
                 if ($held !== []) {
                     throw new \InvalidArgumentException(
                         'InventoryFixtures: order #' . $id . ' holds rows in ' . implode(', ', array_keys($held))
-                        . ', which the teardown does not remove; the suite owns that cleanup, so the order is not adopted.',
+                        . ', which are not the fixture\'s: the order is not adopted.',
                     );
                 }
 
@@ -2575,14 +2477,13 @@ final class InventoryFixtures
                 throw new \InvalidArgumentException('InventoryFixtures: adopt() does not take ' . $table . '.');
         }
 
-        $this->touched();
     }
 
     /**
      * Register an operation row by its operation id (as a kernel command
      * returned it), for a command that left no ledger footprint. The row must
      * be tied to this run: its source names one of this run's orders, order
-     * lines, items or locations (the same pairings the teardown uses), or it
+     * lines, items or locations (the same pairings residue() reads), or it
      * carries this run's correlation, which context() gives every command it
      * is passed to.
      *
@@ -2604,7 +2505,6 @@ final class InventoryFixtures
 
         $this->assertRunOperation(row: $row);
         $this->operationIds[$operationId] = true;
-        $this->touched();
     }
 
     // =========================================================================
@@ -2612,102 +2512,25 @@ final class InventoryFixtures
     // =========================================================================
 
     /**
-     * Remove every row this run created or adopted. Idempotent and id-scoped;
-     * each step stands on its own, and a teardown that did not complete is
-     * retried in full by the next call (the shutdown one included).
+     * Lift the seal, when end() did not. Every fixture row is a row of the copies (the header, THE COPIES AND THE
+     * SEAL), which go with the connection, or of a run's tables, which the run drops, and an address is the run's
+     * (ADDRESSES): nothing is swept. Idempotent; a no-op in any process other than the one that built the helper (a
+     * forked worker's exit leaves the parent's alone).
      *
-     * Order: close any open transaction; collect the operation
-     * ids on fixture movements, reservations and integrity holds; delete
-     * fixture reservations, movements, stock rows, integrity holds
-     * and the fixture orders' obligations; delete fixture orders with every
-     * revision of their line resolutions, their lines (the database removes
-     * each line's placement record with it), line options and activity (an
-     * order holding payments, documents or similar rows stays, is reported
-     * and leaves the teardown incomplete), so no order history is left to
-     * hold a product back; delete adopted items through the item model as a
-     * Super User (the ledger is empty by then); delete fixture taxes,
-     * discounts and coupons, each rule row before its scope and names, so no
-     * rule is ever left without its category scope; delete the rows of
-     * fixture items, combinations (archived ones included), categories,
-     * fields, prices and locations, and every item-linked row; delete
-     * operations by collected id, by this run's correlation and by explicit
-     * pairing; clear the notifications of fixture units and orders.
-     * Rows carrying this run's markers are included even when no adopt() call
-     * recorded them. A no-op in any process other than the one that built the
-     * helper (a forked worker's exit leaves the parent's fixtures alone).
-     * Once begin() made the copies, every fixture row is in them and goes with
-     * the connection: the teardown ends the seal, if end() did not, and
-     * removes the run's addresses, and nothing more.
-     *
-     * @return array<string, int> Rows removed per table (empty when there was nothing left).
+     * @return void
      *
      * @since  1.10.0
      */
-    public function teardown(): array
+    public function teardown(): void
     {
-        if ($this->torn || self::processId() !== $this->pid) {
-            return [];
+        if (self::processId() !== $this->pid) {
+            return;
         }
 
-        if ($this->held) {
-            if ($this->begun) {
-                $this->begun = false;
-                ProcessSeam::unseal();
-            }
-
-            $this->removeAddresses();
-            $this->torn = true;
-
-            return [];
+        if ($this->begun) {
+            $this->begun = false;
+            ProcessSeam::unseal();
         }
-
-        $this->removed = [];
-        $this->tableList = null;
-        $failed = false;
-
-        $step = function (string $label, callable $work) use (&$failed): void {
-            try {
-                $work();
-            } catch (\Throwable $e) {
-                $failed = true;
-                $this->note(message: 'teardown step "' . $label . '" did not complete: ' . $e->getMessage());
-            }
-        };
-
-        $this->closeTransaction();
-
-        $owned = null;
-        $step('ownership', function () use (&$owned): void {
-            $owned = $this->owned();
-        });
-
-        if ($owned === null) {
-            return $this->removed;
-        }
-
-        foreach ($owned['excluded'] as $table => $ids) {
-            $this->note(message: $table . ' #' . implode(', #', $ids) . ' no longer carry this run\'s marker; left untouched.');
-        }
-
-        $step('addresses', fn () => $this->removeAddresses());
-        $step('ledger references', fn () => $this->collectLedgerReferences(owned: $owned));
-        $step('ledger', fn () => $this->sweepLedger(owned: $owned));
-        $step('orders', fn () => $this->sweepOrders(owned: $owned));
-        $step('adopted items', fn () => $this->deleteAdoptedItems(owned: $owned));
-        $step('pricing rules', fn () => $this->sweepPricingRules(owned: $owned));
-        $step('catalogue', fn () => $this->sweepCatalogue(owned: $owned));
-        $step('categories', fn () => $this->sweepCategories(owned: $owned));
-        $step('fields', fn () => $this->sweepFields(owned: $owned));
-        $step('locations', fn () => $this->sweepLocations(owned: $owned));
-        $step('operations', fn () => $this->sweepOperations(owned: $owned));
-        $step('notifications', fn () => $this->sweepNotices(owned: $owned));
-
-        // Derived state outside the fixture tables; a failure here leaves no row behind.
-        $this->clearDerivedState(owned: $owned);
-
-        $this->torn = !$failed;
-
-        return $this->removed;
     }
 
     /**
@@ -2718,8 +2541,7 @@ final class InventoryFixtures
      * scope and name rows (and the carts and orders still holding a fixture
      * coupon), archived combinations also under "#__alfa_item_combinations
      * (archived)", plus "excluded <table>" for recorded ids whose row no
-     * longer carries this run's marker, and the run's addresses not yet
-     * removed. Once begin() made the copies, the shop's own tables are read on a
+     * longer carries this run's marker. Once begin() made the copies, the shop's own tables are read on a
      * second connection: the copies hold the run's rows, and they never reach
      * the shop. Empty when clean.
      *
@@ -2756,765 +2578,12 @@ final class InventoryFixtures
             $found['excluded ' . $table] = $ids;
         }
 
-        if ($this->addresses !== []) {
-            $found['#__alfa_user_info'] = $this->addresses;
-        }
-
         return $found;
     }
 
     // =========================================================================
     //  Teardown steps
     // =========================================================================
-
-    /**
-     * Roll back whatever transaction is open on the shared connection, so the
-     * deletes that follow commit instead of dying with it at shutdown.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function closeTransaction(): void
-    {
-        $depth = $this->driverDepth();
-
-        if ($depth === 0) {
-            return;
-        }
-
-        try {
-            $this->db->transactionRollback();
-            $this->realignDepth();
-            $this->discardAnnounced();
-        } catch (\Throwable $e) {
-            // With the depth unknown there may simply be no transaction to roll back.
-            if ($depth !== null) {
-                $this->note(message: 'the open transaction could not be rolled back: ' . $e->getMessage());
-            }
-        }
-    }
-
-    /**
-     * Operation ids written on fixture movements, reservations
-     * and integrity holds (the command that began a hold and the repair that
-     * ended it), and the cart lines holding fixture items, read before those
-     * rows go.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function collectLedgerReferences(array $owned): void
-    {
-        $items = $this->inList(ids: $owned['items']);
-
-        if ($items === null) {
-            return;
-        }
-
-        $sources = [
-            '#__alfa_inventory_movements'       => ['operation_id'],
-            '#__alfa_inventory_reservations'    => ['operation_id'],
-            '#__alfa_inventory_integrity_holds' => ['operation_id', 'released_operation_id'],
-        ];
-
-        foreach ($sources as $table => $columns) {
-            if (!$this->tableExists(table: $table)) {
-                continue;
-            }
-
-            foreach ($columns as $column) {
-                foreach ($this->db->setQuery(
-                    'SELECT DISTINCT ' . $this->db->quoteName($column) . ' FROM ' . $this->db->quoteName($table)
-                    . ' WHERE ' . $this->db->quoteName('item_id') . ' IN (' . $items . ')',
-                )->loadColumn() ?: [] as $operationId) {
-                    if ((string) $operationId !== '') {
-                        $this->operationIds[(string) $operationId] = true;
-                    }
-                }
-            }
-        }
-
-        foreach ($this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_cart_items')
-            . ' WHERE ' . $this->db->quoteName('id_item') . ' IN (' . $items . ')',
-        )->loadColumn() ?: [] as $cartLineId) {
-            $this->cartLines[(int) $cartLineId] = true;
-        }
-    }
-
-    /**
-     * Reservations, movements, stock rows and integrity holds (open or
-     * released) of fixture items, and the stock-effect
-     * obligations of fixture orders (an unapplied obligation is an inventory
-     * claim that would block the adopted items' delete).
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepLedger(array $owned): void
-    {
-        $items = $this->inList(ids: $owned['items']);
-
-        if ($items !== null) {
-            foreach (['#__alfa_inventory_reservations', '#__alfa_inventory_movements', '#__alfa_inventory_stock'] as $table) {
-                $this->remove(
-                    table: $table,
-                    sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('item_id') . ' IN (' . $items . ')',
-                );
-            }
-
-            $this->removeIfTable(
-                table: '#__alfa_inventory_integrity_holds',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_inventory_integrity_holds')
-                    . ' WHERE ' . $this->db->quoteName('item_id') . ' IN (' . $items . ')',
-            );
-        }
-
-        $outbox = $this->inList(ids: $owned['outbox']);
-
-        if ($outbox !== null) {
-            $this->remove(
-                table: '#__alfa_inventory_effect_outbox',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_inventory_effect_outbox')
-                    . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $outbox . ')',
-            );
-        }
-    }
-
-    /**
-     * Adopted items through the item model, as the run's own Super User, so everything the
-     * model owns (cart lines, stored files, projections, translations, media,
-     * field params, category caches) goes with them. Their projections are
-     * first brought in line with the now empty ledger. A refusal or failure is
-     * noted and the id-scoped deletes that follow cover the rows.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function deleteAdoptedItems(array $owned): void
-    {
-        $adopted = $this->inList(ids: array_values(array_intersect($owned['items'], array_keys($this->adoptedItems))));
-
-        if ($adopted === null) {
-            return;
-        }
-
-        $present = array_map('intval', $this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_items')
-            . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $adopted . ')',
-        )->loadColumn() ?: []);
-
-        if ($present === []) {
-            return;
-        }
-
-        $this->zeroAdoptedProjections(itemIds: $present);
-
-        try {
-            $app = Factory::getApplication();
-            $previous = $app->getIdentity();
-
-            try {
-                ShopChanges::actedAs($this->operator());
-                $app->loadIdentity(new User($this->operator()));
-                $model = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Item', 'Administrator', ['ignore_request' => true]);
-                $pks = $present;
-
-                if (!$model->delete($pks)) {
-                    $reason = method_exists($model, 'getError') ? (string) $model->getError() : '';
-                    $this->note(message: 'the item model refused to delete adopted items (' . $reason . '); removing them by id.');
-                }
-            } finally {
-                $app->loadIdentity($previous);
-            }
-        } catch (\Throwable $e) {
-            $this->note(message: 'the item model could not delete adopted items: ' . $e->getMessage() . '; removing them by id.');
-        } finally {
-            // A model that failed half-way must not leave the sweep inside its transaction.
-            $this->closeTransaction();
-        }
-
-        $left = \count($this->db->setQuery(
-            'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_items')
-            . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $adopted . ')',
-        )->loadColumn() ?: []);
-
-        if (\count($present) > $left) {
-            $this->removed['#__alfa_items'] = ($this->removed['#__alfa_items'] ?? 0) + \count($present) - $left;
-        }
-    }
-
-    /**
-     * Adopted items' projections set to the never-stocked state their emptied
-     * ledger describes, so deleting them is not refused as a disagreement.
-     *
-     * @param int[] $itemIds Adopted items still present.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function zeroAdoptedProjections(array $itemIds): void
-    {
-        $items = $this->inList(ids: $itemIds);
-
-        if ($items === null) {
-            return;
-        }
-
-        $this->db->setQuery(
-            'UPDATE ' . $this->db->quoteName('#__alfa_items')
-            . ' SET ' . $this->db->quoteName('stock') . ' = NULL, ' . $this->db->quoteName('available_quantity') . ' = NULL'
-            . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $items . ')',
-        )->execute();
-
-        $this->db->setQuery(
-            'UPDATE ' . $this->db->quoteName('#__alfa_item_combinations')
-            . ' SET ' . $this->db->quoteName('stock') . ' = 0, ' . $this->db->quoteName('available_quantity') . ' = 0'
-            . ' WHERE ' . $this->db->quoteName('item_id') . ' IN (' . $items . ')',
-        )->execute();
-    }
-
-    /**
-     * Fixture taxes, catalogue discounts and coupons. A tax or discount row
-     * goes before its scope and name rows, so no rule is ever left published
-     * without its category scope (a rule without one applies to every
-     * product). A coupon goes with its name rows, the carts' holds on its code
-     * and any condition or targeting rows production code gave it; an order
-     * that froze it keeps its own copy (residue() reports such an order).
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepPricingRules(array $owned): void
-    {
-        foreach (['taxes' => '#__alfa_taxes', 'discounts' => '#__alfa_discounts'] as $kind => $table) {
-            $rules = $this->inList(ids: $owned[$kind]);
-
-            if ($rules === null) {
-                continue;
-            }
-
-            [$column, $scopes] = self::RULE_SCOPES[$table];
-
-            $this->remove(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $rules . ')',
-            );
-
-            foreach ($scopes as $scope) {
-                $this->removeIfTable(
-                    table: $scope,
-                    sql: 'DELETE FROM ' . $this->db->quoteName($scope) . ' WHERE ' . $this->db->quoteName($column) . ' IN (' . $rules . ')',
-                );
-            }
-
-            $this->removeNameRows(base: $table, ids: $rules);
-        }
-
-        $coupons = $this->inList(ids: $owned['coupons']);
-
-        if ($coupons === null) {
-            return;
-        }
-
-        $codes = $this->quotedList(values: array_values(array_intersect_key($this->coupons, array_flip($owned['coupons']))));
-        $groups = 'SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__alfa_cart_rule_groups')
-            . ' WHERE ' . $this->db->quoteName('id_cart_rule') . ' IN (' . $coupons . ')';
-
-        $this->remove(
-            table: '#__alfa_cart_rules',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_cart_rules') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $coupons . ')'
-                . ' AND ' . $this->db->quoteName('code') . ' IN (' . $codes . ')',
-        );
-        $this->removeIfTable(
-            table: '#__alfa_cart_coupons',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_cart_coupons') . ' WHERE ' . $this->db->quoteName('code') . ' IN (' . $codes . ')',
-        );
-
-        if ($this->tableExists(table: '#__alfa_cart_rule_groups')) {
-            $this->removeIfTable(
-                table: '#__alfa_cart_rule_condition_values',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_cart_rule_condition_values')
-                    . ' WHERE ' . $this->db->quoteName('id_condition') . ' IN (SELECT ' . $this->db->quoteName('id')
-                    . ' FROM ' . $this->db->quoteName('#__alfa_cart_rule_conditions') . ' WHERE ' . $this->db->quoteName('id_group') . ' IN (' . $groups . '))',
-            );
-            $this->removeIfTable(
-                table: '#__alfa_cart_rule_conditions',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_cart_rule_conditions') . ' WHERE ' . $this->db->quoteName('id_group') . ' IN (' . $groups . ')',
-            );
-        }
-
-        foreach (self::COUPON_LINKED as $table) {
-            $this->removeIfTable(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('id_cart_rule') . ' IN (' . $coupons . ')',
-            );
-        }
-
-        $this->removeNameRows(base: '#__alfa_cart_rules', ids: $coupons);
-    }
-
-    /**
-     * Fixture items, their combinations and every row keyed by either.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepCatalogue(array $owned): void
-    {
-        $combinations = $this->inList(ids: $owned['combinations']);
-
-        if ($combinations !== null) {
-            $this->remove(
-                table: '#__alfa_item_combination_values',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_item_combination_values')
-                    . ' WHERE ' . $this->db->quoteName('combination_id') . ' IN (' . $combinations . ')',
-            );
-            $this->removeIfTable(
-                table: '#__alfa_media',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_media')
-                    . ' WHERE ' . $this->db->quoteName('origin') . " = 'combination' AND " . $this->db->quoteName('item_id') . ' IN (' . $combinations . ')',
-            );
-
-            foreach ($this->languageTables(base: '#__alfa_item_combinations') as $table) {
-                $this->remove(
-                    table: $table,
-                    sql: 'DELETE FROM ' . $this->db->quoteName($table)
-                        . ' WHERE ' . $this->db->quoteName('id_item_combination') . ' IN (' . $combinations . ')',
-                );
-            }
-        }
-
-        $items = $this->inList(ids: $owned['items']);
-
-        if ($items === null) {
-            return;
-        }
-
-        $cartLines = $this->inList(ids: array_keys($this->cartLines));
-
-        if ($cartLines !== null) {
-            $this->removeIfTable(
-                table: '#__alfa_cart_item_fields',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_cart_item_fields')
-                    . ' WHERE ' . $this->db->quoteName('id_cart_item') . ' IN (' . $cartLines . ')',
-            );
-        }
-
-        $this->remove(
-            table: '#__alfa_cart_items',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_cart_items') . ' WHERE ' . $this->db->quoteName('id_item') . ' IN (' . $items . ')',
-        );
-
-        foreach (self::ITEM_LINKED as $table => $column) {
-            $this->removeIfTable(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName($column) . ' IN (' . $items . ')',
-            );
-        }
-
-        $this->removeIfTable(
-            table: '#__alfa_media',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_media')
-                . ' WHERE ' . $this->db->quoteName('origin') . " = 'item' AND " . $this->db->quoteName('item_id') . ' IN (' . $items . ')',
-        );
-
-        $this->remove(
-            table: '#__alfa_item_combinations',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_item_combinations') . ' WHERE ' . $this->db->quoteName('item_id') . ' IN (' . $items . ')',
-        );
-
-        foreach ($this->languageTables(base: '#__alfa_items') as $table) {
-            $this->remove(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('id_item') . ' IN (' . $items . ')',
-            );
-        }
-
-        $this->remove(
-            table: '#__alfa_items',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_items') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $items . ')'
-                . ' AND (' . $this->db->quoteName('sku') . ' LIKE ' . $this->db->quote($this->likePrefix()) . ' OR '
-                . $this->db->quoteName('sku') . ' IN (' . $this->quotedList(values: array_values($this->items + $this->adoptedItems)) . '))',
-        );
-    }
-
-    /**
-     * Fixture categories and every row keyed by them.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepCategories(array $owned): void
-    {
-        $categories = $this->inList(ids: $owned['categories']);
-
-        if ($categories === null) {
-            return;
-        }
-
-        foreach ([
-            '#__alfa_items_categories'      => 'category_id',
-            '#__alfa_item_field_categories' => 'category_id',
-            '#__alfa_categories_usergroups' => 'category_id',
-            '#__alfa_categories_users'      => 'category_id',
-        ] as $table => $column) {
-            $this->removeIfTable(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName($column) . ' IN (' . $categories . ')',
-            );
-        }
-
-        $this->removeIfTable(
-            table: '#__alfa_media',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_media')
-                . ' WHERE ' . $this->db->quoteName('origin') . " = 'category' AND " . $this->db->quoteName('item_id') . ' IN (' . $categories . ')',
-        );
-
-        foreach ($this->languageTables(base: '#__alfa_categories') as $table) {
-            $this->remove(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('id_category') . ' IN (' . $categories . ')',
-            );
-        }
-
-        $this->remove(
-            table: '#__alfa_categories',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_categories') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $categories . ')'
-                . ' AND ' . $this->db->quoteName('meta_data') . ' = ' . $this->db->quote($this->categoryMarker()),
-        );
-    }
-
-    /**
-     * Fixture fields, their values and every row keyed by them.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepFields(array $owned): void
-    {
-        $values = $this->inList(ids: $owned['values']);
-
-        if ($values !== null) {
-            foreach ($this->languageTables(base: '#__alfa_item_field_values') as $table) {
-                $this->remove(
-                    table: $table,
-                    sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('id_item_field_value') . ' IN (' . $values . ')',
-                );
-            }
-
-            $this->remove(
-                table: '#__alfa_item_field_values',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_item_field_values') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $values . ')',
-            );
-        }
-
-        $fields = $this->inList(ids: $owned['fields']);
-
-        if ($fields === null) {
-            return;
-        }
-
-        $this->removeIfTable(
-            table: '#__alfa_item_field_categories',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_item_field_categories')
-                . ' WHERE ' . $this->db->quoteName('item_field_id') . ' IN (' . $fields . ')',
-        );
-
-        foreach ($this->languageTables(base: '#__alfa_item_fields') as $table) {
-            $this->remove(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName('id_item_field') . ' IN (' . $fields . ')',
-            );
-        }
-
-        $this->remove(
-            table: '#__alfa_item_fields',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_item_fields') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $fields . ')'
-                . ' AND ' . $this->db->quoteName('params') . ' = ' . $this->db->quote($this->fieldMarker()),
-        );
-    }
-
-    /**
-     * Fixture locations that no stock row still names (a row of a real item
-     * at a fixture location is not this run's to remove; the location stays
-     * and residue() reports it).
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepLocations(array $owned): void
-    {
-        $locations = $this->inList(ids: $owned['locations']);
-
-        if ($locations === null) {
-            return;
-        }
-
-        $this->remove(
-            table: '#__alfa_inventory_locations',
-            sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_inventory_locations')
-                . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $locations . ')'
-                . ' AND ' . $this->db->quoteName('title') . ' LIKE ' . $this->db->quote($this->likePrefix())
-                . ' AND NOT EXISTS (SELECT 1 FROM ' . $this->db->quoteName('#__alfa_inventory_stock', 's')
-                . ' WHERE ' . $this->db->quoteName('s.location_id') . ' = ' . $this->db->quoteName('#__alfa_inventory_locations.id') . ')',
-        );
-    }
-
-    /**
-     * Fixture orders, their line resolutions (every revision; recorded by the
-     * inventory service, removed here before their lines), lines (the
-     * database removes each line's placement record with it; the report
-     * counts those records), line options, activity and obligations. An
-     * order holding rows in a table of ORDER_DEPENDENTS (payments, shipments,
-     * documents, ...) is left in place with its lines, their resolutions,
-     * placement records, line options and activity, since deleting it would
-     * orphan those rows; residue() reports it, and the teardown counts as
-     * incomplete so the next call retries.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @throws \RuntimeException When an order was left in place for its dependent rows.
-     *
-     * @since  1.10.0
-     */
-    private function sweepOrders(array $owned): void
-    {
-        $dependents = $this->orderDependents(orderIds: $owned['orders']);
-        $held = array_values(array_unique(array_merge([], ...array_values($dependents))));
-        $orders = $this->inList(ids: array_diff($owned['orders'], $held));
-        $kept = $this->inList(ids: $held);
-        $lines = $this->inList(ids: $owned['lines']);
-        $outbox = $this->inList(ids: $owned['outbox']);
-
-        if ($outbox !== null) {
-            $this->remove(
-                table: '#__alfa_inventory_effect_outbox',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_inventory_effect_outbox')
-                    . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $outbox . ')',
-            );
-        }
-
-        // Line resolutions go before their lines, found by line and by order (a line
-        // production code added to a fixture order is known only through its order).
-        $resolved = array_filter([
-            $lines !== null ? $this->db->quoteName('order_item_id') . ' IN (' . $lines . ')' : null,
-            $orders !== null ? $this->db->quoteName('order_id') . ' IN (' . $orders . ')' : null,
-        ]);
-
-        if ($resolved !== []) {
-            $this->removeIfTable(
-                table: '#__alfa_inventory_line_resolutions',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_inventory_line_resolutions')
-                    . ' WHERE (' . implode(' OR ', $resolved) . ')'
-                    . ($kept !== null ? ' AND ' . $this->db->quoteName('order_id') . ' NOT IN (' . $kept . ')' : ''),
-            );
-        }
-
-        if ($lines !== null) {
-            // A line's placement record goes with the line: the database removes it (foreign key), and a
-            // kept order's lines keep theirs. The records are counted before and after, so the report
-            // names exactly what went.
-            $records = $this->tableExists(table: '#__alfa_inventory_line_provenance')
-                ? 'SELECT COUNT(*) FROM ' . $this->db->quoteName('#__alfa_inventory_line_provenance')
-                    . ' WHERE ' . $this->db->quoteName('order_item_id') . ' IN (' . $lines . ')'
-                : null;
-            $placed = $records !== null ? (int) $this->db->setQuery($records)->loadResult() : 0;
-
-            $this->remove(
-                table: '#__alfa_order_items',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_order_items') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $lines . ')'
-                    . ($kept !== null ? ' AND ' . $this->db->quoteName('id_order') . ' NOT IN (' . $kept . ')' : ''),
-            );
-
-            $gone = $records !== null ? $placed - (int) $this->db->setQuery($records)->loadResult() : 0;
-
-            if ($gone > 0) {
-                $this->removed['#__alfa_inventory_line_provenance'] = ($this->removed['#__alfa_inventory_line_provenance'] ?? 0) + $gone;
-            }
-        }
-
-        if ($orders !== null) {
-            foreach (['#__alfa_order_item_fields' => 'id_order', '#__alfa_order_activity_log' => 'id_order'] as $table => $column) {
-                $this->removeIfTable(
-                    table: $table,
-                    sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName($column) . ' IN (' . $orders . ')',
-                );
-            }
-
-            // The work the orders' changes owed after their commit goes with the orders.
-            $this->removeIfTable(
-                table: '#__alfa_tasks',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_tasks') . ' WHERE ' . $this->db->quoteName('subject_type') . ' = '
-                    . $this->db->quote('order') . ' AND ' . $this->db->quoteName('subject_id') . ' IN (' . $orders . ')',
-            );
-
-            $references = array_values(array_filter($this->orders, static fn (string $reference): bool => $reference !== ''));
-
-            $this->remove(
-                table: '#__alfa_orders',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_orders') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . $orders . ')'
-                    . ' AND (' . $this->db->quoteName('customer_email') . ' = ' . $this->db->quote($this->customerEmail())
-                    . ($references !== [] ? ' OR ' . $this->db->quoteName('reference') . ' IN (' . $this->quotedList(values: $references) . ')' : '')
-                    . ')',
-            );
-        }
-
-        if ($held !== []) {
-            throw new \RuntimeException(
-                'order #' . implode(', #', $held) . ' still holds rows in ' . implode(', ', array_keys($dependents))
-                . ', which the teardown does not remove; left in place with its lines and retried by the next teardown.',
-            );
-        }
-    }
-
-    /**
-     * Operation rows: by the ids collected from this run's commands and ledger
-     * rows, and, for commands that leave no ledger footprint, by explicit
-     * pairing of a source kind with ids of the same kind only (never an item
-     * id against a location id).
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepOperations(array $owned): void
-    {
-        foreach ($this->operationConditions(owned: $owned) as $condition) {
-            $this->remove(
-                table: '#__alfa_inventory_operations',
-                sql: 'DELETE FROM ' . $this->db->quoteName('#__alfa_inventory_operations') . ' WHERE ' . $condition,
-            );
-        }
-    }
-
-    /**
-     * Notifications of fixture units (low stock, backorder, integrity) and of
-     * fixture orders (stock movement warnings). An integrity notice queued by
-     * the kernel is flushed at shutdown, possibly after this teardown, so the
-     * same keys are cleared once more at the very end of the run.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function sweepNotices(array $owned): void
-    {
-        $keys = $this->noticeKeys(owned: $owned);
-        $this->lastNoticeKeys = $keys;
-        $quoted = $keys === [] ? null : $this->quotedList(values: $keys);
-
-        $before = $quoted === null ? 0 : (int) $this->db->setQuery(
-            'SELECT COUNT(*) FROM ' . $this->db->quoteName('#__alfa_notifications')
-            . ' WHERE ' . $this->db->quoteName('dedup_key') . ' IN (' . $quoted . ')',
-        )->loadResult();
-
-        foreach ($keys as $key) {
-            NotificationHelper::clear(dedupKey: $key, hard: true);
-        }
-
-        if ($before > 0) {
-            $this->removed['#__alfa_notifications'] = ($this->removed['#__alfa_notifications'] ?? 0) + $before;
-        }
-
-        if (!$this->lateClearRegistered && $keys !== []) {
-            $this->lateClearRegistered = true;
-            register_shutdown_function(function (): void {
-                $this->clearLateNotices(again: true);
-            });
-        }
-    }
-
-    /**
-     * Clear the last teardown's notification keys again. The first pass
-     * queues a second one behind every shutdown function registered so far.
-     * Like the teardown, only in the process that built the helper.
-     *
-     * @param bool $again Whether to queue one more pass.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function clearLateNotices(bool $again): void
-    {
-        if (self::processId() !== $this->pid) {
-            return;
-        }
-
-        foreach ($this->lastNoticeKeys as $key) {
-            try {
-                NotificationHelper::clear(dedupKey: $key, hard: true);
-            } catch (\Throwable) {
-                return;
-            }
-        }
-
-        if ($again) {
-            register_shutdown_function(function (): void {
-                $this->clearLateNotices(again: false);
-            });
-        }
-    }
-
-    /**
-     * Projection rows and cached category trees derived from fixture items.
-     * Best effort: a failure is noted and leaves no fixture row behind.
-     *
-     * @param array $owned The owned sets.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function clearDerivedState(array $owned): void
-    {
-        if ($owned['items'] === [] && $owned['categories'] === []) {
-            return;
-        }
-
-        try {
-            if ($owned['items'] !== []) {
-                (new ProjectionManager())->deleteForItems(itemIds: $owned['items']);
-            }
-
-            CategoryHelper::clearCache();
-        } catch (\Throwable $e) {
-            $this->note(message: 'derived projections or category caches could not be cleared: ' . $e->getMessage());
-        }
-    }
 
     // =========================================================================
     //  Ownership
@@ -3653,7 +2722,7 @@ final class InventoryFixtures
      * example): products whose sku and locations whose title start
      * 'INVFX-<token>-', and orders carrying this run's customer e-mail. The
      * token belongs to this run alone, so the marker decides ownership, never
-     * an id range or recency. A row found here re-arms the teardown.
+     * an id range or recency.
      *
      * @return void
      *
@@ -3673,8 +2742,7 @@ final class InventoryFixtures
 
             if (str_starts_with((string) $row->sku, $prefix) && !isset($this->items[$id]) && !isset($this->adoptedItems[$id])) {
                 $this->adoptedItems[$id] = (string) $row->sku;
-                $this->touched();
-            }
+                    }
         }
 
         foreach ($this->db->setQuery(
@@ -3685,8 +2753,7 @@ final class InventoryFixtures
 
             if (str_starts_with((string) $row->title, $prefix) && !isset($this->locations[$id])) {
                 $this->locations[$id] = (string) $row->title;
-                $this->touched();
-            }
+                    }
         }
 
         $email = $this->customerEmail();
@@ -3700,8 +2767,7 @@ final class InventoryFixtures
 
             if ((string) $row->customer_email === $email && !isset($this->orders[$id])) {
                 $this->orders[$id] = (string) ($row->reference ?? '');
-                $this->touched();
-            }
+                    }
         }
     }
 
@@ -4045,7 +3111,7 @@ final class InventoryFixtures
             $queries['#__alfa_tasks (by order)'] = 'SELECT ' . $q('id') . ' FROM ' . $q('#__alfa_tasks') . ' WHERE ' . $q('subject_type') . ' = '
                 . $this->db->quote('order') . ' AND ' . $q('subject_id') . ' IN (' . $orders . ')';
 
-            // Rows the teardown leaves (their order stays too), keyed by the order holding them.
+            // Rows that are not the fixture's (their order stays too), keyed by the order holding them.
             foreach (self::ORDER_DEPENDENTS as $table => [$column, $sourceType]) {
                 if ($this->tableExists(table: $table)) {
                     $queries[$table . ' (by order)'] = $this->orderDependentSql(table: $table, column: $column, sourceType: $sourceType, orders: $orders);
@@ -4269,33 +3335,9 @@ final class InventoryFixtures
     }
 
     /**
-     * @param int    $state The state asked for.
-     * @param string $what  What would be live.
-     *
-     * @return void
-     *
-     * @throws \LogicException When state 1 is asked for before begin(), in the shop's own tables. Disabling
-     *                         (state 0) is always allowed: it only takes a fixture out of the shop.
-     *
-     * @since  1.10.0
-     */
-    private function assertNotLive(int $state, string $what): void
-    {
-        if ($state !== 1) {
-            return;
-        }
-
-        if (!$this->held) {
-            throw new \LogicException(
-                'InventoryFixtures: an ' . $what . ' is created only after begin(), in this process\'s copies; in the shop\'s tables it would be live.',
-            );
-        }
-    }
-
-    /**
      * An operation row may be adopted only when it is tied to this run: its
      * source names one of this run's orders, order lines, items or locations
-     * (the same pairings the teardown uses), or it carries this run's
+     * (the same pairings residue() reads), or it carries this run's
      * correlation.
      *
      * @param object $row The operation row (operation_id, command, source_type, source_id, correlation_id).
@@ -4492,7 +3534,6 @@ final class InventoryFixtures
 
         $outboxId = (int) $this->db->insertid();
         $this->outbox[$outboxId] = $orderId;
-        $this->touched();
 
         return $outboxId;
     }
@@ -4583,8 +3624,6 @@ final class InventoryFixtures
             return;
         }
 
-        $this->touched();
-
         $result = (new InventoryService())->commitReservation(
             request: new CommitmentRequest(sourceType: 'order', sourceId: $orderId, lines: $request),
             context: $this->context(),
@@ -4628,7 +3667,6 @@ final class InventoryFixtures
      */
     private function placeLines(array $lineIds): void
     {
-        $this->touched();
 
         (new InventoryService())->recordPlacement(lineIds: $lineIds, context: $this->context());
 
@@ -4741,28 +3779,6 @@ final class InventoryFixtures
     }
 
     /**
-     * Delete an entity's rows from every language table it has.
-     *
-     * @param string $base The entity table (#__ prefix).
-     * @param string $ids  Comma list of entity ids.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function removeNameRows(string $base, string $ids): void
-    {
-        $key = self::LANGUAGE_TABLES[$base];
-
-        foreach ($this->languageTables(base: $base) as $table) {
-            $this->remove(
-                table: $table,
-                sql: 'DELETE FROM ' . $this->db->quoteName($table) . ' WHERE ' . $this->db->quoteName($key) . ' IN (' . $ids . ')',
-            );
-        }
-    }
-
-    /**
      * The existing language tables of an entity that carry its primary column.
      *
      * @param string $base The entity table (#__ prefix).
@@ -4787,7 +3803,7 @@ final class InventoryFixtures
     }
 
     /**
-     * @return string[] Real table names of the database, read once per teardown or residue.
+     * @return string[] Real table names of the database, read once per residue.
      *
      * @since  1.10.0
      */
@@ -4864,7 +3880,7 @@ final class InventoryFixtures
     }
 
     /**
-     * Orders holding rows the teardown does not remove (ORDER_DEPENDENTS).
+     * Orders holding rows that are not the fixture's (ORDER_DEPENDENTS).
      *
      * @param int[] $orderIds Orders.
      *
@@ -4914,44 +3930,6 @@ final class InventoryFixtures
         return 'SELECT DISTINCT ' . $this->db->quoteName($column) . ' FROM ' . $this->db->quoteName($table)
             . ' WHERE ' . $this->db->quoteName($column) . ' IN (' . $orders . ')'
             . ($sourceType !== null ? ' AND ' . $this->db->quoteName('source_type') . ' = ' . $this->db->quote($sourceType) : '');
-    }
-
-    /**
-     * Run one teardown DELETE and count what it removed.
-     *
-     * @param string $table The table, for the count.
-     * @param string $sql   The statement.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function remove(string $table, string $sql): void
-    {
-        $this->db->setQuery($sql)->execute();
-        $count = (int) $this->db->getAffectedRows();
-
-        if ($count > 0) {
-            $name = $this->shortName(table: $table);
-            $this->removed[$name] = ($this->removed[$name] ?? 0) + $count;
-        }
-    }
-
-    /**
-     * remove() for a table this install may not have.
-     *
-     * @param string $table The table (#__ prefix).
-     * @param string $sql   The statement.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function removeIfTable(string $table, string $sql): void
-    {
-        if ($this->tableExists(table: $table)) {
-            $this->remove(table: $table, sql: $sql);
-        }
     }
 
     // =========================================================================
@@ -5067,37 +4045,6 @@ final class InventoryFixtures
     }
 
     /**
-     * A write after a completed teardown makes the next teardown run again; a write before any begin() is a row of
-     * the shop's own tables, which begin() then refuses to shadow.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function touched(): void
-    {
-        $this->torn = false;
-        $this->shopRows = $this->shopRows || !$this->held;
-    }
-
-    /**
-     * Remove the run's addresses (address()) from the shop's table.
-     *
-     * @return void
-     *
-     * @since  2.3.0
-     */
-    private function removeAddresses(): void
-    {
-        if ($this->addresses !== []) {
-            $this->db->setQuery(
-                'DELETE FROM ' . $this->db->quoteName('#__alfa_user_info') . ' WHERE ' . $this->db->quoteName('id') . ' IN (' . implode(',', $this->addresses) . ')',
-            )->execute();
-            $this->addresses = [];
-        }
-    }
-
-    /**
      * @param array|null $result A kernel command's result.
      *
      * @return void
@@ -5204,19 +4151,6 @@ final class InventoryFixtures
         return $prefix !== '' && str_starts_with($table, $prefix) ? '#__' . substr($table, \strlen($prefix)) : $table;
     }
 
-    /**
-     * @param string $message What to report.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function note(string $message): void
-    {
-        echo '  NOTE [InventoryFixtures] ', $message, "\n";
-    }
-
-
 
     /**
      * The id of the running process, read from the system on every call (a
@@ -5251,41 +4185,4 @@ final class InventoryFixtures
         return $read();
     }
 
-    /**
-     * The open transaction the teardown found was rolled back: what the kernel
-     * announced inside it (its AFTER events and success lines, held until the
-     * outermost commit) is discarded with it ({@see PostCommit}).
-     *
-     * @return void
-     *
-     * @since  1.14.0
-     */
-    private function discardAnnounced(): void
-    {
-        if ($this->db instanceof DatabaseDriver) {
-            PostCommit::drop(db: $this->db);
-        }
-    }
-
-    /**
-     * After a full ROLLBACK the connection holds no transaction, but a driver
-     * that counts savepoints lowers its depth by one only; set it to zero so
-     * the next savepoint-aware caller starts a real transaction.
-     *
-     * @return void
-     *
-     * @since  1.10.0
-     */
-    private function realignDepth(): void
-    {
-        if (!$this->db instanceof DatabaseDriver) {
-            return;
-        }
-
-        $reset = \Closure::bind(function (): void {
-            $this->transactionDepth = 0;
-        }, $this->db, DatabaseDriver::class);
-
-        $reset();
-    }
 }

@@ -2774,7 +2774,7 @@ try {
     $beforeH = $writtenR1($orderR1h, (int) $sourceR1h->id);
     $keyedH = $replaceRefusal(static fn () => DocumentIssuer::replace(
         (int) $sourceR1h->id, 'void replace suite: [CA-r1] (h)',
-        static function () use ($draftR1h): ?array {
+        static function () use ($draftR1h): array {
             $draft = $draftR1h();
             $draft['lines'][] = [
                 'line_type' => DocumentHelper::LINE_FEE, 'id_order_item' => null, 'name' => 'Void replace [CA-r1] fee',
@@ -2788,7 +2788,7 @@ try {
     ));
     $keylessH = $replaceRefusal(static fn () => DocumentIssuer::replace(
         (int) $sourceR1h->id, 'void replace suite: [CA-r1] (h2)',
-        static function () use ($draftR1h, $lineD): ?array {
+        static function () use ($draftR1h, $lineD): array {
             $draft = $draftR1h();
             $draft['lines'][0]['id_order_item'] = $lineD;
 
@@ -2805,7 +2805,12 @@ try {
     ));
     $nestedL = $replaceRefusal(static fn () => DocumentIssuer::replace(
         (int) $sourceR1h->id, 'void replace suite: [CA-r1] (l2)',
-        static fn (): ?array => DocumentIssuer::replace((int) $sourceR1h->id, 'void replace suite: [CA-r1] (l2) inner', $draftR1h, str_repeat('0', 64), $superId),
+        // The inner act is refused, inside the outer one; were it not, the outer would go on with the draft.
+        static function () use ($sourceR1h, $draftR1h, $superId): ?array {
+            DocumentIssuer::replace((int) $sourceR1h->id, 'void replace suite: [CA-r1] (l2) inner', $draftR1h, str_repeat('0', 64), $superId);
+
+            return $draftR1h();
+        },
         str_repeat('0', 64), $superId,
     ));
     $previewN = $replaceRefusal(static fn () => DocumentIssuer::previewReplacement(
@@ -4510,6 +4515,9 @@ try {
                 throw new \RuntimeException('the race could not create its signal directory');
             }
 
+            // Removed with its files when this process ends, however it ends but by SIGKILL (harness ProcessEnd).
+            ProcessEnd::folder($signals10);
+
             try {
                 // A child inherits the parent's socket otherwise, and its end
                 // would close the connection underneath the parent.
@@ -4607,12 +4615,6 @@ try {
 
                 $said10 = json_decode((string) @file_get_contents($signals10 . '/said'), true);
                 $holder10 = \is_array($said10) ? $said10 : $holder10;
-
-                foreach (glob($signals10 . '/*') ?: [] as $file) {
-                    @unlink($file);
-                }
-
-                @rmdir($signals10);
             }
 
             $committed10 = (float) ($holder10['committed'] ?? 0.0);
@@ -6451,7 +6453,6 @@ try {
     // nothing now answers, as information, that the note is already paid in
     // or refunded, and writes no failure line. The ledger still refuses under
     // its locks, so nothing is paid twice.
-    $state['once'] ??= [];
     /** One click on a row's pay-in action, posted as its button posts it; the key is recorded for the teardown. */
     $payIn = static function (int $orderId, int $documentId, ?string $once) use ($postTyped, &$state): array {
         if ($once !== null) {
