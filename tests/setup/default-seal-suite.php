@@ -9,8 +9,8 @@
  * the site's prefix the process does not own is refused before it runs, its sentence thrown and its line in the
  * suite's record, which the runner prints (SEAL).
  *
- *   [DS1] ★ refused before it ran, each once in the record: a write as a write (a write that would have failed had it
- *         run is refused, not failed), a locking SELECT and a write into a table of the process's own that reads one of
+ *   [DS1] ★ refused before it ran, each once in the record: a write as a write, a locking SELECT and a write into a
+ *         table of the process's own that reads one of
  *         the shop's as locked reads; a SELECT, a temporary table of the process's own and a name inside a string run;
  *         the session row is written and removed in the process's own copy, the shop's #__session holding none of it
  *   [DS2] ★ SuiteStart attaches the seal at the first class Joomla's own loaders do not know (the component's first),
@@ -27,6 +27,10 @@
  *   [DS9]  ★ every file of the harness and of the suites opens a connection to MySQL by the one way in alone: a Joomla
  *         driver through DefaultSeal::watched(), one of PHP's own through DefaultSeal::mysqli() (a driver of SQLite in
  *         memory is no connection to the site's database); a file that opens one any other way is named with its line
+ *   [DS11] ★ Joomla's driver, watched before it connects: its connection's own statement, run before it selects the
+ *         site's database, holds nothing; the session's copy is made at the first statement that names #__session, and
+ *         one that cannot be made is not counted as made (build 90: the copy made at the first statement failed with "No
+ *         database selected", left the driver connected to no database, and 76 suites stopped on it)
  *   [DS10] ★ every connection the process opens to the site's database comes in by one way and is watched as Joomla's
  *         own (DefaultSeal::watched(), DefaultSeal::mysqli()): on a second connection and on one of PHP's own a write
  *         and a locking read of a table of the shop's are refused, a read runs; a temporary table is its connection's
@@ -97,6 +101,51 @@ if (isset($options['child'])) {
     $unwatched = $db->getMonitor() instanceof DefaultSealWatch;
     $onSite = $site && $db->getServerType() === 'mysql';
 
+    // [DS11] Joomla's driver watched before it connects, as in a suite: its connection runs a statement of its own
+    // (the session's SQL mode) before it selects the site's database. On a site it connects for real; on the harness's
+    // docroot, whose driver never connects, the seal's step is asked with that statement, then with one naming
+    // #__session twice (a copy that cannot be made is not counted as made).
+    if (isset($options['connect'])) {
+        require_once \dirname(__DIR__) . '/harness/DefaultSeal.php';
+        DefaultSeal::begin();
+        $step = static function (string $sql) use ($db): string {
+            try {
+                DefaultSeal::statement(connection: $db, sql: $sql);
+
+                return 'ran';
+            } catch (\Throwable $e) {
+                return str_starts_with($e->getMessage(), 'DefaultSeal: the process\'s session cannot be held') ? 'session not held' : 'failed: ' . $e->getMessage();
+            }
+        };
+
+        if ($onSite) {
+            try {
+                $connected = [(string) $db->setQuery('SELECT DATABASE()')->loadResult() !== '', 'ran'];
+            } catch (\Throwable $e) {
+                $connected = [false, 'failed: ' . mb_substr($e->getMessage(), 0, 160)];
+            }
+
+            $said = ['connected' => $connected, 'session' => (static function () use ($db): string {
+                try {
+                    $db->setQuery('SELECT COUNT(*) FROM `#__session`')->loadResult();
+
+                    return 'ran';
+                } catch (\Throwable $e) {
+                    return 'failed: ' . mb_substr($e->getMessage(), 0, 160);
+                }
+            })(), 'held' => DefaultSeal::lets(connection: $db, table: $db->getPrefix() . 'session')];
+        } else {
+            $said = [
+                'connecting' => $step('SELECT @@SESSION.sql_mode;'),
+                'session' => [$step('SELECT * FROM `x_session`'), $step('DELETE FROM `x_session` WHERE 1 = 0')],
+                'held' => DefaultSeal::lets(connection: $db, table: 'x_session'),
+            ];
+        }
+
+        echo json_encode($said) . "\n";
+        exit(0);
+    }
+
     // [DS7] a statement before the seal's watch came: no class Joomla's own loaders do not know was asked yet.
     if ($onSite) {
         $db->setQuery('SELECT 2')->execute();
@@ -153,16 +202,19 @@ if (isset($options['child'])) {
                 return str_starts_with($e->getMessage(), 'a statement the default seal refused, before it ran') ? 'refused' : 'failed: ' . $e->getMessage();
             }
         };
-        $temporary = '`' . $p . 'zdefaultseal_' . bin2hex(random_bytes(4)) . '`';
+        // A temporary table named as a table of the shop's (#__viewlevels), made through a stage as the seal makes its
+        // session copy: on the connection that made it the name is its own, on the other the shop's.
+        $stage = '`' . $p . 'zdefaultseal_' . bin2hex(random_bytes(4)) . '`';
         $said['door'] = [
             'second write' => $on($second, 'UPDATE `#__users` SET `name` = `name` WHERE 1 = 0'),
             'second lock' => $on($second, 'SELECT `id` FROM `#__users` WHERE 1 = 0 FOR UPDATE'),
             'second read' => $on($second, 'SELECT COUNT(*) FROM `#__users`'),
-            'temporary' => $on($db, 'CREATE TEMPORARY TABLE ' . $temporary . ' (`id` INT NOT NULL)'),
-            'its own' => $on($db, 'INSERT INTO ' . $temporary . ' (`id`) VALUES (1)'),
-            'from another' => $on($second, 'INSERT INTO ' . $temporary . ' (`id`) VALUES (2)'),
+            'temporary' => $on($db, 'CREATE TEMPORARY TABLE ' . $stage . ' LIKE `#__viewlevels`') === 'ran'
+                && $on($db, 'CREATE TEMPORARY TABLE `#__viewlevels` LIKE ' . $stage) === 'ran' ? 'ran' : 'not made',
+            'its own' => $on($db, 'UPDATE `#__viewlevels` SET `title` = `title` WHERE 1 = 0'),
+            'from another' => $on($second, 'UPDATE `#__viewlevels` SET `title` = `title` WHERE 1 = 0'),
         ];
-        $on($db, 'DROP TEMPORARY TABLE IF EXISTS ' . $temporary);
+        $on($db, 'DROP TEMPORARY TABLE IF EXISTS `#__viewlevels`, ' . $stage);
 
         try {
             $raw = DefaultSeal::mysqli(host: (string) $config->get('host'), user: (string) $config->get('user'), password: (string) $config->get('password'), database: (string) $config->get('db'), prefix: $p);
@@ -204,14 +256,14 @@ if (isset($options['child'])) {
         $said['shop session'] = (int) $shop->setQuery('SELECT COUNT(*) FROM `#__session` WHERE `session_id` = ' . $shop->quote($session))->loadResult();
         $said['ran'] += [
             'session removed' => $tried('DELETE FROM `#__session` WHERE `session_id` = ' . $db->quote($session)),
-            'write' => $tried("UPDATE `#__users` SET `alfa_default_seal_no_such_column` = 1 WHERE `name` = '#__session' AND 1 = 0"),
+            'write' => $tried("UPDATE `#__users` SET `name` = `name` WHERE `name` = '#__session' AND 1 = 0"),
             'lock' => $tried('SELECT `id` FROM `#__users` WHERE 1 = 0 FOR UPDATE'),
             'temporary' => $tried('CREATE TEMPORARY TABLE ' . $temporary . ' (`id` INT NOT NULL)'),
             'own' => $tried('INSERT INTO ' . $temporary . ' (`id`) VALUES (1)'),
             'read' => $tried('INSERT INTO ' . $temporary . ' (`id`) SELECT `id` FROM `#__users` WHERE 1 = 0'),
             'string' => $tried("SELECT '#__users'"),
             'dropped' => $tried('DROP TEMPORARY TABLE ' . $temporary),
-            'again' => $tried("UPDATE `#__users` SET `alfa_default_seal_no_such_column` = 1 WHERE `name` = '#__session' AND 1 = 0"),
+            'again' => $tried("UPDATE `#__users` SET `name` = `name` WHERE `name` = '#__session' AND 1 = 0"),
         ];
     }
 
@@ -382,11 +434,18 @@ if (!$onSite) {
     $skip++;
     echo "  skip [DS10]: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
-    $check('[DS10] ★ through the one way in: on a second connection and on one of PHP\'s own a write and a locking read of the shop\'s refused, a read runs; a temporary table is its connection\'s own, refused to another', \is_array($doorSaid) ? ($doorSaid['door'] ?? null) : $doorSaid, [
+    $check('[DS10] ★ through the one way in: on a second connection and on one of PHP\'s own a write and a locking read of the shop\'s refused, a read runs; a temporary table named as a table of the shop\'s is its connection\'s own, and the shop\'s table on another', \is_array($doorSaid) ? ($doorSaid['door'] ?? null) : $doorSaid, [
         'second write' => 'refused', 'second lock' => 'refused', 'second read' => 'ran', 'temporary' => 'ran', 'its own' => 'ran', 'from another' => 'refused',
         'raw write' => 'refused', 'raw read' => 'ran',
     ]);
 }
+
+// ── DS11 ────────────────────────────────────────────────────────────────────
+echo "DS11 Joomla's driver connecting under the seal\n";
+$connectSaid = $first(SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'connect=1'], cwd: $root, timeout: 120)['output']);
+$check('[DS11] ★ watched before it connects: the connection\'s own statement holds nothing, the driver selects its database, the session\'s copy is made at the first statement naming #__session' . ($onSite ? '' : ' (here no connection: the copy cannot be made, is not counted as made, and is tried again)'), $connectSaid, $onSite
+    ? ['connected' => [true, 'ran'], 'session' => 'ran', 'held' => true]
+    : ['connecting' => 'ran', 'session' => ['session not held', 'session not held'], 'held' => false]);
 
 // ── DS5 ─────────────────────────────────────────────────────────────────────
 echo "DS5 the runner's lines\n";

@@ -143,8 +143,12 @@
  *          run's Super User): the hold runs, the copy counts as held when the seam sets its counter to the run's range,
  *          and untouched() counts nothing (build 89: the copy counted as held only after its counter was set, so the
  *          seal refused the seam's own step, ALTER TABLE ... AUTO_INCREMENT, in 34 suites)
+ *   [PS24] ★ the copies' folders are the process's that made the copies: a process that adopts them and is killed
+ *          mid-work (SIGKILL, as a suite ends its worker) leaves no folder, as it made none; a process whose sealed
+ *          statement is refused, and which ends on that refusal (exit 255), leaves none of its own (builds 88 and 89: a
+ *          refund worker that adopted the copies made a pair of its own, left behind when its suite killed it)
  *
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20, PS21 and PS23 run only on a site (the installed copy), where the seam has
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20, PS21, PS23 and PS24 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -401,6 +405,49 @@ if (($options['child'] ?? '') === 'sealed') {
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS24]'s processes. 'folders' holds the copies (its folders made), starts a process that adopts them, reads its
+// ready line and kills it (SIGKILL), and answers the folders of the seam's word before and after; 'adopter' adopts the
+// copies and says so, then waits to be killed; 'refused' holds the copies, says its folders, seals itself and ends on a
+// refused write (exit 255).
+if (\in_array($options['child'] ?? '', ['folders', 'adopter', 'refused'], true)) {
+    $pairs = static fn (): array => array_map('basename', glob(JPATH_ROOT . '/tmp/' . ProcessSeam::FOLDERS . '[0-9a-f]*_media', GLOB_ONLYDIR) ?: []);
+
+    if ($options['child'] === 'adopter') {
+        ProcessSeam::adopt($db);
+        echo json_encode(['ready' => true, 'seam' => ProcessSeam::adoption()['base'] > 0, 'folders' => $pairs()]), "\n";
+        fflush(STDOUT);
+        sleep(120);
+        exit(0);
+    }
+
+    ProcessSeam::engage($db, 'alfa_meta');
+    $own = basename((string) OwnFolders::upload());
+
+    if ($options['child'] === 'refused') {
+        echo json_encode(['own' => $own, 'made' => is_dir(JPATH_ROOT . '/' . OwnFolders::upload())]), "\n";
+        fflush(STDOUT);
+        ProcessSeam::seal();
+        // Refused before it runs: the seal's RuntimeException ends the process, as a refusal did in build 89.
+        $db->setQuery('UPDATE ' . $db->quoteName('#__viewlevels') . ' SET ' . $db->quoteName('title') . ' = ' . $db->quoteName('title') . ' WHERE 1 = 0')->execute();
+        exit(0);
+    }
+
+    $before = $pairs();
+    $adopter = proc_open([PHP_BINARY, __FILE__, 'child=adopter'], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $pipes, getcwd());
+    $ready = [];
+
+    if (\is_resource($adopter)) {
+        stream_set_timeout($pipes[1], 120);
+        $ready = json_decode(trim((string) fgets($pipes[1])), true) ?: [];
+        proc_terminate($adopter, 9);
+        fclose($pipes[1]);
+        proc_close($adopter);
+    }
+
+    echo json_encode(['own' => $own, 'adopter' => $ready, 'made by the adopter' => array_values(array_diff($pairs(), $before))]), "\n";
     exit(0);
 }
 
@@ -1157,6 +1204,7 @@ if (!$installed) {
     echo "  SKIP [PS20] a process's log lines beside the copies need a site: run the installed copy\n";
     echo "  SKIP [PS21] the copies' folders and a sealed image's save need a site: run the installed copy\n";
     echo "  SKIP [PS23] a sealed process's hold of a table that numbers its rows needs a site: run the installed copy\n";
+    echo "  SKIP [PS24] the copies' folders on the site's tmp need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1493,6 +1541,31 @@ if (!$installed) {
     $check('[PS23] ★ sealed, Joomla\'s users held: the hold runs, the copy counts as held when the seam sets its counter, and untouched() counts nothing', [
         $serial['engaged'] ?? $serial, $serial['held when numbered'] ?? null, $serial['counted'] ?? null,
     ], ['ran', [true], []]);
+
+    // [PS24] In processes of their own, so their folders' end is seen.
+    echo "PS24 the copies' folders are the process's that made the copies\n";
+    $answer = static function (array $command) use (&$code): array {
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $said = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+
+        return json_decode((string) ($lines[0] ?? ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    };
+    $code = 0;
+    $killed = $answer([PHP_BINARY, __FILE__, 'child=folders']);
+    $check('[PS24] ★ a process that adopts the copies, killed mid-work (SIGKILL), held them and leaves no folder: it made none; the folders of the process that made the copies are gone once it ended', [
+        $killed['adopter']['ready'] ?? $killed, $killed['adopter']['seam'] ?? null, $killed['made by the adopter'] ?? null,
+        ($killed['own'] ?? '') !== '' && !is_dir(JPATH_ROOT . '/tmp/' . $killed['own']),
+    ], [true, true, [], true]);
+    $refused = $answer([PHP_BINARY, __FILE__, 'child=refused']);
+    $check('[PS24] ★ a process that ends on its seal\'s refusal (exit 255) leaves none of its folders', [
+        $code, $refused['made'] ?? $refused, ($refused['own'] ?? '') !== '' && !is_dir(JPATH_ROOT . '/tmp/' . $refused['own']),
+        !is_dir(JPATH_ROOT . '/tmp/' . str_replace('_media', '_downloads', (string) ($refused['own'] ?? ''))),
+    ], [255, true, true, true]);
 
     // [PS16] In a process of its own, so the folder it keeps its cache in is removed when it ends.
     echo "PS16 a sealed process keeps its cache in a folder of its own\n";
