@@ -94,10 +94,10 @@ $container->alias('session', 'session.cli')
 // configuration with the shop's rows and people's and orders' data empty, Joomla's other tables empty (harness
 // IsolatedRun). The session's row, if any, is the run's own, dropped with its tables. The shop's tables are read once
 // more, on a connection of their own under the site's prefix, for [T1].
-$sitePrefix = (string) $container->get('config')->get('dbprefix');
 $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zpgd', settings: []);
 $isolated->heldOrders();
 $isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
