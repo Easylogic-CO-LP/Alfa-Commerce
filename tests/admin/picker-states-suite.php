@@ -290,14 +290,25 @@ $formOf = static function (int $id) use ($factory, $app): \Joomla\CMS\Form\Form 
 
     return $model->getForm([], true);
 };
-/** The markup's elements matching an XPath query. */
+/**
+ * The markup's elements matching an XPath query, a node that is no element passed over.
+ *
+ * @return list<\DOMElement>
+ */
 $dom = static function (string $html, string $query): array {
     $document = new \DOMDocument();
     libxml_use_internal_errors(true);
     $document->loadHTML('<?xml encoding="utf-8"?><div>' . $html . '</div>');
     libxml_clear_errors();
+    $elements = [];
 
-    return iterator_to_array((new \DOMXPath($document))->query($query) ?: []);
+    foreach ((new \DOMXPath($document))->query($query) ?: [] as $node) {
+        if ($node instanceof \DOMElement) {
+            $elements[] = $node;
+        }
+    }
+
+    return $elements;
 };
 /** A drawn list: each option's value, text, and whether it is disabled and selected, in their order. */
 $optionsIn = static function (string $html) use ($dom): array {
@@ -526,8 +537,8 @@ try {
     $setAcmeOnTee = $batch(['manufacturer_id' => [20]], [$tee]);
     $check('[PS6] ★ setting Acme on Tee, which holds Draft maker (unpublished, offered): Draft maker replaced, as any set replaces', [$setDraft['done'], $setAcmeOnTee['done'], $makersOf($tee)], [true, true, [20]]);
     $saveItem(['manufacturers' => []] + $stored($tee));
-    $setShirts = $batch(['category_id' => [10]], [$shirt]);
-    $check('[PS6] ★ setting the category Shirts on Shirt: Old shirts (archived), which Shirt holds, is kept', [$setShirts['done'], $setShirts['error'], $categoriesOf($shirt)], [true, '', [10, 12]]);
+    $setShirts = $batch(['category_id' => [10], 'category_action' => 'replace'], [$shirt]);
+    $check('[PS6] ★ putting the category Shirts in place of Shirt\'s (replace): Old shirts (archived), which Shirt holds, is kept', [$setShirts['done'], $setShirts['error'], $categoriesOf($shirt)], [true, '', [10, 12]]);
 } catch (\Throwable $e) {
     $stopped('PS6', $e);
 }

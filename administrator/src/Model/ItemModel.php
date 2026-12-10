@@ -256,6 +256,29 @@ class ItemModel extends AlfaAdminModel
     private array $batchLabelPlace = ['corner' => null, 'list_slot' => null, 'item_slot' => null];
 
     /**
+     * What the batch does with the categories it is given (category_action: add, remove or replace) and the main
+     * category it gives (category_main, 0 for each product's own); read from the batch before its commands run.
+     *
+     * @var array{action: string, main: int}
+     * @since  2.3.0
+     */
+    private array $batchCategoryPlan = ['action' => self::BATCH_CATEGORY_ADD, 'main' => 0];
+
+    /**
+     * The batch's category actions: give the categories, take them away, or make them the products' categories in place
+     * of the ones they have (an archived or trashed category a product has stays with it).
+     *
+     * @since  2.3.0
+     */
+    public const BATCH_CATEGORY_ADD = 'add';
+
+    /** @since  2.3.0 */
+    public const BATCH_CATEGORY_REMOVE = 'remove';
+
+    /** @since  2.3.0 */
+    public const BATCH_CATEGORY_REPLACE = 'replace';
+
+    /**
      * The batch fields whose new choices the one rule of the record pickers judges (RecordPickerPolicy), besides the
      * categories: the junction table that holds a product's choices, its record column, the dialog's label and the
      * primary column of the records' language tables.
@@ -283,7 +306,8 @@ class ItemModel extends AlfaAdminModel
     ];
 
     /**
-     * The Products list's Batch dialog: its commands, and label_place, the corner and the places of the card and of the
+     * The Products list's Batch dialog: its commands; category_action and category_main, what the batch does with the
+     * categories and the main category it gives; and label_place, the corner and the places of the card and of the
      * product page of the labels label_add gives.
      *
      * @return list<string>
@@ -292,13 +316,15 @@ class ItemModel extends AlfaAdminModel
      */
     public function batchFields(): array
     {
-        return [...parent::batchFields(), 'label_place'];
+        return [...parent::batchFields(), 'category_action', 'category_main', 'label_place'];
     }
 
     /**
      * The Products list's Batch values, judged before anything is written: each list of ids names rows of its table; a
      * category, a manufacturer or a label newly given must be one its picker offers (RecordPickerPolicy), one a product
-     * already holds is kept; label_place, an object of corner, list_slot and item_slot, each a corner or a place the
+     * already holds is kept; category_action, add, remove or replace; category_main, a category or empty for each
+     * product's own, and a batch that would take a product's main category away without giving a new one is refused
+     * (batchCategoryPlan()); label_place, an object of corner, list_slot and item_slot, each a corner or a place the
      * dialog offers or empty for the label's own, and naming one only beside label_add.
      *
      * @param array $commands The dialog's fields, as posted.
@@ -311,6 +337,8 @@ class ItemModel extends AlfaAdminModel
     protected function judgeBatch(array $commands, array $pks): array
     {
         $refusals = [];
+        [$action, $actionRefusals] = self::batchCategoryAction(value: $commands['category_action'] ?? null);
+        array_push($refusals, ...$actionRefusals);
 
         foreach (self::BATCH_ID_TABLES as $field => $table) {
             if (!\array_key_exists($field, $commands)) {
@@ -320,8 +348,9 @@ class ItemModel extends AlfaAdminModel
             [$commands[$field], $listRefusals] = $this->batchIdList(value: $commands[$field], field: $field, table: $table);
             array_push($refusals, ...$listRefusals);
 
-            // A category newly given must be available, a category held is kept: judged for every product.
-            if ($field === 'category_id' && $listRefusals === [] && $commands[$field] !== ['']) {
+            // A category newly given must be available, a category held is kept: judged for every product. Categories
+            // taken away are any the products have.
+            if ($field === 'category_id' && $listRefusals === [] && $commands[$field] !== [''] && $action !== self::BATCH_CATEGORY_REMOVE) {
                 $tree = RecordPickerPolicy::categoryTree();
                 $refused = [];
 
@@ -359,10 +388,185 @@ class ItemModel extends AlfaAdminModel
             }
         }
 
+        // The main category, and what the categories' action leaves each product: judged once the lists are.
+        if ($refusals === []) {
+            [$this->batchCategoryPlan, $planRefusals] = $this->batchCategoryPlan(commands: $commands, action: $action, pks: $pks);
+            array_push($refusals, ...$planRefusals);
+
+            // The main category alone runs the categories' command: it names no list of its own.
+            if ($this->batchCategoryPlan['main'] > 0 && !\array_key_exists('category_id', $commands)) {
+                $commands['category_id'] = [''];
+            }
+        }
+
         $adding = \array_key_exists('label_add', $commands) && $commands['label_add'] !== [''];
         [$this->batchLabelPlace, $placeRefusals] = self::batchLabelPlaceOf(value: $commands['label_place'] ?? null, adding: $adding);
 
         return [$commands, [...$refusals, ...$placeRefusals]];
+    }
+
+    /**
+     * The batch's category_action: add (left out, null or empty), remove or replace.
+     *
+     * @param mixed $value The field's value.
+     *
+     * @return array{0: string, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    private static function batchCategoryAction(mixed $value): array
+    {
+        if ($value === null || $value === '') {
+            return [self::BATCH_CATEGORY_ADD, []];
+        }
+
+        $actions = [self::BATCH_CATEGORY_ADD, self::BATCH_CATEGORY_REMOVE, self::BATCH_CATEGORY_REPLACE];
+
+        if (!\is_string($value) || !\in_array($value, $actions, true)) {
+            return [self::BATCH_CATEGORY_ADD, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_CATEGORY_ACTION_SEND'), pointer: '/batch/category_action')]];
+        }
+
+        return [$value, []];
+    }
+
+    /**
+     * What the batch does with each product's categories and its main category, judged before anything is written:
+     * category_main a category (a whole number above 0, or its digits), one the category picker offers when a product
+     * does not have it, or empty for each product's own; never among the categories a remove takes away. A main
+     * category is always among a product's categories (the batch adds it when it is missing), so a remove or a replace
+     * that would leave a product without its main category, and gives none, is refused, naming the products.
+     *
+     * @param array $commands The batch, its lists already judged.
+     * @param string $action The categories' action.
+     * @param list<int> $pks The products.
+     *
+     * @return array{0: array{action: string, main: int}, 1: list<Refusal>}
+     *
+     * @since  2.3.0
+     */
+    private function batchCategoryPlan(array $commands, string $action, array $pks): array
+    {
+        $plan = ['action' => $action, 'main' => 0];
+        $sent = $commands['category_main'] ?? null;
+
+        if ($sent !== null && $sent !== '' && $sent !== 0 && $sent !== '0') {
+            $main = self::batchId(value: $sent);
+
+            if ($main === null) {
+                return [$plan, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_CATEGORY_MAIN_SEND'), pointer: '/batch/category_main')]];
+            }
+
+            if ($this->batchRowsOf(table: '#__alfa_categories', ids: [$main]) === []) {
+                return [$plan, [new Refusal(code: 'not_found', sentence: Text::sprintf('COM_ALFA_BATCH_NO_RECORD', $main), pointer: '/batch/category_main')]];
+            }
+
+            $plan['main'] = $main;
+        }
+
+        $listed = \array_key_exists('category_id', $commands) && $commands['category_id'] !== [''] ? array_map('intval', (array) $commands['category_id']) : [];
+
+        // A batch that names no category and no main category leaves every product's as it is.
+        if ($listed === [] && $plan['main'] === 0) {
+            return [$plan, []];
+        }
+
+        if ($plan['main'] > 0 && $action === self::BATCH_CATEGORY_REMOVE && \in_array($plan['main'], $listed, true)) {
+            return [$plan, [new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_BATCH_CATEGORY_MAIN_REMOVED'), pointer: '/batch/category_main')]];
+        }
+
+        $tree = RecordPickerPolicy::categoryTree(db: $this->alfaDriver());
+        $refusedNew = [];
+        $losing = [];
+
+        foreach ($this->batchCategoriesOf(pks: $pks) as $id => [$held, $main]) {
+            if ($plan['main'] > 0) {
+                $refusedNew += RecordPickerPolicy::refusedNewCategories(posted: [$plan['main']], stored: $held, tree: $tree);
+            }
+
+            $after = self::batchCategoriesAfter(action: $action, held: $held, listed: $listed, tree: $tree);
+
+            if ($plan['main'] === 0 && $main > 0 && \in_array($main, $held, true) && !\in_array($main, $after, true)) {
+                $losing[] = $id;
+            }
+        }
+
+        $refusals = [];
+
+        if ($refusedNew !== []) {
+            $refusals[] = new Refusal(code: 'refused', sentence: RecordPickerPolicy::categoryRefusal(refused: $refusedNew), pointer: '/batch/category_main');
+        }
+
+        if ($losing !== []) {
+            $names = self::recordNames(table: '#__alfa_items', langPk: 'id_item', ids: $losing);
+            $named = array_map(static fn (int $id): string => ($names[$id] ?? '') !== '' ? $names[$id] . ' (' . $id . ')' : (string) $id, $losing);
+            $refusals[] = new Refusal(code: 'refused', sentence: Text::sprintf('COM_ALFA_BATCH_CATEGORY_MAIN_TAKEN', implode(', ', $named)), pointer: '/batch/category_main');
+        }
+
+        return [$plan, $refusals];
+    }
+
+    /**
+     * Each product's categories and its main category (id_category_default, 0 for none), by product id.
+     *
+     * @param list<int> $pks The products.
+     *
+     * @return array<int, array{0: list<int>, 1: int}>
+     *
+     * @since  2.3.0
+     */
+    private function batchCategoriesOf(array $pks): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $pks), static fn (int $id): bool => $id > 0));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $db = $this->alfaDriver();
+        $mains = array_map('intval', KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)->select($db->quoteName(['id', 'id_category_default']))->from($db->quoteName('#__alfa_items'))->whereIn($db->quoteName('id'), $ids),
+            key: 'id',
+            column: 'id_category_default',
+        ));
+        $of = [];
+
+        foreach ($ids as $id) {
+            $of[$id] = [array_map('intval', (array) AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id')), (int) ($mains[$id] ?? 0)];
+        }
+
+        return $of;
+    }
+
+    /**
+     * A product's categories once the batch's action has run: the ones listed added, taken away, or put in place of the
+     * ones it has, an archived or trashed category it has staying with it on a replace (RecordPickerPolicy).
+     *
+     * @param string $action The categories' action.
+     * @param list<int> $held The product's categories now.
+     * @param list<int> $listed The categories the batch lists.
+     * @param array $tree The category tree (RecordPickerPolicy::categoryTree()).
+     *
+     * @return list<int>
+     *
+     * @since  2.3.0
+     */
+    private static function batchCategoriesAfter(string $action, array $held, array $listed, array $tree): array
+    {
+        if ($listed === []) {
+            return $held;
+        }
+
+        $after = match ($action) {
+            self::BATCH_CATEGORY_REMOVE => array_diff($held, $listed),
+            self::BATCH_CATEGORY_REPLACE => [
+                ...$listed,
+                ...array_filter($held, static fn (int $id): bool => !RecordPickerPolicy::offered(RecordPickerPolicy::categoryReason(id: $id, tree: $tree))),
+            ],
+            default => [...$held, ...$listed],
+        };
+
+        return array_values(array_unique(array_map('intval', $after)));
     }
 
     /**
@@ -717,11 +921,12 @@ class ItemModel extends AlfaAdminModel
     }
 
     /**
-     * Batch command: set the categories for each selected item in the
-     * #__alfa_items_categories join table, then clear the cache for every
-     * category affected (both the previously assigned and the newly assigned ones).
+     * Batch command: the categories of each checked product, by the batch's action (add, remove or replace: judged with
+     * the batch's other values, batchCategoryPlan()), and its main category: the one the batch gives, else its own; a
+     * main category is always among a product's categories, added when it is missing. An archived or trashed category
+     * a product has stays with it on a replace. Then the cache of every category the products had or have is cleared.
      *
-     * @param array $value The category ids to assign (single empty value = no change).
+     * @param array $value The category ids the batch lists (a single empty value: none).
      * @param array $pks The item ids being processed.
      * @param array $contexts The context for each item.
      *
@@ -732,19 +937,18 @@ class ItemModel extends AlfaAdminModel
     protected function batchCategory($value, $pks, $contexts)
     {
         $app = Factory::getApplication();
+        $listed = array_values(array_filter(array_map('intval', (array) $value), static fn (int $id): bool => $id > 0));
+        ['action' => $action, 'main' => $main] = $this->batchCategoryPlan;
 
-        if (sizeof($value) == 1 && $value[0] == '') {
+        if ($listed === [] && $main === 0) {
             $app->enqueueMessage(Text::_('COM_ALFA_CATEGORIES_NOT_CHANGED'), 'info');
 
             return true;
         }
 
-        // A category newly given to a product is one the category picker offers: judged with the batch's other
-        // values before anything is written (judgeBatch()).
-
         // The batch rule, as batchManufacturer(): the marks by one statement, committed with the write.
         $db = $this->alfaDriver();
-        $affectedCategories = [];
+        $affectedCategories = [...$listed, $main];
         $db->transactionStart(asSavepoint: true);
 
         try {
@@ -754,20 +958,30 @@ class ItemModel extends AlfaAdminModel
                 WordIndex::owe(itemIds: $pks);
             }
 
-            // A category the dialog cannot offer (archived, in the trash, or inside such a category) that a product
-            // holds stays with it.
             $tree = RecordPickerPolicy::categoryTree(db: $db);
-            $kept = self::heldNotOffered(
-                itemIds: $pks,
-                junction: '#__alfa_items_categories',
-                column: 'category_id',
-                reasonsOf: static fn (array $ids): array => array_combine($ids, array_map(static fn (int $id): ?string => RecordPickerPolicy::categoryReason(id: $id, tree: $tree), $ids)),
-            );
 
-            foreach ($pks as $id) {
-                $oldCats = AlfaHelper::getAssocsFromDb($id, '#__alfa_items_categories', 'item_id', 'category_id');
-                $affectedCategories = array_merge($affectedCategories, array_map('intval', $oldCats));
-                AlfaHelper::setAssocsToDb($id, [...$value, ...($kept[(int) $id] ?? [])], '#__alfa_items_categories', 'item_id', 'category_id');
+            foreach ($this->batchCategoriesOf(pks: array_map('intval', $pks)) as $id => [$held, $ownMain]) {
+                $keptMain = $main > 0 ? $main : $ownMain;
+                $after = self::batchCategoriesAfter(action: $action, held: $held, listed: $listed, tree: $tree);
+
+                // The main category is among the product's categories.
+                if ($keptMain > 0 && !\in_array($keptMain, $after, true)) {
+                    $after[] = $keptMain;
+                }
+
+                $affectedCategories = [...$affectedCategories, ...$held];
+                AlfaHelper::setAssocsToDb($id, $after, '#__alfa_items_categories', 'item_id', 'category_id');
+
+                if ($main > 0 && $main !== $ownMain) {
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->update($db->quoteName('#__alfa_items'))
+                            ->set($db->quoteName('id_category_default') . ' = :main')
+                            ->where($db->quoteName('id') . ' = :id')
+                            ->bind(':main', $main, ParameterType::INTEGER)
+                            ->bind(':id', $id, ParameterType::INTEGER),
+                    )->execute();
+                }
             }
 
             TransactionState::commitLevel(db: $db);
@@ -777,9 +991,7 @@ class ItemModel extends AlfaAdminModel
             throw $e;
         }
 
-        // Clear cache for all affected categories (old + new)
-        $affectedCategories = array_unique(array_merge($affectedCategories, array_map('intval', $value)));
-        foreach ($affectedCategories as $catId) {
+        foreach (array_unique($affectedCategories) as $catId) {
             if ($catId > 0) {
                 CategoryHelper::clearCache($catId);
             }
@@ -793,7 +1005,17 @@ class ItemModel extends AlfaAdminModel
         }
         VisibilityNotifier::changed(itemIds: $pks);
 
-        $app->enqueueMessage(Text::_('COM_ALFA_CATEGORIES_SET_SUCCESSFULLY'), 'info');
+        if ($listed !== []) {
+            $app->enqueueMessage(Text::_(match ($action) {
+                self::BATCH_CATEGORY_REMOVE => 'COM_ALFA_BATCH_CATEGORIES_REMOVED',
+                self::BATCH_CATEGORY_REPLACE => 'COM_ALFA_BATCH_CATEGORIES_REPLACED',
+                default => 'COM_ALFA_BATCH_CATEGORIES_ADDED',
+            }), 'info');
+        }
+
+        if ($main > 0) {
+            $app->enqueueMessage(Text::_('COM_ALFA_BATCH_CATEGORY_MAIN_SET'), 'info');
+        }
 
         return true;
     }
