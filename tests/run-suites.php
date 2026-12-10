@@ -21,7 +21,9 @@
  * list= names the suites, one per line relative to the tests folder ("#" starts a comment); without it, every
  * *-suite.php under the tests folder but the harness, in order. only= keeps the suites whose path starts with it.
  * out= is the folder each suite's whole output is written to (one file per suite); without it, a folder of its own in
- * the system's temporary folder, named at the end. Nothing else is written.
+ * the system's temporary folder, named at the end. Besides, SuiteRun writes the one ini file that switches mail off in
+ * every PHP process of a suite, in a folder of its own in the system's temporary folder, removed at the end
+ * (tests/harness/SuiteRun.php). Nothing else is written.
  *
  * Exit code 0 when no suite failed or stopped before its end.
  *

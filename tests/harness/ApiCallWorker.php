@@ -18,10 +18,11 @@
  * app.php then finds loaded) and sets live_site, in this process's memory only, to the address the request is made to;
  * the base is then /api, as a web server derives it from the script's folder. configuration.php is never touched.
  *
- * The request arrives in the environment: ALFA_API_CALL_METHOD, ALFA_API_CALL_PATH, ALFA_API_CALL_BODY,
- * ALFA_API_CALL_TOKEN (never printed), and ALFA_API_CALL_MAIL_OFF (1 when the suite switched mail off). The copies of
- * shop tables the suite holds (ProcessSeam) arrive there too, and the request holds them as well, and states it in its
- * answer (ProcessSeam::adoption()), which ApiCall checks.
+ * The request arrives in the environment: ALFA_API_CALL_METHOD, ALFA_API_CALL_PATH, ALFA_API_CALL_BODY and
+ * ALFA_API_CALL_TOKEN (never printed). The copies of shop tables the suite holds (ProcessSeam) arrive there too, and
+ * the request holds them as well, and states it in its answer (ProcessSeam::adoption()), which ApiCall checks. No
+ * request reaches the mailer: MailOff is engaged in its process, whatever the suite did about mail, and keeps what it
+ * refuses where the suite's MailOff keeps it when the suite named a file (MailOff::RECORD).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -116,12 +117,10 @@ require_once JPATH_BASE . '/includes/framework.php';
 // The site's address, before anything reads the base address: the API's base is then /api, as on a web server.
 \Joomla\CMS\Factory::getContainer()->get('config')->set('live_site', 'http://' . $_SERVER['HTTP_HOST']);
 
-// Mail off when the suite that asks switched it off (ALFA_API_CALL_MAIL_OFF), as MailOff does in its own process: in this
-// process's memory only, before the application is built on that configuration. The product does everything up to the
-// hand-off, and Joomla's mailer refuses it.
-if (getenv('ALFA_API_CALL_MAIL_OFF') === '1') {
-    \Joomla\CMS\Factory::getContainer()->get('config')->set('mailonline', false);
-}
+// No request reaches the mailer (MailOff), before the application is built on the configuration: the product does
+// everything up to the hand-off, and the stand-in refuses it and records it.
+require_once __DIR__ . '/MailOff.php';
+MailOff::engage();
 
 \Joomla\CMS\Log\Log::addLogger(['logger' => 'callback', 'callback' => 'alfaApiCallCaught'], \Joomla\CMS\Log\Log::CRITICAL, ['error']);
 

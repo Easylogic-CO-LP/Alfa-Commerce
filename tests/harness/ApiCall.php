@@ -138,9 +138,6 @@ final class ApiCall
             'ALFA_API_CALL_PATH' => ltrim($path, '/'),
             'ALFA_API_CALL_BODY' => $body === null ? '' : json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'ALFA_API_CALL_TOKEN' => $this->token,
-            // A suite that switched mail off (MailOff::engage()) has it off in its requests too: the request's process
-            // reads the site's own setting otherwise, and would send.
-            'ALFA_API_CALL_MAIL_OFF' => \Joomla\CMS\Factory::getContainer()->get('config')->get('mailonline', true) ? '' : '1',
         ]);
         $command = [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=' . $log,
             '-d', 'error_reporting=-1', '-d', 'memory_limit=512M', __DIR__ . '/ApiCallWorker.php'];
