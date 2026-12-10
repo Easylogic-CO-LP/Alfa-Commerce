@@ -169,8 +169,21 @@
  * therefore never ordinarily replaceable; a real customer with a paid order,
  * because a credit note can only fund a wallet from money the order took; and
  * two ACL actors — one holding the issuing pair plus the right to void, one
- * holding ONLY documents.replace. Everything is removed; the com_alfa asset's
- * rules are restored byte for byte.
+ * holding ONLY documents.replace, their groups granted on the com_alfa asset.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the document types and series, the
+ * groups and their permissions, the statuses), the accounts, the addresses,
+ * the orders, the documents and the customer credit empty; Joomla's other
+ * tables empty. Every fixture, the groups, the actors and the grants are rows
+ * of the run's, and every process of the run (the concurrent Void's fork, the
+ * second connection's reads, the raw connection of [RD14]) reads and writes
+ * the run's tables: what one commits is there for the others. A statement that
+ * names a table outside the run's prefix is refused and counted. The run's
+ * drop takes everything, the one end there is; [TS] counts the shop's tables
+ * and media files as they were before the first fixture, and finds no refusal.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -194,13 +207,13 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 // 2026-10-06 (SUITE-HAZARD-3): its order lines name a product of the run's own
 // (tests/harness/OwnProduct.php), never a shop product.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -329,6 +342,15 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, laid from the shop's definition with its keys, the configuration with the shop's rows, the rest empty; Joomla's
+// other tables empty. The configuration names the run's prefix from here, so a second connection reads the run's tables
+// too; the shop's are counted by their own prefix, for [TS].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zvoidrep', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -343,18 +365,15 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// 2026-10-05 (SUITE-HAZARD-2): this run's grants on the com_alfa asset are written to this
-// process's own copy of the assets table, never to the shop's
-// (tests/harness/ProcessSeam.php).
+// The run's status of its own is this process's copy of the status tables (OwnStatuses, tests/harness/ProcessSeam.php).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-ProcessSeam::engage($db, 'assets');
 
-// A SECOND CONNECTION: what another request can see is what is COMMITTED.
+// A SECOND CONNECTION: what another request can see is what is COMMITTED, in the run's tables (its prefix the run's).
 $oracle = BackgroundTables::second();
 $GLOBALS['voidReplaceSuiteOracle'] = $oracle;
-// Every table's row count before the run's first row of its own in the shop's tables, but those the shop writes on its
-// own, without the rows of the run's own users (BackgroundTables): [TS] compares it after the sweep.
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: (string) $app->get('dbprefix'));
+// Every table of the shop's and its media files, before the first fixture, on the census's own connection by the
+// shop's own prefix (BackgroundTables): [TS] compares it at the end.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $censusBefore = $census();
 $GLOBALS['voidReplaceSuiteWitnessed'] = [];
 
@@ -389,153 +408,18 @@ $state = [
     'orders' => [], 'userinfo' => [], 'documents' => [], 'series' => [], 'types' => [],
     'users' => [], 'groups' => [], 'asset' => 0, 'rulesBefore' => null, 'listeners' => [],
     // One-time keys the pay-in arms posted ([W11]-[W13]): a spent key is a
-    // committed claim row, removed by its hash.
+    // committed claim row of the run's.
     'once' => [],
-    // The customer profile row [W18] makes for the profile's credit actions,
-    // removed by its id.
+    // The customer profile row [W18] makes for the profile's credit actions.
     'profiles' => [],
     // The CLI session's metadata row, written when the form token's session
     // starts ([R29]); its id is this run's own and random.
     'session' => '',
     // 2026-10-05 (unit REFUND-DOC-UPDATE): the refund rows section RD writes.
     // A provider's settle against the ledger's check leaves a notice keyed by
-    // its refund row; the sweep removes the notice of each recorded id.
+    // its refund row, in the run's bells.
     'refunds' => [],
 ];
-$torn = false;
-
-$sweep = static function () use ($db, $p, $app, &$state, &$torn): void {
-    if ($torn) {
-        return;
-    }
-
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
-    $sweepFailed = false;
-    $guarded = static function (callable $statement) use (&$sweepFailed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $sweepFailed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    foreach ($state['listeners'] as [$event, $listener]) {
-        $app->getDispatcher()->removeListener($event, $listener);
-    }
-
-    // Replacements first could matter to nothing here: every row goes by id.
-    $docs = array_map('intval', $state['documents']);
-
-    foreach ($state['orders'] as $orderId) {
-        if ((int) $orderId <= 0) {
-            continue;
-        }
-
-        foreach ($db->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order = " . (int) $orderId)->loadColumn() ?: [] as $d) {
-            $docs[] = (int) $d;
-        }
-    }
-
-    // 2026-10-05 (unit SMALL-FIXES; the rule of 12:45Z): a statement keyed by
-    // one recorded id refuses a non-positive one, in every loop below.
-    foreach (array_unique($docs) as $documentId) {
-        if ($documentId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id = {$documentId}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE source_type = 'credit_note' AND source_id = {$documentId}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document = {$documentId}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document = {$documentId}")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id = {$documentId}")->execute());
-    }
-
-    foreach ($state['orders'] as $orderId) {
-        if ((int) $orderId <= 0) {
-            continue;
-        }
-
-        foreach (['alfa_order_activity_log', 'alfa_order_items', 'alfa_order_downloads', 'alfa_order_item_fields', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_cart_rule'] as $table) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
-    }
-
-    foreach ($state['users'] as $userId) {
-        // Only an id this run recorded (2026-10-02, HYGIENE-2 H9): 0 is the
-        // guest, and a row keyed by it is the shop's, never this run's.
-        if ((int) $userId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = " . (int) $userId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = " . (int) $userId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}user_usergroup_map` WHERE user_id = " . (int) $userId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}users` WHERE id = " . (int) $userId)->execute());
-    }
-
-    foreach ($state['profiles'] as $profileId) {
-        // Only an id this run recorded: an empty list runs no statement.
-        if ((int) $profileId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_users` WHERE id = " . (int) $profileId)->execute());
-    }
-
-    foreach ($state['userinfo'] as $infoId) {
-        if ((int) $infoId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id = " . (int) $infoId)->execute());
-    }
-
-    foreach ($state['series'] as $seriesId) {
-        if ((int) $seriesId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $seriesId)->execute());
-    }
-
-    foreach ($state['types'] as $alias) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias))->execute());
-    }
-
-    if ($state['asset'] > 0 && $state['rulesBefore'] !== null) {
-        $guarded(static fn () => ProcessSeam::update('assets', ['rules' => (string) $state['rulesBefore']], ['id' => (int) $state['asset']]));
-    }
-
-    foreach ($state['groups'] as $groupId) {
-        if ((int) $groupId <= 0) {
-            continue;
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}usergroups` WHERE id = " . (int) $groupId)->execute());
-    }
-
-    if ($state['session'] !== '') {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}session` WHERE session_id = " . $db->quote($state['session']))->execute());
-    }
-
-    foreach (array_unique($state['once']) as $once) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE key_hash = " . $db->quote(hash('sha256', (string) $once)))->execute());
-    }
-
-    Access::clearStatics();
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
-    $torn = !$sweepFailed;
-};
-
-register_shutdown_function($sweep);
-
 try {
     // ══ FIXTURE TYPE FIRST: DocumentHelper caches the registry on first read ══
     // 2026-09-29 (HYGIENE fix pass): the product walks the registry in order
@@ -1356,9 +1240,16 @@ try {
         }
     }
 
-    ProcessSeam::update('assets', ['rules' => json_encode($rules, JSON_FORCE_OBJECT)], ['id' => (int) $state['asset']]);
+    // The grants, on the run's own copy of the com_alfa asset: every process of the run reads them.
+    $db->setQuery(
+        'UPDATE ' . $db->quoteName('#__assets') . ' SET ' . $db->quoteName('rules') . ' = ' . $db->quote((string) json_encode($rules, JSON_FORCE_OBJECT))
+        . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $state['asset'],
+    )->execute();
     Access::clearStatics();
-    $check('[SH1] the grants and the run\'s status are in force in this process only: no shop row changed', ProcessSeam::untouched(), []);
+    $check('[SH1] the grants are the run\'s, on its own copy of the com_alfa asset, and no statement named a table of the shop\'s', [
+        (string) $oracle->setQuery("SELECT rules FROM `{$p}assets` WHERE id = " . (int) $state['asset'])->loadResult() === (string) json_encode($rules, JSON_FORCE_OBJECT),
+        IsolatedRun::refused(),
+    ], [true, []]);
 
     $actAs = static function (int $userId) use ($app, $container): User {
         Access::clearStatics();
@@ -7693,8 +7584,8 @@ try {
     // ═══════════════════════════════════════════════════════════════════════
     // 2026-10-05 (unit REFUND-DOC-UPDATE fix pass; verification.md F1-F5 and
     // the main session's decisions). Fixtures of section W's shape, run-tagged;
-    // a fixture that fails stops the run; every refund row is recorded for the
-    // notices the sweep removes. The sentences are written out here.
+    // a fixture that fails stops the run; every refund row is recorded. The
+    // sentences are written out here.
     $sectionRDFixFrom = \count($state['orders']);
     $fixtureRD = static function (string $tag) use ($fixtureW): array {
         $fx = $fixtureW($tag, null);
@@ -8117,141 +8008,21 @@ CHILD;
         ],
         ['orders' => 4, 'numbered' => 8, 'shop_series' => 0]);
 
-    // ══ CENSUS ══════════════════════════════════════════════════════════════
-    $orderIds = $state['orders'];
-    // 2026-10-02 (HYGIENE-2 H9): every document of this run, captured or not,
-    // read before the sweep removes them; [TS] below counts what they left.
-    $documentIds = array_map('intval', $state['documents']);
-
-    foreach ($orderIds as $orderId) {
-        foreach ($oracle->setQuery("SELECT id FROM `{$p}alfa_documents` WHERE id_order = " . (int) $orderId)->loadColumn() ?: [] as $documentId) {
-            $documentIds[] = (int) $documentId;
-        }
-    }
-
-    $sweep();
-    Access::clearStatics();
-
-    // The run's own product goes once its orders and documents are gone.
-    $check('[T3] the run\'s own product is gone, and the inventory is exactly as found', [OwnProduct::cleanup($db), OwnProduct::asFound()], [[], []]);
-
-    $check('[T1] every row this run wrote is gone and the com_alfa rules are back byte for byte',
-        [
-            'documents' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order IN (" . implode(',', $orderIds) . ')')->loadResult(),
-            'orders'    => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id IN (" . implode(',', $orderIds) . ')')->loadResult(),
-            'types'     => (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias IN (" . $oracle->quote($creditAlias) . ', ' . $oracle->quote($taxAlias) . ', ' . $oracle->quote($salesAlias)
-                . ', ' . $oracle->quote($invoiceAlias) . ', ' . $oracle->quote($restoreAlias) . ')'
-            )->loadResult(),
-            'series'    => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_document_series` WHERE title = " . $oracle->quote('void replace fixture ' . $run))->loadResult(),
-            'users'     => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}users` WHERE email LIKE '%.{$run}@example.test'")->loadResult(),
-            'groups'    => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}usergroups` WHERE title LIKE '%{$run}'")->loadResult(),
-            // 2026-09-26 (unit B5 fix pass): every customer this run made,
-            // [CA-r1] (o)'s included, not only the two named here.
-            'accounts'  => (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}alfa_customer_credit_accounts` WHERE id_user IN ("
-                . implode(',', array_unique(array_merge([(int) $customer->id, (int) $walletCustomer->id], array_map('intval', $state['users'])))) . ')'
-            )->loadResult(),
-            'wallet'    => (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}alfa_customer_credit_transactions` WHERE id_user IN ("
-                . implode(',', array_unique(array_merge([(int) $customer->id, (int) $walletCustomer->id], array_map('intval', $state['users'])))) . ')'
-            )->loadResult(),
-            'payments'  => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order IN (" . implode(',', $orderIds) . ')')->loadResult(),
-            'userinfo'  => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_user_info` WHERE email LIKE '%.{$run}@example.test'")->loadResult(),
-            'cart_rules' => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_cart_rule` WHERE id_order IN (" . implode(',', $orderIds) . ')')->loadResult(),
-            'outbox'    => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id IN (" . implode(',', $orderIds) . ')')->loadResult(),
-            'session'   => $state['session'] === '' ? -1 : (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}session` WHERE session_id = " . $oracle->quote($state['session'])
-            )->loadResult(),
-            'rules'     => (string) $oracle->setQuery("SELECT rules FROM `{$p}assets` WHERE id = " . (int) $state['asset'])->loadResult(),
-            // 2026-10-02 (unit O2W additions): the one-time keys [W11]-[W13] spent.
-            'once'      => $state['once'] === [] ? 0 : (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}alfa_action_once` WHERE key_hash IN (" . implode(',', array_map(static fn ($once): string => $oracle->quote(hash('sha256', (string) $once)), array_unique($state['once']))) . ')'
-            )->loadResult(),
-            // 2026-10-05 (unit REFUND-DOC-UPDATE): the notices keyed by the
-            // payment rows section RD recorded, in the shop's bells (the run's
-            // own were this process's copy); -1 when it recorded none.
-            'notices'   => $state['refunds'] === [] ? -1 : (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN ("
-                . implode(',', array_map(static fn ($id): string => $oracle->quote('payments.refund.unreconciled.' . (int) $id), array_unique($state['refunds']))) . ')'
-            )->loadResult(),
-        ],
-        [
-            'documents' => 0, 'orders' => 0, 'types' => 0, 'series' => 0, 'users' => 0, 'groups' => 0, 'accounts' => 0,
-            'wallet'    => 0, 'payments' => 0, 'userinfo' => 0, 'cart_rules' => 0, 'outbox' => 0, 'session' => 0,
-            'rules'     => (string) $state['rulesBefore'],
-            'once'      => 0,
-            'notices'   => 0,
-        ]);
-
-    // 2026-10-02 (HYGIENE-2 H9): EVERY TABLE THE SWEEP NAMES, KEYED AS THE SWEEP
-    // KEYS IT. The arms above count what their own sections wrote; this one
-    // follows the sweep statement by statement, so a table it names cannot go
-    // uncounted. A list that holds nothing asks nothing: it never reads as 0.
-    $unswept = [];
-
-    foreach ([
-        ['alfa_inventory_operations', "source_type = 'document' AND source_id", $documentIds],
-        ['alfa_customer_credit_transactions', "source_type = 'credit_note' AND source_id", $documentIds],
-        ['alfa_document_taxes', 'id_document', $documentIds],
-        ['alfa_document_items', 'id_document', $documentIds],
-        ['alfa_documents', 'id', $documentIds],
-        ['alfa_order_activity_log', 'id_order', $orderIds],
-        ['alfa_order_items', 'id_order', $orderIds],
-        ['alfa_order_downloads', 'id_order', $orderIds],
-        ['alfa_order_item_fields', 'id_order', $orderIds],
-        ['alfa_order_payments', 'id_order', $orderIds],
-        ['alfa_order_shipments', 'id_order', $orderIds],
-        ['alfa_order_cart_rule', 'id_order', $orderIds],
-        ['alfa_orders', 'id', $orderIds],
-        ['alfa_customer_credit_transactions', 'id_user', $state['users']],
-        ['alfa_customer_credit_accounts', 'id_user', $state['users']],
-        ['user_usergroup_map', 'user_id', $state['users']],
-        ['users', 'id', $state['users']],
-        ['alfa_users', 'id', $state['profiles']],
-        ['alfa_user_info', 'id', $state['userinfo']],
-        ['alfa_document_series', 'id', $state['series']],
-        ['usergroups', 'id', $state['groups']],
-    ] as [$table, $column, $ids]) {
-        $ids = array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0);
-        $rows = $ids === [] ? 0 : (int) $oracle->setQuery(
-            "SELECT COUNT(*) FROM `{$p}{$table}` WHERE {$column} IN (" . implode(',', $ids) . ')'
-        )->loadResult();
-
-        if ($rows > 0) {
-            $unswept["{$table} by {$column}"] = $rows;
-        }
-    }
-
-    // 2026-10-05 (unit REFUND-DOC-UPDATE): a notice keyed by a payment row
-    // section RD recorded is this process's copy of the bells (ProcessSeam):
-    // none may be in the shop's.
-    $noticeKeys = array_map(
-        static fn (int $id): string => $oracle->quote('payments.refund.unreconciled.' . $id),
-        array_filter(array_map('intval', $state['refunds']), static fn (int $id): bool => $id > 0),
-    );
-    $noticesLeft = $noticeKeys === [] ? 0 : (int) $oracle->setQuery(
-        "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key IN (" . implode(',', $noticeKeys) . ')'
-    )->loadResult();
-
-    if ($noticesLeft > 0) {
-        $unswept['alfa_notifications by dedup_key'] = $noticesLeft;
-    }
-
-    $check('[TS] no table the sweep names holds a row keyed by an id this run recorded', [$unswept, $orderIds !== [] && $documentIds !== [] && $state['users'] !== [] && $state['profiles'] !== [] && $state['series'] !== [] && $state['groups'] !== []], [[], true]);
-    $check('[TS] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
-    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    // ══ THE RUN'S END ═══════════════════════════════════════════════════════
+    // Nothing of the run is removed here: its tables go whole with the run. What is proven is that the shop's tables
+    // and media files are as they were before the first fixture, and that no process of the run named a table of the
+    // shop's.
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
     BackgroundTables::say(judged: $counted, arm: 'TS');
-    $check('[TS] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    $check('[TS] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
         "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
-} finally {
-    $sweep();
 }
 
-$check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
+$check('[SH2] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[SH2] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\nvoid replace: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 
