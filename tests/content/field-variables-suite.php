@@ -54,8 +54,9 @@
  *   [AF14] ★ without Spotlight: a section's body on a product's page with {aitem ID} beside the core's codes keeps
  *         {aitem ID} as typed while the section's own codes draw and the section shows; outside its page the shop's
  *         codes are taken out and {aitem ID}, which no extension declares here, stays as typed there too.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: one published category, two published products of this run's own (one priced for its page), one with
  * four variants (one unpublished), two with and without details,
@@ -210,6 +211,8 @@ $runSuperUser = OwnShop::superUser($db, 'field-variables');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'AF' . $run, superUserId: $runSuperUser);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -664,8 +667,14 @@ try {
         '<p>{aitem ' . $other . '}</p><p>Colour: </p><p></p>',
     );
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

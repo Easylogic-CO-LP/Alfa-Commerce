@@ -38,13 +38,15 @@
  *         Online sales does; a write that leaves it as it was, or writes the default where none was stored, keeps
  *         them. The arm stores a page of its own in the page cache and reads whether it is still there; a change drops
  *         the site's stored guest pages too, which are stored again on the next visits.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: one published category and one published product with a price, its texts written in the default language
- * and partly in a second content language, and one page section of its own; all written inside the fixture
- * transaction and rolled back. The Option is set on the component's parameters in this process only and put back. The
- * site needs two published content languages; with one it says so and stops.
+ * and partly in a second content language, and one page section of its own; all written in this process's copies, the
+ * work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused
+ * and named. The Option is set on the component's parameters in this process only and put back. The site needs two
+ * published content languages; with one it says so and stops.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/content/missing-translation-suite.php
  *
@@ -175,8 +177,7 @@ $writeTexts = static function (string $base, string $key, int $id, string $tag, 
     )->execute();
 };
 
-// The product page section's language tables exist before the fixture transaction opens: a table made inside it
-// would commit it.
+// The product page section's language tables exist before the seal: it refuses a table made under it.
 ItemSections::ensureSchema();
 
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
@@ -184,6 +185,8 @@ $runSuperUser = OwnShop::superUser($db, 'missing-translation');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'MT' . $run, superUserId: $runSuperUser);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -430,7 +433,11 @@ try {
     $after7 = $read($other);
     check('[MT7] ★ and the other language then reads the new default text, never a copy of the old one', [$after7['name'], $after7['meta']], [$mainName . ' renamed', 'Main meta renamed']);
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 
     if ($stored === null) {
         $params->remove(MultilingualHelper::MISSING_TEXT_OPTION);
@@ -438,6 +445,8 @@ try {
         $params->set(MultilingualHelper::MISSING_TEXT_OPTION, $stored);
     }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 // [MT4] The Option.
 $config = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/config.xml');

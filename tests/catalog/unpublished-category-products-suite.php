@@ -39,7 +39,8 @@
  *   [UC13] the Options: config.xml declares the setting in General > Catalog with Hidden and Shown, Hidden by default;
  *          no installation writes it (not in ComponentOptions::defaults()); absent, it reads Hidden.
  *   [T1]   every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *          writes on its own meanwhile (harness BackgroundTables).
+ *          writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *          changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: categories of this run's own, P (published), X (as "Christmas 2025", unpublished), M (as "Mugs",
  * published), U (unpublished) with C inside it (published), G (published, kept for the guest group); a manufacturer of
@@ -185,6 +186,8 @@ $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'UC' . $run, superUserId: $runSuperUser);
 $word = strtolower('UC' . $run);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -518,7 +521,11 @@ try {
         [['hidden', ['hidden', 'shown']], false, true],
     );
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 
     foreach ($kept as $key => $value) {
         $value === null ? $params->remove($key) : $params->set($key, $value);
@@ -526,6 +533,8 @@ try {
 
     CategoryHelper::clearCache();
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

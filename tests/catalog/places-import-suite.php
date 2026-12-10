@@ -218,6 +218,8 @@ $fx = new InventoryFixtures(db: $db, token: 'PI' . $run, superUserId: $runSuperU
 // rows, where the list's release is kept, and its queue): the import retires every place of the shop's its list does
 // not name, and it does so there alone. Then the fixtures' copies and the seal.
 HeldPlaces::engage($db);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -665,7 +667,13 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->end();
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
+
     PlaceTree::forget();
 
     // The suite's lists, removed from the temporary directory.
@@ -677,6 +685,8 @@ try {
 
     is_dir($tmp) && rmdir($tmp);
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

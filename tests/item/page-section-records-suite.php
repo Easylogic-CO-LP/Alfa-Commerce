@@ -31,13 +31,15 @@
  *         300 Greek letters is cut to 255, a taken one to 253 with -2; a name of 255 letters of two bytes each is
  *         kept whole; a cut that ends at a dash leaves none; a number the name ends in is never the counter; a tail (a
  *         thumbnail's -thumb) is kept whole, the name cut before it and the counter after it.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: categories, one below another, an informational choice field, published products of them, a product's
- * section row, and the sections this run saves; all written inside the fixture transaction and rolled back. The language tables of the
- * page sections and of the products' sections are made before it opens (a table made inside it would commit it).
- * Nothing survives the run and no shop stock is read or moved.
+ * section row, and the sections this run saves; all written in this process's copies, the work sealed
+ * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
+ * The language tables of the page sections and of the products' sections are made before the seal, which refuses a
+ * table made under it. Nothing survives the run and no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-section-records-suite.php
  *
@@ -127,7 +129,7 @@ echo "A page section is a record: its key, its order, its refusals\n", str_repea
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The language tables first: a table made inside the fixture transaction would commit it.
+// The language tables first, before the seal: it refuses a table made under it.
 MultilingualHelper::ensureLangSchema(tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, fields: PageSectionRecords::TEXTS);
 ItemSections::ensureSchema();
 
@@ -136,6 +138,8 @@ $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'PR' . $run, superUserId: $runSuperUser);
 $default = MultilingualHelper::getDefaultLanguageTag();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 /** Save a section as the screen does; the id saved and the messages the save said, or the refusal. */
@@ -347,9 +351,16 @@ try {
         $withTail([$longStem], $longStem, 250), $withTail(['photo-thumb'], 'photo', 250), $withTail([str_repeat('a', 244) . '-thumb'], $longStem, 250),
     ], [str_repeat('a', 244) . '-thumb', 'photo-thumb-2', str_repeat('a', 242) . '-thumb-2']);
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
+
     PageSectionRecords::forget();
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

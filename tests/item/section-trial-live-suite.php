@@ -35,12 +35,16 @@
  *         names the language; the storefront's reading is put back after; the editor tab's language posted is
  *         tried, one the site has not, or none, is the shop's default.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables); the run's template folder is gone.
+ *         writes on its own meanwhile (harness BackgroundTables); the run's template folder is gone; the sealed work
+ *         ended clean: no row of the shop's changed and nothing was written outside this process's copies
+ *         (InventoryFixtures::end())
  *
  * Fixtures: three published categories, three published products that do not track stock, three shipping methods of
  * this run (one open to everyone, one for the Users options' new user group, one unpublished) and the sections this run
- * saves, all written inside the fixture transaction and rolled back, with the notices it raised. The site template the
- * checks read is a folder of this run under templates/, holding one product page override, removed at the end; the
+ * saves, all written with the notices it raised in this process's copies, the work sealed (InventoryFixtures,
+ * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named; [TL5] runs inside a
+ * transaction of its own over the copies, rolled back, since the follow it proves waits for a commit. The site template
+ * the checks read is a folder of this run under templates/, holding one product page override, removed at the end; the
  * shop's template is never read or written. Nothing survives the run, no stock is read or moved, no mail is sent.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-trial-live-suite.php
@@ -69,6 +73,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
@@ -164,6 +169,8 @@ $pageFolder = 'templates/' . $template . '/html/com_alfa/item';
 $pageFile = $pageFolder . '/default.php';
 $pin = new \ReflectionProperty(PluginLayoutHelper::class, 'siteTemplates');
 
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -341,18 +348,28 @@ try {
         return $model->save(array_diff_key($data, ['publish_up' => 0, 'publish_down' => 0]) + ['section_key' => '']) ? (int) $model->getState('pagesection.id') : 0;
     };
 
-    $follow();
-    check('fixture: with the run\'s template and no section of the run, nothing is told and no notice stands', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [null, false]);
-    $raised = $pushes();
-    $sectionId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['placement' => $gap->value, 'section_key' => 'tl-notice-' . $run]));
-    check('[TL5] ★ a save of a section leaves the notice\'s follow waiting for its commit', [$sectionId > 0, PostCommit::waiting(db: $db, label: SectionTemplateCheck::NOTICE_FOLLOWED)], [true, true]);
-    $follow();
-    check('[TL5] ★ followed, it is raised once, telling the page and the place', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], true, 1]);
-    $follow();
-    check('[TL5] ★ a second follow with nothing changed raises nothing', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], 1]);
-    $movedId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['id' => $sectionId, 'placement' => PageSectionPlacement::Sections->value, 'section_key' => 'tl-notice-' . $run]));
-    $follow();
-    check('[TL5] ★ the section moved under the product withdraws it', [$movedId, ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [$sectionId, null, false]);
+    // Inside a transaction of this arm's own over the copies, closed as the product closes a level
+    // (TransactionState::rollBackLevel()) and rolled back with the section and the notice: the follow a save leaves
+    // waits for a commit, which is what is proven.
+    $db->transactionStart(true);
+
+    try {
+        $follow();
+        check('fixture: with the run\'s template and no section of the run, nothing is told and no notice stands', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [null, false]);
+        $raised = $pushes();
+        $sectionId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['placement' => $gap->value, 'section_key' => 'tl-notice-' . $run]));
+        check('[TL5] ★ a save of a section leaves the notice\'s follow waiting for its commit', [$sectionId > 0, PostCommit::waiting(db: $db, label: SectionTemplateCheck::NOTICE_FOLLOWED)], [true, true]);
+        $follow();
+        check('[TL5] ★ followed, it is raised once, telling the page and the place', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], true, 1]);
+        $follow();
+        check('[TL5] ★ a second follow with nothing changed raises nothing', [ConditionNotice::told(key: SectionTemplateCheck::NOTICE), $pushes() - $raised], [[$pageFile . ':' . $gap->value], 1]);
+        $movedId = $save($posted('TL notice ' . $run, '<p>TL notice body</p>', ['id' => $sectionId, 'placement' => PageSectionPlacement::Sections->value, 'section_key' => 'tl-notice-' . $run]));
+        $follow();
+        check('[TL5] ★ the section moved under the product withdraws it', [$movedId, ConditionNotice::told(key: SectionTemplateCheck::NOTICE), NotificationHelper::isOpen(dedupKey: SectionTemplateCheck::NOTICE)], [$sectionId, null, false]);
+    } finally {
+        TransactionState::rollBackLevel($db);
+        PageSectionRecords::forget();
+    }
 
     // [TL6] products only for some: own user groups Super Users; a main category for Super Users; own customers.
     $superTitle = (string) $db->setQuery("SELECT title FROM `{$p}usergroups` WHERE id = 8")->loadResult();
@@ -431,7 +448,12 @@ try {
         ], [$other, $other, $default, $default]);
     }
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
+
     $pin->setValue(null, null);
     PageSectionRecords::forget();
     @unlink(JPATH_SITE . '/' . $pageFile);
@@ -440,6 +462,8 @@ try {
         @rmdir(JPATH_SITE . '/templates/' . $template . $below);
     }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

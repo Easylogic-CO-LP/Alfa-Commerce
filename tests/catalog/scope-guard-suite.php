@@ -48,17 +48,18 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed and
  *         nothing was written outside this process's copies (ProcessSeam::untouched()).
  *
- * Fixtures: categories, manufacturers, a place, payment and shipping methods, a product with a price row and
- * discounts of this run's own, in this process's copies: the catalogue, the orders and the rules (harness
- * InventoryFixtures), the methods with their scopes (harness OwnMethods) and the places (harness HeldPlaces), the work
- * sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is
- * rolled back. The customer groups of [SG7] and the accounts of [SG10] and [SG13] (in the site's groups, read as Joomla
- * reads them) are the run's own (harness OwnShop): real rows, made before the seal and removed after it, so the
- * shop's reads of the groups and the accounts see them. For SG13 a deny of the administrator login on one group in the
- * site's root rules, and for SG14 an order status of the run's own with its recipients (harness OwnStatuses): both in
- * this process's copies. SG14 gives the run's status this run's accounts as its administrator recipients and runs its
- * e-mail for an order of the run's own with mail off (nothing is sent). The group and the account that "no longer
- * exist" are ids above every existing one, never rows of the shop.
+ * Fixtures: categories, manufacturers, a place, payment and shipping methods, a product with a price row and discounts
+ * of this run's own, in this process's copies: the catalogue, the orders and the rules (harness InventoryFixtures), the
+ * methods with their scopes (harness OwnMethods) and the places (harness HeldPlaces), the work sealed
+ * (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is rolled
+ * back but [SG7]'s guard transaction, which holds only its locked reads of the copies. The customer groups of [SG7] and
+ * the accounts of [SG10] and [SG13] (in the site's groups, read as Joomla reads them) are the run's own (harness
+ * OwnShop): real rows, made before the seal and removed after it, so the shop's reads of the groups and the accounts
+ * see them. For SG13 a deny of the administrator login on one group in the site's root rules, and for SG14 an order
+ * status of the run's own with its recipients (harness OwnStatuses): both in this process's copies. SG14 gives the
+ * run's status this run's accounts as its administrator recipients and runs its e-mail for an order of the run's own
+ * with mail off (nothing is sent). The group and the account that "no longer exist" are ids above every existing one,
+ * never rows of the shop.
  *
  * A place's delete reads the customers' addresses under a lock (AddressPlaces::holdersOf()), which no copy can serve:
  * under the seal it is refused and named, so [SG5] awaits a run on a prefix of its own (harness IsolatedRun). It runs
