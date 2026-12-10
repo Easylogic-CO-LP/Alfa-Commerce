@@ -230,10 +230,37 @@ final class IsolatedRun
     private static bool $own = false;
 
     /**
-     * The SQLite the words of IsolatedSqlite need: SHOW COLUMNS is said by pragma_table_info(), from 3.16 on, and
-     * ON DUPLICATE KEY UPDATE by ON CONFLICT ... DO UPDATE, from 3.24 on.
+     * What a run in memory needs of SQLite, by the version that brought it: the words IsolatedSqlite says MySQL's own
+     * by. SHOW COLUMNS is said by pragma_table_info(), from 3.16.0 on, and the product's ON DUPLICATE KEY UPDATE by
+     * ON CONFLICT ... DO UPDATE (UPSERT), from 3.24.0 on.
+     *
+     * @var array<string, string>
      */
-    private const SQLITE = '3.24.0';
+    public const SQLITE_NEEDS = [
+        '3.16.0' => "pragma_table_info(), which the run says MySQL's SHOW COLUMNS by",
+        '3.24.0' => "UPSERT (ON CONFLICT ... DO UPDATE), which the run says the product's ON DUPLICATE KEY UPDATE by",
+    ];
+
+    /**
+     * What a run in memory needs that an SQLite of the version given lacks (SQLITE_NEEDS), one line each: none when it
+     * lacks nothing.
+     *
+     * @param  string  $version  The SQLite's version (sqlite_version()).
+     *
+     * @return list<string>
+     */
+    public static function sqliteLacks(string $version): array
+    {
+        $lacks = [];
+
+        foreach (self::SQLITE_NEEDS as $since => $feature) {
+            if (version_compare($version, $since, '<')) {
+                $lacks[] = $feature . ' (SQLite ' . $since . ')';
+            }
+        }
+
+        return $lacks;
+    }
 
     /**
      * @param  bool               $onSite      Whether the run is on the site's own database server.
@@ -279,8 +306,11 @@ final class IsolatedRun
                 self::stop("PHP's pdo_sqlite is needed: the run's tables are made on SQLite in memory.");
             }
 
-            if (version_compare((string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn(), self::SQLITE, '<')) {
-                self::stop('SQLite ' . self::SQLITE . " or later is needed: the run says MySQL's SHOW COLUMNS by its pragma_table_info() and ON DUPLICATE KEY UPDATE by its ON CONFLICT.");
+            $version = (string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn();
+            $lacks = self::sqliteLacks(version: $version);
+
+            if ($lacks !== []) {
+                self::stop('This PHP\'s SQLite ' . $version . ' lacks ' . implode(' and ', $lacks) . '.');
             }
 
             // No site's database is reached: the configuration names SQLite in memory, and the run's database is made below.

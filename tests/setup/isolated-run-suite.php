@@ -60,6 +60,9 @@
  *         there), before and after the suite sets Joomla's components (IsolatedRun::components()); components set
  *         past it fall back to the root's images/commerce (why the rule is one place); the folders are gone once the run
  *         ended; and no suite that starts a run sets Joomla's components but through IsolatedRun::components()
+ *   [IR15] ★ what a run in memory lacks of an SQLite is read by its version alone, each feature by the version that
+ *         brought it: below 3.24.0 UPSERT, below 3.16.0 pragma_table_info() too, nothing from 3.24.0 on; an arm in
+ *         memory is skipped only then, naming the version found and what it lacks
  *   [IR13] ★ a process of a run keeps its cache as the seam keeps a process's (ProcessSeam::ownCache()): caching off,
  *         the cache in a folder of its own in the system's temporary folder, gone when the process ends; its log lines
  *         go to the run's log folder, never the site's
@@ -679,6 +682,25 @@ $check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of t
     "`extension_id`, `folder`, CASE WHEN `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments') THEN '{}' ELSE `params` END",
     '`id`, `params`']);
 
+/**
+ * Whether this PHP's SQLite lacks what a run in memory needs (IsolatedRun::sqliteLacks(), by its version): the arm is not
+ * measured here, and says the version found and what it lacks (a site's PHP may carry an older SQLite). Read by the
+ * version alone, never from what a process said.
+ */
+$sqlite = class_exists(\PDO::class) && \in_array('sqlite', \PDO::getAvailableDrivers(), true)
+    ? (string) (new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn() : '';
+$noMemory = static function (string $arm) use ($sqlite): bool {
+    $lacks = $sqlite === '' ? ["PHP's pdo_sqlite"] : IsolatedRun::sqliteLacks(version: $sqlite);
+
+    if ($lacks === []) {
+        return false;
+    }
+
+    echo "  SKIP {$arm} a run in memory: this PHP's SQLite " . ($sqlite !== '' ? $sqlite : 'none') . ' lacks ' . implode(' and ', $lacks) . ": not measured here\n";
+
+    return true;
+};
+
 // ── IR10 ────────────────────────────────────────────────────────────────────
 echo "IR10 no process of a run reaches the mailer\n";
 $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'mail=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
@@ -689,9 +711,11 @@ fclose($pipes[2]);
 $code = proc_close($process);
 $inMemory = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 $inMemory['kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), (array) ($inMemory['kept'] ?? []));
-$check('[IR10] ★ in a run in memory, a message sent through the container\'s mailer is refused by MailOff\'s stand-in as Joomla refuses with mail off, and MailOff names it',
-    [$code, $inMemory],
-    [0, ['mailer' => 'MailOffMail', 'outcome' => 'refused', 'kept' => ['a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients']]]);
+if (!$noMemory('[IR10] in memory')) {
+    $check('[IR10] ★ in a run in memory, a message sent through the container\'s mailer is refused by MailOff\'s stand-in as Joomla refuses with mail off, and MailOff names it',
+        [$code, $inMemory],
+        [0, ['mailer' => 'MailOffMail', 'outcome' => 'refused', 'kept' => ['a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients']]]);
+}
 
 if ($site === null || !$site->onSite) {
     echo "  SKIP [IR10] a worker's message needs a site: run the installed copy\n";
@@ -715,9 +739,11 @@ $code = proc_close($process);
 $ended = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
 $helper = json_decode((string) @file_get_contents($probe), true);
 @unlink($probe);
-$check('[IR11] ★ a helper\'s own end, queued one level deep, still found the run\'s log folder; a process forked from the run\'s ended with its shutdown functions and left it; the run\'s process ended and it is gone',
-    [$code, $helper, $ended['forked'] ?? $ended, $ended['after fork'] ?? null, isset($ended['log']) && is_dir((string) $ended['log'])],
-    [0, ['helper' => true], true, true, false]);
+if (!$noMemory('[IR11]')) {
+    $check('[IR11] ★ a helper\'s own end, queued one level deep, still found the run\'s log folder; a process forked from the run\'s ended with its shutdown functions and left it; the run\'s process ended and it is gone',
+        [$code, $helper, $ended['forked'] ?? $ended, $ended['after fork'] ?? null, isset($ended['log']) && is_dir((string) $ended['log'])],
+        [0, ['helper' => true], true, true, false]);
+}
 
 // ── IR13 ────────────────────────────────────────────────────────────────────
 echo "IR13 a process of a run keeps its cache and its log lines to itself\n";
@@ -728,11 +754,13 @@ fclose($pipes[1]);
 fclose($pipes[2]);
 $code = proc_close($process);
 $own = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
-$check('[IR13] ★ caching off, the cache in a folder of the process\'s own in the system\'s temporary folder, the seam\'s, gone once the process ended; the log lines in the run\'s folder, not the site\'s', [
-    $code, $own['caching'] ?? $own, $own['handler'] ?? null, ($own['cache'] ?? '') !== '' && ($own['cache'] ?? '') === ($own['folder'] ?? null),
-    str_starts_with((string) ($own['cache'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/alfa-process-seam-cache-'), isset($own['cache']) && !file_exists((string) $own['cache']),
-    str_contains(basename((string) ($own['log'] ?? '')), 'zirown'), str_starts_with((string) ($own['log'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/'),
-], [0, 0, 'file', true, true, true, true, true]);
+if (!$noMemory('[IR13]')) {
+    $check('[IR13] ★ caching off, the cache in a folder of the process\'s own in the system\'s temporary folder, the seam\'s, gone once the process ended; the log lines in the run\'s folder, not the site\'s', [
+        $code, $own['caching'] ?? $own, $own['handler'] ?? null, ($own['cache'] ?? '') !== '' && ($own['cache'] ?? '') === ($own['folder'] ?? null),
+        str_starts_with((string) ($own['cache'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/alfa-process-seam-cache-'), isset($own['cache']) && !file_exists((string) $own['cache']),
+        str_contains(basename((string) ($own['log'] ?? '')), 'zirown'), str_starts_with((string) ($own['log'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/'),
+    ], [0, 0, 'file', true, true, true, true, true]);
+}
 
 // ── IR14 ────────────────────────────────────────────────────────────────────
 echo "IR14 a run's files are under folders of its own\n";
@@ -743,10 +771,12 @@ fclose($pipes[1]);
 fclose($pipes[2]);
 $code = proc_close($process);
 $files = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
-$check('[IR14] ★ a run in memory: its upload folder and download store its own, taken by the media code and the store, before and after the suite sets Joomla\'s components through the run (its own settings kept), the store\'s guard files there; set past it, the root\'s images/commerce; both gone once the run ended', [
-    $code, $files['at start'] ?? $files, $files['set'] ?? null, \count(array_filter((array) ($files['guarded'] ?? []))) === \count((array) ($files['guarded'] ?? [1])) && ($files['guarded'] ?? []) !== [],
-    $files['past it'] ?? null, array_values(array_filter((array) ($files['folders'] ?? ['?']), 'file_exists')),
-], [0, [true, true], [true, true, 30], true, true, []]);
+if (!$noMemory('[IR14] in memory')) {
+    $check('[IR14] ★ a run in memory: its upload folder and download store its own, taken by the media code and the store, before and after the suite sets Joomla\'s components through the run (its own settings kept), the store\'s guard files there; set past it, the root\'s images/commerce; both gone once the run ended', [
+        $code, $files['at start'] ?? $files, $files['set'] ?? null, \count(array_filter((array) ($files['guarded'] ?? []))) === \count((array) ($files['guarded'] ?? [1])) && ($files['guarded'] ?? []) !== [],
+        $files['past it'] ?? null, array_values(array_filter((array) ($files['folders'] ?? ['?']), 'file_exists')),
+    ], [0, [true, true], [true, true, 30], true, true, []]);
+}
 // The suites that start a run, read in the repository or the installed copy: none sets Joomla's components but through
 // IsolatedRun::components().
 $past = [];
@@ -761,6 +791,14 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(_
 
 sort($past);
 $check('[IR14] ★ no suite that starts a run sets Joomla\'s components but through IsolatedRun::components()', $past, []);
+
+// ── IR15 ────────────────────────────────────────────────────────────────────
+echo "IR15 what a run in memory needs of SQLite\n";
+$check('[IR15] ★ read by the version alone: 3.23.1 lacks UPSERT, 3.7.17 lacks pragma_table_info() and UPSERT, 3.24.0 and later lack nothing', [
+    array_map(static fn (string $line): string => (string) strtok($line, ' '), IsolatedRun::sqliteLacks(version: '3.23.1')),
+    array_map(static fn (string $line): string => (string) strtok($line, ' '), IsolatedRun::sqliteLacks(version: '3.7.17')),
+    IsolatedRun::sqliteLacks(version: '3.24.0'), IsolatedRun::sqliteLacks(version: '3.46.1'),
+], [['UPSERT'], ['pragma_table_info(),', 'UPSERT'], [], []]);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
