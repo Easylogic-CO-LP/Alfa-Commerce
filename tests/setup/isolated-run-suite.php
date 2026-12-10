@@ -125,7 +125,10 @@ if (isset($options['early'])) {
     require $docroot . '/includes/framework.php';
     require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
     $runner = 'Alfa\\Component\\Alfa\\Administrator\\Service\\Task\\Runner';
-    $before = class_exists($runner);
+    // Whether the component's namespace is known yet, asked of the class loader's list: asking for the class itself
+    // would make Composer's loader remember it as missing, and never look for it again (build 88, IR17).
+    $composer = include JPATH_LIBRARIES . '/vendor/autoload.php';
+    $before = isset($composer->getPrefixesPsr4()['Alfa\\Component\\Alfa\\Administrator\\']);
     $early = IsolatedRun::start(docroot: $docroot, installed: true, word: 'zirearly', settings: []);
     $early->heldOrders();
     $edb = $early->db;
