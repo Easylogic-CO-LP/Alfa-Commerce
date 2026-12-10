@@ -4,12 +4,13 @@
  * THE CATALOG MODULE ON AN INSTALL: WHAT THE SHOP'S OWN MODELS ANSWER ITS PROVIDERS.
  *
  * catalog-suite.php proves the module against stand-ins of the shop. This suite asks the real thing: the component's
- * models and services, on the install's own catalogue. It writes nothing of the shop's and consumes no stock; what it
- * finds depends on the shop, so an arm whose subject the shop does not have (no category, no manufacturer) says so
- * and is skipped, never passed. [CL6]'s sale is the run's own: a published product of the run's own under a
- * manufacturer of the run's own, and an order with a line of it in a status of the run's own, in this process's own
- * copies of their tables (harness ProcessSeam, OwnStatuses), read sealed; [T1] no row of the shop's changed
- * (ProcessSeam::untouched()).
+ * models and services, on the install's own catalogue. It writes nothing of the shop's and consumes no stock. Every arm
+ * has its subject on any shop, an empty one too, because the run brings its own: a manufacturer, a category of the top
+ * level with one inside it, a published product in that one and of that manufacturer, and an order with a line of it
+ * in a status of the run's own, in this process's own copies of their tables (harness ProcessSeam, OwnStatuses); the
+ * shop's own records are read beside them. The reads are sealed, the categories' stored trees are off for this process
+ * (the cache would keep the run's categories for the site's visitors), and [T1] reads that no row of the shop's
+ * changed (ProcessSeam::untouched()).
  *
  * A count of statements is only judged where it is the same on every run. The component keeps what it learns on
  * first use, so nothing is measured on a first read; each measured read is one whose cost the code fixes (a named
@@ -18,8 +19,8 @@
  *   [CL1] products: a tab's products come back within its number, in one listing read, and the manufacturers filter
  *         keeps only that manufacturer's products.
  *   [CL2] categories: the categories inside the top level through the Categories model, each with a link and never
- *         an image without a description; all of them cost the statements one of them costs; the tree marks a
- *         category, opens its branch and reads one statement per level it opens.
+ *         an image without a description; all of them cost the statements one of them costs; the tree marks the run's
+ *         own category, opens its branch and reads one statement per level it opens.
  *   [CL3] manufacturers: within the number; the product counts of all of them are ONE grouped read of the listing,
  *         and each count equals the listing's own total for that manufacturer.
  *   [CL4] automatic tabs: one tab per manufacturer and per label the shop has, the names in one read per type; a
@@ -27,7 +28,7 @@
  *   [CL6] best sellers: the listing model ranks its own result in ONE statement; under the run's own manufacturer
  *         every ranked product is that manufacturer's, and the tab shows as many products as were ranked (the
  *         filters come before the ranking, so none is lost after it).
- *   [CL5] the three presentations draw for the three kinds on the shop's own records, with no empty image
+ *   [CL5] the three presentations draw for the three kinds on the shop's records and the run's, with no empty image
  *         description and no link without an address.
  *
  * The module must be installed (its layouts are read from the site's modules folder).
@@ -58,6 +59,7 @@ use Alfa\Module\AlfaCatalog\Site\Helper\AlfaCatalogHelper;
 use Alfa\Module\AlfaCatalog\Site\Helper\Subjects;
 use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
@@ -92,7 +94,6 @@ if (!is_file(JPATH_SITE . '/modules/mod_alfa_catalog/mod_alfa_catalog.xml')) {
 $db = $container->get(DatabaseInterface::class);
 $pass = 0;
 $fail = 0;
-$skipped = [];
 
 function is_true(string $what, bool $got): void
 {
@@ -135,15 +136,64 @@ $shown = static fn (string $display, array $row): array => $row + ['card' => jso
 $module = (object) ['id' => 0, 'title' => 'Catalog'];
 $params = $tabs();
 
+// The run's own records, so every arm has its subject on any shop: a manufacturer, a category of the top level with
+// one inside it, a published product in that one and of that manufacturer, and an order with a line of it, in this
+// process's copies of their tables. The order is in a status of the run's own (OwnStatuses), never a cancelled one:
+// the best sellers leave out the cancelled, and an order with no status with them. The name tables are read before
+// their copies are made; every read after is sealed. The categories' stored trees are off in this process's Options
+// alone: the cache is the site's, and would keep the run's categories for its visitors.
+ComponentHelper::getParams('com_alfa')->set('cache_categories', 0);
+$ownTag = bin2hex(random_bytes(3));
+$placed = OwnStatuses::make($db, 'CL placed ' . $ownTag);
+$names = [
+    'alfa_items' => ProcessSeam::languageTables($db, 'alfa_items'),
+    'alfa_manufacturers' => ProcessSeam::languageTables($db, 'alfa_manufacturers'),
+    'alfa_categories' => ProcessSeam::languageTables($db, 'alfa_categories'),
+];
+ProcessSeam::engage(
+    $db,
+    'alfa_items',
+    'alfa_items_manufacturers',
+    'alfa_items_categories',
+    'alfa_manufacturers',
+    'alfa_categories',
+    'alfa_orders',
+    'alfa_order_items',
+    ...array_keys($names['alfa_items']),
+    ...array_keys($names['alfa_manufacturers']),
+    ...array_keys($names['alfa_categories']),
+);
+ProcessSeam::seal();
+$now = gmdate('Y-m-d H:i:s');
+$named = static function (string $base, string $key, int $id, string $label) use ($names, $ownTag): void {
+    foreach ($names[$base] as $table => $columns) {
+        $row = [$key => $id, 'name' => 'CL ' . $label . ' ' . $ownTag];
+
+        if (\in_array('alias', $columns, true)) {
+            $row['alias'] = 'cl-' . $label . '-' . $ownTag;
+        }
+
+        ProcessSeam::link($table, $row);
+    }
+};
+$seller = ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'modified' => $now]);
+$named('alfa_manufacturers', 'id_manufacturer', $seller, 'maker');
+$shelf = ProcessSeam::insert('alfa_categories', ['parent_id' => 0, 'state' => 1, 'modified' => $now]);
+$named('alfa_categories', 'id_category', $shelf, 'shelf');
+$inner = ProcessSeam::insert('alfa_categories', ['parent_id' => $shelf, 'state' => 1, 'modified' => $now]);
+$named('alfa_categories', 'id_category', $inner, 'inner');
+$sold = ProcessSeam::insert('alfa_items', ['id_category_default' => $inner, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
+$named('alfa_items', 'id_item', $sold, 'product');
+ProcessSeam::link('alfa_items_manufacturers', ['item_id' => $sold, 'manufacturer_id' => $seller]);
+ProcessSeam::link('alfa_items_categories', ['item_id' => $sold, 'category_id' => $inner]);
+$order = ProcessSeam::insert('alfa_orders', ['id_currency' => 0, 'id_order_status' => $placed, 'state' => 1, 'created' => $now, 'modified' => $now]);
+ProcessSeam::insert('alfa_order_items', ['id_order' => $order, 'id_item' => $sold, 'id_shipment_method' => 0, 'name' => 'CL product ' . $ownTag, 'quantity' => 3]);
+echo "fixture ids: alfa_manufacturers={$seller} alfa_categories={$shelf},{$inner} alfa_items={$sold} alfa_orders={$order} (in this process's copies)\n";
+
 // [CL1] Products.
 $query = Providers::of('products')->query(['limit' => 6], 'grid');
 $products = Providers::of('products')->records($query, $params);
-
-if ($products === []) {
-    fwrite(STDERR, "This shop shows no product: the suite has nothing to read.\n");
-    exit(2);
-}
-
+is_true('[CL1] the listing shows a product: the run\'s own at least', $products !== []);
 is_true('[CL1] a tab of 6 holds no more than 6 products', \count($products) <= 6);
 is_true('[CL1] every product has a link', array_filter($products, static fn (object $item): bool => (string) ($item->link ?? '') === '') === []);
 
@@ -157,9 +207,9 @@ $query = Providers::of('categories')->query(['cat_show_desc' => 1], 'grid');
 $categories = Providers::of('categories')->records($query, $params);
 Providers::of('categories')->records(['limit' => 1] + $query, $params);
 
-if ($categories === []) {
-    $skipped[] = '[CL2] this shop shows no category';
-} else {
+is_true('[CL2] the top level shows the run\'s own category', \in_array($shelf, array_map(static fn (object $category): int => (int) $category->id, $categories), true));
+
+if ($categories !== []) {
     [$categories, $readsOfAll] = $reads(static fn (): array => Providers::of('categories')->records($query, $params));
     [$single, $readsOfOne] = $reads(static fn (): array => Providers::of('categories')->records(['limit' => 1] + $query, $params));
     is_same('[CL2] a number of 1 is one category', \count($single), 1);
@@ -171,7 +221,8 @@ if ($categories === []) {
     is_same('[CL2] with counts the same categories', array_column($counted, 'id'), array_column($categories, 'id'));
     is_true('[CL2] every count is a number', array_filter($counted, static fn (object $category): bool => !\is_int($category->count)) === []);
 
-    $current = (int) $categories[0]->id;
+    // The visitor is in the run's own category of the top level, with one inside it.
+    $current = $shelf;
     $app->getInput()->set('option', 'com_alfa');
     $app->getInput()->set('view', 'items');
     $app->getInput()->set('category_id', $current);
@@ -191,9 +242,9 @@ if ($categories === []) {
 $query = Providers::of('manufacturers')->query(['man_show_count' => 1, 'man_limit' => 20], 'grid');
 [$manufacturers, $countReads] = $reads(static fn (): array => Providers::of('manufacturers')->records($query, $params), '/_alfa_items_manufacturers\b/');
 
-if ($manufacturers === []) {
-    $skipped[] = '[CL3] and [CL4] this shop shows no manufacturer';
-} else {
+is_true('[CL3] the manufacturers shown: the run\'s own at least', $manufacturers !== []);
+
+if ($manufacturers !== []) {
     is_true('[CL3] no more than 20 manufacturers', \count($manufacturers) <= 20);
     is_same('[CL3] the counts of all of them are one read of the listing', $countReads, 1);
     is_true('[CL3] every logo has a description', array_filter($manufacturers, static fn (object $manufacturer): bool => $manufacturer->image !== '' && trim($manufacturer->alt) === '') === []);
@@ -232,15 +283,15 @@ if ($labels === []) {
     is_same('[CL4] one tab per chosen label', array_map(static fn (array $tab): array => $tab['query']['labels'], $definitions), array_map(static fn (int $id): array => [$id], $labels));
 }
 
-// [CL5] The three presentations on the shop's own records.
+// [CL5] The three presentations on the shop's records and the run's.
 foreach (['products' => ['kind' => 'products', 'limit' => 4], 'categories' => ['kind' => 'categories', 'cat_limit' => 4], 'manufacturers' => ['kind' => 'manufacturers', 'man_limit' => 4]] as $kind => $row) {
     foreach (['grid', 'slider', 'list'] as $display) {
         $moduleParams = $tabs($shown($display, $row));
         $groups = AlfaCatalogHelper::getGroups($moduleParams, 0);
 
-        if ($groups === []) {
-            $skipped[] = "[CL5] {$kind} as a {$display}: nothing to show";
+        is_true("[CL5] {$kind} as a {$display}: the run's own at least to show", $groups !== []);
 
+        if ($groups === []) {
             continue;
         }
 
@@ -264,36 +315,6 @@ $ranker = static function (array $state) use ($app): object {
 
     return $model;
 };
-// A sale of the run's own, so the ranking always has one: a published product of the run's own under a manufacturer of
-// the run's own, and an order with a line of it, in this process's copies of their tables. The order is in a status of
-// the run's own (OwnStatuses), never a cancelled one: the ranking leaves out the cancelled, and an order with no status
-// with them. The name tables are read before their copies are made; the reads are sealed.
-$ownTag = bin2hex(random_bytes(3));
-$placed = OwnStatuses::make($db, 'CL6 placed ' . $ownTag);
-$names = ['alfa_items' => ProcessSeam::languageTables($db, 'alfa_items'), 'alfa_manufacturers' => ProcessSeam::languageTables($db, 'alfa_manufacturers')];
-ProcessSeam::engage($db, 'alfa_items', 'alfa_items_manufacturers', 'alfa_manufacturers', 'alfa_orders', 'alfa_order_items', ...array_keys($names['alfa_items']), ...array_keys($names['alfa_manufacturers']));
-ProcessSeam::seal();
-$now = gmdate('Y-m-d H:i:s');
-$named = static function (string $base, string $key, int $id, string $label) use ($names, $ownTag): void {
-    foreach ($names[$base] as $table => $columns) {
-        $row = [$key => $id, 'name' => 'CL6 ' . $label . ' ' . $ownTag];
-
-        if (\in_array('alias', $columns, true)) {
-            $row['alias'] = 'cl6-' . $label . '-' . $ownTag;
-        }
-
-        ProcessSeam::link($table, $row);
-    }
-};
-$seller = ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'modified' => $now]);
-$named('alfa_manufacturers', 'id_manufacturer', $seller, 'maker');
-$sold = ProcessSeam::insert('alfa_items', ['id_category_default' => 0, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
-$named('alfa_items', 'id_item', $sold, 'product');
-ProcessSeam::link('alfa_items_manufacturers', ['item_id' => $sold, 'manufacturer_id' => $seller]);
-$order = ProcessSeam::insert('alfa_orders', ['id_currency' => 0, 'id_order_status' => $placed, 'state' => 1, 'created' => $now, 'modified' => $now]);
-ProcessSeam::insert('alfa_order_items', ['id_order' => $order, 'id_item' => $sold, 'id_shipment_method' => 0, 'name' => 'CL6 product ' . $ownTag, 'quantity' => 3]);
-echo "fixture ids: alfa_manufacturers={$seller} alfa_items={$sold} alfa_orders={$order} (in this process's copies)\n";
-
 [$overall, $rankReads] = $reads(static fn (): array => $ranker([])->getBestSellingIds(0, 5), '/_alfa_order_items\b/');
 is_same('[CL6] the ranking is one statement', $rankReads, 1);
 is_true('[CL6] no more than asked for, each product once', $overall !== [] && \count($overall) <= 5 && \count(array_unique($overall)) === \count($overall));
@@ -307,12 +328,8 @@ is_true('[CL6] every one of that manufacturer', array_filter($tab, static fn (ob
 
 // The reads are done: the seal ends.
 ProcessSeam::unseal();
-is_same('[T1] no shop row was changed and no table of the shop\'s was reached: the sale was this process\'s copies alone', ProcessSeam::untouched(), []);
+is_same('[T1] no shop row was changed and no table of the shop\'s was reached: the run\'s records were this process\'s copies alone', ProcessSeam::untouched(), []);
 
-foreach ($skipped as $line) {
-    echo "  SKIPPED  {$line}\n";
-}
-
-echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed" . ($skipped ? ', ' . \count($skipped) . ' skipped' : '') . "\n";
+echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 
 exit($fail ? 1 : 0);
