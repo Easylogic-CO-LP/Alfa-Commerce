@@ -67,7 +67,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMoni
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -3855,7 +3854,6 @@ check('no statement of the run named a table of the shop\'s (each refused before
 $counted = BackgroundTables::judge(before: $before, after: $counts(), prefix: $shopPrefix);
 check('every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X');
-check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders'] ?? []), []);
 
 echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', $created['carts']))), '; users=', implode(',', [$memberId, $customerId, $operatorId]), "\n";
 

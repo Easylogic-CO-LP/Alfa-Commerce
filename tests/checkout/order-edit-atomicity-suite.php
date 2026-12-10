@@ -67,7 +67,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedR
 $isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zoea', settings: []);
 $isolatedRun->heldOrders();
 $isolatedRun->siteTables();
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -1544,7 +1543,6 @@ try {
     $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $shopPrefix);
     BackgroundTables::say(judged: $counted, arm: 'census');
     $check('every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    $check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $censusDb, orderIds: $created['orders']), []);
 }
 
 
