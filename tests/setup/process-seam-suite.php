@@ -16,9 +16,10 @@
  *         the suite, holding it, counts it in its copy; the shop's bells hold nothing of the run's, and no shop row
  *         changed (ProcessSeam::untouched())
  *   [PS6] ★ a table held beside the runner's is read back once the suite names it (readBack()): before, what a REST
- *         request writes there is not in its answer and carry() refuses it; after, a webhook of the run's copy enabled
- *         over REST is in the answer, held, read enabled by the suite and by the next request, and deleted over REST
- *         it is gone from the suite's copy too; the shop's webhooks hold nothing of the run's, and no shop row changed
+ *         request writes there is not in its answer and carry() refuses it; after, a currency of the run's copy
+ *         published over REST is in the answer, held, read published by the suite and by the next request, and deleted
+ *         over REST it is gone from the suite's copy too; the shop's currencies hold nothing of the run's, and no shop
+ *         row changed
  *
  * What the product derives from a table a process holds is held with it (ProcessSeam::DERIVATIONS). The alignment of
  * the price contexts, which every save of a product, a price, a discount or a tax runs, drops every group set and
@@ -106,8 +107,16 @@
  *          nothing; the same process with the registry taken out of its copies (the seam as it was) is refused the
  *          run's own type, and untouched() counts it, naming the table
  *
+ * The shop's receivers (alfa_outbound_consumers) are held empty with the runner's tables: a sealed suite that runs the
+ * delivery job must never reach a receiver of the shop's, nor sign with its secret.
+ *   [PS18] ★ a receiver planted in the shop's table, as the shop's are (its secret sealed), then a sealed process: a
+ *          change of the receiver's topic owes it nothing, the delivery job for it posts nothing, its copy of the
+ *          receivers holds no row, and untouched() counts nothing; the same process with the receivers taken out of
+ *          its copies (the seam as it was) owes it the change, posts it to the receiver (a stand-in that counts, never
+ *          the network), and the job's write to the shop's receiver is refused and counted
+ *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16 and PS17 run only on a site (the installed copy), where the seam has
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17 and PS18 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -328,6 +337,71 @@ if (($options['child'] ?? '') === 'session') {
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS18]'s process: a receiver of the run's own planted in the shop's table as a shop's receiver is (its secret sealed;
+// BackgroundTables::plant(), on the census connection), then sealed: a change of the receiver's topic recorded, and the
+// delivery job's run for it, its address vetted and posted to by stand-ins that count and never reach the network;
+// with hold=0 the receivers are first taken out of its copies, as the seam was before it held them. It answers what it
+// owed the receiver, what reached the stand-in, what its copy of the receivers holds and what untouched() counted, and
+// takes the receiver away.
+if (($options['child'] ?? '') === 'receivers') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $receivers = $p . 'alfa_outbound_consumers';
+    $hold = ($options['hold'] ?? '1') === '1';
+    $name = 'PS18 receiver ' . bin2hex(random_bytes(3));
+    BackgroundTables::plant(db: $census, table: '#__alfa_outbound_consumers', row: [
+        'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => $name, 'url' => 'https://' . bin2hex(random_bytes(3)) . '.invalid/hook',
+        'secret' => WebhookSecretVault::seal(secret: $name), 'topics' => OutboundTopics::ORDER_DISPUTE, 'state' => 1,
+        'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
+    ]);
+    $receiver = (int) $census->setQuery('SELECT id FROM ' . $census->quoteName($receivers) . ' WHERE name = ' . $census->quote($name))->loadResult();
+    $said = ['owed' => null, 'posted' => 0, 'job' => 'ran'];
+
+    try {
+        ProcessSeam::engage($db);
+
+        if (!$hold) {
+            $db->setQuery('DROP TEMPORARY TABLE ' . $db->quoteName($receivers))->execute();
+            $tables = new \ReflectionProperty(ProcessSeam::class, 'tables');
+            $tables->setValue(null, array_diff_key((array) $tables->getValue(), ['alfa_outbound_consumers' => true]));
+        }
+
+        $posted = 0;
+        ProcessSeam::seal();
+
+        try {
+            \Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed::forget();
+            \Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed::record(db: $db, topic: OutboundTopics::ORDER_DISPUTE, subjectId: 1_999_000_000 + random_int(0, 99_999), payload: '1:open');
+            $said['owed'] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($p . 'alfa_outbound_deliveries') . ' WHERE consumer_id = ' . $receiver)->loadResult();
+            (new \Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery(
+                vet: static fn (string $url): array => ['host' => 'receiver.invalid', 'port' => 443, 'ip' => '192.0.2.1'],
+                post: static function (string $url, array $vetted, string $body, array $headers) use (&$posted): array {
+                    $posted++;
+
+                    return ['status' => 200, 'body' => '', 'error' => '', 'retryAfter' => null];
+                },
+            ))->run(consumerId: $receiver);
+        } catch (\Throwable $e) {
+            $said['job'] = str_starts_with($e->getMessage(), 'a statement the seal refused, before it ran: it reaches ' . $receivers . ',') ? 'refused' : 'failed: ' . $e->getMessage();
+        } finally {
+            ProcessSeam::unseal();
+        }
+
+        $said['posted'] = $posted;
+        $said['copy'] = $hold ? (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($receivers))->loadResult() : null;
+        ob_start();
+        $said['counted'] = ProcessSeam::untouched();
+        ob_end_clean();
+    } catch (\Throwable $e) {
+        $said['error'] = $e::class . ': ' . $e->getMessage();
+    } finally {
+        BackgroundTables::uproot(db: $census, table: '#__alfa_outbound_consumers', row: ['name' => $name]);
+    }
+
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
 }
@@ -819,6 +893,7 @@ if (!$installed) {
     echo "  SKIP [PS15] a sealed process's session needs a site: run the installed copy\n";
     echo "  SKIP [PS16] a sealed process's cache needs a site: run the installed copy\n";
     echo "  SKIP [PS17] a sealed process and Joomla's first-use registry need a site: run the installed copy\n";
+    echo "  SKIP [PS18] a sealed process and the shop's receivers need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -902,47 +977,52 @@ if (!$installed) {
 
         // [PS6]
         echo "PS6 a table held beside the runner's is read back once the suite names it\n";
-        $consumers = 'alfa_outbound_consumers';
-        ProcessSeam::engage($db, $consumers);
-        $hook = ProcessSeam::insert($consumers, [
-            'kind' => OutboundConsumers::KIND_WEBHOOK, 'name' => $run . ' hook', 'url' => 'https://' . strtolower($run) . '.invalid/hook',
-            'secret' => WebhookSecretVault::seal(secret: $run), 'topics' => OutboundTopics::STOCK, 'state' => 0,
-            'created' => gmdate('Y-m-d H:i:s'), 'modified' => gmdate('Y-m-d H:i:s'),
+        $currencies = 'alfa_currencies';
+        ProcessSeam::engage($db, $currencies);
+        $taken = array_map('strval', $db->setQuery("SELECT code FROM `{$p}{$currencies}`")->loadColumn() ?: []);
+
+        do {
+            $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
+        } while (\in_array($code, $taken, true));
+
+        $currency = ProcessSeam::insert($currencies, [
+            'name' => $run . ' currency', 'code' => $code, 'symbol' => 'Q', 'decimal_place' => 2, 'decimal_separator' => ',',
+            'thousand_separator' => '.', 'format_pattern' => '{number}{symbol}', 'ordering' => 0, 'state' => 0,
         ]);
-        $stateHere = static fn (): ?int => ($state = $db->setQuery("SELECT state FROM `{$p}{$consumers}` WHERE id = {$hook}")->loadResult()) === null ? null : (int) $state;
+        $stateHere = static fn (): ?int => ($state = $db->setQuery("SELECT state FROM `{$p}{$currencies}` WHERE id = {$currency}")->loadResult()) === null ? null : (int) $state;
         $stateThere = static fn (array $answer): mixed => $answer['json']['data']['attributes']['state'] ?? 'absent';
-        $unnamed = $api->request('POST', 'v1/alfa/webhooks/state', ['cid' => [$hook], 'state' => 1]);
+        $unnamed = $api->request('POST', 'v1/alfa/currencies/state', ['cid' => [$currency], 'state' => 1]);
 
         try {
-            ProcessSeam::carry($unnamed['runner'], $consumers);
+            ProcessSeam::carry($unnamed['runner'], $currencies);
             $carriedUnnamed = 'carried';
         } catch (\LogicException) {
             $carriedUnnamed = 'refused';
         }
 
         $check('[PS6] ★ before the suite names the table, what a request writes there is not in its answer, carry() refuses it, and the suite reads its copy as it was', [
-            $unnamed['status'], \array_key_exists($consumers, $unnamed['runner']), $carriedUnnamed, $stateHere(),
+            $unnamed['status'], \array_key_exists($currencies, $unnamed['runner']), $carriedUnnamed, $stateHere(),
         ], [200, false, 'refused', 0]);
 
-        ProcessSeam::readBack($consumers);
-        $enabled = $api->request('POST', 'v1/alfa/webhooks/state', ['cid' => [$hook], 'state' => 1]);
-        $reportedHook = $enabled['runner'][$consumers][(string) $hook] ?? null;
-        $heldHook = ProcessSeam::carry($enabled['runner'], $consumers);
-        $readAgain = $api->request('GET', 'v1/alfa/webhooks/' . $hook);
-        $check('[PS6] ★ named, a webhook of the run\'s copy enabled over REST is in the answer; held, the suite reads it enabled, and so does the next request', [
-            $enabled['status'], (int) ($reportedHook['state'] ?? -1), $heldHook, $stateHere(), $readAgain['status'], $stateThere($readAgain),
+        ProcessSeam::readBack($currencies);
+        $published = $api->request('POST', 'v1/alfa/currencies/state', ['cid' => [$currency], 'state' => 1]);
+        $reported = $published['runner'][$currencies][(string) $currency] ?? null;
+        $held = ProcessSeam::carry($published['runner'], $currencies);
+        $readAgain = $api->request('GET', 'v1/alfa/currencies/' . $currency);
+        $check('[PS6] ★ named, a currency of the run\'s copy published over REST is in the answer; held, the suite reads it published, and so does the next request', [
+            $published['status'], (int) ($reported['state'] ?? -1), $held, $stateHere(), $readAgain['status'], $stateThere($readAgain),
         ], [200, 1, 1, 1, 200, 1]);
 
-        $deleted = $api->request('DELETE', 'v1/alfa/webhooks/' . $hook);
-        $goneRows = (array) ($deleted['runner'][$consumers] ?? []);
-        $reportedGone = \array_key_exists((string) $hook, $goneRows) && $goneRows[(string) $hook] === null;
-        ProcessSeam::carry($deleted['runner'], $consumers);
+        $deleted = $api->request('DELETE', 'v1/alfa/currencies/' . $currency);
+        $goneRows = (array) ($deleted['runner'][$currencies] ?? []);
+        $reportedGone = \array_key_exists((string) $currency, $goneRows) && $goneRows[(string) $currency] === null;
+        ProcessSeam::carry($deleted['runner'], $currencies);
         $check('[PS6] ★ deleted over REST, it is said gone in the answer, gone from the suite\'s copy, and the next request does not find it', [
-            $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/webhooks/' . $hook)['status'],
-            [...$unnamed['log'], ...$enabled['log'], ...$readAgain['log'], ...$deleted['log']],
+            $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/currencies/' . $currency)['status'],
+            [...$unnamed['log'], ...$published['log'], ...$readAgain['log'], ...$deleted['log']],
         ], [204, true, null, 404, []]);
-        $check('[PS6] the shop\'s webhooks hold nothing of the run\'s, and no shop row changed', [
-            (int) $census->setQuery("SELECT COUNT(*) FROM `{$p}{$consumers}` WHERE id = {$hook} OR name = " . $census->quote($run . ' hook'))->loadResult(),
+        $check('[PS6] the shop\'s currencies hold nothing of the run\'s, and no shop row changed', [
+            (int) $census->setQuery("SELECT COUNT(*) FROM `{$p}{$currencies}` WHERE id = {$currency} OR code = " . $census->quote($code))->loadResult(),
             ProcessSeam::untouched(),
         ], [0, []]);
     } catch (\Throwable $e) {
@@ -1220,6 +1300,29 @@ if (!$installed) {
     $check('[PS17] ★ taken out of the copies, as the seam was: the run\'s own type is refused before it runs, the shop\'s registry as it was, and untouched() counts it, naming the table', [
         $firstUse['0']['own'] ?? $firstUse['0'], $firstUse['0']['shop'] ?? null, $naming($firstUse['0']) >= 1,
     ], ['refused', true, true]);
+
+    // [PS18] In processes of their own, so what their untouched() counts never reaches this run's.
+    echo "PS18 the shop's receivers are held empty\n";
+    $sent = [];
+
+    foreach (['1', '0'] as $hold) {
+        $process = proc_open([PHP_BINARY, __FILE__, 'child=receivers', 'hold=' . $hold], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $said = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+        $sent[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    }
+
+    $check('[PS18] ★ held empty: a change of the planted receiver\'s topic owes it nothing, the job posts nothing, the copy holds no receiver, nothing counted', [
+        $sent['1']['owed'] ?? $sent['1'], $sent['1']['posted'] ?? null, $sent['1']['job'] ?? null, $sent['1']['copy'] ?? null, $sent['1']['counted'] ?? null,
+    ], [0, 0, 'ran', 0, []]);
+    $check('[PS18] ★ taken out of the copies, as the seam was: the change is owed to the shop\'s receiver and posted to it, and the job\'s write to it is refused and counted', [
+        $sent['0']['owed'] ?? $sent['0'], $sent['0']['posted'] ?? null, $sent['0']['job'] ?? null,
+        \count(array_filter(array_map('strval', (array) ($sent['0']['counted'] ?? [])), static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_outbound_consumers,'))) >= 1,
+    ], [1, 1, 'refused', true]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

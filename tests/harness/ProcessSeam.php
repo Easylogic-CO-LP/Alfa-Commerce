@@ -92,8 +92,12 @@
  * The runner's tables are always held with the first copy, whatever the
  * suite names. Its queue (alfa_tasks), the work it owes beside the queue (the
  * stock obligations, alfa_inventory_effect_outbox, and the deliveries to the
- * shop's receivers, alfa_outbound_deliveries) and the bells its jobs and
- * checks raise (alfa_notifications) start empty. A job, an obligation or a
+ * shop's receivers, alfa_outbound_deliveries), the receivers themselves with
+ * their secrets (alfa_outbound_consumers) and the bells its jobs and checks
+ * raise (alfa_notifications) start empty. A change the run's work records
+ * finds no receiver of the shop's, so the delivery job, run in a process of
+ * the run, never reaches one, nor signs with its secret; a suite that needs a
+ * receiver makes one of its own in its copy. A job, an obligation or a
  * delivery the run writes (an order's e-mail or stock single, the stock an
  * order's change owes, the word a receiver is owed of it, a delayed run of the
  * shop's checks) names rows that exist only in this process's copies, and the
@@ -275,8 +279,8 @@ final class ProcessSeam
     /** The environment variable a child reads the seam from. */
     public const ENV = 'ALFA_TEST_SEAM';
 
-    /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, its bells (see the header). */
-    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_notifications'];
+    /** The runner's tables held with the first copy and empty: its queue, the work it owes beside it, the receivers that work goes to, its bells (see the header). */
+    public const RUNNER_EMPTY = ['alfa_tasks', 'alfa_inventory_effect_outbox', 'alfa_outbound_deliveries', 'alfa_outbound_consumers', 'alfa_notifications'];
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
@@ -1273,7 +1277,7 @@ final class ProcessSeam
      * suite reads (the header): each such process answers what it wrote there (runnerWrites()), and the suite holds it
      * with carry(). Handed down like the suite's writes, so a process the suite starts answers them too.
      *
-     * @param string ...$tables Tables engaged before, without the prefix ('alfa_outbound_consumers') or with #__.
+     * @param string ...$tables Tables engaged before, without the prefix ('alfa_currencies') or with #__.
      *
      * @return void
      *
@@ -1683,8 +1687,9 @@ final class ProcessSeam
     }
 
     /**
-     * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes and its
-     * bells holds none of the shop's rows, and the runner's gates are shut in the copy of its slots (the header).
+     * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes, the
+     * receivers it goes to and its bells holds none of the shop's rows, and the runner's gates are shut in the copy of
+     * its slots (the header).
      *
      * @since  1.14.0
      */
