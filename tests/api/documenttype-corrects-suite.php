@@ -34,11 +34,16 @@
  * FIXTURES. Two sales types and one credit type of the merchant's own (no
  * provider), with aliases of this run, sorted after every shop type and
  * inserted before anything reads the registry. A fixture that is not created
- * stops the run; only positive ids are recorded; the teardown removes the
- * types and the name rows a save wrote, by those ids only, and a statement
- * whose id list is empty is not run. After it every table's row count is
- * compared with the count before the run, on a second connection, but those
- * the shop writes on its own meanwhile (harness BackgroundTables).
+ * stops the run.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, the configuration with the shop's rows (the document
+ * types among them, so a shop credit type is there to read), the rest empty;
+ * Joomla's other tables empty. The run's drop takes the types, the name rows
+ * a save wrote and whatever the saves owed, the one end there is. [DTC0]
+ * counts every table of the shop's and its media files by the shop's prefix,
+ * on a second connection, and finds no statement of the run refused.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/documenttype-corrects-suite.php
  *
@@ -65,11 +70,9 @@ $_SERVER['REMOTE_ADDR']    = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -85,10 +88,6 @@ use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Event\DispatcherInterface;
 use Joomla\Session\SessionInterface;
 
-// The session this run starts leaves a row in the session table; it is
-// removed when the run ends.
-CliSessionRow::watch();
-
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
@@ -96,8 +95,13 @@ $container->alias('session', 'session.cli')
     ->alias(\Joomla\Session\Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
-// A save fires the content events: no message leaves this process.
-MailOff::engage();
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty. The session's row, if any,
+// is the run's own, dropped with its tables. The run turns mail off in every process of its own.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zdtcorrects', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(ApiApplication::class);
 Factory::$application = $app;
@@ -122,7 +126,8 @@ $input->set('format', 'json');
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// A SECOND CONNECTION: what another request can see is what is COMMITTED.
+// A SECOND CONNECTION: what another request can see is what is COMMITTED, in the run's tables (its prefix the run's);
+// the shop's tables are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -179,8 +184,6 @@ final class DocumenttypeCorrectsSuiteController extends DocumenttypesController
 echo "Document types over REST: the pairing is shown, and only shown\n", str_repeat('=', 74), "\n\n";
 
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
-$typeIds = [];
-$torn = false;
 
 // The registry's name tables, one per content language, discovered: a save
 // writes a name row for a fixture type in each.
@@ -190,51 +193,9 @@ $nameTables = array_map('strval', $oracle->setQuery(
     . ' AND COLUMN_NAME = ' . $oracle->quote('id_document_type'),
 )->loadColumn() ?: []);
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $censusBefore = $census();
-// When the run began: a committed write can owe one of the shop's checks a delayed run that no id of the run names, and
-// the teardown withdraws those owed since then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-
-$teardown = static function () use ($db, $p, $since, &$typeIds, &$torn, $nameTables): void {
-    if ($torn) {
-        return;
-    }
-
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
-    $sweepFailed = false;
-    $guarded = static function (callable $statement) use (&$sweepFailed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $sweepFailed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-    // Only the positive ids this run recorded; an empty list runs no statement.
-    $list = implode(',', array_unique(array_filter(array_map('intval', $typeIds), static fn (int $id): bool => $id > 0)));
-
-    if ($list !== '') {
-        foreach ($nameTables as $table) {
-            $guarded(static fn () => $db->setQuery('DELETE FROM ' . $db->quoteName($table) . " WHERE id_document_type IN ({$list})")->execute());
-        }
-
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_types` WHERE id IN ({$list})")->execute());
-    }
-
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
-    // every write above, and also when no type was made.
-    $guarded(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
-    $torn = !$sweepFailed;
-};
-
-register_shutdown_function($teardown);
 
 try {
     // ══ FIXTURE TYPES FIRST: DocumentHelper caches the registry on first read ══
@@ -260,12 +221,11 @@ try {
         $db->insertObject('#__alfa_document_types', $row, 'id');
         $id = (int) ($row->id ?? 0);
 
-        // A fixture that was not created stops the run, and its id is never recorded.
+        // A fixture that was not created stops the run.
         if ($id <= 0) {
             throw new \RuntimeException("fixture type {$alias} was not created: the run stops here.");
         }
 
-        $typeIds[] = $id;
         $ids[$alias] = $id;
     }
 
@@ -384,22 +344,12 @@ try {
 } catch (\Throwable $e) {
     $fail++;
     echo '  FAIL raised ', \get_class($e), ': ', $e->getMessage(), "\n";
-} finally {
-    $teardown();
-    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
-    BackgroundTables::say(judged: $counted, arm: 'DTC0');
-
-    $check('[DTC0] nothing of this run is left: every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), no table of this run is left, and no type of this run remains' . $counted['which'],
-        [
-            $counted['moved'],
-            $counted['left'],
-            (int) $oracle->setQuery(
-                "SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias LIKE " . $oracle->quote('dtcorr' . $run . '.%')
-            )->loadResult(),
-        ],
-        [[], [], 0]);
-    $check('[DTC0] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
+
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'DTC0');
+$check('[DTC0] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[DTC0] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\ndocumenttype corrects: {$pass} passed, {$fail} failed\n";
 
