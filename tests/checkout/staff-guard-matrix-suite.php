@@ -12,14 +12,14 @@
  * a payment plugin's builder save or compare-and-set, inside a staff user's request or not) is never refused by it.
  *
  * ONE table-driven arm set: every staff entry point (listed from the code) x every rule, each cell with its expected
- * answer and the stored row unchanged; then one cell per plugin write kind proving it is written. The run's orders,
- * their payments, its product and the stub's plugin row live in this process's copies of their tables
- * (harness/HeldOrders.php, harness/ProcessSeam.php), and the process is sealed while they are made and the arms run: a
- * statement that would write a table it holds no copy of is refused and counted ([SH]). Every arm runs inside a
- * transaction that is rolled back, over the copies. The orders are paid with Standard methods and placed in a quiet
- * status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php), the staff doors act as the run's own Super
- * User (harness/OwnShop.php), and [X2] counts every table of the site on a connection of its own
- * (harness/BackgroundTables.php).
+ * answer and the stored row unchanged; then one cell per plugin write kind proving it is written. The suite runs whole
+ * on tables of its own (harness IsolatedRun, word zsgm): the shop's configuration and catalogue under the run's prefix
+ * with their rows, people's and orders' data and the shop's methods empty; its orders, their payments, its product and
+ * the stub's plugin row are rows of the run's tables, dropped at its end. Every arm runs inside a transaction that is
+ * rolled back. The orders are paid with Standard methods and placed in a quiet status of the run's own
+ * (harness/OwnMethods.php, harness/OwnStatuses.php), the staff doors act as the run's own Super User
+ * (harness/OwnShop.php), and [X2] counts every table of the shop on a connection of its own under the site's prefix
+ * (harness/BackgroundTables.php), no statement of the run naming one (IsolatedRun::refused()).
  *
  * Run from the docroot:
  *
@@ -48,7 +48,6 @@ require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -80,6 +79,15 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun). The shop's tables are read once more, on a connection of their own under the site's prefix, for [X1].
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsgm', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -99,13 +107,6 @@ $app->loadIdentity(new User(0));
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// The stub gateway's plugin row is written to this process's own copy of the extensions table, never to the shop's
-// (tests/harness/ProcessSeam.php).
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
-ProcessSeam::engage($db, 'extensions');
-// The orders, their payments, documents and books, with the catalogue they reach, in this process's copies.
-HeldOrders::engage($db);
 
 $pass = 0;
 $fail = 0;
@@ -229,13 +230,12 @@ $attempt = static function (callable $arm) {
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds.
+// The orders' line is a product of the run's own (OwnProduct, made below), made from nothing the shop holds.
 $itemId = 0;
-// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses).
 $quietStatus = OwnStatuses::make($db, 'staff-guard-matrix quiet');
-// The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
-// before the first fixture; the shipping method engage() asks for is never used.
+// The run's own Standard method that maps no order status (OwnMethods), before the first fixture; the shipping method
+// engage() asks for is never used.
 [$methodId] = OwnMethods::engage(
     $db,
     payment: ['type' => 'standard', 'name' => 'staff-guard-matrix payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
@@ -247,27 +247,15 @@ $otherId = OwnMethods::payment(['type' => 'standard', 'name' => 'staff-guard-mat
 // The staff verbs act as the run's own Super User, never as a person of the shop.
 $superId = OwnShop::superUser($db, 'staff-guard-matrix');
 
-// What the run writes is in the copies and goes with the process: the teardown ends the seal, so the run's Super User
-// can be removed from the shop's tables after it.
-$orders = [];
-$teardown = static function (): void {
-    ProcessSeam::unseal();
-};
-
-register_shutdown_function($teardown);
-
-// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
+// The census: every table of the shop, on a connection of the census's own, under the site's prefix.
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
-
-// Every real row of the run's is made: from here the process writes only its copies.
-ProcessSeam::seal();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'sgm' . bin2hex(random_bytes(4)));
 
-$makeOrder = static function (string $tag, float $price, ?Currency $currency = null) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency, &$orders): int {
+$makeOrder = static function (string $tag, float $price, ?Currency $currency = null) use ($run, $itemId, $quietStatus, $methodId, $shopCurrency): int {
     $made = OrderCreator::create(draft: [
         'id_user' => 0,
         'customer_is_guest' => 1,
@@ -283,7 +271,6 @@ $makeOrder = static function (string $tag, float $price, ?Currency $currency = n
         'deduct_stock' => false,
         'lines' => [['id_item' => $itemId, 'quantity' => 1, 'total_price_tax_excl' => $price, 'total_price_tax_incl' => $price]],
     ]);
-    $orders[] = (int) $made->orderId;
     // A provider word inside a caller's transaction is refused; this suite's arms run their words inside transactions
     // it rolls back, so the run's own orders stand where core's locked staff verb stands (harness/LockedCaller.php).
     \LockedCaller::adopt(orderId: (int) $made->orderId);
@@ -310,7 +297,6 @@ $ready = $itemId > 0 && $quietStatus > 0 && $methodId > 0 && $superId > 0;
 
 if (!$ready) {
     $check('[SR0] fixtures: this install can host the suite', ['item' => $itemId, 'quiet' => $quietStatus, 'standard' => $methodId, 'super' => $superId], 'every value positive');
-    $teardown();
     echo "\nstaff-guard-matrix: {$pass} passed, {$fail} failed\n";
 
     exit(1);
@@ -320,13 +306,14 @@ $stub = new P262StubGateway(['name' => 'p262stub', 'type' => 'alfa-payments', 'p
 $stub->setApplication($app);
 ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments'] = $stub;
 // The core asks a payment plugin only when it is installed and Joomla lists it as enabled for the request: the stub is
-// given its own row, enabled and public, named by its element, in this process's copy of the extensions table. The
-// list of enabled plugins this process already read is dropped and read again now, under the run's guest identity.
-ProcessSeam::insert('extensions', [
+// given its own row, enabled and public, named by its element, in the run's extensions table. The list of enabled
+// plugins this process already read is dropped and read again now, under the run's guest identity.
+$stubRow = (object) [
     'package_id' => 0, 'name' => 'p262stub', 'type' => 'plugin', 'element' => 'p262stub', 'folder' => 'alfa-payments',
     'client_id' => 0, 'enabled' => 1, 'access' => 1, 'protected' => 0, 'locked' => 0,
     'manifest_cache' => '{}', 'params' => '{}', 'custom_data' => '', 'ordering' => 0, 'state' => 0,
-]);
+];
+$db->insertObject('#__extensions', $stubRow, 'extension_id');
 (new \ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
 PluginHelper::getPlugin('alfa-payments');
 
@@ -599,6 +586,7 @@ $wants = static function (string $door, string $rule, array $f) use ($rules, $se
         'E3 update() staff path' => [false],
         'E4 compare-and-set staff path' => [PaymentLedger::WRITE_FAILED, PaymentLedger::WRITE_FAILED],
         'E5 REST payments' => $rules[$rule]['row'] === 'refund' ? [409, 0] : [0, 1],
+        default => throw new \LogicException('no answer is written down for the door ' . $door),
     };
 };
 
@@ -733,13 +721,10 @@ $check('[GB0] non-vacuous: every staff entry point x every rule ran (5 x 7 cells
 P262StubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments']);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
-$teardown();
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$check('[X2] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[X2] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X2');
-$check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-$check('[X3] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[SH] no shop row was changed, and nothing written outside this process\'s copies: the orders, their payments, the stub\'s plugin row, the run\'s methods and its status lived in this process only', ProcessSeam::untouched(), []);
+$check('[X2] no statement of the run named a table outside its prefix: the orders, their payments, the stub\'s plugin row, the run\'s methods and its status were the run\'s', IsolatedRun::refused(), []);
 
 echo "\nstaff-guard-matrix: {$pass} passed, {$fail} failed\n";
 
