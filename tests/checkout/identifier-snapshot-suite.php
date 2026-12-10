@@ -47,8 +47,17 @@
  * run's own (OwnShop), whose address is made before the seal by the very call
  * the placement makes, so the placement finds it identical and keeps it: the
  * seam cannot hold the customers' details. From the seal on, a statement that
- * would write a table the process holds no copy of is refused and counted, and
- * the teardown proves no shop row changed.
+ * would write a table the process holds no copy of is refused and counted.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows, the accounts, the addresses and the
+ * orders empty; Joomla's other tables empty. The copies and the seal above are
+ * of the run's tables; the customer and its two addresses, made before the
+ * seal, are rows of the run's. A statement that names a table outside the
+ * run's prefix is refused and counted. The run's drop takes every row, the one
+ * end there is; the end counts every table of the shop's, by its prefix.
  *
  * Run from the site root as the site user.
  *
@@ -74,7 +83,6 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
@@ -90,7 +98,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Database\QueryMonitorInterface;
 use Joomla\Session\SessionInterface;
 
@@ -115,9 +122,7 @@ final class Emitted implements QueryMonitorInterface
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 MailOff::engage();
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
@@ -125,13 +130,20 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlace
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zidsnapshot', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -150,10 +162,7 @@ $p  = $db->getPrefix();
 $pass = 0;
 $fail = 0;
 
-function check(string $label, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$label}\n";
@@ -163,7 +172,7 @@ function check(string $label, $got, $want): void
 
     $fail++;
     echo "  FAIL {$label}\n       got:  " . var_export($got, true) . "\n       want: " . var_export($want, true) . "\n";
-}
+};
 
 echo "Order lines freeze the catalogue's identifiers in full\n", str_repeat('=', 74), "\n\n";
 
@@ -222,9 +231,9 @@ $columnType = static function (string $table, string $column) use ($installSql):
 foreach (['sku', 'gtin', 'mpn'] as $identifier) {
     $line = $width('#__alfa_order_items', $identifier);
 
-    check("1. #__alfa_order_items.{$identifier} is at least as wide as the item column it snapshots",
+    $check("1. #__alfa_order_items.{$identifier} is at least as wide as the item column it snapshots",
         [$identifier, $line >= $width('#__alfa_items', $identifier)], [$identifier, true]);
-    check("   and as wide as the combination column", $line >= $width('#__alfa_item_combinations', $identifier), true);
+    $check("   and as wide as the combination column", $line >= $width('#__alfa_item_combinations', $identifier), true);
 }
 
 // NO STOCK SNAPSHOT ON THE LINE. `quantity_in_stock` had no reader and two writers that disagreed
@@ -242,15 +251,13 @@ $lineBlock = (static function () use ($installSql): string {
     return substr($installSql, $start, (int) strpos($installSql, "\n) ENGINE=", $start) - $start);
 })();
 
-$observer = (new DatabaseFactory())->getDriver($app->get('dbtype'), [
-    'host' => $app->get('host'), 'user' => $app->get('user'), 'password' => $app->get('password'),
-    'database' => $app->get('db'), 'prefix' => $app->get('dbprefix'),
-]);
-$liveColumns = array_map('strval', $observer->setQuery('SHOW COLUMNS FROM `' . $db->getPrefix() . 'alfa_order_items`')->loadColumn());
+// The shop's own live table, read on a connection of its own by the shop's prefix.
+$observer = BackgroundTables::second();
+$liveColumns = array_map('strval', $observer->setQuery('SHOW COLUMNS FROM `' . $sitePrefix . 'alfa_order_items`')->loadColumn());
 
-check('1c. the installer declares no stock snapshot on the order line', str_contains($lineBlock, '`quantity_in_stock`'), false);
-check('    and the live table carries none either', \in_array('quantity_in_stock', $liveColumns, true), false);
-check('    while the quantities that ARE read are all still there',
+$check('1c. the installer declares no stock snapshot on the order line', str_contains($lineBlock, '`quantity_in_stock`'), false);
+$check('    and the live table carries none either', \in_array('quantity_in_stock', $liveColumns, true), false);
+$check('    while the quantities that ARE read are all still there',
     array_values(array_intersect(['quantity', 'quantity_refunded'], $liveColumns)), ['quantity', 'quantity_refunded']);
 
 $strays = [];
@@ -273,13 +280,13 @@ foreach ([JPATH_SITE . '/components/com_alfa', JPATH_ADMINISTRATOR . '/component
     }
 }
 
-check('    and nothing shipped still names it', $strays, []);
+$check('    and nothing shipped still names it', $strays, []);
 
 // The behavioural half below sells identifiers of these lengths; the installer
 // has to be able to hold them on a clean install, not only on this database.
-check('1b. and wide enough for a 100-character SKU', $width('#__alfa_order_items', 'sku') >= 100, true);
-check('    a 60-character MPN', $width('#__alfa_order_items', 'mpn') >= 60, true);
-check('    and a GTIN-14', $width('#__alfa_order_items', 'gtin') >= 14, true);
+$check('1b. and wide enough for a 100-character SKU', $width('#__alfa_order_items', 'sku') >= 100, true);
+$check('    a 60-character MPN', $width('#__alfa_order_items', 'mpn') >= 60, true);
+$check('    and a GTIN-14', $width('#__alfa_order_items', 'gtin') >= 14, true);
 
 // ── the fixture identifiers ─────────────────────────────────────────────────
 // Lengths chosen to exceed the widths the order line used to carry: 64 for the
@@ -301,10 +308,10 @@ $gtin = $gtinPayload . $checkDigit($gtinPayload);
 $mpn = substr('ALFA-IDSNAP-MPN-' . str_repeat('ABCDEFGHIJ', 6), 0, 60);
 $sku = substr('ALFA-IDSNAP-SKU-' . str_repeat('0123456789', 10), 0, 100);
 
-check('2. the fixture barcode is a GTIN-14', \strlen($gtin), 14);
-check('   with a valid check digit', $checkDigit(substr($gtin, 0, 13)), substr($gtin, -1));
-check('   the fixture MPN exceeds the old 40 characters', \strlen($mpn), 60);
-check('   and the fixture SKU the old 64', \strlen($sku), 100);
+$check('2. the fixture barcode is a GTIN-14', \strlen($gtin), 14);
+$check('   with a valid check digit', $checkDigit(substr($gtin, 0, 13)), substr($gtin, -1));
+$check('   the fixture MPN exceeds the old 40 characters', \strlen($mpn), 60);
+$check('   and the fixture SKU the old 64', \strlen($sku), 100);
 
 // ── the fixture product ─────────────────────────────────────────────────────
 // Built on a published category of the run's own, sold to a place of the
@@ -322,7 +329,6 @@ $orders = [];
 $createdItems = [];
 $createdNameTables = [];
 $createdTaxes = [];
-$createdAddresses = [];
 $itemId = 0;
 
 // ── the tax tables, this process's own ──────────────────────────────────────
@@ -352,65 +358,12 @@ OwnMethods::engage(
 );
 
 // ── the census this run is measured against ─────────────────────────────────
-// Every table's row count, before the first fixture row, compared in the
-// teardown, so a row left behind is named rather than found weeks later. Read
-// on a connection of its own, where the shop's tables are: the taxes and what
-// is derived from them (the price index, ProcessSeam's DERIVATIONS) are this
-// process's copies, judged by ProcessSeam::untouched(); a table the shop writes
-// on its own is left out, and the rows of the run's own users (BackgroundTables).
+// Every table of the shop's and its files, before the first fixture row,
+// compared at the end: read on a connection of its own, by the shop's prefix;
+// the run writes none of them (BackgroundTables).
 $censusDb = BackgroundTables::second();
-$censusOf = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
+$censusOf = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $sitePrefix);
 $census = $censusOf();
-
-// ── teardown, registered before the first fixture row ───────────────────────
-// What the run writes is this process's copies and goes with the connection.
-// The teardown ends the seal and removes the run's two addresses from the
-// shop's table; the customer goes with the run's users (OwnShop). It is a
-// shutdown function as well as a call at the end, and idempotent, registered
-// before the first real row.
-$torn = false;
-
-$teardown = static function () use ($db, $observer, $p, $censusOf, $census, &$torn, &$orders, &$carts, &$createdItems, &$createdAddresses): void {
-    if ($torn) {
-        return;
-    }
-
-    ProcessSeam::unseal();
-    $sweepFailed = false;
-    $addresses = array_values(array_unique(array_filter(array_map('intval', $createdAddresses))));
-
-    if ($addresses !== []) {
-        try {
-            $db->setQuery('DELETE FROM `' . $p . 'alfa_user_info` WHERE id IN (' . implode(',', $addresses) . ')')->execute();
-        } catch (\Throwable $e) {
-            $sweepFailed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    }
-
-    // Nothing of the run in the shop's tables, read on a connection that sees them: its carts, orders and products
-    // were this process's copies.
-    $ownedOrders = array_values(array_filter(array_unique(array_map('intval', $orders))));
-    $in = static fn (array $ids): string => implode(',', array_map('intval', $ids !== [] ? array_unique($ids) : [0]));
-    check('no cart, order or product of the run is in the shop\'s tables, and its addresses are removed', [
-        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_cart` WHERE id IN (' . $in($carts) . ')')->loadResult(),
-        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_orders` WHERE id IN (' . $in($ownedOrders) . ')')->loadResult(),
-        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_items` WHERE id IN (' . $in($createdItems) . ')')->loadResult(),
-        (int) $observer->setQuery('SELECT COUNT(*) FROM `' . $p . 'alfa_user_info` WHERE id IN (' . $in($addresses) . ')')->loadResult(),
-    ], [0, 0, 0, 0]);
-
-    // The independent answer: every table, counted the same way before and after.
-    $counted = BackgroundTables::judge(before: $census, after: $censusOf(), prefix: $p);
-    BackgroundTables::say(judged: $counted, arm: 'census');
-    check('and every table holds exactly the rows it held (' . \count($census) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-    check('no shop row changed, and nothing written outside this process\'s copies: the carts, orders, catalogue and tax rules, and the shop\'s taxes set aside, lived in this process only', ProcessSeam::untouched(), []);
-    check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $ownedOrders), []);
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
-    $torn = !$sweepFailed;
-};
-
-register_shutdown_function($teardown);
 
 // ── the place the sales go to, the run's own ────────────────────────────────
 // A published country in this process's copies of the places (harness
@@ -439,10 +392,9 @@ $customerId = OwnShop::customer($db, 'identifier-snapshot');
 $customer = new User($customerId);
 $subject = CartSubject::shopper($customer);
 $app->loadIdentity($customer);
-$createdAddresses[] = UserInfoHelper::insertOrComplete(userId: $customerId, data: $details);
+UserInfoHelper::insertOrComplete(userId: $customerId, data: $details);
 $directAddress = (object) ['id_user' => 0, 'name' => 'Tax Label Snapshot', 'email' => 'tax-label-snapshot.' . $run . '@example.test'];
 $db->insertObject('#__alfa_user_info', $directAddress, 'id');
-$createdAddresses[] = (int) $directAddress->id;
 
 // The carts, the orders and the catalogue they reach, in this process's copies; every real row of the run's is made,
 // so from here the process writes only its copies.
@@ -452,7 +404,7 @@ ProcessSeam::seal();
 $category = OwnCatalogue::category($db, name: 'identifier-snapshot ' . $run);
 // The status arm 14's direct orders stand in: published, mailing nobody and issuing nothing (OwnStatuses).
 $quiet = OwnStatuses::make($db, 'identifier-snapshot quiet');
-check('3. the fixture category is the run\'s own, published', (int) $db->setQuery("SELECT state FROM `{$p}alfa_categories` WHERE id = " . $category)->loadResult(), 1);
+$check('3. the fixture category is the run\'s own, published', (int) $db->setQuery("SELECT state FROM `{$p}alfa_categories` WHERE id = " . $category)->loadResult(), 1);
 
 try {
     $item = (object) [
@@ -499,11 +451,11 @@ try {
         $createdNameTables[] = $table;
     }
 
-    check('3b. the fixture product is published', (int) $db->setQuery("SELECT state FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadResult(), 1);
-    check('    carries the catalogue identifiers untouched',
+    $check('3b. the fixture product is published', (int) $db->setQuery("SELECT state FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadResult(), 1);
+    $check('    carries the catalogue identifiers untouched',
         array_map('strlen', $db->setQuery("SELECT sku, gtin, mpn FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadRow() ?: []),
         [100, 14, 60]);
-    check('    and a name a shopper could be shown', $createdNameTables !== [], true);
+    $check('    and a name a shopper could be shown', $createdNameTables !== [], true);
 
     // ── the cart ────────────────────────────────────────────────────────────
     $cartRow = (object) [
@@ -525,13 +477,13 @@ try {
     $cart->rows->chooseShipment($shipment);
     $payment = (int) (array_key_first($cart->computation->methods()->payments()) ?? 0);
 
-    check('4. the run\'s own carrier is offered this cart', $shipment > 0, true);
-    check('   and its own payment method', $payment > 0, true);
+    $check('4. the run\'s own carrier is offered this cart', $shipment > 0, true);
+    $check('   and its own payment method', $payment > 0, true);
 
     $lines = array_values((array) $cart->hydrator->current()->lines());
-    check('   the cart holds exactly the fixture line', \count($lines), 1);
-    check('   for the quantity the shopper put in it', (int) $lines[0]->quantity, $quantity);
-    check('   and the catalogue identifiers reached it',
+    $check('   the cart holds exactly the fixture line', \count($lines), 1);
+    $check('   for the quantity the shopper put in it', (int) $lines[0]->quantity, $quantity);
+    $check('   and the catalogue identifiers reached it',
         [$lines[0]->data->sku ?? null, $lines[0]->data->gtin ?? null, $lines[0]->data->mpn ?? null], [$sku, $gtin, $mpn]);
 
     // What the cart says the sale comes to, before anything is written. The
@@ -544,13 +496,13 @@ try {
     $shipping = $totals->shipmentTotal();
     $expected = $unit->multiply($quantity)->add($shipping);
 
-    check('5. the line total is the unit price times the quantity',
+    $check('5. the line total is the unit price times the quantity',
         $lineTotal->getMinorUnits(), $unit->multiply($quantity)->getMinorUnits());
-    check('   nothing discounts this sale at order level', $cart->computation->rules()->total()->isZero(), true);
-    check('   and nothing contributes to it', $totals->contributionsTotal()->isZero(), true);
-    check('   so the quote is the line plus the carriage',
+    $check('   nothing discounts this sale at order level', $cart->computation->rules()->total()->isZero(), true);
+    $check('   and nothing contributes to it', $totals->contributionsTotal()->isZero(), true);
+    $check('   so the quote is the line plus the carriage',
         $totals->grandTotal()->getMinorUnits(), $expected->getMinorUnits());
-    check('   and the carriage is money', $shipping->isPositive(), true);
+    $check('   and the carriage is money', $shipping->isPositive(), true);
 
     // ── the placement ───────────────────────────────────────────────────────
     $app->getMessageQueue(true);
@@ -567,43 +519,43 @@ try {
         echo '  DIAG failures: ', json_encode(array_map(static fn (array $f): string => (string) $f['code'], $placement->getOutcome()->failures())), "\n";
     }
 
-    check('6. the placement succeeded', $placed, true);
-    check('   and committed', $placement->getOutcome()->isCommitted(), true);
-    check('   reporting COMMITTED', $placement->getOutcome()->state(), PlacementOutcome::COMMITTED);
+    $check('6. the placement succeeded', $placed, true);
+    $check('   and committed', $placement->getOutcome()->isCommitted(), true);
+    $check('   reporting COMMITTED', $placement->getOutcome()->state(), PlacementOutcome::COMMITTED);
 
     $orderId = (int) $placement->getCommittedOrderId();
     $orders[] = $orderId;
 
-    check('   with a real order id', $orderId > 0, true);
-    check('   the placement wrote its order line', \count(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'alfa_order_items') && stripos(ltrim($sql), 'INSERT') === 0)) > 0, true);
-    check('   and no statement it ran names a stock snapshot', array_values(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'quantity_in_stock'))), []);
-    check('   and the cart consumed', (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_cart` WHERE id = {$cartId}")->loadResult(), 0);
+    $check('   with a real order id', $orderId > 0, true);
+    $check('   the placement wrote its order line', \count(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'alfa_order_items') && stripos(ltrim($sql), 'INSERT') === 0)) > 0, true);
+    $check('   and no statement it ran names a stock snapshot', array_values(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'quantity_in_stock'))), []);
+    $check('   and the cart consumed', (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_cart` WHERE id = {$cartId}")->loadResult(), 0);
 
     // ── 7. the frozen row, byte for byte ────────────────────────────────────
     $frozen = $db->setQuery("SELECT sku, gtin, mpn FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadAssoc() ?: [];
 
-    check('7. the order line froze the SKU byte for byte', $frozen['sku'] ?? null, $sku);
-    check('   at its full length', \strlen((string) ($frozen['sku'] ?? '')), 100);
-    check('   the GTIN byte for byte', $frozen['gtin'] ?? null, $gtin);
-    check('   at its full length', \strlen((string) ($frozen['gtin'] ?? '')), 14);
-    check('   with the check digit still valid',
+    $check('7. the order line froze the SKU byte for byte', $frozen['sku'] ?? null, $sku);
+    $check('   at its full length', \strlen((string) ($frozen['sku'] ?? '')), 100);
+    $check('   the GTIN byte for byte', $frozen['gtin'] ?? null, $gtin);
+    $check('   at its full length', \strlen((string) ($frozen['gtin'] ?? '')), 14);
+    $check('   with the check digit still valid',
         $checkDigit(substr((string) ($frozen['gtin'] ?? ''), 0, 13)), substr((string) ($frozen['gtin'] ?? ''), -1));
-    check('   the MPN byte for byte', $frozen['mpn'] ?? null, $mpn);
-    check('   at its full length', \strlen((string) ($frozen['mpn'] ?? '')), 60);
+    $check('   the MPN byte for byte', $frozen['mpn'] ?? null, $mpn);
+    $check('   at its full length', \strlen((string) ($frozen['mpn'] ?? '')), 60);
 
     // ── 8. and the money is untouched by any of it ──────────────────────────
     $frozenLine = $db->setQuery(
         "SELECT unit_price_tax_incl, total_price_tax_incl, quantity FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}",
     )->loadAssoc() ?: [];
 
-    check('8. the line was sold at the quoted unit price',
+    $check('8. the line was sold at the quoted unit price',
         Money::of((float) ($frozenLine['unit_price_tax_incl'] ?? 0), $currency)->getMinorUnits(), $unit->getMinorUnits());
-    check('   for the quantity the cart carried', (int) ($frozenLine['quantity'] ?? 0), $quantity);
-    check('   totalling the quoted line total',
+    $check('   for the quantity the cart carried', (int) ($frozenLine['quantity'] ?? 0), $quantity);
+    $check('   totalling the quoted line total',
         Money::of((float) ($frozenLine['total_price_tax_incl'] ?? 0), $currency)->getMinorUnits(), $lineTotal->getMinorUnits());
-    check('   the order total is the line plus the carriage, to the cent',
+    $check('   the order total is the line plus the carriage, to the cent',
         Money::of(OrderTotalHelper::getOrderTotal($orderId)->getAmount(), $currency)->getMinorUnits(), $expected->getMinorUnits());
-    check('   and the payment row asks for exactly that',
+    $check('   and the payment row asks for exactly that',
         Money::of((float) $db->setQuery("SELECT COALESCE(SUM(amount), 0) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId}")->loadResult(), $currency)->getMinorUnits(),
         $expected->getMinorUnits());
 
@@ -612,12 +564,17 @@ try {
     // line endpoints alike. Driven on this run's own order, so its rows go with the order.
     $linesBefore = (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult();
     $orderModel  = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+
+    if (!$orderModel instanceof \Alfa\Component\Alfa\Administrator\Model\OrderModel) {
+        throw new \RuntimeException('the administrator has no order model');
+    }
+
     $lineData    = ['id' => 0, 'id_order' => $orderId, 'id_item' => $itemId, 'quantity' => 1];
     $emitted     = new Emitted();
     $added       = ProcessSeam::monitored($db, $emitted, static fn (): mixed => $orderModel->saveOrderItem($lineData));
 
-    check('9. a line added from the back office is saved', [$added, (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult()], [true, $linesBefore + 1]);
-    check('   and no statement that save ran names a stock snapshot', array_values(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'quantity_in_stock'))), []);
+    $check('9. a line added from the back office is saved', [$added, (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult()], [true, $linesBefore + 1]);
+    $check('   and no statement that save ran names a stock snapshot', array_values(array_filter($emitted->seen, static fn (string $sql): bool => str_contains($sql, 'quantity_in_stock'))), []);
 
     // ══ THE TAX LABEL THE LINE FREEZES ══════════════════════════════════════
     // Same contract, a different column. The label is produced by the pricing
@@ -637,7 +594,7 @@ try {
     $catalogueWidth = 0;
 
     if (preg_match('/VARCHAR\((?:(\d+)|\'\s*\.\s*self::([A-Z_]+)\s*\.\s*")\) NOT NULL DEFAULT/i', $columnRule, $rule)) {
-        $catalogueWidth = ($rule[1] ?? '') !== ''
+        $catalogueWidth = $rule[1] !== ''
             ? (int) $rule[1]
             : (preg_match('/\bconst\s+' . $rule[2] . '\s*=\s*(\d+)\s*;/', $multilingual, $named) ? (int) $named[1] : 0);
     }
@@ -647,11 +604,11 @@ try {
         "SHOW COLUMNS FROM `{$p}alfa_order_items` LIKE 'tax_name'",
     )->loadAssoc()['Type'] ?? ''));
 
-    check('10. a catalogue tax name is 255 characters wide', $catalogueWidth, 255);
-    check('    and the installer declares the order line as text, which holds any label whole', $taxNameType, 'text');
-    check('10b. the live column is exactly what the installer declares', $liveTaxName, $taxNameType);
-    check('     which is text, not a varchar a combined name can outgrow', $liveTaxName, 'text');
-    check('10c. the shared clamp, kept for a plugin column of the catalogue width, clamps at exactly that width',
+    $check('10. a catalogue tax name is 255 characters wide', $catalogueWidth, 255);
+    $check('    and the installer declares the order line as text, which holds any label whole', $taxNameType, 'text');
+    $check('10b. the live column is exactly what the installer declares', $liveTaxName, $taxNameType);
+    $check('     which is text, not a varchar a combined name can outgrow', $liveTaxName, 'text');
+    $check('10c. the shared clamp, kept for a plugin column of the catalogue width, clamps at exactly that width',
         \defined(OrderCreator::class . '::TAX_NAME_MAX') ? OrderCreator::TAX_NAME_MAX : null, $catalogueWidth);
 
     // ── the tax fixtures ────────────────────────────────────────────────────
@@ -832,45 +789,45 @@ try {
     // shop produced it, and a writer that trims or normalises it is red here.
     $longLabel = $label(23) . ' ';
 
-    check('11. the fixture names a tax longer than the old column held', mb_strlen($longLabel), 24);
-    check('    ending in a space, which a snapshot keeps', str_ends_with($longLabel, ' '), true);
+    $check('11. the fixture names a tax longer than the old column held', mb_strlen($longLabel), 24);
+    $check('    ending in a space, which a snapshot keeps', str_ends_with($longLabel, ' '), true);
 
     $logged = [];
     $normal = $makeTaxedItem($longLabel);
     $soldNormal = $sell($normal['item']);
 
-    check('11b. the shop quotes the fixture rule by name', $soldNormal['quoted'], $longLabel);
-    check('11c. the checkout completed', $soldNormal['placed'], true);
-    check('     and committed', $soldNormal['committed'], true);
-    check('11d. the order line froze the label byte for byte', $frozenLabel($soldNormal['order']), $longLabel);
-    check('     at its full length',
+    $check('11b. the shop quotes the fixture rule by name', $soldNormal['quoted'], $longLabel);
+    $check('11c. the checkout completed', $soldNormal['placed'], true);
+    $check('     and committed', $soldNormal['committed'], true);
+    $check('11d. the order line froze the label byte for byte', $frozenLabel($soldNormal['order']), $longLabel);
+    $check('     at its full length',
         $soldNormal['order'] > 0 ? mb_strlen((string) $frozenLabel($soldNormal['order'])) : null, 24);
-    check('11e. and nothing was written to the log about clamping', $clampWarnings(), []);
-    check('11f. the line was sold at the quoted unit price',
+    $check('11e. and nothing was written to the log about clamping', $clampWarnings(), []);
+    $check('11f. the line was sold at the quoted unit price',
         $soldNormal['order'] > 0
             ? Money::of((float) $db->setQuery("SELECT unit_price_tax_incl FROM `{$p}alfa_order_items` WHERE id_order = {$soldNormal['order']} ORDER BY id ASC", 0, 1)->loadResult(), $currency)->getMinorUnits()
             : null,
         $soldNormal['unit']?->getMinorUnits());
-    check('     and the order total is still the line plus the carriage',
+    $check('     and the order total is still the line plus the carriage',
         $soldNormal['order'] > 0 ? Money::of(OrderTotalHelper::getOrderTotal($soldNormal['order'])->getAmount(), $currency)->getMinorUnits() : null,
         $soldNormal['expected']?->getMinorUnits());
 
     // ── 12. the boundary: a label exactly as wide as the column ──────────────
     $boundaryLabel = $label($catalogueWidth);
 
-    check('12. the fixture names a tax in exactly the catalogue width', mb_strlen($boundaryLabel), $catalogueWidth);
+    $check('12. the fixture names a tax in exactly the catalogue width', mb_strlen($boundaryLabel), $catalogueWidth);
 
     $logged = [];
     $boundary = $makeTaxedItem($boundaryLabel);
     $soldBoundary = $sell($boundary['item']);
 
-    check('12b. the shop quotes all of it', $soldBoundary['quoted'], $boundaryLabel);
-    check('12c. the checkout completed', $soldBoundary['placed'], true);
-    check('     and committed', $soldBoundary['committed'], true);
-    check('12d. the order line stored the whole label', $frozenLabel($soldBoundary['order']), $boundaryLabel);
-    check('     at exactly the column width',
+    $check('12b. the shop quotes all of it', $soldBoundary['quoted'], $boundaryLabel);
+    $check('12c. the checkout completed', $soldBoundary['placed'], true);
+    $check('     and committed', $soldBoundary['committed'], true);
+    $check('12d. the order line stored the whole label', $frozenLabel($soldBoundary['order']), $boundaryLabel);
+    $check('     at exactly the column width',
         $soldBoundary['order'] > 0 ? mb_strlen((string) $frozenLabel($soldBoundary['order'])) : null, $catalogueWidth);
-    check('12e. and the boundary is not a clamp', $clampWarnings(), []);
+    $check('12e. and the boundary is not a clamp', $clampWarnings(), []);
 
     // ── 13. past the boundary, through real checkout ─────────────────────────
     // The only producer of a label longer than one catalogue name is the
@@ -910,7 +867,7 @@ try {
             AND (t.publish_down IS NULL OR t.publish_down >= UTC_TIMESTAMP())",
     )->loadColumn() ?: []);
 
-    check('13. with the shop\'s taxes stood aside in this process, no rule says "only this tax" over every product', $onlyThisTax, []);
+    $check('13. with the shop\'s taxes stood aside in this process, no rule says "only this tax" over every product', $onlyThisTax, []);
 
     $wideA = $label(200);
     $wideB = implode('', array_reverse(mb_str_split($label(200))));
@@ -924,20 +881,20 @@ try {
         ProcessSeam::update('alfa_taxes', ['state' => 1], ['id' => $shopTaxes]);
     }
 
-    check('13b. the shop quotes the two combining rules as one label, joined in their order', $soldWide['quoted'], $wideLabel);
-    check('     wider than one catalogue name can be', mb_strlen($soldWide['quoted']) > $catalogueWidth, true);
-    check('13c. the checkout completed', $soldWide['placed'], true);
-    check('     and committed', $soldWide['committed'], true);
-    check('13d. the order line froze the joined label byte for byte', $frozenLabel($soldWide['order']), $wideLabel);
-    check('     all 403 characters of it',
+    $check('13b. the shop quotes the two combining rules as one label, joined in their order', $soldWide['quoted'], $wideLabel);
+    $check('     wider than one catalogue name can be', mb_strlen($soldWide['quoted']) > $catalogueWidth, true);
+    $check('13c. the checkout completed', $soldWide['placed'], true);
+    $check('     and committed', $soldWide['committed'], true);
+    $check('13d. the order line froze the joined label byte for byte', $frozenLabel($soldWide['order']), $wideLabel);
+    $check('     all 403 characters of it',
         $soldWide['order'] > 0 ? mb_strlen((string) $frozenLabel($soldWide['order'])) : null, 403);
-    check('13e. and nothing was written to the log about clamping', $clampWarnings(), []);
-    check('13f. the line was sold at the quoted unit price',
+    $check('13e. and nothing was written to the log about clamping', $clampWarnings(), []);
+    $check('13f. the line was sold at the quoted unit price',
         $soldWide['order'] > 0
             ? Money::of((float) $db->setQuery("SELECT unit_price_tax_incl FROM `{$p}alfa_order_items` WHERE id_order = {$soldWide['order']} ORDER BY id ASC", 0, 1)->loadResult(), $currency)->getMinorUnits()
             : null,
         $soldWide['unit']?->getMinorUnits());
-    check('     and the order total is still the line plus the carriage',
+    $check('     and the order total is still the line plus the carriage',
         $soldWide['order'] > 0 ? Money::of(OrderTotalHelper::getOrderTotal($soldWide['order'])->getAmount(), $currency)->getMinorUnits() : null,
         $soldWide['expected']?->getMinorUnits());
 
@@ -946,7 +903,7 @@ try {
     // and the admin shell alike. Driven through the public create(), with a
     // label longer than any catalogue name, it is the proof that a label never
     // costs the sale and is stored whole.
-    check('14. the direct orders stand in a quiet status of the run\'s own', $quiet > 0, true);
+    $check('14. the direct orders stand in a quiet status of the run\'s own', $quiet > 0, true);
 
     $overLabel = $label(403);
     $address = $directAddress;
@@ -984,20 +941,20 @@ try {
     $logged = [];
     $whole = $direct($boundaryLabel);
 
-    check('14a. a label at the column width is written whole',
+    $check('14a. a label at the column width is written whole',
         $whole['order'] > 0 ? $frozenLabel($whole['order']) : $whole['error'], $boundaryLabel);
-    check('     with nothing logged about clamping', $clampWarnings(), []);
+    $check('     with nothing logged about clamping', $clampWarnings(), []);
 
     $logged = [];
     $over = $direct($overLabel);
     $overStored = $over['order'] > 0 ? (string) $frozenLabel($over['order']) : null;
 
-    check('14b. a 403-character label still produces an order',
+    $check('14b. a 403-character label still produces an order',
         $over['order'] > 0 ?: $over['error'], true);
-    check('14c. stored whole, all 403 characters', $overStored === null ? null : mb_strlen($overStored), 403);
-    check('     byte for byte', $overStored, $overLabel);
-    check('     as valid UTF-8', $overStored === null ? null : mb_check_encoding($overStored, 'UTF-8'), true);
-    check('14d. and nothing was cut, so nothing was logged about clamping', $clampWarnings(), []);
+    $check('14c. stored whole, all 403 characters', $overStored === null ? null : mb_strlen($overStored), 403);
+    $check('     byte for byte', $overStored, $overLabel);
+    $check('     as valid UTF-8', $overStored === null ? null : mb_check_encoding($overStored, 'UTF-8'), true);
+    $check('14d. and nothing was cut, so nothing was logged about clamping', $clampWarnings(), []);
 
     // ── 15. the clamp itself, both directions ───────────────────────────────
     // The shared helper a plugin calls for its own copy of the name in a column
@@ -1005,9 +962,9 @@ try {
     // store the name whole and no longer call it. Read directly, because "it
     // did not cut what fits" is as much of the contract as "it cut what does
     // not".
-    $hasClamp = method_exists(OrderCreator::class, 'clampTaxName');
+    $hasClamp = (new \ReflectionClass(OrderCreator::class))->hasMethod('clampTaxName');
 
-    check('15. the writers share one clamp', $hasClamp, true);
+    $check('15. the writers share one clamp', $hasClamp, true);
 
     $clamp = static fn (string $name): string => $hasClamp
         ? OrderCreator::clampTaxName(name: $name, context: 'identifier snapshot suite')
@@ -1015,24 +972,24 @@ try {
 
     $logged = [];
 
-    check('15a. a label that fits comes back untouched, trailing space and all', $clamp($longLabel), $longLabel);
-    check('     and nothing is logged', $clampWarnings(), []);
+    $check('15a. a label that fits comes back untouched, trailing space and all', $clamp($longLabel), $longLabel);
+    $check('     and nothing is logged', $clampWarnings(), []);
 
     $logged = [];
 
-    check('15b. the exact width is not a cut', $clamp($boundaryLabel), $boundaryLabel);
-    check('     and is not logged either', $clampWarnings(), []);
+    $check('15b. the exact width is not a cut', $clamp($boundaryLabel), $boundaryLabel);
+    $check('     and is not logged either', $clampWarnings(), []);
 
     $logged = [];
     $cut = $clamp($overLabel);
 
-    check('15c. a label that cannot fit comes back at exactly the column width', mb_strlen($cut), $catalogueWidth);
-    check('     cut on characters, not on bytes', $cut, mb_substr($overLabel, 0, $catalogueWidth));
-    check('     leaving valid UTF-8', $cut !== '' && mb_check_encoding($cut, 'UTF-8'), true);
-    check('15d. and the cut was logged once, as a warning', \count($clampWarnings()), 1);
-    check('     naming the length that did not fit',
+    $check('15c. a label that cannot fit comes back at exactly the column width', mb_strlen($cut), $catalogueWidth);
+    $check('     cut on characters, not on bytes', $cut, mb_substr($overLabel, 0, $catalogueWidth));
+    $check('     leaving valid UTF-8', $cut !== '' && mb_check_encoding($cut, 'UTF-8'), true);
+    $check('15d. and the cut was logged once, as a warning', \count($clampWarnings()), 1);
+    $check('     naming the length that did not fit',
         (bool) preg_match('/\b403\b/', implode(' ', $clampWarnings())), true);
-    check('     naming where it happened',
+    $check('     naming where it happened',
         str_contains(implode(' ', $clampWarnings()), 'identifier snapshot suite'), true);
 
     // ── 16. the back-office and REST writer ─────────────────────────────────
@@ -1046,19 +1003,19 @@ try {
         ? (string) $db->setQuery("SELECT tax_name FROM `{$p}alfa_order_items` WHERE id = " . (int) $adminLine['id'])->loadResult()
         : null;
 
-    check('16. a line added from the back office freezes the whole label', [$adminSaved, $adminStored], [true, $boundaryLabel]);
-    check('    with nothing clamped on the way', $clampWarnings(), []);
+    $check('16. a line added from the back office freezes the whole label', [$adminSaved, $adminStored], [true, $boundaryLabel]);
+    $check('    with nothing clamped on the way', $clampWarnings(), []);
     // The back-office writer stores the quote whole into the text column, as
     // checkout does: nothing on its path may cut it.
-    check('16b. the back-office writer stores the label whole, never through the clamp',
+    $check('16b. the back-office writer stores the label whole, never through the clamp',
         str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Model/OrderModel.php'), 'clampTaxName('), false);
-    check('16c. and the REST line endpoints are that same writer',
+    $check('16c. and the REST line endpoints are that same writer',
         substr_count(SourceFile::code(JPATH_SITE . '/api/components/com_alfa/src/Controller/OrderopsController.php'), "runOrderWrite('saveOrderItem'"), 2);
 
     // ── 17. the clamp stays at the column, not at the quote ─────────────────
     // Clamping where the label is produced would cut it for every consumer of
     // the PriceResult, not only for the column that cannot hold it.
-    check('17. the quote is handed to the writers as the shop produced it', [
+    $check('17. the quote is handed to the writers as the shop produced it', [
         str_contains(SourceFile::code(JPATH_SITE . '/components/com_alfa/src/Service/Checkout/OrderPlacement.php'), 'clampTaxName'),
         str_contains(SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Helper/OrderHelper.php'), 'clampTaxName'),
     ], [false, false]);
@@ -1066,11 +1023,14 @@ try {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
         "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
-} finally {
-    // Everything this run wrote goes back out here; the shutdown copy is the
-    // safety net for a death that never reaches this point.
-    $teardown();
 }
+
+// The run's drop is the one end: every table of the shop's, counted the same way before and after.
+$counted = BackgroundTables::judge(before: $census, after: $censusOf(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table of the shop\'s holds exactly the rows it held (' . \count($census) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('nothing written outside this process\'s copies after the seal: the carts, orders, catalogue and tax rules lived in them', ProcessSeam::untouched(), []);
 
 echo "\nidentifier snapshot: {$pass} passed, {$fail} failed\n";
 
