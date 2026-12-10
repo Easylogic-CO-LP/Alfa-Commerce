@@ -329,9 +329,18 @@ final class LineEditProbeOrderopsController extends OrderopsController
      * The API application's own model. A CLI harness boots the SITE
      * application, whose MVC prefix would name a model the API never uses.
      */
+    /**
+     * @return \Joomla\CMS\MVC\Model\BaseDatabaseModel
+     */
     public function getModel($name = '', $prefix = '', $config = [])
     {
-        return $this->factory->createModel(ucfirst($name ?: 'order'), 'Api', $config + ['ignore_request' => true]);
+        $model = $this->factory->createModel(ucfirst($name ?: 'order'), 'Api', $config + ['ignore_request' => true]);
+
+        if (!$model instanceof \Joomla\CMS\MVC\Model\BaseDatabaseModel) {
+            throw new \RuntimeException('the API application has no ' . ($name ?: 'order') . ' model');
+        }
+
+        return $model;
     }
 }
 
@@ -2010,6 +2019,10 @@ try {
         $pairs = [];
 
         foreach ($xpath->query('.//input|.//select|.//textarea', $form) as $control) {
+            if (!$control instanceof \DOMElement) {
+                continue;
+            }
+
             $name = $control->getAttribute('name');
             $tag = strtolower($control->nodeName);
             $type = strtolower($control->getAttribute('type'));
@@ -2026,6 +2039,10 @@ try {
                 $picked = null;
 
                 foreach ($xpath->query('.//option', $control) as $option) {
+                    if (!$option instanceof \DOMElement) {
+                        continue;
+                    }
+
                     $picked ??= $option;
 
                     if ($option->hasAttribute('selected')) {
@@ -3436,12 +3453,14 @@ try {
         ],
         ['added' => [$noThrow, 1, true, false], 'deleted' => [true, 0]]);
 
+    // [FR8]'s documents, which a later arm reads too: none when [FR8] is skipped.
+    $frDocuments = [];
+
     if (!DocumentHelper::isIssuerEnabled() || !isset($series)) {
         $skipped('[FR8]', 'documents_issuer is not com_alfa on this site');
     } else {
         $app->loadIdentity(new User($superId));
         $frLanguage = DocumentHelper::defaultLanguageTag();
-        $frDocuments = [];
         $frIssued = '';
 
         try {
@@ -4652,6 +4671,10 @@ try {
         $choices = [];
 
         foreach ((new \DOMXPath($page))->query("//input[@name='custom_price_action'][@checked]") as $choice) {
+            if (!$choice instanceof \DOMElement) {
+                continue;
+            }
+
             $choices[] = $choice->getAttribute('value');
         }
 
@@ -4867,6 +4890,10 @@ try {
         $hooks = [];
 
         foreach ((new \DOMXPath($page))->query("//form[@id='order-item-form']//input[@data-order-item-payload-baseline]") as $input) {
+            if (!$input instanceof \DOMElement) {
+                continue;
+            }
+
             $hooks[$input->getAttribute('data-order-item-payload-baseline')] = $input->getAttribute('name');
         }
 
@@ -4878,6 +4905,12 @@ try {
     $seedProbe = new class (['ignore_request' => true], $factory) extends \Alfa\Component\Alfa\Administrator\Model\OrderModel {
         /** @var array[] Every seed handed to the field plugins. */
         public array $seeds = [];
+
+        /** The seeds kept so far forgotten, before the next reading. */
+        public function forget(): void
+        {
+            $this->seeds = [];
+        }
 
         protected function dispatchItemConfigSurfaces(object $item, array $seed): void
         {
@@ -4978,7 +5011,7 @@ try {
     $keptKL10 = (array) $app->getUserState($keptKey($k['KU']));
     $kl10Html = $viewPopup($k['KU'], true);
     $kl10Post = $formPostOf($kl10Html);
-    $seedProbe->seeds = [];
+    $seedProbe->forget();
 
     try {
         $seedProbe->getOrderItemConfig(orderItemId: $k['KU'], keptConfiguration: (array) ($keptKL10['configuration'] ?? []));
@@ -5846,6 +5879,31 @@ try {
         ],
         ['0.12500000', null]);
 
+    /** The two pickers' unit cells: [the group's corrected document id, 0 for the sales group][line id] => text. */
+    $pickerCells = static function (int $orderId): array {
+        $form = new Form('unit-display-' . $orderId);
+        $form->load('<form><field name="id_order" type="hidden"/><field name="doc_type" type="hidden"/><field name="id_corrects" type="hidden"/></form>');
+        $form->bind(['id_order' => $orderId, 'doc_type' => DocumentHelper::TYPE_INVOICE]);
+        $field = new \Alfa\Component\Alfa\Administrator\Field\DocumentLinesField($form);
+        $field->setup(new \SimpleXMLElement('<field name="lines" type="documentlines"/>'), null);
+        $cells = [];
+        // The HTML is read as any caller of a form field reads it: FormField gives its
+        // protected input through __get(), which draws it on the first read.
+        $inputOf = static fn (\Joomla\CMS\Form\FormField $formField): string => (string) $formField->input;
+
+        preg_match_all('/<table[^>]*data-corrects="(\d+)"[^>]*>(.*?)<\/table>/s', $inputOf($field), $groups, PREG_SET_ORDER);
+
+        foreach ($groups as [, $corrects, $body]) {
+            preg_match_all('/<tr data-line-id="(\d+)"[^>]*>.*?<td class="text-end">([^<]*)<\/td>/s', $body, $rows, PREG_SET_ORDER);
+
+            foreach ($rows as [, $lineId, $text]) {
+                $cells[(int) $corrects][(int) $lineId] = html_entity_decode($text, ENT_QUOTES, 'UTF-8');
+            }
+        }
+
+        return $cells;
+    };
+
     // [LD3a] REST document lines and the two pickers, on a document issued into the run's own series.
     if (!DocumentHelper::isIssuerEnabled() || !isset($series)) {
         $skipped('[LD3a]', 'documents_issuer is not com_alfa on this site');
@@ -5894,30 +5952,6 @@ try {
             }
         }
 
-        /** The two pickers' unit cells: [the group's corrected document id, 0 for the sales group][line id] => text. */
-        $pickerCells = static function (int $orderId): array {
-            $form = new Form('unit-display-' . $orderId);
-            $form->load('<form><field name="id_order" type="hidden"/><field name="doc_type" type="hidden"/><field name="id_corrects" type="hidden"/></form>');
-            $form->bind(['id_order' => $orderId, 'doc_type' => DocumentHelper::TYPE_INVOICE]);
-            $field = new \Alfa\Component\Alfa\Administrator\Field\DocumentLinesField($form);
-            $field->setup(new \SimpleXMLElement('<field name="lines" type="documentlines"/>'), null);
-            $cells = [];
-            // The HTML is read as any caller of a form field reads it: FormField gives its
-            // protected input through __get(), which draws it on the first read.
-            $inputOf = static fn (\Joomla\CMS\Form\FormField $formField): string => (string) $formField->input;
-
-            preg_match_all('/<table[^>]*data-corrects="(\d+)"[^>]*>(.*?)<\/table>/s', $inputOf($field), $groups, PREG_SET_ORDER);
-
-            foreach ($groups as [, $corrects, $body]) {
-                preg_match_all('/<tr data-line-id="(\d+)"[^>]*>.*?<td class="text-end">([^<]*)<\/td>/s', $body, $rows, PREG_SET_ORDER);
-
-                foreach ($rows as [, $lineId, $text]) {
-                    $cells[(int) $corrects][(int) $lineId] = html_entity_decode($text, ENT_QUOTES, 'UTF-8');
-                }
-            }
-
-            return $cells;
-        };
         $plainFigure = static fn (string $figure): string => str_replace('.', $currency->getDecimalSeparator(), $figure);
         // A part document: [FR8]'s first invoice states 50.40 for 500 of the 0.125 line, its stored net unit 0.10081.
         $partNet = '(no part document)';
