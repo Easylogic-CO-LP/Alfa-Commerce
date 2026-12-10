@@ -124,6 +124,12 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * Joomla's extensions are held with the first copy too, whole but for the
+ * settings of the payment and shipping plugins, which the copy takes blank
+ * (BLANKED, the one list of it, which IsolatedRun's tables take blank too):
+ * they may hold the keys of the shop's gateways, and an event the run's work
+ * defers (a payment's, a shipment's) then never reaches a gateway with live
+ * settings. The real rows keep their settings.
  * Joomla's registries filled on the first use of a feature
  * (BackgroundTables::FIRST_USE, the one list of them: Smart Search's content
  * types) are held with the first copy too, whole: a sealed save fires the
@@ -284,6 +290,18 @@ final class ProcessSeam
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /**
+     * What a copy of a table takes blank, by table and column, held with the first copy (the header): the rows it applies
+     * to (a condition on the shop's row) and the value they take. The settings of the payment and shipping plugins may
+     * hold the keys of the shop's gateways, and a run needs those plugins enabled only; every other extension, the
+     * component among them, keeps its settings, which the product reads. IsolatedRun's tables take them blank too.
+     *
+     * @var array<string, array<string, array{0: string, 1: string}>>
+     */
+    public const BLANKED = [
+        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
+    ];
 
     /**
      * What the product derives from tables a process may hold (the header): per derivation, the tables it reads and
@@ -492,9 +510,30 @@ final class ProcessSeam
     }
 
     /**
-     * The tables engage() holds for the tables a suite names: the runner's, Joomla's first-use registries
-     * (BackgroundTables::FIRST_USE), the ones named, and every table a derivation writes from one of them (DERIVATIONS),
-     * until nothing more is added.
+     * What a copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED names its
+     * blank value in the rows it applies to.
+     *
+     * @param string       $table   The table, without the prefix.
+     * @param list<string> $columns Its columns, without quotes.
+     *
+     * @return string The list a SELECT of the shop's table says.
+     *
+     * @since  2.3.0
+     */
+    public static function selected(string $table, array $columns): string
+    {
+        return implode(', ', array_map(
+            static fn (string $column): string => isset(self::BLANKED[$table][$column])
+                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
+                : '`' . $column . '`',
+            $columns,
+        ));
+    }
+
+    /**
+     * The tables engage() holds for the tables a suite names: the runner's, Joomla's extensions (their payment and
+     * shipping plugins' settings blank: BLANKED), Joomla's first-use registries (BackgroundTables::FIRST_USE), the ones
+     * named, and every table a derivation writes from one of them (DERIVATIONS), until nothing more is added.
      *
      * @param list<string> $tables Table names without the prefix, or with #__.
      *
@@ -504,7 +543,9 @@ final class ProcessSeam
      */
     public static function copies(array $tables): array
     {
-        $all = array_values(array_unique(array_map(self::name(...), [...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(BackgroundTables::FIRST_USE), ...$tables])));
+        $all = array_values(array_unique(array_map(self::name(...), [
+            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
+        ])));
 
         do {
             $held = \count($all);
@@ -1688,8 +1729,8 @@ final class ProcessSeam
 
     /**
      * Copy one table under its own name, for this connection. The copy of the runner's queue, the work it owes, the
-     * receivers it goes to and its bells holds none of the shop's rows, and the runner's gates are shut in the copy of
-     * its slots (the header).
+     * receivers it goes to and its bells holds none of the shop's rows, the runner's gates are shut in the copy of its
+     * slots, and the columns BLANKED names are blank in the rows it says (the header).
      *
      * @since  1.14.0
      */
@@ -1700,6 +1741,7 @@ final class ProcessSeam
         $base = $db->quoteName('#__' . $table);
         $stage = $db->quoteName('#__alfa_process_seam_stage');
         $columns = [];
+        $fields = [];
         $serial = '';
 
         self::$generated[$table] = [];
@@ -1707,6 +1749,7 @@ final class ProcessSeam
         foreach ($db->setQuery('SHOW COLUMNS FROM ' . $base)->loadAssocList() as $column) {
             if (stripos((string) $column['Extra'], 'GENERATED') === false) {
                 $columns[] = $db->quoteName($column['Field']);
+                $fields[] = (string) $column['Field'];
             } else {
                 self::$generated[$table][] = (string) $column['Field'];
             }
@@ -1719,8 +1762,9 @@ final class ProcessSeam
         $list = implode(', ', $columns);
         $db->setQuery('CREATE TEMPORARY TABLE ' . $stage . ' LIKE ' . $base)->execute();
 
+        // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header).
         if (!\in_array($table, self::RUNNER_EMPTY, true)) {
-            $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $base)->execute();
+            $db->setQuery('INSERT INTO ' . $stage . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $fields) . ' FROM ' . $base)->execute();
         }
 
         $copied = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $stage)->loadResult();

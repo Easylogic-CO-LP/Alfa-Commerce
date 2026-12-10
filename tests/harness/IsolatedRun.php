@@ -17,7 +17,7 @@
  * definition and keys (heldOrders()). Only the configuration the product reads comes with the shop's rows
  * (CONFIGURATION: the currencies, the form's fields, the languages, the plugins, the statuses, the taxes, the
  * discounts, the groups and their permissions, the document types, the places, the catalogue), the settings of the
- * payment and shipping plugins blank (BLANKED). Every table that holds people's or orders' data is laid empty (PEOPLE:
+ * payment and shipping plugins blank (ProcessSeam::BLANKED, the one list of it, which the seam's copies take blank too). Every table that holds people's or orders' data is laid empty (PEOPLE:
  * the accounts, the addresses, the orders, the carts, the documents, the credit, the payment references, the methods'
  * logs, the stock's ledgers of orders' lines, the action log), and so are the shop's payment and shipping methods with
  * their scopes, whose settings hold its gateways' keys (a run's arms use methods of their own), and every other table
@@ -77,6 +77,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('JDEBUG') || \define('JDEBUG', false);
 
 require_once __DIR__ . '/MailOff.php';
+require_once __DIR__ . '/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Factory;
@@ -107,7 +108,7 @@ final class IsolatedRun
         'alfa_form_fields' => 'the checkout form\'s fields, their names per language and who sees them',
         'alfa_form_field_groups' => 'the groups the form\'s fields are shown in',
         'languages' => 'the content languages, which name the tables kept per language',
-        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: BLANKED)',
+        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: ProcessSeam::BLANKED)',
         'alfa_orders_statuses' => 'the order statuses, their names per language and what each one does',
         'alfa_orderstatus_recipients' => 'the administrators a status e-mails, by their user ids',
         'assets' => 'what each group may do, which every permission check reads',
@@ -179,18 +180,6 @@ final class IsolatedRun
         'alfa_inventory_line_resolutions' => 'how staff resolved an order line\'s stock',
         'alfa_inventory_integrity_holds' => 'the stock held back after an order line\'s command',
         'action_logs' => 'what people did on the site, by name and address',
-    ];
-
-    /**
-     * What a table copied with the shop's rows takes blank, by table and column: the rows it applies to (a condition on
-     * the shop's row) and the value they take. The settings of the payment and shipping plugins may hold the keys of
-     * the shop's gateways, and a run needs those plugins enabled only; every other extension, the component among them,
-     * keeps its settings, which the product reads.
-     *
-     * @var array<string, array<string, array{0: string, 1: string}>>
-     */
-    public const BLANKED = [
-        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
     ];
 
     /** The file in the run's log folder that keeps every message refused in any process of the run (MailOff). */
@@ -454,25 +443,6 @@ final class IsolatedRun
     }
 
     /**
-     * What the run's copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED
-     * names its blank value in the rows it applies to.
-     *
-     * @param  string        $table    The table, without the prefix.
-     * @param  list<string>  $columns  Its columns, without quotes.
-     *
-     * @return string The list a SELECT of the shop's table says.
-     */
-    public static function selected(string $table, array $columns): string
-    {
-        return implode(', ', array_map(
-            static fn (string $column): string => isset(self::BLANKED[$table][$column])
-                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
-                : '`' . $column . '`',
-            $columns,
-        ));
-    }
-
-    /**
      * The entry of a list that names a table: a name ending in _ every table it begins, one in slashes a pattern, any
      * other name the table itself, and with $family every table named after it too.
      *
@@ -501,7 +471,7 @@ final class IsolatedRun
      * Tables of the shop under the run's prefix, as the shop has them: each with the shop's definition (SHOW CREATE
      * TABLE), its foreign keys named with the run's prefix (ownConstraints()) and pointing at the run's tables, which
      * come too (with the shop's rows only when they are configuration: copied()); and with the shop's rows, but a table
-     * named among the empty ones, the columns BLANKED names blank in the rows it says. A table the site does not have,
+     * named among the empty ones, the columns ProcessSeam::BLANKED names blank in the rows it says. A table the site does not have,
      * or the run has already, is passed over.
      *
      * @param  list<string>  $tables  The tables laid with their rows, without the prefix.
@@ -566,7 +536,7 @@ final class IsolatedRun
                             array_filter($db->setQuery('SHOW COLUMNS FROM ' . $shop)->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
                         ));
                         $list = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $columns));
-                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
+                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . ProcessSeam::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
                     }
                 }
             } finally {

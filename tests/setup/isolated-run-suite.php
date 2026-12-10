@@ -576,8 +576,8 @@ $check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of t
     array_values(array_filter($people, static fn (string $table): bool => IsolatedRun::copied($table) || !IsolatedRun::withheld($table))),
     array_values(array_filter($configuration, static fn (string $table): bool => !IsolatedRun::copied($table))),
     [IsolatedRun::copied('alfa_api_keys'), IsolatedRun::copied('alfa_outbound_consumers'), IsolatedRun::copied('alfa_tasks'), IsolatedRun::copied('alfa_inventory_effect_outbox')],
-    IsolatedRun::selected(table: 'extensions', columns: ['extension_id', 'folder', 'params']),
-    IsolatedRun::selected(table: 'alfa_currencies', columns: ['id', 'params']),
+    ProcessSeam::selected(table: 'extensions', columns: ['extension_id', 'folder', 'params']),
+    ProcessSeam::selected(table: 'alfa_currencies', columns: ['id', 'params']),
 ], [[], [], [false, false, false, false],
     "`extension_id`, `folder`, CASE WHEN `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments') THEN '{}' ELSE `params` END",
     '`id`, `params`']);

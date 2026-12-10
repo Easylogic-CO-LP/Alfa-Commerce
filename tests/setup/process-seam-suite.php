@@ -33,7 +33,8 @@
  *         the map writes, each statement read; every table whose rows hang on one it writes (a foreign key of the
  *         install SQL) is written with it, and the map writes nothing else
  *   [PS4] copies(): a copy of any table the derivation reads brings every table it writes; one it does not read brings
- *         none
+ *         nothing more than every copy holds (the runner's tables, Joomla's extensions and what the alignment writes
+ *         from them, Joomla's first-use registries)
  *   [PS5] ★ every membership taken away in the copy of the user group map, then the alignment every save runs: the
  *         shop's group sets and price contexts as they were (census connection), and no shop row changed; the alignment
  *         never runs over the copy unless every table it writes is held
@@ -116,7 +117,15 @@
  *          the network), and the job's write to the shop's receiver is refused and counted
  *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17 and PS18 run only on a site (the installed copy), where the seam has
+ * Joomla's extensions are held with every first copy, the settings of the payment and shipping plugins blank
+ * (ProcessSeam::BLANKED, which IsolatedRun's tables take blank too): an event the run's work defers never reaches a
+ * gateway with the shop's keys.
+ *   [PS19] ★ a payment plugin of the run's own planted in the shop's extensions with settings (disabled, its files none),
+ *          then a process that holds the copies: its copy holds the planted plugin's settings blank, and every payment
+ *          and shipping plugin's; every other extension keeps its settings, as the shop's rows hold them; the shop's
+ *          planted row keeps its settings; untouched() counts nothing
+ *
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18 and PS19 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -337,6 +346,47 @@ if (($options['child'] ?? '') === 'session') {
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS19]'s process: a payment plugin of the run's own planted in the shop's extensions with settings, disabled and with
+// no files (BackgroundTables::plant(), on the census connection), then the copies held: it answers what its copy and
+// the shop's table hold of the plugins' settings, read in SQL, and what untouched() counted, and takes the row away.
+if (($options['child'] ?? '') === 'blanked') {
+    $p = $db->getPrefix();
+    $census = BackgroundTables::second();
+    $extensions = $p . 'extensions';
+    $element = 'ps19' . bin2hex(random_bytes(3));
+    $settings = '{"key":"' . $element . '"}';
+    $gateways = "`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')";
+    BackgroundTables::plant(db: $census, table: '#__extensions', row: [
+        'package_id' => 0, 'name' => $element, 'type' => 'plugin', 'element' => $element, 'folder' => 'alfa-payments',
+        'client_id' => 0, 'enabled' => 0, 'access' => 1, 'protected' => 0, 'locked' => 0,
+        'manifest_cache' => '{}', 'params' => $settings, 'custom_data' => '', 'ordering' => 0, 'state' => 0,
+    ]);
+    $others = static fn (\Joomla\Database\DatabaseInterface $on): string => (string) json_encode($on->setQuery(
+        "SELECT COUNT(*), COALESCE(BIT_XOR(CRC32(CONCAT_WS('|', extension_id, params))), 0) FROM " . $on->quoteName($extensions) . " WHERE NOT ({$gateways})",
+    )->loadRow());
+    $said = [];
+
+    try {
+        ProcessSeam::engage($db);
+        $said = [
+            'planted' => (string) $db->setQuery('SELECT params FROM ' . $db->quoteName($extensions) . ' WHERE element = ' . $db->quote($element))->loadResult(),
+            'gateways' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($extensions) . " WHERE {$gateways} AND params <> '{}'")->loadResult(),
+            'others' => $others($db) === $others($census),
+            'shop' => (string) $census->setQuery('SELECT params FROM ' . $census->quoteName($extensions) . ' WHERE element = ' . $census->quote($element))->loadResult() === $settings,
+        ];
+        ob_start();
+        $said['counted'] = ProcessSeam::untouched();
+        ob_end_clean();
+    } catch (\Throwable $e) {
+        $said['error'] = $e::class . ': ' . $e->getMessage();
+    } finally {
+        BackgroundTables::uproot(db: $census, table: '#__extensions', row: ['element' => $element, 'folder' => 'alfa-payments']);
+    }
+
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
 }
@@ -691,13 +741,15 @@ foreach ($derivation['reads'] as $read) {
     }
 }
 
-$runnerTables = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...array_keys(BackgroundTables::FIRST_USE)];
+// Held with every first copy: the runner's tables, Joomla's extensions (their payment and shipping plugins' settings
+// blank) and Joomla's first-use registries; the extensions are read by the alignment, so what it writes comes too.
+$always = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...array_keys(ProcessSeam::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$derivation['writes']];
 $plain = ProcessSeam::copies(['alfa_orders', '#__alfa_orders']);
 sort($plain);
-$want = [...$runnerTables, 'alfa_orders'];
+$want = [...$always, 'alfa_orders'];
 sort($want);
 $check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
-$check('[PS4] a table it does not read brings none: the runner\'s tables, Joomla\'s first-use registries and the one named, once', $plain, $want);
+$check('[PS4] a table it does not read brings nothing more than every copy holds (the runner\'s tables, Joomla\'s extensions and what the alignment writes from them, Joomla\'s first-use registries) and the one named, once', $plain, $want);
 
 // ── PS10 ────────────────────────────────────────────────────────────────────
 echo "PS10 the product's connections of its own\n";
@@ -894,6 +946,7 @@ if (!$installed) {
     echo "  SKIP [PS16] a sealed process's cache needs a site: run the installed copy\n";
     echo "  SKIP [PS17] a sealed process and Joomla's first-use registry need a site: run the installed copy\n";
     echo "  SKIP [PS18] a sealed process and the shop's receivers need a site: run the installed copy\n";
+    echo "  SKIP [PS19] the shop's extensions and their copy need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1323,6 +1376,20 @@ if (!$installed) {
         $sent['0']['owed'] ?? $sent['0'], $sent['0']['posted'] ?? null, $sent['0']['job'] ?? null,
         \count(array_filter(array_map('strval', (array) ($sent['0']['counted'] ?? [])), static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_outbound_consumers,'))) >= 1,
     ], [1, 1, 'refused', true]);
+
+    // [PS19] In a process of its own, whose first copy is taken after the plugin is planted.
+    echo "PS19 the payment and shipping plugins' settings blank in the copies\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=blanked'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $blanked = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $check('[PS19] ★ the copy holds the planted payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings; the shop\'s row keeps its own; nothing counted', [
+        $blanked['planted'] ?? $blanked, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['shop'] ?? null, $blanked['counted'] ?? null,
+    ], ['{}', 0, true, true, []]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";
