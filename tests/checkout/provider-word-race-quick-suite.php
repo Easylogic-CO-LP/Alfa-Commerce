@@ -71,6 +71,7 @@ $isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -1104,6 +1105,7 @@ $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), pref
 BackgroundTables::say(judged: $counted, arm: 'X2');
 $check('[X2] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'],
     [$counted['moved'], $counted['left']], [[], []]);
+$check('[X2] ★ the run\'s work finished: no task of its orders is left pending, running or failed, read from the run\'s queue, which keeps every task as history', OrderTasks::unfinished(db: $censusDb, orderIds: $orders), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 
