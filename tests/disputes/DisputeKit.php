@@ -27,8 +27,14 @@
  * customer, the one real row of the run's. The REST suites do not ask for it: their requests run in other processes,
  * which never see this process's copies of the orders.
  *
- * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php, and an active Super
- * User whose API token is on (or none yet: the call makes one for the run and removes it).
+ * A REST suite asks for a run of its own tables (new DisputeKit(name, run: 'zword'), harness/IsolatedRun.php): the kit
+ * starts the run before anything reads the database, its orders, customer, product, status and methods are rows of the
+ * run's tables, every REST request works on them (ApiCallWorker adopts the run) and every table of the shop is read by
+ * the census on the shop's prefix; the run's tables are dropped at its end, and no statement of the run may name a
+ * table of the shop's (IsolatedRun::refused()).
+ *
+ * The REST suites that share the kit also need harness/ApiCall.php and harness/ApiCallWorker.php; ApiCall::open() on the
+ * kit's driver makes the run's own Super User and token.
  *
  * Run against a real install, as the site user, from the site's root:
  *
@@ -63,7 +69,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
@@ -81,23 +87,6 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
-
-$container = Factory::getContainer();
-$container->alias('session', 'session.cli')
-    ->alias('JSession', 'session.cli')
-    ->alias(Session::class, 'session.cli')
-    ->alias(SessionInterface::class, 'session.cli');
-
-$app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
-Factory::$application = $app;
-$app->loadLanguage();
-$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-$app->createExtensionNamespaceMap();
-$app->loadDocument();
-
-\defined('JPATH_COMPONENT') or \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
-\defined('JPATH_COMPONENT_SITE') or \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
-\defined('JPATH_COMPONENT_ADMINISTRATOR') or \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 
 final class DisputeKit
 {
@@ -140,6 +129,9 @@ final class DisputeKit
     /** The census's own connection: the real tables, never this process's copies. */
     private \Joomla\Database\DatabaseInterface $oracle;
 
+    /** The shop's table prefix, which the census reads: the site's, or on a run of its own tables the shop's beside it. */
+    private string $shop;
+
     /** @var array<string, int> */
     private array $before = [];
 
@@ -158,12 +150,22 @@ final class DisputeKit
      * @param bool $held True: the suite runs in this process alone, and its orders and product are this process's
      *                   copies, sealed once the customer is made. False: the orders are real rows, removed by their
      *                   ids, for the suites whose requests run in other processes.
+     * @param string|null $run The word of a run of the suite's own tables (IsolatedRun) its rows and its requests are
+     *                         on; null for none.
      */
-    public function __construct(public readonly string $name, ?float $stock = null, public readonly bool $held = false)
+    public function __construct(public readonly string $name, ?float $stock = null, public readonly bool $held = false, ?string $run = null)
     {
-        $app = Factory::getApplication();
+        // The run's tables first, before anything reads the database: every process of the run is on them from here.
+        if ($run !== null) {
+            $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: $run, settings: []);
+            $isolated->heldOrders();
+            $isolated->siteTables();
+        }
+
+        $app = self::boot();
         $this->db = Factory::getContainer()->get('DatabaseDriver');
         $this->p = $this->db->getPrefix();
+        $this->shop = IsolatedRun::site() ?? $this->p;
         $this->run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
         $superId = OwnShop::superUser($this->db, 'disputes');
         $this->super = new User($superId);
@@ -226,6 +228,37 @@ final class DisputeKit
         }
     }
 
+    /**
+     * The administrator application, as the suites of the release boot it (CLI session, com_alfa's language, the
+     * extension namespaces, the document): once, after a run of the suite's own tables is started.
+     */
+    private static function boot(): \Joomla\CMS\Application\AdministratorApplication
+    {
+        if (Factory::$application instanceof \Joomla\CMS\Application\AdministratorApplication) {
+            return Factory::$application;
+        }
+
+        CliSessionRow::watch();
+        $container = Factory::getContainer();
+        $container->alias('session', 'session.cli')
+            ->alias('JSession', 'session.cli')
+            ->alias(Session::class, 'session.cli')
+            ->alias(SessionInterface::class, 'session.cli');
+
+        $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
+        Factory::$application = $app;
+        $app->loadLanguage();
+        $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+        $app->createExtensionNamespaceMap();
+        $app->loadDocument();
+
+        \defined('JPATH_COMPONENT') or \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
+        \defined('JPATH_COMPONENT_SITE') or \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+        \defined('JPATH_COMPONENT_ADMINISTRATOR') or \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+
+        return $app;
+    }
+
     public function check(string $label, mixed $got, mixed $want): void
     {
         if ($got === $want) {
@@ -251,9 +284,14 @@ final class DisputeKit
         // The kit's product last, after the orders that named it: its rows, its stock ledger and its location by their
         // ids; then every inventory table, by its checksum, as it was before the product was made.
         $this->check('[census] the kit\'s own product is gone, and every inventory table reads as it did before the run', [OwnProduct::cleanup(db: $this->db), OwnProduct::asFound()], [[], []]);
-        $counted = BackgroundTables::judge(before: $this->before, after: $this->census(), prefix: $this->p);
-        $this->check('[census] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+        $counted = BackgroundTables::judge(before: $this->before, after: $this->census(), prefix: $this->shop);
+        $this->check('[census] every table ' . ($this->shop !== $this->p ? 'of the shop, read on the shop\'s prefix (' . $this->shop . '), ' : '') . 'holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
         BackgroundTables::say(judged: $counted, arm: 'census');
+
+        if (IsolatedRun::site() !== null) {
+            $this->check('[census] no statement of the run named a table of the shop\'s, in any of its processes (IsolatedRun::refused() is empty)', IsolatedRun::refused(), []);
+        }
+
         $this->check($this->held
             ? '[census] no shop row changed, and nothing written outside this process\'s copies: the run\'s orders, product, status and methods were this process\'s copies alone'
             : '[census] no shop row changed: the run\'s status and methods were this process\'s copies alone', ProcessSeam::untouched(), []);
@@ -298,7 +336,10 @@ final class DisputeKit
     {
         $orders = array_values(array_unique(array_filter(array_map('intval', $this->owned['orders']))));
 
-        if ($orders === []) {
+        // On a run of its own tables the queue, the bells and the action log the run wrote are the run's, dropped with
+        // it, and no statement of the run reached the shop's (IsolatedRun::refused(), which finish() checks); the run's
+        // ids, numbered in its own tables, name nothing of the shop's.
+        if ($orders === [] || IsolatedRun::site() !== null) {
             return [];
         }
 
@@ -497,10 +538,10 @@ final class DisputeKit
         ];
     }
 
-    /** @return array<string, int> Every table of the site by its rows, read on the census's own connection. */
+    /** @return array<string, int> Every table of the shop by its rows, read on the census's own connection. */
     private function census(): array
     {
-        return BackgroundTables::census(db: $this->oracle, prefix: $this->p);
+        return BackgroundTables::census(db: $this->oracle, prefix: $this->shop);
     }
 
     public function teardown(): void

@@ -30,7 +30,9 @@
  *   [census] nothing of the run is left, the line tables the order screen writes included
  *
  * Fixtures: the disputes kit's (DisputeKit.php): a product of the run's own that tracks no stock, a quiet status, the
- * shop's default currency; every order is the run's own, placed without touching stock, and removed by id. No mail is
+ * shop's default currency; every order is the run's own, placed without touching stock, and removed by id. All of it
+ * is rows of a run of the suite's own tables (harness IsolatedRun, word zola), as every request's writes are, dropped
+ * with it; the census reads the shop's tables on their own prefix, and no statement of the run may name one. No mail is
  * sent (MailOff).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/order-line-authority-suite.php
@@ -54,7 +56,7 @@ use Joomla\CMS\Factory;
 
 MailOff::engage();
 
-$k = new DisputeKit('order-line-authority');
+$k = new DisputeKit('order-line-authority', run: 'zola');
 $db = $k->db;
 $p = $k->p;
 $run = 'LA' . $k->run;

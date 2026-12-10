@@ -12,7 +12,9 @@
  *      history is older; a bound inside the second of the entry still lists it; a bound that is not a date answers 400
  *
  * Fixtures: the disputes suites' kit (DisputeKit.php) for its disposable paid orders and their teardown, and a
- * disposable coupon of this run's own (5.00 off the order, no conditions, no targeting), removed before the census.
+ * disposable coupon of this run's own (5.00 off the order, no conditions, no targeting), removed before the census. All
+ * of it is rows of a run of the suite's own tables (harness IsolatedRun, word zocs), as every request's writes are,
+ * dropped with it; the census reads the shop's tables on their own prefix, and no statement of the run may name one.
  *
  * Run where the disputes suites run (tests/disputes holds DisputeKit.php, the harness ApiCall.php), as the site user,
  * from the site's root:
@@ -30,7 +32,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 
 use Joomla\CMS\Factory;
 
-$k = new DisputeKit('order-api-coupons-sync');
+$k = new DisputeKit('order-api-coupons-sync', run: 'zocs');
 $db = $k->db;
 $api = ApiCall::open($db, (string) Factory::getApplication()->get('secret'));
 register_shutdown_function(static fn () => $api->close());

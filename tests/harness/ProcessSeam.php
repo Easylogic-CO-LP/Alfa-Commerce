@@ -585,6 +585,24 @@ final class ProcessSeam
     }
 
     /**
+     * Shut the runner's gates in a table of its slots of the run's own (a copy, or a run's table): no request of the run
+     * opens one, so none ticks the runner after its answer, which would run the run's work, deliveries to receivers
+     * among them, beside the suite's arms. The one statement of it, for the seam's copies and for IsolatedRun's tables.
+     *
+     * @param DatabaseInterface $db    The connection the table is written on.
+     * @param string            $table The table, '#__' first or its full name.
+     *
+     * @since  2.3.0
+     */
+    public static function shutGates(DatabaseInterface $db, string $table): void
+    {
+        $db->setQuery(
+            'UPDATE ' . $db->quoteName($table) . " SET lease_until = '9999-12-31 23:59:59.999' WHERE name IN ("
+            . implode(', ', array_map([$db, 'quote'], [Runner::GATE_PAGE, Runner::GATE_ENDPOINT, Runner::GATE_API])) . ')',
+        )->execute();
+    }
+
+    /**
      * The folder the log lines of the run's processes are written in (the header): '' before the seam is engaged.
      *
      * @return string The folder's path.
@@ -1892,10 +1910,7 @@ final class ProcessSeam
         // The runner's gates, shut in the copy: no request of the run opens one, so none ticks the runner after its
         // answer (the header).
         if ($table === self::SLOTS) {
-            $db->setQuery(
-                'UPDATE ' . $base . " SET lease_until = '9999-12-31 23:59:59.999' WHERE name IN ("
-                . implode(', ', array_map([$db, 'quote'], [Runner::GATE_PAGE, Runner::GATE_ENDPOINT, Runner::GATE_API])) . ')',
-            )->execute();
+            self::shutGates(db: $db, table: '#__' . $table);
         }
 
         if ($snapshot && !self::$adopted) {
