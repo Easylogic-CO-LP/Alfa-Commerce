@@ -86,7 +86,7 @@ final class DefaultSeal
      * Every connection watched, by the connection: the site's prefix its statements are judged by, whether it holds the
      * process's session (Joomla's own driver), and the temporary tables made on it, which only it sees.
      *
-     * @var \WeakMap<object, array{prefix: string, session: bool, temporary: array<string, true>}>|null
+     * @var \WeakMap<object, array{prefix: string, session: bool, temporary: array<string, true>, consistent: bool}>|null
      */
     private static ?\WeakMap $connections = null;
 
@@ -297,7 +297,7 @@ final class DefaultSeal
     private static function register(object $connection, string $prefix, bool $session): void
     {
         self::$connections ??= new \WeakMap();
-        self::$connections[$connection] = ['prefix' => $prefix, 'session' => $session, 'temporary' => []];
+        self::$connections[$connection] = ['prefix' => $prefix, 'session' => $session, 'temporary' => [], 'consistent' => false];
     }
 
     /**
@@ -305,7 +305,7 @@ final class DefaultSeal
      *
      * @param object $connection The driver or PHP's connection.
      *
-     * @return array{prefix: string, session: bool, temporary: array<string, true>}|null
+     * @return array{prefix: string, session: bool, temporary: array<string, true>, consistent: bool}|null
      */
     private static function state(object $connection): ?array
     {
@@ -414,6 +414,13 @@ final class DefaultSeal
         try {
             $trimmed = ltrim($sql);
 
+            // READ COMMITTED for the next statement alone (SET TRANSACTION, with no SESSION or GLOBAL): InnoDB reads the
+            // rows that statement's SELECT reads as a consistent read, with no lock (RowSums::take()).
+            $now = self::state($connection) ?? $state;
+            $consistent = $now['consistent'];
+            $now['consistent'] = preg_match('/^SET\s+TRANSACTION\s+ISOLATION\s+LEVEL\s+READ\s+(?:COMMITTED|UNCOMMITTED)\s*;?\s*$/i', $trimmed) === 1;
+            self::$connections[$connection] = $now;
+
             if (preg_match('/^CREATE\s+TEMPORARY\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)/i', $trimmed, $made) === 1) {
                 self::temporary(connection: $connection, table: $made[1], made: true);
             } elseif (preg_match('/^DROP\s+TEMPORARY\s+TABLE\s+(?:IF\s+EXISTS\s+)?(.+)$/is', $trimmed, $dropped) === 1) {
@@ -434,10 +441,12 @@ final class DefaultSeal
             ));
 
             if ($outside !== []) {
-                // A locking SELECT reads; an INSERT or a REPLACE into a table of the process's own reads the others.
+                // A locking SELECT reads; an INSERT or a REPLACE into a table of the process's own reads the others, under
+                // locks, but at READ COMMITTED with none (a consistent read, which locks nothing).
                 $target = self::target($trimmed);
                 $readOnly = preg_match('/^SELECT\b/i', $trimmed) === 1 || ($target !== null && !\in_array($target, $outside, true));
-                $refused = self::refusal(tables: $outside, prefix: $state['prefix'], sql: $sql, readOnly: $readOnly);
+                $unlocked = $consistent && $target !== null && !\in_array($target, $outside, true) && preg_match('/\b(?:FOR\s+UPDATE|FOR\s+SHARE|LOCK\s+IN\s+SHARE\s+MODE)\b/i', $trimmed) !== 1;
+                $refused = $unlocked ? null : self::refusal(tables: $outside, prefix: $state['prefix'], sql: $sql, readOnly: $readOnly);
             }
         } catch (\Throwable $e) {
             self::failed('a statement could not be read: ' . $e->getMessage());

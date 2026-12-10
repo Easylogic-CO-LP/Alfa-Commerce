@@ -31,6 +31,10 @@
  *         site's database, holds nothing; the session's copy is made at the first statement that names #__session, and
  *         one that cannot be made is not counted as made (build 90: the copy made at the first statement failed with "No
  *         database selected", left the driver connected to no database, and 76 suites stopped on it)
+ *   [DS12] ★ a connection's next statement at READ COMMITTED (SET TRANSACTION, as RowSums keeps a table's rows): its
+ *         INSERT ... SELECT into a table of its own reads the shop's without locks and runs; the statement after it,
+ *         a locking SELECT and a write are refused as ever (build 90: the seam's and ShopChanges' snapshots of the shop's
+ *         tables, an INSERT ... SELECT under shared locks, were refused, and held-orders and DS4 stopped on it)
  *   [DS10] ★ every connection the process opens to the site's database comes in by one way and is watched as Joomla's
  *         own (DefaultSeal::watched(), DefaultSeal::mysqli()): on a second connection and on one of PHP's own a write
  *         and a locking read of a table of the shop's are refused, a read runs; a temporary table is its connection's
@@ -105,6 +109,33 @@ if (isset($options['child'])) {
     // (the session's SQL mode) before it selects the site's database. On a site it connects for real; on the harness's
     // docroot, whose driver never connects, the seal's step is asked with that statement, then with one naming
     // #__session twice (a copy that cannot be made is not counted as made).
+    // [DS12] A connection's next statement at READ COMMITTED (SET TRANSACTION): its INSERT ... SELECT into a table of
+    // its own reads the shop's as a consistent read, with no lock. On a driver never connected: the seal's step alone.
+    if (isset($options['consistent'])) {
+        require_once \dirname(__DIR__) . '/harness/DefaultSeal.php';
+        $reader = DefaultSeal::watched(new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix()]));
+        $step = static function (string $sql) use ($reader): string {
+            try {
+                DefaultSeal::statement(connection: $reader, sql: $sql);
+
+                return 'ran';
+            } catch (\Throwable $e) {
+                return str_starts_with($e->getMessage(), 'a statement the default seal refused, before it ran') ? 'refused' : 'failed: ' . $e->getMessage();
+            }
+        };
+        $p = $db->getPrefix();
+        $kept = 'INSERT INTO `zrowsums00000000_1` (`extension_id`) SELECT `extension_id` FROM `' . $p . 'extensions`';
+        $committed = 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED';
+        echo json_encode([
+            'kept' => $step($kept),
+            'kept at read committed' => [$step($committed), $step($kept)],
+            'the next statement alone' => [$step($committed), $step('SELECT 1'), $step($kept)],
+            'a locking read at read committed' => [$step($committed), $step('SELECT `id` FROM `' . $p . 'users` WHERE 1 = 0 FOR UPDATE')],
+            'a write at read committed' => [$step($committed), $step('UPDATE `' . $p . 'users` SET `name` = `name` WHERE 1 = 0')],
+        ]) . "\n";
+        exit(0);
+    }
+
     if (isset($options['connect'])) {
         require_once \dirname(__DIR__) . '/harness/DefaultSeal.php';
         DefaultSeal::begin();
@@ -446,6 +477,16 @@ $connectSaid = $first(SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . 
 $check('[DS11] ★ watched before it connects: the connection\'s own statement holds nothing, the driver selects its database, the session\'s copy is made at the first statement naming #__session' . ($onSite ? '' : ' (here no connection: the copy cannot be made, is not counted as made, and is tried again)'), $connectSaid, $onSite
     ? ['connected' => [true, 'ran'], 'session' => 'ran', 'held' => true]
     : ['connecting' => 'ran', 'session' => ['session not held', 'session not held'], 'held' => false]);
+
+// ── DS12 ────────────────────────────────────────────────────────────────────
+echo "DS12 a consistent read into a table of the process's own\n";
+$check('[DS12] ★ at READ COMMITTED for the next statement, an INSERT ... SELECT into a table of its own reads the shop\'s with no lock and runs; at the statement after, or locking, or writing, refused', $first(SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'consistent=1'], cwd: $root, timeout: 120)['output']), [
+    'kept' => 'refused',
+    'kept at read committed' => ['ran', 'ran'],
+    'the next statement alone' => ['ran', 'ran', 'refused'],
+    'a locking read at read committed' => ['ran', 'refused'],
+    'a write at read committed' => ['ran', 'refused'],
+]);
 
 // ── DS5 ─────────────────────────────────────────────────────────────────────
 echo "DS5 the runner's lines\n";

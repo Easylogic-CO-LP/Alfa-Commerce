@@ -17,8 +17,9 @@
  *         another connection changes is named, and the memory each takes is what it takes for 1,000 rows
  *   [RW4] ★ a process that kept rows leaves none of its tables once it has ended
  *
- * The tables are the suite's own, made for the run under the site's prefix and dropped at its end; no row of the
- * shop's is read or written. Every arm needs the site's MySQL: run the installed copy.
+ * The tables are the suite's own, made on a run of its own tables (harness IsolatedRun) under the run's prefix, never
+ * among the shop's (build 90: made under the site's prefix, the default seal refused them), and the run's drop takes
+ * them; no row of the shop's is read or written. Every arm needs the site's MySQL: run the installed copy.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/row-sums-suite.php
  *
@@ -53,6 +54,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
 require_once \dirname(__DIR__) . '/harness/RowSums.php';
 require_once \dirname(__DIR__) . '/harness/ShopChanges.php';
@@ -67,6 +69,12 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The suite's run, before anything reads the database; a process it starts (RW4) reads the run's table by its name.
+if (!isset($options['child'])) {
+    IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsumsrun', settings: [])->siteTables();
+}
+
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->createExtensionNamespaceMap();
@@ -114,12 +122,6 @@ $make = static function (string $table, int $rows) use ($census): void {
         . $digits . ' AS a, ' . $digits . ' AS b, ' . $digits . ' AS c, ' . $digits . ' AS e, ' . $digits . ' AS f) AS numbers WHERE n <= ' . $rows,
     )->execute();
 };
-$drop = static function () use ($census, $small, $large): void {
-    foreach ([$small, $large] as $table) {
-        $census->setQuery('DROP TABLE IF EXISTS ' . $census->quoteName($table))->execute();
-    }
-};
-ProcessEnd::last(what: 'the suite\'s two tables', work: $drop);
 
 /** The memory a piece of work took above what the process held before it, at its peak. */
 $growth = static function (callable $work): int {
@@ -228,8 +230,6 @@ try {
     ], [0, true, true, null]);
 } catch (\Throwable $e) {
     $check('[RW0] the arms reached their end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $drop();
 }
 
 echo "\nrow sums: {$pass} passed, {$fail} failed\n";
