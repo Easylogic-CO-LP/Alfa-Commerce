@@ -14,8 +14,10 @@
  * product that tracks no stock made over REST, a variant field (two sizes) and a required option field (two colours,
  * both made options of the product over REST) of the run's category, two document series of the run's (a retail
  * receipt's and a credit receipt's), the documents, the credit ledger rows and the addresses the run makes. The receipt
- * series is the type's default for the run alone (the correction draws from the default), the shop's defaults put back
- * after.
+ * series is the type's default for the run alone (the correction draws from the default): the document series are this
+ * process's copy and every request's (harness ProcessSeam), where the run's two series are made and the shop's default
+ * receipt series step down; what a request writes there, the next number it drew, is held for the next request
+ * (ProcessSeam::carry()). No series of the shop's is written.
  *
  * THE QUEUE. The run's requests and this process hold the runner's tables as copies (ProcessSeam), so what they owed
  * the background never reached the shop's queue; the end arm reads that the shop's queue holds no single or job of the
@@ -68,12 +70,12 @@
  *          row an order's history names is never written over: the change lands on a new one)
  *   [OP11] no PHP warning or error in any request; nothing of the run is left: every table of the site holds the rows
  *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop
- *          still keeps gone), and the shop's default series are its own again. The jobs its writes owed, a delayed run
- *          of the shop's checks among them, were in the queue its processes held of their own (harness ProcessSeam). No
- *          line of the run's user is left in the action log, which the count leaves out, no single or job it queued
- *          or about the run's orders whoever queued it in the shop's queue, and no search word of the run's product; a
- *          search word of the run's product, a line of the run's user, a job it queued and a single of no user about
- *          the run's order, each left behind for a moment, turn it red
+ *          still keeps gone), and the shop's default series are as they were (second connection). The jobs its
+ *          writes owed, a delayed run of the shop's checks among them, were in the queue its processes held of their
+ *          own (harness ProcessSeam). No line of the run's user is left in the action log, which the count leaves
+ *          out, no single or job it queued or about the run's orders whoever queued it in the shop's queue, and no
+ *          search word of the run's product; a search word of the run's product, a line of the run's user, a job it
+ *          queued and a single of no user about the run's order, each left behind for a moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
  *
@@ -86,6 +88,7 @@
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
@@ -115,6 +118,8 @@ $logs = [];
 $ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
+    // What the request wrote to its copy of the document series (the next number it drew), held for the next one.
+    ProcessSeam::carry((array) ($answer['runner'] ?? []), 'alfa_document_series');
 
     return $answer;
 };
@@ -142,6 +147,10 @@ $claimsBefore = $claims();
 $receiptType = DocumentHelper::TYPE_RETAIL_RECEIPT;
 $creditType = DocumentHelper::TYPE_CREDIT_RECEIPT;
 $defaults = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []);
+// The document series, this process's copy and every request's from here: the run's series are made there and the
+// shop's default receipt series step down there alone. Each request answers what it wrote there (readBack()).
+ProcessSeam::engage($db, 'alfa_document_series');
+ProcessSeam::readBack('alfa_document_series');
 $fieldNames = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_item\\_fields\\_%'")->loadColumn() ?: [], static function (string $table) use ($db): bool {
     $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn() ?: [];
 
@@ -149,7 +158,7 @@ $fieldNames = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alf
 }));
 
 // The run's rows, removed by id on every exit path; the orders and their rows go with the kit's teardown.
-$owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fields' => [], 'values' => [], 'series' => [], 'addresses' => []];
+$owned = ['user' => 0, 'profiles' => [], 'items' => [], 'categories' => [], 'fields' => [], 'values' => [], 'addresses' => []];
 // The run's products, kept after the teardown for [OP11].
 $runItems = [];
 $torn = false;
@@ -211,18 +220,7 @@ $teardown = static function () use (&$owned, &$torn, $k, $db, $p, $ask, $languag
 
     $owned['profiles'] = [];
 
-    // The series: the shop's defaults first, then the run's own.
-    $exec("UPDATE `{$p}alfa_document_series` SET is_default = 0 WHERE doc_type = " . $db->quote($receiptType));
-
-    if ($defaults !== []) {
-        $exec("UPDATE `{$p}alfa_document_series` SET is_default = 1 WHERE id IN (" . implode(',', $defaults) . ')');
-    }
-
-    foreach ($owned['series'] as $series) {
-        $exec("DELETE FROM `{$p}alfa_document_series` WHERE id = " . (int) $series);
-    }
-
-    $owned['series'] = [];
+    // The series lived in the copies, which go with the connection.
 
     // The catalogue: the product and its variants, the fields and their values, the category.
     $items = array_values(array_filter(array_map('intval', $owned['items'])));
@@ -394,17 +392,14 @@ try {
     $comboS = $comboOf($small);
     $comboM = $comboOf($medium);
 
-    // The series of the run's: a retail receipt's, the type's default for the run alone, and a credit receipt's.
-    $series = static function (string $docType, string $code, int $default) use ($db, &$owned, $run): int {
-        $row = (object) ['doc_type' => $docType, 'code' => $code, 'title' => 'order parity suite ' . $run, 'prefix' => $code . '-', 'padding' => 4,
-            'next_number' => 1, 'year_scoped' => 0, 'current_year' => null, 'is_default' => $default, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'),
-            'created_by' => 0, 'modified_by' => 0, 'seller_address' => $run . ' seller street 1'];
-        $db->insertObject('#__alfa_document_series', $row, 'id');
-        $owned['series'][] = (int) $row->id;
-
-        return (int) $row->id;
-    };
-    $db->setQuery("UPDATE `{$p}alfa_document_series` SET is_default = 0 WHERE doc_type = " . $db->quote($receiptType))->execute();
+    // The series of the run's, in the copies: a retail receipt's, the type's default for the run alone, and a credit
+    // receipt's.
+    $series = static fn (string $docType, string $code, int $default): int => ProcessSeam::insert('alfa_document_series', [
+        'doc_type' => $docType, 'code' => $code, 'title' => 'order parity suite ' . $run, 'prefix' => $code . '-', 'padding' => 4,
+        'next_number' => 1, 'year_scoped' => 0, 'current_year' => null, 'is_default' => $default, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'),
+        'created_by' => 0, 'modified_by' => 0, 'seller_address' => $run . ' seller street 1',
+    ]);
+    ProcessSeam::update('alfa_document_series', ['is_default' => 0], ['doc_type' => $receiptType]);
     $receipts = $series($receiptType, 'R' . $k->run, 1);
     $credits = $series($creditType, 'C' . $k->run, 0);
 
@@ -825,12 +820,12 @@ $claimsGone = array_diff_key($claimsBefore, $claimsAfter);
 $k->check('[OP11] the one-time keys: none the run claimed is left, and none the shop still keeps is gone', [
     array_keys(array_diff_key($claimsAfter, $claimsBefore)), array_keys(array_filter($claimsGone, static fn (string $claimed): bool => $claimed >= $expiredBefore)),
 ], [[], []]);
-$k->check('[OP11] the shop\'s default receipt series are its own again', array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $db->quote($receiptType))->loadColumn() ?: []), $defaults);
 // The run's Super User and its token go now, with every line its requests left in Joomla's action log, which the
 // count leaves out (ApiCall::close()). What is left of the run there, and in the search words its product's saves
 // wrote, is read on a connection of the census's own.
 $api->close();
 $oracle = BackgroundTables::second();
+$k->check('[OP11] the shop\'s default receipt series are as they were (second connection)', array_map('intval', $oracle->setQuery("SELECT id FROM `{$p}alfa_document_series` WHERE is_default = 1 AND doc_type = " . $oracle->quote($receiptType))->loadColumn() ?: []), $defaults);
 // The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
 // the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
 // environment (others()), never counted, never removed.
