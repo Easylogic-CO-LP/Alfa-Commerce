@@ -529,7 +529,7 @@ final class ShopChanges
     }
 
     /**
-     * The ids the run recorded for a table: FixtureIds' list, and the products, variants and locations OwnProduct made.
+     * The ids the run recorded for a table: FixtureIds' list, and the products and locations OwnProduct made.
      *
      * @return list<string>
      */

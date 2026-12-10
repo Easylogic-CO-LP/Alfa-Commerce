@@ -311,12 +311,10 @@ try {
     }
 
     $superId = OwnShop::superUser($db, 'incremental-correction');
-    // 2026-10-06 (SUITE-HAZARD-3, the owner's rule on test stock): the order
-    // lines name a product of this run's own, an unpublished copy of the shop's
-    // first product that manages no stock (tests/harness/OwnProduct.php): no
-    // storefront lists it and no line of the run reaches a shop product.
-    $shopItem = (int) $db->setQuery("SELECT id FROM `{$p}alfa_items` ORDER BY id ASC LIMIT 1")->loadResult();
-    $itemId = $shopItem > 0 ? OwnProduct::copyOf($db, $shopItem, 'ICOR' . strtoupper($run), columns: ['state' => 0]) : 0;
+    // The order lines name a product of this run's own, made from nothing the
+    // shop holds, unpublished and managing no stock (tests/harness/OwnProduct.php):
+    // no storefront lists it and no line of the run reaches a shop product.
+    $itemId = OwnProduct::make($db, 'ICOR' . strtoupper($run), columns: ['state' => 0]);
     // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
     // the status tables, never in one of the shop's.
     $quietStatus = OwnStatuses::make($db, 'incremental-correction quiet');
@@ -342,7 +340,7 @@ try {
         exit(0);
     }
 
-    $check('[I0b] the order lines name a product of this run\'s own: an unpublished copy that manages no stock, never a shop product',
+    $check('[I0b] the order lines name a product of this run\'s own: unpublished, managing no stock, never a shop product',
         $itemId > 0 ? $db->setQuery("SELECT LEFT(sku, 5) AS mark, state, manage_stock FROM `{$p}alfa_items` WHERE id = {$itemId}")->loadAssoc() : null,
         ['mark' => 'OWNP-', 'state' => 0, 'manage_stock' => 0]);
 

@@ -200,7 +200,11 @@
  * or locks one names; a temporary table the process makes is its own. The
  * refusal is thrown, and untouched() counts it even when the code that ran it
  * caught it, naming the tables, so a table the suite forgot to hold is named
- * the first time its work reaches it.
+ * the first time its work reaches it. seal() starts the process's session
+ * first, when nothing has started it: Joomla starts it the first time work
+ * asks for it (a user state, a model's messages, a form token, a list model's
+ * state) and records it as a row of #__session, which the seal would refuse.
+ * That row is the process's own and goes when the process ends (CliSessionRow).
  *
  * WHO CALLS IT. A suite, once its container exists and before its first
  * fixture, names the tables it needs to change:
@@ -229,6 +233,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/BackgroundTables.php';
+require_once __DIR__ . '/CliSessionRow.php';
 require_once __DIR__ . '/ShopChanges.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
@@ -1214,6 +1219,16 @@ final class ProcessSeam
     {
         if (self::$db === null || self::$watcher === null) {
             throw new \LogicException('the seam seals a process that holds copies: engage() first');
+        }
+
+        // The process's session, started now if nothing started it yet: sealed work would start it the first time it
+        // asks for it, and the start writes its row in #__session, which the seal refuses. Its row is the process's
+        // own, removed when the process ends (CliSessionRow).
+        $session = Factory::$application?->getSession();
+
+        if ($session !== null && !$session->isStarted()) {
+            CliSessionRow::watch();
+            $session->start();
         }
 
         self::$sealed = true;

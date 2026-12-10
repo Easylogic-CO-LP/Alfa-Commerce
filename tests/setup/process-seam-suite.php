@@ -86,9 +86,12 @@
  *   [PS14] ★ a sealed process: a write to a table it holds and to a temporary table of its own runs; a write to a
  *          table it does not hold, a locking read of one, and the same write under a monitor of its own are refused
  *          before they run, the shop's table holding what it held, and untouched() counts each, naming the table
+ *   [PS15] ★ a process whose session nothing started seals itself, and its sealed work asks for the session first (a
+ *          user state): it runs and untouched() counts nothing, as seal() started the session, and wrote its row in
+ *          #__session, before the seal (without that start, the row's INSERT is refused and counted)
  *
  * PS3, PS4, PS10 and PS13 read the code, the map and the statements; PS12 reads a folder of its own; PS11 runs on a driver of its own anywhere, and on the seam's on a site.
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9 and PS14 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14 and PS15 run only on a site (the installed copy), where the seam has MySQL; SKIP in the
  * repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -261,6 +264,31 @@ if (($options['child'] ?? '') === 'sealed') {
     ];
     ProcessSeam::unseal();
     $said['real'] = [$held, $real()];
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS15]'s process: nothing has started its session when it seals itself; its sealed work then asks for the session (a
+// user state) and must run. It answers whether the session was started before and after the seal, what the work did and
+// what untouched() counted.
+if (($options['child'] ?? '') === 'session') {
+    $session = $app->getSession();
+    $said = ['before' => $session->isStarted()];
+    ProcessSeam::engage($db);
+    $said['engaged'] = $session->isStarted();
+    ProcessSeam::seal();
+
+    try {
+        $app->setUserState('com_alfa.ps15', 'sealed');
+        $said['work'] = (string) $app->getUserState('com_alfa.ps15');
+    } catch (\RuntimeException $e) {
+        $said['work'] = 'refused: ' . mb_substr($e->getMessage(), 0, 160);
+    }
+
+    ProcessSeam::unseal();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
@@ -660,6 +688,7 @@ if (!$installed) {
     echo "  SKIP [PS9] a run's processes and the shop's tables need a site: run the installed copy\n";
     echo "  SKIP [PS11] the seam's own watch needs a site: run the installed copy\n";
     echo "  SKIP [PS14] a sealed process and the shop's tables need a site: run the installed copy\n";
+    echo "  SKIP [PS15] a sealed process's session needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -991,6 +1020,25 @@ if (!$installed) {
         \count(array_filter($counted, static fn (string $line): bool => str_starts_with($line, 'a statement the seal refused, before it ran: it reaches ' . $p . 'alfa_action_once, '))),
         \count($counted),
     ], ['ran', 'ran, ran', 'refused', 'refused', 'refused', true, 3, 3]);
+
+    // [PS15] In a process of its own, whose session nothing started before it sealed itself.
+    echo "PS15 sealed work that asks for the session first runs\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=session'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $answer = json_decode((string) end($lines), true) ?: [];
+
+    if ($answer === []) {
+        echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
+    }
+
+    $check('[PS15] ★ a process whose session nothing started (not by holding the copies either) seals itself; its sealed work asks for the session (a user state) and runs, and untouched() counts nothing: seal() started the session, and its row, before the seal', [
+        $answer['before'] ?? null, $answer['engaged'] ?? null, $answer['work'] ?? null, $answer['counted'] ?? null,
+    ], [false, false, 'sealed', []]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

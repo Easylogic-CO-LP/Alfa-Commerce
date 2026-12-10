@@ -143,22 +143,17 @@ try {
 
     // The movement the tool can apply: owed by an order of this run's own, whose one
     // line is a product of its own with stock at a location of its own. The order is
-    // placed without its stock claim; the obligation below is what applies it.
-    $shopItem = (int) $db->setQuery(
-        "SELECT i.id FROM `{$p}alfa_items` i WHERE i.state = 1"
-        . " AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_item_combinations` c WHERE c.item_id = i.id)"
-        . " AND EXISTS (SELECT 1 FROM `{$p}alfa_items_prices` pr WHERE pr.item_id = i.id AND pr.usergroup_id = 0)"
-        . ' ORDER BY i.id LIMIT 1',
-    )->loadResult();
+    // placed without its stock claim; the obligation below is what applies it. The
+    // product is made from nothing the shop holds (OwnProduct).
     // The order stands in a quiet status of the run's own that claims its goods from stock as the shop's working
     // statuses do (tests/harness/OwnStatuses.php), in this process's copies of the status tables.
     $quietStatus = OwnStatuses::make($db, 'stock-effects-tool quiet');
 
-    if ($shopItem <= 0 || $quietStatus <= 0) {
-        throw new RuntimeException("precondition: a variant-free priced product #{$shopItem} and a quiet physical-claim status #{$quietStatus}");
+    if ($quietStatus <= 0) {
+        throw new RuntimeException("precondition: a quiet physical-claim status #{$quietStatus}");
     }
 
-    $ownItem = OwnProduct::copyOf($db, $shopItem, 'SEFX' . strtoupper($run), stock: 5.0);
+    $ownItem = OwnProduct::make($db, 'SEFX' . strtoupper($run), stock: 5.0);
     $ownLocation = (int) (OwnProduct::locations()[0] ?? 0);
     $address = (object) [
         'id_user' => 0,

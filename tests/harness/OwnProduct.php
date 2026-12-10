@@ -11,18 +11,24 @@
  * makes its own product, variant, location and stock, and its cleanup leaves the
  * inventory exactly as it found it.
  *
- * WHAT IT DOES. copyOf() makes a product of this run's own that the catalogue
- * treats exactly as a given shop product: the same columns, the same names in
- * every language, the same public price, the same categories, manufacturers and
- * audience, so taxes, discounts and methods scoped to them reach it the same
- * way, and the same field options with their settings (a subscription option's
- * plan, say), and on request its published variants. It is never the shop
- * product: its sku and aliases carry the run's tag, and it does not manage stock
- * unless the suite asks for stock. Asked for stock, it manages stock at a
- * location of its own, filled through the inventory kernel's own adjust(), for
- * the product or for each of its variants. Every row is recorded and printed on
+ * A suite never needs a product of the shop's either: a product it copied
+ * leaned on the shop's catalogue (a shop with no such product could not run the
+ * suite, an empty one least of all) and carried what the shop product held into
+ * the run (a rebuild owed, a dated price period).
+ *
+ * WHAT IT DOES. make() makes a product of this run's own from nothing the shop
+ * holds: published, shipped, with no category, manufacturer, audience, option
+ * or variant, so it is for everyone and only the rules that name no category
+ * reach it; a name and an alias in every language the shop keeps, carrying the
+ * run's tag, as its sku does; one public price, for every currency, group, user
+ * and place, from the first unit. Nothing is owed for it: no rebuild of its
+ * projections, and its search words count as written in the shop's current
+ * build, so the shop's word job leaves it alone. It does not manage stock unless
+ * the suite asks for stock. Asked for stock, it manages stock at a location of
+ * its own, filled through the inventory kernel's own adjust(). A suite sets any
+ * other column it needs through columns. Every row is recorded and printed on
  * the run's "fixture ids:" line; cleanup() removes them by the
- * recorded ids (the product's prices, links, names, variants, index rows, its
+ * recorded ids (the product's prices, links, names, index rows, its
  * whole stock ledger and its location; first its projections, last the search
  * dictionary terms its tag left that no posting names), and asFound() compares every inventory
  * table and the catalogue's stock, read row by row on a connection of its own
@@ -33,8 +39,8 @@
  * WHO CALLS IT. A suite that places an order or moves stock:
  *
  *   require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
- *   $item = OwnProduct::copyOf($db, $shopItem, $runTag);                 // sells, moves no stock
- *   $item = OwnProduct::copyOf($db, $shopItem, $runTag, stock: 50.0);    // manages stock of its own
+ *   $item = OwnProduct::make($db, $runTag);                              // sells, moves no stock
+ *   $item = OwnProduct::make($db, $runTag, stock: 50.0);                 // manages stock of its own
  *   $location = OwnProduct::location($db, $runTag);                      // a shelf of its own for a product it made itself
  *   ...
  *   OwnProduct::cleanup($db);        // in the teardown, after the suite's own orders are gone
@@ -61,6 +67,7 @@ require_once __DIR__ . '/ShopChanges.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 
@@ -76,9 +83,6 @@ final class OwnProduct
     /** @var int[] The products this run made. */
     private static array $items = [];
 
-    /** @var int[] The variants this run made. */
-    private static array $combinations = [];
-
     /** @var int[] The locations this run made. */
     private static array $locations = [];
 
@@ -92,50 +96,49 @@ final class OwnProduct
     private static array $tags = [];
 
     /**
-     * A product of this run's own, copied from a shop product's catalogue presence.
+     * A product of this run's own, made from nothing the shop holds (the header).
      *
-     * @param DatabaseInterface $db         The suite's driver.
-     * @param int               $shopItemId The shop product to copy (read only).
-     * @param string            $tag        The run's tag, carried in the sku and the aliases.
-     * @param float|null        $stock      Null: the product manages no stock. A quantity: it manages
-     *                                      stock, received at a location of its own.
-     * @param array             $columns    Item columns to set otherwise than the shop product.
-     * @param bool              $variants   Also copy its published variants (their values and public
-     *                                      prices), each managing stock exactly as the product does.
+     * @param DatabaseInterface $db      The suite's driver.
+     * @param string            $tag     The run's tag, carried in the sku, the names and the aliases.
+     * @param float|null        $stock   Null: the product manages no stock. A quantity: it manages
+     *                                   stock, received at a location of its own.
+     * @param array             $columns Item columns to set otherwise (unpublished, say).
+     * @param string            $price   Its public price.
      *
      * @return int The product's id.
      *
-     * @since  1.14.0
+     * @since  2.3.0
      */
-    public static function copyOf(DatabaseInterface $db, int $shopItemId, string $tag, ?float $stock = null, array $columns = [], bool $variants = false): int
+    public static function make(DatabaseInterface $db, string $tag, ?float $stock = null, array $columns = [], string $price = '10.00'): int
     {
-        if ($shopItemId <= 0 || !preg_match('/^[A-Za-z0-9]+$/', $tag)) {
-            throw new \InvalidArgumentException('a product of the run\'s own needs a shop product to copy and a run tag');
+        if (!preg_match('/^[A-Za-z0-9]+$/', $tag) || !is_numeric($price)) {
+            throw new \InvalidArgumentException('a product of the run\'s own needs a run tag and a price');
+        }
+
+        if ($stock !== null && $stock <= 0) {
+            throw new \InvalidArgumentException('stock of the run\'s own is a positive quantity');
         }
 
         self::$before ??= self::start();
         self::queue();
         self::$tags[strtolower($tag)] = true;
 
-        $source = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_items') . ' WHERE id = ' . $shopItemId)->loadAssoc();
-
-        if (!$source) {
-            throw new \RuntimeException('the shop product #' . $shopItemId . ' to copy does not exist');
-        }
-
         $number = \count(self::$items) + 1;
-        $row = array_merge($source, [
-            'sku'                => 'OWNP-' . $tag . '-' . $number,
-            'stock'              => 0,
-            'available_quantity' => 0,
-            'manage_stock'       => $stock === null ? 0 : 1,
-            'state'              => 1,
-            'checked_out'        => null,
-            'checked_out_time'   => null,
-            'modified'           => gmdate('Y-m-d H:i:s'),
+        $now = gmdate('Y-m-d H:i:s');
+        $item = (object) array_merge([
+            'id_category_default' => 0,
+            'sku'                 => 'OWNP-' . $tag . '-' . $number,
+            'stock'               => 0,
+            'available_quantity'  => 0,
+            'manage_stock'        => $stock === null ? 0 : 1,
+            'is_virtual'          => 0,
+            'state'               => 1,
+            'meta_data'           => '{}',
+            'layouts'             => '{}',
+            'created'             => $now,
+            'modified'            => $now,
+            'search_build'        => WordIndex::state()['build'],
         ], $columns);
-        unset($row['id']);
-        $item = (object) $row;
         $db->insertObject('#__alfa_items', $item, 'id');
         $itemId = (int) ($item->id ?? 0);
 
@@ -145,120 +148,23 @@ final class OwnProduct
 
         self::$items[] = FixtureIds::id('alfa_items', $itemId);
 
-        // Its names, in every language the shop keeps; an alias of its own in each.
         foreach (self::nameTables($db) as $table) {
-            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName($table) . ' WHERE id_item = ' . $shopItemId)->loadAssocList() ?: [] as $name) {
-                $name['id_item'] = $itemId;
-                $name['alias'] = trim((string) ($name['alias'] ?? 'product'), '-') . '-ownp-' . strtolower($tag) . '-' . $number;
-                $copy = (object) $name;
-                $db->insertObject($table, $copy);
-            }
+            $name = (object) ['id_item' => $itemId, 'name' => $tag . ' product ' . $number, 'alias' => 'ownp-' . strtolower($tag) . '-' . $number];
+            $db->insertObject($table, $name);
         }
 
-        // Its public price, and the catalogue scopes taxes, discounts and methods are written against.
-        foreach ($db->setQuery(
-            'SELECT * FROM ' . $db->quoteName('#__alfa_items_prices') . ' WHERE item_id = ' . $shopItemId
-            . ' AND combination_id IS NULL AND usergroup_id = 0 AND user_id = 0',
-        )->loadAssocList() ?: [] as $price) {
-            unset($price['id']);
-            $price['item_id'] = $itemId;
-            $copy = (object) $price;
-            $db->insertObject('#__alfa_items_prices', $copy, 'id');
-            FixtureIds::id('alfa_items_prices', (int) ($copy->id ?? 0));
-        }
-
-        foreach (['alfa_items_categories', 'alfa_items_manufacturers', 'alfa_items_usergroups', 'alfa_items_users'] as $table) {
-            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__' . $table) . ' WHERE item_id = ' . $shopItemId)->loadAssocList() ?: [] as $link) {
-                $link['item_id'] = $itemId;
-                $copy = (object) $link;
-                $db->insertObject('#__' . $table, $copy);
-            }
-        }
-
-        // Its field configuration: the options it offers (with their own settings, such as a
-        // subscription option's plan), the values it is indexed under and its overrides.
-        $options = [];
-
-        foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_item_option_values') . ' WHERE item_id = ' . $shopItemId)->loadAssocList() ?: [] as $option) {
-            $was = (int) $option['id'];
-            unset($option['id']);
-            $option['item_id'] = $itemId;
-            $copy = (object) $option;
-            $db->insertObject('#__alfa_item_option_values', $copy, 'id');
-            $options[$was] = FixtureIds::id('alfa_item_option_values', (int) ($copy->id ?? 0));
-        }
-
-        foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_item_combination_field_params') . ' WHERE item_id = ' . $shopItemId . " AND scope = 'option'")->loadAssocList() ?: [] as $param) {
-            if (($options[(int) $param['scope_id']] ?? 0) <= 0) {
-                continue;
-            }
-
-            $param['scope_id'] = $options[(int) $param['scope_id']];
-            $param['item_id'] = $itemId;
-            $copy = (object) $param;
-            $db->insertObject('#__alfa_item_combination_field_params', $copy);
-        }
-
-        foreach (['alfa_item_field_value_index', 'alfa_item_info_values', 'alfa_item_field_overrides'] as $table) {
-            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__' . $table) . ' WHERE item_id = ' . $shopItemId)->loadAssocList() ?: [] as $link) {
-                $link['item_id'] = $itemId;
-                $copy = (object) $link;
-                $db->insertObject('#__' . $table, $copy);
-            }
-        }
-
-        // Its variants, when the suite sells one: the same signature (the values that name it), a sku of
-        // the run's own, and the public prices written against it.
-        $combinations = [];
-
-        if ($variants) {
-            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__alfa_item_combinations') . ' WHERE item_id = ' . $shopItemId . ' AND state = 1 ORDER BY id')->loadAssocList() ?: [] as $combination) {
-                $was = (int) $combination['id'];
-                unset($combination['id']);
-                $combination = array_merge($combination, [
-                    'item_id' => $itemId, 'sku' => 'OWNP-' . $tag . '-' . $number . '-' . $was, 'stock' => 0, 'available_quantity' => 0,
-                    'manage_stock' => $stock === null ? 0 : $combination['manage_stock'],
-                ]);
-                $copy = (object) $combination;
-                $db->insertObject('#__alfa_item_combinations', $copy, 'id');
-                $combinations[$was] = FixtureIds::id('alfa_item_combinations', (int) ($copy->id ?? 0));
-
-                if ($combinations[$was] <= 0) {
-                    throw new \RuntimeException('a variant of the run\'s own was not written');
-                }
-
-                foreach ($db->setQuery('SELECT value_id FROM ' . $db->quoteName('#__alfa_item_combination_values') . ' WHERE combination_id = ' . $was)->loadColumn() ?: [] as $valueId) {
-                    $value = (object) ['combination_id' => $combinations[$was], 'value_id' => (int) $valueId];
-                    $db->insertObject('#__alfa_item_combination_values', $value);
-                }
-
-                foreach ($db->setQuery(
-                    'SELECT * FROM ' . $db->quoteName('#__alfa_items_prices') . ' WHERE item_id = ' . $shopItemId
-                    . ' AND combination_id = ' . $was . ' AND usergroup_id = 0 AND user_id = 0',
-                )->loadAssocList() ?: [] as $price) {
-                    unset($price['id']);
-                    $price['item_id'] = $itemId;
-                    $price['combination_id'] = $combinations[$was];
-                    $copy = (object) $price;
-                    $db->insertObject('#__alfa_items_prices', $copy, 'id');
-                    FixtureIds::id('alfa_items_prices', (int) ($copy->id ?? 0));
-                }
-            }
-
-            self::$combinations = array_merge(self::$combinations, array_values($combinations));
-        }
+        $row = (object) [
+            'value' => $price, 'item_id' => $itemId, 'combination_id' => null, 'mode' => 'price', 'currency_id' => 0,
+            'usergroup_id' => 0, 'user_id' => 0, 'country_id' => 0, 'state' => 1,
+        ];
+        $db->insertObject('#__alfa_items_prices', $row, 'id');
+        FixtureIds::id('alfa_items_prices', (int) ($row->id ?? 0));
 
         if ($stock !== null) {
-            if ($stock <= 0) {
-                throw new \InvalidArgumentException('stock of the run\'s own is a positive quantity');
-            }
-
             $locationId = self::makeLocation($db, 'OWNP-' . $tag . '-' . $number);
 
-            foreach ($combinations === [] ? [null] : array_values($combinations) as $combinationId) {
-                if ((new InventoryService())->adjust(itemId: $itemId, combinationId: $combinationId, quantityDelta: $stock, locationId: $locationId, sourceType: 'test_fixture', sourceId: $itemId) === null) {
-                    throw new \RuntimeException('the stock of the run\'s own was not received');
-                }
+            if ((new InventoryService())->adjust(itemId: $itemId, combinationId: null, quantityDelta: $stock, locationId: $locationId, sourceType: 'test_fixture', sourceId: $itemId) === null) {
+                throw new \RuntimeException('the stock of the run\'s own was not received');
             }
         }
 
@@ -320,12 +226,6 @@ final class OwnProduct
         $items = self::ids(self::$items);
         $locations = self::ids(self::$locations);
         $left = [];
-
-        $combinations = self::ids(self::$combinations);
-
-        if ($combinations !== []) {
-            $db->setQuery('DELETE FROM ' . $db->quoteName('#__alfa_item_combination_values') . ' WHERE combination_id IN (' . implode(',', $combinations) . ')')->execute();
-        }
 
         if ($items !== []) {
             $in = implode(',', $items);
@@ -398,7 +298,6 @@ final class OwnProduct
         }
 
         self::$items = [];
-        self::$combinations = [];
         self::$locations = [];
 
         return array_filter($left);
@@ -422,8 +321,7 @@ final class OwnProduct
     }
 
     /**
-     * The products, variants or locations this run made, by FixtureIds' table name ('alfa_items',
-     * 'alfa_item_combinations', 'alfa_inventory_locations').
+     * The products or locations this run made, by FixtureIds' table name ('alfa_items', 'alfa_inventory_locations').
      *
      * @return int[]
      *
@@ -433,7 +331,6 @@ final class OwnProduct
     {
         return match ($table) {
             'alfa_items' => self::$items,
-            'alfa_item_combinations' => self::$combinations,
             'alfa_inventory_locations' => self::$locations,
             default => [],
         };
