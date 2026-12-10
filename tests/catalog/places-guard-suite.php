@@ -86,6 +86,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -114,16 +115,8 @@ $app->createExtensionNamespaceMap();
 
 $app->loadDocument();
 
-// The place's edit screen renders here as a page draws it, asking the application for its template; a suite runs from
-// the site docroot, where the administrator's template is not among the installed templates, so an installed one is
-// pinned, as the suites that draw the administrator's layouts do.
-$installedTemplates = array_values(array_filter(glob(JPATH_THEMES . '/*') ?: [], static fn (string $dir): bool => is_file($dir . '/index.php')));
-
-if ($installedTemplates !== []) {
-    (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'template'))
-        ->setValue($app, (object) ['template' => basename($installedTemplates[0]), 'params' => new \Joomla\Registry\Registry(), 'parent' => '']);
-    $app->set('themeInherits', '');
-}
+// The site's default template style, which the layouts draw with (harness SiteTemplate).
+SiteTemplate::pin($app);
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
