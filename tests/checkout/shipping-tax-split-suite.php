@@ -25,15 +25,16 @@
  *        choices, Proportional by default, and its Shipping taxes only under Fixed; the install SQL, the update file
  *        (an updated shop's methods at Fixed, a new method at Proportional) and script.php NEW_COLUMNS agree; no other
  *        path computes a shipping charge's tax.
- *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue,
- *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
- *        own rows is left.
+ *   [T3] every table of the shop holds the rows it held, read on a second connection under the site's prefix, but
+ *        those the shop writes on its own meanwhile (harness BackgroundTables), and none was made; no statement of the
+ *        run named a table outside its prefix (IsolatedRun::refused()).
  *
- * FIXTURES. The shipping methods and the quiet status the orders are placed in live in this process's own copies of
- * their tables (tests/harness/ProcessSeam.php, OwnStatuses.php): no visitor sees them and no shop row is written. The
- * run acts as a Super User of its own (OwnShop.php). The run's products (unpublished, no stock), orders, parcels and
- * addresses are its own and removed by id on every exit path; every id is printed on the "fixture ids:" line. No mail
- * is sent: the orders are created through OrderCreator, which sends none.
+ * FIXTURES. The suite runs whole on tables of its own (harness IsolatedRun, word zsts): the shop's configuration and
+ * catalogue under the run's prefix with their rows, people's and orders' data and the shop's methods empty. The
+ * shipping methods, the quiet status the orders are placed in (OwnStatuses.php), the run's Super User (OwnShop.php),
+ * its products (unpublished, no stock), orders, parcels and addresses are rows of the run's tables, dropped at its end;
+ * every id is printed on the "fixture ids:" line. The committed rows are read on a second connection, on the run's
+ * prefix. No mail is sent: the orders are created through OrderCreator, which sends none.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/shipping-tax-split-suite.php
  *
@@ -57,10 +58,8 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
@@ -89,13 +88,19 @@ use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
-CliSessionRow::watch();
-
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun). The shop's tables are read once more, on a connection of their own under the site's prefix, for [T3].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zsts', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -147,7 +152,7 @@ function sts_section(string $title): void
 
 echo "The shipping tax of a mixed order\n", str_repeat('=', 78), "\n";
 
-// The oracle: committed rows on a second connection, which never sees this process's copies of the method tables.
+// The oracle: committed rows on a second connection, on the run's prefix (the configuration names the run's).
 $oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
     'host'     => (string) $app->get('host'),
     'user'     => (string) $app->get('user'),
@@ -176,143 +181,28 @@ $languageTables = static function (string $base, string $key) use ($oracle, $op,
 $itemNameTables = $languageTables('alfa_items', 'id_item');
 $methodNameTables = $languageTables('alfa_shipments', 'id_shipment');
 
-// The census: every table of the site, on the oracle's connection, which never counts this process's copies
-// (harness BackgroundTables).
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $op);
+// The census: every table of the shop, on the oracle's connection, under the site's prefix (harness BackgroundTables).
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $openingCensus = $census();
-$userInfoMark = (int) $oracle->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$op}alfa_user_info`")->loadResult();
 
-// Teardown, registered before the first fixture.
-$state = ['torn' => false, 'orders' => [], 'items' => [], 'userinfo' => []];
-
-$sweep = static function () use (&$state, $db, $p, $itemNameTables, $userInfoMark): void {
-    try {
-        while ($db->getConnection() && (int) $db->setQuery('SELECT @@in_transaction')->loadResult() !== 0) {
-            $db->transactionRollback();
-        }
-    } catch (\Throwable) {
-    }
-
-    if ($state['torn']) {
-        return;
-    }
-
-    $failed = false;
-    $group = static function (callable $work) use (&$failed): void {
-        try {
-            $work();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note [T-sweep] a teardown group did not complete: ', $e->getMessage(), "\n";
-        }
-    };
-    $ids = static fn (string $key): array => array_values(array_filter(array_unique(array_map('intval', $state[$key])), static fn (int $id): bool => $id > 0));
-
-    foreach ($ids('orders') as $orderId) {
-        $group(static function () use (&$state, $db, $p, $orderId, $userInfoMark): void {
-            foreach ($db->setQuery(
-                "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id = {$orderId}
-                 UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id = {$orderId}",
-            )->loadColumn() ?: [] as $addressId) {
-                if ((int) $addressId > $userInfoMark) {
-                    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $addressId);
-                }
-            }
-
-            foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_cart_rule', 'alfa_order_activity_log', 'alfa_order_payments',
-                'alfa_order_shipments', 'alfa_order_contributions', 'alfa_order_item_fields'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = {$orderId}")->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id = {$orderId}")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = {$orderId}")->execute();
-        });
-    }
-
-    foreach ($ids('userinfo') as $addressId) {
-        $group(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_user_info` WHERE id = {$addressId}
-               AND NOT EXISTS (SELECT 1 FROM `{$p}alfa_orders` o WHERE o.id_address_delivery = {$addressId} OR o.id_address_invoice = {$addressId})",
-        )->execute());
-    }
-
-    $items = $ids('items');
-
-    if ($items !== []) {
-        $group(static function () use ($db, $p, $items, $itemNameTables): void {
-            $list = implode(',', $items);
-
-            // The stock ledger of the run's products, with the stock records it moved: by product, never by order or
-            // document, so a movement of the run's on a product that is not the run's is left for the census to name.
-            foreach (['alfa_inventory_reservations', 'alfa_inventory_movements', 'alfa_inventory_stock'] as $table) {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE item_id IN ({$list})")->execute();
-            }
-
-            foreach ($itemNameTables as $table) {
-                $db->setQuery('DELETE FROM `' . $table . '` WHERE id_item IN (' . $list . ')')->execute();
-            }
-
-            $db->setQuery("DELETE FROM `{$p}alfa_items_price_index` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items_categories` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE item_id IN ({$list})")->execute();
-            $db->setQuery("DELETE FROM `{$p}alfa_items` WHERE id IN ({$list})")->execute();
-        });
-    }
-
-    $state['torn'] = !$failed;
-};
-
+// The end, however the run ends: the shop's tables as they were, and no statement of the run named one. The run's own
+// rows go with its tables.
 $verified = false;
-
-$verify = static function () use (&$state, &$verified, $oracle, $op, $census, $openingCensus): void {
+$verify = static function () use (&$verified, $census, $openingCensus, $sitePrefix): void {
     if ($verified) {
         return;
     }
 
     $verified = true;
-    $ids = static fn (string $key): array => array_values(array_filter(array_unique(array_map('intval', $state[$key])), static fn (int $id): bool => $id > 0));
-    $countIn = static fn (string $table, string $column, array $rows): int => $rows === [] ? 0
-        : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}{$table}` WHERE `{$column}` IN (" . implode(',', $rows) . ')')->loadResult();
-
-    sts_section('[T] teardown');
-    sts_check('[T1] no order, line, parcel, history row or address of the run is left',
-        $countIn('alfa_orders', 'id', $ids('orders')) + $countIn('alfa_order_items', 'id_order', $ids('orders'))
-        + $countIn('alfa_order_shipments', 'id_order', $ids('orders')) + $countIn('alfa_order_activity_log', 'id_order', $ids('orders'))
-        + $countIn('alfa_user_info', 'id', $ids('userinfo')), 0);
-    sts_check('[T2] no product of the run is left', $countIn('alfa_items', 'id', $ids('items')), 0);
-
-    $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $op);
-    $moved = $counted['moved'] + array_fill_keys($counted['left'], 'left');
-
-    // The task queue, the bells and the price index are written by the shop meanwhile: the run's own rows in them are
-    // counted instead, by its orders and its products.
-    $orders = $ids('orders');
-    $orderList = implode(',', $orders ?: [0]);
-    $notices = array_merge(
-        array_map(static fn (int $id): string => $oracle->quote('order:' . $id), $orders),
-        array_map(static fn (int $id): string => $oracle->quote('orders.activitylog.' . $id), $orders),
-    );
-    $links = array_map(static fn (int $id): string => $oracle->quote('index.php?option=com_alfa&task=order.edit&id=' . $id), $orders);
-    $ownRows = [
-        // Its orders' tasks: the queue is this process's copy (ProcessSeam), so none may be in the shop's.
-        'alfa_tasks' => $orders === [] ? 0 : (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$op}alfa_tasks` WHERE subject_type = 'order' AND subject_id IN ({$orderList})")->loadResult(),
-        'alfa_notifications' => $orders === [] ? 0 : (int) $oracle->setQuery(
-            "SELECT COUNT(*) FROM `{$op}alfa_notifications` WHERE dedup_key IN (" . implode(',', $notices) . ') OR url IN (' . implode(',', $links) . ')',
-        )->loadResult(),
-        'alfa_items_price_index' => $countIn('alfa_items_price_index', 'item_id', $ids('items')),
-    ];
-
-    foreach (array_filter($ownRows) as $table => $rows) {
-        $moved[$op . $table] = ['rows of the run' => $rows];
-    }
-
+    sts_section('[T] the shop');
+    $counted = BackgroundTables::judge(before: $openingCensus, after: $census(), prefix: $sitePrefix);
     BackgroundTables::say(judged: $counted, arm: 'T3');
-    sts_check('[T3] every table of the site holds exactly the rows it held, and no shop row of the method and status tables changed (' . \count($openingCensus) . ' tables)' . $counted['which'], [$moved, ProcessSeam::untouched()], [[], []]);
+    sts_check('[T3] every table of the shop holds exactly the rows it held (' . \count($openingCensus) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+    sts_check('[T3] no statement of the run named a table outside its prefix', IsolatedRun::refused(), []);
     echo "\nshipping tax split: {$GLOBALS['pass']} passed, {$GLOBALS['fail']} failed\n";
 };
 
-register_shutdown_function(static function () use ($sweep, $verify): void {
-    $sweep();
+register_shutdown_function(static function () use ($verify): void {
     $verify();
 
     if ($GLOBALS['fail'] > 0) {
@@ -546,22 +436,22 @@ foreach ($methodNameTables as $table) {
     $methodNames[substr($table, \strlen($op))] = array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM `' . $table . '`')->loadColumn() ?: []);
 }
 
-ProcessSeam::engage($db, 'alfa_shipments', 'alfa_shipment_taxes', ...array_keys($methodNames));
-
-$makeMethod = static function (string $name, string $entry, string $mode) use ($methodNames, $tag): int {
-    $id = ProcessSeam::insert('alfa_shipments', [
+$makeMethod = static function (string $name, string $entry, string $mode) use ($db, $methodNames, $tag): int {
+    $method = (object) [
         'type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}', 'show_on_product' => 0, 'ordering' => 0,
         'created_by' => 0, 'modified_by' => 0, 'state' => 0, 'price_entry_mode' => $entry, 'shipping_tax_mode' => $mode,
-    ]);
+    ];
+    $db->insertObject('#__alfa_shipments', $method, 'id');
+    $id = (int) $method->id;
 
     foreach ($methodNames as $table => $tableColumns) {
-        $row = ['id_shipment' => $id, 'name' => $name . ' ' . $tag];
+        $row = (object) ['id_shipment' => $id, 'name' => $name . ' ' . $tag];
 
         if (\in_array('description', $tableColumns, true)) {
-            $row['description'] = '';
+            $row->description = '';
         }
 
-        ProcessSeam::link($table, $row);
+        $db->insertObject('#__' . $table, $row);
     }
 
     return $id;
@@ -573,13 +463,12 @@ $highest = $makeMethod('Highest rate', 'tax_excluded', 'highest');
 $fixed = $makeMethod('Fixed, no shipping taxes', 'tax_excluded', 'fixed');
 echo "       methods: proportional/excl {$proportionalExcl}, proportional/incl {$proportionalIncl}, highest {$highest}, fixed {$fixed}\n";
 
-$makeItem = static function (string $sku, int $virtual) use ($db, $itemNameTables, &$state): int {
+$makeItem = static function (string $sku, int $virtual) use ($db, $itemNameTables): int {
     $item = (object) [
         'id_category_default' => 0, 'sku' => $sku, 'quantity_min' => 1, 'quantity_step' => 1, 'manage_stock' => 0,
         'low_stock_notify' => 0, 'weight' => 0.5, 'is_virtual' => $virtual, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    $state['items'][] = FixtureIds::id('alfa_items', (int) $item->id);
 
     foreach ($itemNameTables as $table) {
         $row = (object) ['id_item' => (int) $item->id, 'name' => 'Shipping tax split ' . $sku, 'alias' => 'shipping-tax-split-' . (int) $item->id];
@@ -605,17 +494,15 @@ $lineA = $line($itemA, '10.00', '10.60', 6.0, 'VAT 6% ' . $tag);
 $lineB = $line($itemB, '50.00', '62.00', 24.0, 'VAT 24% ' . $tag);
 $lineB40 = $line($itemB, '40.00', '49.60', 24.0, 'VAT 24% ' . $tag, '10.00', '12.40');
 
-$makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag, &$state): int {
+$makeOrder = static function (string $who, array $lines) use ($db, $quietStatus, $tag): int {
     $address = (object) ['id_user' => 0, 'name' => 'Shipping Tax ' . $who . ' ' . $tag, 'email' => 'shipping.tax.' . strtolower($who) . '@example.test'];
     $db->insertObject('#__alfa_user_info', $address, 'id');
-    $state['userinfo'][] = FixtureIds::id('alfa_user_info', (int) $address->id);
 
     $created = OrderCreator::create(draft: [
         'id_user' => 0, 'customer_name' => (string) $address->name, 'customer_email' => (string) $address->email, 'customer_is_guest' => 1,
         'id_order_status' => $quietStatus, 'id_address_delivery' => (int) $address->id, 'id_address_invoice' => (int) $address->id,
         'source' => 'admin', 'created_by' => 0, 'actor_name' => 'Shipping tax split suite', 'id_currency' => 0, 'lines' => $lines,
     ]);
-    $state['orders'][] = FixtureIds::id('alfa_orders', (int) $created->orderId);
 
     return (int) $created->orderId;
 };
