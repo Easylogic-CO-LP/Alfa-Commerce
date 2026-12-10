@@ -31,16 +31,19 @@
  * group denies what the first allows. It is listed with the run's users and never among its Super Users.
  *
  * GROUPS. group() makes a group of the run's own in the shop's own group table, so real users of the run's can be
- * mapped to it: a child of the root group by its parent, numbered after the last rgt of the tree, with no rebuild. Joomla
- * keeps the groups as a nested set, and storing a group through its Table rebuilds the whole set, rewriting lft and rgt
- * of every group of the shop's; this one is written by SQL and moves none of them. Placed after the root's own range, it
- * inherits nothing by lft and rgt (Access::getGroupsByUser(), the price contexts' lineage), while its path by parent
- * (UserGroupsHelper) runs through the root. A group a suite needs placed inside the tree is made by ProcessSeam::group(),
- * in this process's copy of the tree. A group of the site's own is read, never named by its number: superUsersGroup()
- * the one the root grants core.admin, registeredGroup() the one com_users puts a user who registers in, a customer's.
- * Each user and group is made in the shop's own tables, so a process the suite starts (an API request, a page) knows it
- * too; it is refused while this process holds a copy of the users or of their groups, where the shop's row would not be
- * seen: make it before ProcessSeam::engage(). cleanup() takes the run's groups with its users, and their links.
+ * mapped to it: a child of the root group by its parent, numbered after the last rgt of the tree, with no rebuild.
+ * Joomla keeps the groups as a nested set, and storing a group through its Table rebuilds the whole set, rewriting lft
+ * and rgt of every group of the shop's; this one is written by SQL and moves none of them. Placed after the root's own
+ * range, it inherits nothing by lft and rgt (Access::getGroupsByUser(), the price contexts' lineage), while its path by
+ * parent (UserGroupsHelper) runs through the root. A suite whose arm depends on what a group inherits (view levels, a
+ * group price's lineage) maps its run's accounts to the shop's real groups, read and never changed, as scope-guard's
+ * [SG13] does, and never to a group of the run's. A group a suite needs placed inside the tree is made by
+ * ProcessSeam::group(), in this process's copy of the tree. A group of the site's own is read, never named by its
+ * number: superUsersGroup() the one the root grants core.admin, registeredGroup() the one com_users puts a user who
+ * registers in, a customer's. Each user and group is made in the shop's own tables, so a process the suite starts (an
+ * API request, a page) knows it too; it is refused while this process holds a copy of the users or of their groups,
+ * where the shop's row would not be seen: make it before ProcessSeam::engage(). cleanup() takes the run's groups with
+ * its users, and their links.
  *
  * WHO CALLS IT. A suite that acts as a Super User, and ApiCall, whose token is this user's:
  *

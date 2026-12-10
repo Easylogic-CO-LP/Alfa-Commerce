@@ -14,11 +14,12 @@
  * run's own (a guest's, its address test@easylogic.gr, one line of a product of the run's own that tracks no stock,
  * placed without touching stock). Its payment and shipping methods are the run's own, in this process's copies of the
  * method tables (harness/OwnMethods.php), and so are its two order statuses (unpublished, no role, no e-mail on), in
- * its copies of the status tables (harness/OwnStatuses.php); its requests adopt the copies (ApiCallWorker). What a
- * request writes to the statuses is read back from it and held for the suite and the next request
- * (ProcessSeam::readBack(), carry()). Everything is removed by id on every exit path, with what the shop derives from
- * it: the product's search words and price index rows (OwnProduct::cleanup()), the fields' columns, and the lines the
- * API's writes left in Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed for
+ * its copies of the status tables with the recipients a save rewrites (harness/OwnStatuses.php); its requests adopt
+ * the copies (ApiCallWorker), and what a request's save rewrites there goes with the request. What a request writes
+ * to the statuses is read back from it and held for the suite and the next request (ProcessSeam::readBack(),
+ * carry()). Everything is removed by id on every exit path, with what the shop derives from it: the product's search
+ * words and price index rows (OwnProduct::cleanup()), the fields' columns, and the lines the API's writes left in
+ * Joomla's action log, which go with the run's user (ApiCall::close()); what the runner owed for
  * the run's writes stays in the copies of its tables this process and its requests hold. Every table is counted again
  * after on a connection of its own (harness/BackgroundTables.php), and every inventory table must read as it did
  * before.
@@ -367,12 +368,9 @@ $teardown = static function () use (&$owned, $db, $p, $fieldTexts, $placeTexts, 
         $db->setQuery('ALTER TABLE ' . $db->quoteName($p . 'alfa_user_info') . ' DROP COLUMN ' . $db->quoteName($made))->execute();
     }
 
-    // The statuses themselves lived in the copies; what their saves wrote beside them, the recipients and the action
-    // log, is the shop's.
-    foreach (array_map('intval', $owned['statuses']) as $status) {
-        $db->setQuery("DELETE FROM `{$p}alfa_orderstatus_recipients` WHERE id_orderstatus = {$status}")->execute();
-        $logged[] = $status;
-    }
+    // The statuses lived in the copies, and so did the recipients their saves rewrote (OwnStatuses): a request's in
+    // its own copy, gone with it. What the saves wrote to Joomla's action log is the shop's, removed below.
+    array_push($logged, ...array_map('intval', $owned['statuses']));
 
     $owned['statuses'] = [];
 
