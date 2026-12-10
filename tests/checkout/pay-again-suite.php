@@ -150,6 +150,7 @@ if (($argv[1] ?? '') === 'child') {
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
     // The run's tables, as the parent's: before anything reads the database.
     IsolatedRun::adopt();
 
@@ -165,7 +166,6 @@ if (($argv[1] ?? '') === 'child') {
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     $container->get('config')->set('live_site', (string) $site);
-    $container->get('config')->set('mailonline', false);
 
     $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
     \Joomla\CMS\Factory::$application = $app;
@@ -173,7 +173,8 @@ if (($argv[1] ?? '') === 'child') {
         ? $container->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserById((int) $viewer)
         : new \Joomla\CMS\User\User(0));
     $app->createExtensionNamespaceMap();
-    $app->set('mailonline', false);
+    // Mail off in this page's process, the configuration's and the application's alike, its mailers the stand-in's.
+    MailOff::engage();
 
     // The run's tables, with every row the parent made in them: the stand-ins' #__extensions rows and the run's methods.
     $db = $container->get('DatabaseDriver');
