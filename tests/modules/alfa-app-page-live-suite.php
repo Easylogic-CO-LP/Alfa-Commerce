@@ -81,13 +81,15 @@ if (($argv[1] ?? '') === '--page') {
     // The suite's run, which this process inherits, before anything reads the database (harness IsolatedRun).
     IsolatedRun::adopt();
 
+    // PHP's errors in the run's own log folder (log_path, which the run names for every process that adopts it, and
+    // removes with the run), never in the site's tmp folder.
+    $container = \Joomla\CMS\Factory::getContainer();
     error_reporting(E_ALL);
     ini_set('display_errors', '0');
-    $errorLog = JPATH_ROOT . '/tmp/alfa-app-page-' . bin2hex(random_bytes(6)) . '.log';
+    $errorLog = rtrim((string) $container->get('config')->get('log_path'), '/') . '/alfa-app-page-' . bin2hex(random_bytes(6)) . '.log';
     ini_set('log_errors', '1');
     ini_set('error_log', $errorLog);
 
-    $container = \Joomla\CMS\Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
