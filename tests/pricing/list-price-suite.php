@@ -172,10 +172,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -185,7 +182,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 echo "The products list shows what a visitor pays, and its price window changes the prices\n", str_repeat('=', 70), "\n";
 
@@ -196,13 +193,7 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 // has not made them yet, so no save below runs DDL, which the seal refuses.
 \Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper::ensureCombinationLangSchema();
 
-$runSuperUser = OwnShop::superUser($db, 'list-price');
 $before = $census();
-
-// The operator: a super user.
-$super = $runSuperUser;
-$operator = new User($super);
-$app->loadIdentity($operator);
 
 // The category the products live in: the run's own, made in the copies once they are held (below).
 $category = 0;
@@ -360,6 +351,12 @@ $result = ['error' => 'not run'];
 // work sealed.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+$runSuperUser = OwnShop::superUser($db, 'list-price');
+// The operator: a super user.
+$super = $runSuperUser;
+$operator = new User($super);
+$app->loadIdentity($operator);
 $category = OwnCatalogue::category($db, name: 'LP category ' . $run);
 
 try {
@@ -757,6 +754,8 @@ try {
         'link' => $figureLayout->render(['id' => $pVar, 'figure' => $bounded[$pVar], 'name' => 'Vest', 'url' => 'index.php?option=com_alfa&view=item&layout=prices&id=' . $pVar]),
         'text' => $figureLayout->render(['id' => $pVar, 'figure' => $bounded[$pVar], 'name' => 'Vest', 'url' => '']),
     ];
+    // The ids the arms below name, read from here: the fixtures were made in this block.
+    $result['ids'] = ['one' => $pOne, 'var' => $pVar, 'S' => $vS, 'L' => $vL, 'U' => $vU];
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()];
 } finally {
@@ -799,70 +798,71 @@ try {
 }
 
 if (isset($result['error'])) {
-    check('[LP0] the fixtures and the arms run', $result, []);
+    $check('[LP0] the fixtures and the arms run', $result, []);
 } else {
+    ['one' => $pOne, 'var' => $pVar, 'S' => $vS, 'L' => $vL, 'U' => $vU] = $result['ids'];
     echo "\nthe figure\n";
-    check('[LP1] the page answers every product it asked for, in its order', \count($result['order']), 8);
-    check('[LP1] ★ a product without variants: one figure, what the engine charges for one piece',
+    $check('[LP1] the page answers every product it asked for, in its order', \count($result['order']), 8);
+    $check('[LP1] ★ a product without variants: one figure, what the engine charges for one piece',
         [$result['one']['kind'], $result['one']['low'], $result['one']['from']], [ItemPriceFigure::PRICE, $result['one_engine'], null]);
-    check('[LP1] ★ the same figure as the price card\'s after-discounts figure for its any-context row', $result['one_amount'], $result['one_card']);
-    check('[LP2] ★ a sale typed as the final price: the sale, and the price it was taken off',
+    $check('[LP1] ★ the same figure as the price card\'s after-discounts figure for its any-context row', $result['one_amount'], $result['one_card']);
+    $check('[LP2] ★ a sale typed as the final price: the sale, and the price it was taken off',
         [$result['sale']['kind'], $result['sale']['low'], $result['sale']['from']],
         [ItemPriceFigure::PRICE, Money::of('39', $currency)->format(false), $result['sale_from']]);
-    check('[LP3] ★ variants priced differently: the lowest to the highest of the product\'s price and the variants\' own',
+    $check('[LP3] ★ variants priced differently: the lowest to the highest of the product\'s price and the variants\' own',
         [$result['var']['kind'], $result['var']['low'], $result['var']['high']],
         [ItemPriceFigure::RANGE, $result['var_range'][0], $result['var_range'][1]]);
-    check('[LP3] the units priced: the product for M, which sells at its price, then S and L; U is unpublished', $result['var_units'], [0, $vS, $vL]);
-    check('[LP4] ★ a product with no price row: no price', [$result['none']['kind'], $result['none']['low']], [ItemPriceFigure::NONE, null]);
-    check('[LP5] a variant that cannot be priced is left out of the figure and counted',
+    $check('[LP3] the units priced: the product for M, which sells at its price, then S and L; U is unpublished', $result['var_units'], [0, $vS, $vL]);
+    $check('[LP4] ★ a product with no price row: no price', [$result['none']['kind'], $result['none']['low']], [ItemPriceFigure::NONE, null]);
+    $check('[LP5] a variant that cannot be priced is left out of the figure and counted',
         [$result['part']['kind'], $result['part']['low'], $result['part']['unpriced'], $result['part_adjust']],
         [ItemPriceFigure::PRICE, $result['part_price'], 1, null]);
 
     echo "\nthe display bound\n";
-    check('[LP6] the bound is 20 different variant prices', ItemListPrices::VARIANT_PRICES, 20);
-    check('[LP6] ★ 20 different prices: summed up, the lowest to the highest, from 20 engine units',
+    $check('[LP6] the bound is 20 different variant prices', ItemListPrices::VARIANT_PRICES, 20);
+    $check('[LP6] ★ 20 different prices: summed up, the lowest to the highest, from 20 engine units',
         [$result['twenty']['kind'], $result['twenty']['low'], $result['twenty']['high'], $result['twenty_units']],
         [ItemPriceFigure::RANGE, $result['twenty_range'][0], $result['twenty_range'][1], 20]);
-    check('[LP6] ★ 21 different prices: not summed up, the number said, no unit of it priced',
+    $check('[LP6] ★ 21 different prices: not summed up, the number said, no unit of it priced',
         [$result['twentyone']['kind'], $result['twentyone']['prices'], $result['twentyone_units'], $result['twentyone_beyond']],
         [ItemPriceFigure::BEYOND, 21, null, 21]);
-    check('[LP7] ★ 30 variants at one price: one figure from one engine unit that stands for all 30',
+    $check('[LP7] ★ 30 variants at one price: one figure from one engine unit that stands for all 30',
         [$result['same']['kind'], $result['same']['low'], $result['same_units'], $result['same_weight']],
         [ItemPriceFigure::PRICE, $result['same_price'], 1, [30]]);
 
     echo "\nthe list's cell\n";
-    check('[LP8] the cell is the list\'s price cell of the product, a link into its price window titled with its name',
+    $check('[LP8] the cell is the list\'s price cell of the product, a link into its price window titled with its name',
         [$result['cell']['marked'], $result['cell']['link'], $result['cell']['title']], [true, true, true]);
-    check('[LP8] without the window\'s address (a user who may not change prices): text, no link', $result['cell']['plain_no_link'], true);
-    check('[LP8] ★ on sale: the price before the sale struck through, then the price paid; seen as the two figures alone',
+    $check('[LP8] without the window\'s address (a user who may not change prices): text, no link', $result['cell']['plain_no_link'], true);
+    $check('[LP8] ★ on sale: the price before the sale struck through, then the price paid; seen as the two figures alone',
         [$result['cell']['struck'], $result['cell']['seen']], [true, $result['sale_from'] . ' ' . $result['sale']['low']]);
-    check('[LP8] ★ the word sale only for screen readers (visually hidden) and in the title, above the window\'s hint',
+    $check('[LP8] ★ the word sale only for screen readers (visually hidden) and in the title, above the window\'s hint',
         [$result['cell']['heard'], $result['cell']['hovered']], [true, true]);
-    check('[LP10] ★ a range with a variant on sale: the lowest to the highest the engine charges, marked as on sale, with no price it was taken off',
+    $check('[LP10] ★ a range with a variant on sale: the lowest to the highest the engine charges, marked as on sale, with no price it was taken off',
         $result['range_sale']['figure'], [ItemPriceFigure::RANGE, $result['range_sale']['engine'][0], $result['range_sale']['engine'][1], true, null]);
-    check('[LP10] ★ seen as the range alone with a small sale mark; the sale for screen readers and in the title',
+    $check('[LP10] ★ seen as the range alone with a small sale mark; the sale for screen readers and in the title',
         [$result['range_sale']['seen'], $result['range_sale']['heard'], $result['range_sale']['hovered']],
         [Text::sprintf('COM_ALFA_ITEMS_PRICE_RANGE', $result['range_sale']['engine'][0], $result['range_sale']['engine'][1]) . ' %', true, true]);
-    check('[LP10] a range with no sale carries no mark and strikes nothing', $result['range_sale']['none'], [false, false, false]);
+    $check('[LP10] a range with no sale carries no mark and strikes nothing', $result['range_sale']['none'], [false, false, false]);
 
     echo "\nthe price window\n";
-    check('[LW1] up to 20 variants: the grid of every current variant, editable, read on the stored prices\' state',
+    $check('[LW1] up to 20 variants: the grid of every current variant, editable, read on the stored prices\' state',
         [$result['window_grid']['variants'], $result['window_grid']['count'], $result['window_grid']['first'], $result['window_grid']['editable'], $result['window_grid']['state']],
         [PriceWindow::VARIANTS_GRID, 4, $vS, true, true]);
-    check('[LW2] a cell posts the variant\'s price under combination_price_cells, with the cell as it was drawn',
+    $check('[LW2] a cell posts the variant\'s price under combination_price_cells, with the cell as it was drawn',
         [$result['window_grid']['cell_value'], $result['window_grid']['cell_baseline']], [true, true]);
-    check('[LW4] ★ one coefficient set for each switch the variants hold, in their order, each with its own a, b and discounts',
+    $check('[LW4] ★ one coefficient set for each switch the variants hold, in their order, each with its own a, b and discounts',
         [$result['rules']['sets'], $result['rules']['shape']],
         [['apply', 'excluded'], ['apply' => ['a', 'b', 'discounts'], 'excluded' => ['a', 'b', 'discounts']]]);
-    check('[LW4] the apply set is the preview of a variant that applies the rules', $result['rules']['apply'], $result['rules']['apply_preview']);
-    check('[LW4] ★ each cell names its variant\'s set: the one that follows the product, the one that applies, the one excluded',
+    $check('[LW4] the apply set is the preview of a variant that applies the rules', $result['rules']['apply'], $result['rules']['apply_preview']);
+    $check('[LW4] ★ each cell names its variant\'s set: the one that follows the product, the one that applies, the one excluded',
         $result['rules']['cells'], ['product', 'apply', 'excluded']);
-    check('[LW5] 21 variants: listed, each with the price a visitor pays',
+    $check('[LW5] 21 variants: listed, each with the price a visitor pays',
         [$result['window_list']['variants'], $result['window_list']['count'], $result['window_list']['listed'], $result['window_list']['first']['low'], $result['window_list']['last']],
         [PriceWindow::VARIANTS_LIST, 21, true, $result['window_list']['first_engine'], $result['window_list']['last_engine']]);
 
-    check('[LW6] ★ Save writes through the item save and comes back to the window saved', [$result['save']['saved'], $result['save']['message']], [true, Text::_('COM_ALFA_PRICE_WINDOW_SAVED')]);
-    check('[LW6] ★ the product\'s row and S\'s cell are written; L, posted as drawn, M, left empty, and U are not',
+    $check('[LW6] ★ Save writes through the item save and comes back to the window saved', [$result['save']['saved'], $result['save']['message']], [true, Text::_('COM_ALFA_PRICE_WINDOW_SAVED')]);
+    $check('[LW6] ★ the product\'s row and S\'s cell are written; L, posted as drawn, M, left empty, and U are not',
         $result['save']['rows'],
         [
             ['unit' => '0', 'mode' => 'price', 'value' => '25.00000000', 'override_value' => null, 'override_type' => 'start'],
@@ -870,50 +870,50 @@ if (isset($result['error'])) {
             ['unit' => (string) $vL, 'mode' => 'price', 'value' => '22.58000000', 'override_value' => null, 'override_type' => 'start'],
             ['unit' => (string) $vU, 'mode' => 'price', 'value' => '1.00000000', 'override_value' => null, 'override_type' => 'start'],
         ]);
-    check('[LW6] ★ nothing else of the product or its variants changes (state, SKU, category, stock tracking, switch, order, default)', $result['save']['untouched'], true);
-    check('[LW6] the list\'s figure follows the save', $result['save']['figure'], [ItemPriceFigure::RANGE, $result['save']['figure_engine'][0], $result['save']['figure_engine'][1]]);
+    $check('[LW6] ★ nothing else of the product or its variants changes (state, SKU, category, stock tracking, switch, order, default)', $result['save']['untouched'], true);
+    $check('[LW6] the list\'s figure follows the save', $result['save']['figure'], [ItemPriceFigure::RANGE, $result['save']['figure_engine'][0], $result['save']['figure_engine'][1]]);
 
-    check('[LW8] ★ a variant price the column cannot store is refused with the grid\'s sentence, nothing written',
+    $check('[LW8] ★ a variant price the column cannot store is refused with the grid\'s sentence, nothing written',
         [$result['invalid']['saved'], $result['invalid']['said'], $result['invalid']['rows']], [false, true, true]);
-    check('[LW8] the typed rows are kept for the window of that product', $result['invalid']['kept'], [$pVar, '26']);
-    check('[LW9] ★ a cell that would take the variant\'s custom discount with it is refused, nothing written',
+    $check('[LW8] the typed rows are kept for the window of that product', $result['invalid']['kept'], [$pVar, '26']);
+    $check('[LW9] ★ a cell that would take the variant\'s custom discount with it is refused, nothing written',
         [$result['discount']['saved'], $result['discount']['said'], $result['discount']['rows']], [false, true, true]);
-    check('[LW10] ★ a save over prices changed since the window read them is refused, nothing written',
+    $check('[LW10] ★ a save over prices changed since the window read them is refused, nothing written',
         [$result['stale']['saved'], $result['stale']['message'], $result['stale']['rows']], [false, Text::_('COM_ALFA_PRICE_WINDOW_CHANGED'), true]);
-    check('[LW11] ★ another user holds the product: the window is read only, the save refused with the list\'s notice, nothing written',
+    $check('[LW11] ★ another user holds the product: the window is read only, the save refused with the list\'s notice, nothing written',
         [$result['held']['editable'], $result['held']['by'], $result['held']['saved'], $result['held']['message'], $result['held']['rows']],
         [false, $super + 100000, false, Text::_('COM_ALFA_INLINE_LOCKED'), true]);
 
     echo "\nan editor emptied of every row\n";
-    check('[LE1] the product\'s editor posts its presence marker; a variant\'s editor does not',
+    $check('[LE1] the product\'s editor posts its presence marker; a variant\'s editor does not',
         [$result['presence']['form'], $result['presence']['studio']], [true, false]);
-    check('[LE2] ★ the product form\'s save with its editor emptied removes every row; a form without the editor keeps them',
+    $check('[LE2] ★ the product form\'s save with its editor emptied removes every row; a form without the editor keeps them',
         $result['presence']['screen'], [0, 1]);
-    check('[LE3] ★ the window\'s save with its editor emptied removes every row', $result['presence']['window'], [true, 0]);
-    check('[LE4] ★ a write built in code that leaves prices out keeps them', $result['presence']['code'], [true, 1]);
+    $check('[LE3] ★ the window\'s save with its editor emptied removes every row', $result['presence']['window'], [true, 0]);
+    $check('[LE4] ★ a write built in code that leaves prices out keeps them', $result['presence']['code'], [true, 1]);
 
     echo "\na price row's User\n";
-    check('[LU1] ★ an editor names only the accounts its rows hold: the row\'s User offers Any and its own account, a new row Any alone',
+    $check('[LU1] ★ an editor names only the accounts its rows hold: the row\'s User offers Any and its own account, a new row Any alone',
         [$result['users']['held'], $result['users']['new']], [['0', (string) $super], ['0']]);
-    check('[LU1] the User is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token',
+    $check('[LU1] the User is Joomla\'s fancy select searching the accounts as typed through users.search, with the form\'s token',
         $result['users']['searchable'], ['remote-search' => '', 'term-key' => 'like', 'min-term-length' => '2', 'url' => true]);
 
     echo "\nthe opening quantity\n";
-    check('[LQ1] ★ a product sold from 3 pieces is priced at 3, as the shop\'s cards price it: the price from 3, not the price of one',
+    $check('[LQ1] ★ a product sold from 3 pieces is priced at 3, as the shop\'s cards price it: the price from 3, not the price of one',
         [$result['opening']['tier'], $result['opening']['tier_engine'][0] !== $result['opening']['tier_engine'][1]],
         [[ItemPriceFigure::PRICE, $result['opening']['tier_engine'][0], 3], true]);
-    check('[LQ2] the quantity is the shop\'s catalogue rule (its minimum), one for a product with none; the cell says it only above one',
+    $check('[LQ2] the quantity is the shop\'s catalogue rule (its minimum), one for a product with none; the cell says it only above one',
         [$result['opening']['quantities'], $result['opening']['catalog_rule'], $result['opening']['cells']], [[3, 1], 3, [true, false]]);
-    check('[LQ3] ★ a variant is priced at its product\'s opening quantity, in the list and in the window\'s list',
+    $check('[LQ3] ★ a variant is priced at its product\'s opening quantity, in the list and in the window\'s list',
         $result['opening']['variant_list'], [$result['opening']['variant_engine'], $result['opening']['variant_engine']]);
 
     echo "\nthe page's work bound\n";
-    check('[LA1] the work bound is 100 products a page', ItemListPrices::PAGE_PRODUCTS, 100);
-    check('[LA2] ★ a page of 101 products: the first 100 are priced as they are alone, the 101st is not worked out',
+    $check('[LA1] the work bound is 100 products a page', ItemListPrices::PAGE_PRODUCTS, 100);
+    $check('[LA2] ★ a page of 101 products: the first 100 are priced as they are alone, the 101st is not worked out',
         [$result['bound']['count'], $result['bound']['order'], $result['bound']['first'], $result['bound']['absent'], $result['bound']['last']],
         [101, true, [ItemPriceFigure::PRICE, $result['bound']['first_alone']], ItemPriceFigure::NONE, ItemPriceFigure::DEFERRED]);
-    check('[LA2] a page within the bound prices every product', $result['bound']['small'], [$pOne => ItemPriceFigure::PRICE, $pVar => ItemPriceFigure::RANGE]);
-    check('[LA3] ★ the cell past the bound is a plain Price link into its price window; without the window, a note',
+    $check('[LA2] a page within the bound prices every product', $result['bound']['small'], [$pOne => ItemPriceFigure::PRICE, $pVar => ItemPriceFigure::RANGE]);
+    $check('[LA3] ★ the cell past the bound is a plain Price link into its price window; without the window, a note',
         [
             (bool) preg_match('~<a [^>]*>\s*' . preg_quote(Text::_('COM_ALFA_ITEMS_PRICE_OPEN'), '~') . '\s*</a>~', $result['bound']['link']),
             str_contains($result['bound']['link'], 'data-action-frame-link') && !str_contains($result['bound']['link'], 'fst-italic'),
@@ -925,11 +925,11 @@ if (isset($result['error'])) {
 echo "\nthe account search\n";
 
 if (isset($searched['error'])) {
-    check('[LU2] the run\'s accounts and the search', $searched, []);
+    $check('[LU2] the run\'s accounts and the search', $searched, []);
 } else {
-    check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
+    $check('[LU2] ★ the search finds an account by its username, as value and text, and nothing for one letter',
         [$searched['found'], $searched['shape'], $searched['short']], [true, ['value', 'text'], []]);
-    check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$searched['page'], $searched['ordered']], [AccountSearch::PAGE, true]);
+    $check('[LU3] ★ the page bound: of 101 accounts that match, the search answers 100, by name', [$searched['page'], $searched['ordered']], [AccountSearch::PAGE, true]);
 }
 
 echo "\nthe sources\n";
@@ -951,7 +951,7 @@ $withFolder = array_keys(array_filter($rendersOf, static fn (string $source): bo
     "~(?:FileLayout|LayoutHelper::render)\\('(?:prices\\.figure|combinations\\.quickprice)',[^;]*?/components/com_alfa/layouts'~s",
     $source,
 )));
-check('[LT1] ★ every render of the figure and of the variant\'s price cell names com_alfa\'s administrator layouts, none the component\'s folder as its base path',
+$check('[LT1] ★ every render of the figure and of the variant\'s price cell names com_alfa\'s administrator layouts, none the component\'s folder as its base path',
     [
         $withFolder,
         str_contains($rendersOf['item/prices_variants.php'], "\$layouts = ['component' => 'com_alfa', 'client' => 1];")
@@ -962,13 +962,13 @@ check('[LT1] ★ every render of the figure and of the variant\'s price cell nam
         (bool) preg_match("~LayoutHelper::render\\('prices\\.figure', \\[.*?\\], null, \\['component' => 'com_alfa', 'client' => 1\\]\\)~s", $rendersOf['items/default.php']),
     ],
     [[], true, true, true, true]);
-check('[LT1] ★ such a layout looks in the administrator template\'s html/layouts/com_alfa before the component\'s folder',
+$check('[LT1] ★ such a layout looks in the administrator template\'s html/layouts/com_alfa before the component\'s folder',
     [$readFirst('prices.figure'), $readFirst('combinations.quickprice')], [[true, true], [true, true]]);
 $listTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/items/default.php');
 $gridTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/edit_combinations.php');
 $windowScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/item-window.js');
 $windowPage = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices.php');
-check('[LP9] the list draws its Price cell with the figure layout and the window\'s address, and loads the frame and the window\'s script',
+$check('[LP9] the list draws its Price cell with the figure layout and the window\'s address, and loads the frame and the window\'s script',
     [
         str_contains($listTemplate, "LayoutHelper::render('prices.figure'"),
         str_contains($listTemplate, "view=item&layout=prices&id="),
@@ -977,13 +977,13 @@ check('[LP9] the list draws its Price cell with the figure layout and the window
     ],
     [true, true, true, true]);
 $windowTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/item/prices_variants.php');
-check('[LW3] the product form\'s grid and the window draw the price cell with the one layout and the one coefficient helper',
+$check('[LW3] the product form\'s grid and the window draw the price cell with the one layout and the one coefficient helper',
     [
         str_contains($gridTemplate, "'combinations.quickprice'"), str_contains($windowTemplate, "'combinations.quickprice'"),
         str_contains($gridTemplate, 'AlfapricesField::gridCoefficients('), str_contains($windowTemplate, 'AlfapricesField::gridCoefficients('),
     ],
     [true, true, true, true]);
-check('[LW7] the window sends the list the figure of the product saved as its price cell, and the list takes it only from the frame it opened',
+$check('[LW7] the window sends the list the figure of the product saved as its price cell, and the list takes it only from the frame it opened',
     [
         str_contains($windowPage, '<template data-item-window-cell="price"'),
         str_contains($windowScript, "'alfa:item-cells'"),
@@ -994,7 +994,7 @@ check('[LW7] the window sends the list the figure of the product saved as its pr
 $usersSource = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Controller/UsersController.php');
 $pricesScript = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/prices.js');
 $accountSearch = (string) strstr($usersSource, 'public function search(): void');
-check('[LU4] the endpoint asks the form\'s token and an account picker\'s permission and answers the search; the copy of a row gives its account to the copy',
+$check('[LU4] the endpoint asks the form\'s token and an account picker\'s permission and answers the search; the copy of a row gives its account to the copy',
     [
         str_contains($accountSearch, "\$this->requireToken('get');"),
         str_contains($accountSearch, 'AccountSearch::permitted(audience: $audience, user: $app->getIdentity())'),
@@ -1003,7 +1003,7 @@ check('[LU4] the endpoint asks the form\'s token and an account picker\'s permis
     ],
     [true, true, true, true]);
 $listView = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/src/View/Items/HtmlView.php');
-check('[LA4] the list prices its page under the bound and says once, above the list, why the products past it show Price',
+$check('[LA4] the list prices its page under the bound and says once, above the list, why the products past it show Price',
     [
         str_contains($listView, 'ItemListPrices::forPage('),
         str_contains($listView, '> ItemListPrices::PAGE_PRODUCTS'),
@@ -1014,8 +1014,8 @@ check('[LA4] the list prices its page under the bound and says once, above the l
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no shop row was changed and no table of the shop\'s was reached: the products, their prices, the price index and the accounts were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no shop row was changed and no table of the shop\'s was reached: the products, their prices, the price index and the accounts were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nlist price: {$pass} passed, {$fail} failed\n";
 
