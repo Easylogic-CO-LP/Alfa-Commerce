@@ -81,22 +81,39 @@ $component = \dirname(__DIR__, 2);
 
 use Joomla\Database\Sqlite\SqliteDriver;
 
-/** SQLite answering the two listings the kits read as MySQL says them: a run's tables by a pattern, a table's columns. */
+/**
+ * SQLite answering the two listings the kits read as MySQL says them: a run's tables by a pattern, a table's columns.
+ * Only the forms SQLite 3.7.17 knows (the build's server): a table's columns come from PRAGMA table_info, whose rows
+ * name a column 'name', answered as MySQL's 'Field' (no pragma_table_info(), a table-valued function of 3.16).
+ */
 final class OwnRowsSqlite extends SqliteDriver
 {
+    /** Whether the statement asked last is a listing of a table's columns. */
+    private bool $columns = false;
+
     public function replacePrefix($sql, $prefix = '#__')
     {
         $sql = trim((string) parent::replacePrefix($sql, $prefix));
+        $this->columns = false;
 
         if (preg_match("/^SHOW TABLES LIKE ('(?:[^']|'')*')$/", $sql, $like) === 1) {
             return "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE " . $like[1] . " ESCAPE '\\'";
         }
 
         if (preg_match('/^SHOW COLUMNS FROM `([a-z0-9_]+)`$/', $sql, $table) === 1) {
-            return "SELECT name AS Field FROM pragma_table_info('" . $table[1] . "')";
+            $this->columns = true;
+
+            return "PRAGMA table_info('" . $table[1] . "')";
         }
 
         return $sql;
+    }
+
+    public function loadAssocList($key = '', $column = '')
+    {
+        $rows = parent::loadAssocList($key, $column);
+
+        return $this->columns ? array_map(static fn (array $row): array => ['Field' => $row['name']] + $row, $rows) : $rows;
     }
 }
 
