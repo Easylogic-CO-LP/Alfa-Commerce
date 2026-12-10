@@ -7,10 +7,10 @@
  * Each suite runs in a process of its own, at most SuiteRun::TIMEOUT seconds, and is read by the rules of
  * tests/harness/SuiteRun.php: passed, FAILED, SKIPPED (it cannot run here: its environment, said in its last line) or
  * INCOMPLETE (it stopped before its count line, or was stopped at its time). A change another person or the shop's own
- * work made while a suite ran is printed as its ENV lines and never counted against it. What the default seal would
- * have refused in a suite's processes (a write to a table of the shop's outside a run or the seam's copies, harness
- * DefaultSeal) is printed as its SEAL lines, refused by nothing and never counted. Only a failed or incomplete suite
- * makes the run fail.
+ * work made while a suite ran is printed as its ENV lines and never counted against it. What the default seal refused
+ * in a suite's processes (a write to a table of the shop's outside a run or the seam's copies, harness DefaultSeal) is
+ * printed as its SEAL lines; the refusal is thrown in the suite, which fails or stops by it. Only a failed or
+ * incomplete suite makes the run fail.
  *
  * On a site, from its root, the installed copy's suites:
  *
@@ -25,8 +25,8 @@
  * out= is the folder each suite's whole output is written to (one file per suite); without it, a folder of its own in
  * the system's temporary folder, named at the end. Besides, SuiteRun writes the one ini file that switches mail off in
  * every PHP process of a suite, in a folder of its own in the system's temporary folder, removed at the end
- * (tests/harness/SuiteRun.php), and each suite's record of the default seal, a file of the system's temporary folder
- * removed once read. Nothing else is written.
+ * (tests/harness/SuiteRun.php), and each suite's record of the default seal's refusals, a file of the system's
+ * temporary folder removed once read. Nothing else is written.
  *
  * Exit code 0 when no suite failed or stopped before its end.
  *
@@ -129,10 +129,10 @@ foreach ($suites as $suite) {
         }
     }
 
-    // What the default seal would have refused in the suite's processes, refused by nothing yet: not counted. The
-    // first SEALED here, every one in the suite's output file.
+    // What the default seal refused in the suite's processes, each refusal also thrown in the suite: the first SEALED
+    // here, every one in the suite's output file.
     if ($run['sealed'] !== []) {
-        // A suite whose record only says where it began (DefaultSeal::LATE) had nothing the seal would refuse.
+        // A suite whose record only says where the seal began (DefaultSeal::LATE) had nothing refused.
         $withSeal += array_filter($run['sealed'], static fn (string $line): bool => !str_starts_with($line, DefaultSeal::LATE)) !== [] ? 1 : 0;
         $sealed = array_map(static fn (string $line): string => '           SEAL ' . $line, $run['sealed']);
         echo implode("\n", \array_slice($sealed, 0, SEALED)) . "\n";
@@ -147,7 +147,7 @@ foreach ($suites as $suite) {
 
 echo "\n" . \count($suites) . " suites: {$counts[SuiteRun::PASSED]} passed, {$counts[SuiteRun::FAILED]} failed, {$counts[SuiteRun::SKIPPED]} skipped (environment), {$counts[SuiteRun::INCOMPLETE]} incomplete"
     . ($withEnv > 0 ? "; {$withEnv} with changes of other writers meanwhile (ENV, not counted)" : '')
-    . ($withSeal > 0 ? "; {$withSeal} with statements the default seal would refuse (SEAL, not counted)" : '') . "\n";
+    . ($withSeal > 0 ? "; {$withSeal} with statements the default seal refused (SEAL)" : '') . "\n";
 echo "Each suite's output: {$out}\n";
 
 exit($counts[SuiteRun::FAILED] + $counts[SuiteRun::INCOMPLETE] === 0 ? 0 : 1);

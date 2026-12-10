@@ -94,8 +94,8 @@
  *          are refused before they run, the shop's table holding what it held, and untouched() counts each, naming the
  *          table
  *   [PS15] ★ a process whose session nothing started seals itself, and its sealed work asks for the session first (a
- *          user state): it runs and untouched() counts nothing, as seal() started the session, and wrote its row in
- *          #__session, before the seal (without that start, the row's INSERT is refused and counted)
+ *          user state): it runs and untouched() counts nothing; the session's row is in the process's own copy of
+ *          #__session (harness DefaultSeal), and the shop's #__session holds none of it
  *   [PS16] ★ a sealed process fills a cache group as the product's own caches do (caching asked for whatever the
  *          site's setting): the entry is kept in a folder of the process's own, in files, read back from there; the
  *          categories' cache the product keeps, made before the seam, is made again there; the group reaches none of
@@ -416,6 +416,7 @@ if (($options['child'] ?? '') === 'session') {
         $said['work'] = 'refused: ' . mb_substr($e->getMessage(), 0, 160);
     }
 
+    $said['id'] = $session->isStarted() ? (string) $session->getId() : '';
     ProcessSeam::unseal();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
@@ -1434,9 +1435,10 @@ if (!$installed) {
         echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
     }
 
-    $check('[PS15] ★ a process whose session nothing started (not by holding the copies either) seals itself; its sealed work asks for the session (a user state) and runs, and untouched() counts nothing: seal() started the session, and its row, before the seal', [
+    $check('[PS15] ★ a process whose session nothing started (not by holding the copies either) seals itself; its sealed work asks for the session (a user state) and runs, and untouched() counts nothing; the shop\'s #__session holds no row of its session (its row is in the process\'s own copy, DefaultSeal)', [
         $answer['before'] ?? null, $answer['engaged'] ?? null, $answer['work'] ?? null, $answer['counted'] ?? null,
-    ], [false, false, 'sealed', []]);
+        ($answer['id'] ?? '') !== '' ? (int) $census->setQuery('SELECT COUNT(*) FROM ' . $census->quoteName($p . 'session') . ' WHERE session_id = ' . $census->quote((string) $answer['id']))->loadResult() : 'no session',
+    ], [false, false, 'sealed', [], 0]);
 
     // [PS16] In a process of its own, so the folder it keeps its cache in is removed when it ends.
     echo "PS16 a sealed process keeps its cache in a folder of its own\n";

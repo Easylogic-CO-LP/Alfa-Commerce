@@ -59,28 +59,24 @@
  * is paired only with this run's own types; the documents of a core type are
  * issued on series of this run's own that are never the default, and a
  * proposal on a shop series is previewed only, never issued. The types, the
- * series, the orders, their documents and the run's product are this
- * process's copies of their tables (harness/HeldOrders.php) and go with the
- * connection. The run's own rows outside the copies are made first: its Super
- * User, the two buyers the R2 arms place for and an address for each order
- * (the seam holds no address), all rows of the run's (THE RUN); then the
- * process is sealed, so a
- * statement that would write a table it holds no copy of is refused and
- * counted ([SH2]). The status rules the R2 arms read exist only inside one
- * transaction that is rolled back, over the copies: the shop's published
- * statuses are blanked there and statuses of this run published there, and
- * after the rollback every shop status is read again on the second
- * connection and must hold the rules it held before. A fixture whose create
- * fails stops the run; only positive ids are recorded.
+ * series, the orders, their documents, the run's product, its Super User,
+ * the two buyers the R2 arms place for and an address for each order are
+ * rows of the run's tables (THE RUN). The status rules the R2 arms read exist
+ * only inside one transaction that is rolled back: the statuses the run laid
+ * are blanked there and statuses of this run published there, and after the
+ * rollback every one is read again on the second connection and must hold
+ * the rules it held before. A fixture whose create fails stops the run; only
+ * positive ids are recorded.
  *
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
  * started before anything reads the database: every table an order reaches
  * under the run's prefix, laid from the shop's definition with its keys, the
  * configuration with the shop's rows (the user groups among them), the
  * accounts, the addresses and the orders empty; Joomla's other tables empty.
- * The copies and the seal are of the run's tables. A statement that names a
- * table outside the run's prefix is refused and counted. The run's drop takes
- * every row, the one end there is.
+ * A statement that names a table outside the run's prefix is refused and
+ * counted, and one that writes a table of the shop's is refused by the
+ * default seal (harness DefaultSeal). The run's drop takes every row, the one
+ * end there is.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -168,21 +164,16 @@ foreach (['media/com_alfa/joomla.asset.json', 'media/system/joomla.asset.json', 
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// 2026-10-05 (SUITE-HAZARD-2): the shop's statuses are silenced for [DP11]-[DP12] in this
-// process's own copy of the statuses table, never in the shop's, not even inside a
-// transaction that is rolled back (tests/harness/ProcessSeam.php).
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
+// 2026-10-05 (SUITE-HAZARD-2): the statuses are silenced for [DP11]-[DP12] in the run's own statuses table, never in
+// the shop's, inside a transaction that is rolled back (tests/harness/OwnRows.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 
-// A SECOND CONNECTION: the run's tables as committed (its prefix the run's), never this process's copies.
+// A SECOND CONNECTION: the run's tables as committed (its prefix the run's).
 $oracle = BackgroundTables::second();
 // Every table of the shop's and its files, before the run's first row, by the shop's own prefix (BackgroundTables):
 // [T1] compares it at the end.
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $censusBefore = $census();
-
-// The orders, their documents, the document types and series, with the catalogue they reach, in this process's copies.
-HeldOrders::engage($db);
 
 $pass = 0;
 $fail = 0;
@@ -244,9 +235,9 @@ $record = static function (string $bucket, $id, string $what) use (&$state): int
 };
 
 try {
-    // ══ THE RUN'S ROWS OUTSIDE THE COPIES, ALL BEFORE THE SEAL ═════════════════
-    // Its Super User; the two buyers of [DP11]/[DP12]; the address of each order, one an arm, which the seam cannot
-    // hold: rows of the run's tables. Every other row the run writes is this process's copies.
+    // ══ THE RUN'S ROWS ═════════════════════════════════════════════════════════
+    // Its Super User; the two buyers of [DP11]/[DP12]; the address of each order, one an arm: rows of the run's tables,
+    // as every row the run writes.
     $superId = OwnShop::superUser($db, 'credit-pairing');
 
     $makeUser = static function (string $who, array $groups) use ($db, $p, $run, $record): int {
@@ -288,9 +279,6 @@ try {
         $record('userinfo', $address->id ?? 0, 'address ' . $arm);
         $addressOf[$arm] = $address;
     }
-
-    // Every row of the run's outside the copies is made: from here the process writes only its copies.
-    ProcessSeam::seal();
 
     // ══ FIXTURE TYPES FIRST: DocumentHelper caches the registry on first read ══
     $shopTypes = [];
@@ -536,8 +524,8 @@ try {
     // The orders' line is a product of the run's own, made from nothing the shop holds: unpublished and tracking no
     // stock, so no storefront lists it and no line of the run reaches a shop product.
     $itemId = OwnProduct::make(db: $db, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]);
-    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
-    // the status tables, never in one of the shop's.
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in the run's status tables,
+    // never in one of the shop's.
     $quietStatus = OwnStatuses::make($db, 'credit-pairing quiet');
 
     if ($superId <= 0 || $itemId <= 0 || $quietStatus <= 0) {
@@ -997,21 +985,23 @@ try {
     $db->transactionStart();
 
     try {
-        // Every published status of the shop issues nothing, inside this
+        // Every published status the run laid issues nothing, inside this
         // transaction only; the statuses of this run carry the rules.
-        ProcessSeam::update('alfa_orders_statuses', ['issues_doc_rules' => null], ['state' => 1]);
-        $check('[SH1] the shop\'s statuses are silenced in this process only: no shop row changed', ProcessSeam::untouched(), []);
-        // A status of the run's own (OwnStatuses), in this process's copies, issuing by the rules given; these are
-        // written inside the transaction and go with it.
+        OwnRows::update($db, 'alfa_orders_statuses', ['issues_doc_rules' => null], ['state' => 1]);
+        $check('[SH1] every published status of the run\'s tables issues nothing, inside this transaction', (int) $db->setQuery(
+            "SELECT COUNT(*) FROM `#__alfa_orders_statuses` WHERE state = 1 AND COALESCE(issues_doc_rules, '') <> ''",
+        )->loadResult(), 0);
+        // A status of the run's own (OwnStatuses), in the run's tables, issuing by the rules given; these are written
+        // inside the transaction and go with it.
         $publish = static fn (?array $rules, int $published = 1): int => OwnStatuses::make($db, 'credit-pairing rules ' . $run, [
             'issues_doc_rules' => $rules === null ? null : (string) json_encode($rules), 'state' => $published, 'stock_operation' => 1,
         ]);
-        $setRules = static function (int $statusId, ?array $rules): void {
+        $setRules = static function (int $statusId, ?array $rules) use ($db): void {
             if ($statusId <= 0) {
                 throw new \RuntimeException('no status of this run to set rules on: the run stops here.');
             }
 
-            ProcessSeam::update('alfa_orders_statuses', ['issues_doc_rules' => $rules === null ? null : (string) json_encode($rules)], ['id' => $statusId]);
+            OwnRows::update($db, 'alfa_orders_statuses', ['issues_doc_rules' => $rules === null ? null : (string) json_encode($rules)], ['id' => $statusId]);
         };
 
         $first = $publish($byBuyer);
@@ -1043,15 +1033,15 @@ try {
         $db->transactionRollback();
     }
 
-    // The shop's statuses hold the rules they held before, read on the second
-    // connection: the changes above were this process's copy (ProcessSeam).
+    // The statuses the run laid hold the rules they held before, read on the
+    // second connection: the changes above were rolled back.
     $rulesAfter = $shopRules();
     $moved = array_keys(array_filter(
         $rulesBefore,
         static fn (string $rules, int $id): bool => ($rulesAfter[$id] ?? null) !== $rules,
         ARRAY_FILTER_USE_BOTH,
     ));
-    $check('[SH1] the shop\'s statuses hold the rules they held before, read on the second connection', $moved, []);
+    $check('[SH1] the statuses the run laid hold the rules they held before, read on the second connection', $moved, []);
 
     $positive = IncrementalCorrection::DIRECTION_POSITIVE;
     $label = static fn (string $alias): string => DocumentHelper::typeLabel($alias);
@@ -1347,7 +1337,6 @@ $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), pref
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[SH2] no shop row was changed, and nothing written outside this process\'s copies: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\ncredit pairing: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 

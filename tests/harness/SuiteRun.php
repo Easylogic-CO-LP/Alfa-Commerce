@@ -63,7 +63,7 @@ final class SuiteRun
      * @param int $timeout The most seconds it may run before it is stopped.
      *
      * @return array{code: int, output: string, timedOut: bool, started: bool, sealed: list<string>} sealed: what the
-     *         default seal would have refused in its processes (DefaultSeal::lines()), refused by nothing.
+     *         default seal refused in its processes (DefaultSeal::lines()).
      */
     public static function run(array $command, string $cwd, int $timeout = self::TIMEOUT): array
     {

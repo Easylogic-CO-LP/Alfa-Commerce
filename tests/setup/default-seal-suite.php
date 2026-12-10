@@ -1,33 +1,33 @@
 <?php
 
 /**
- * EVERY PROCESS OF A SUITE WRITES DOWN WHAT THE DEFAULT SEAL WOULD REFUSE, AND IS REFUSED NOTHING (RECORD MODE).
+ * NO PROCESS OF A SUITE WRITES OR LOCKS A TABLE OF THE SHOP'S: THE DEFAULT SEAL REFUSES THE STATEMENT BEFORE IT RUNS.
  *
- * tests/harness/DefaultSeal.php, attached by SuiteStart where the runner names a record (SuiteRun), watches the site's
- * database driver from when Joomla's container makes it: a statement that writes or locks rows of a table of the
- * site's prefix that the process may not write (not a temporary table of its own, not a table the seam holds or made,
- * not while the seam copies) is written to the suite's record once per process, and runs as it would have. The runner
- * prints each suite's record under its line, not counted.
+ * tests/harness/DefaultSeal.php, attached by SuiteStart (SuiteRun) and begun at the latest by the harness's first step
+ * on the database, watches the site's database driver from when Joomla's container makes it. At the driver's first
+ * statement it holds #__session as the process's own empty copy. A statement that writes or locks rows of a table of
+ * the site's prefix the process does not own is refused before it runs, its sentence thrown and its line in the
+ * suite's record, which the runner prints (SEAL).
  *
- *   [DS1] ★ a process SuiteRun starts records what the seal would refuse, each once: Joomla's row of a session in
- *         #__session as a session row, a write as a write, a SELECT that locks rows of a table of the site's and a
- *         write into a table of its own that reads one as locked reads, with
- *         the table and the statement's first 160 characters; a SELECT, a temporary table of its own and a name inside
- *         a string record nothing
- *   [DS2] ★ the record refuses nothing: every statement ran; SuiteStart attaches it at the first class Joomla's own
- *         loaders do not know (the component's first), and the harness's first step on the database (DefaultSeal::begin(),
- *         from ProcessSeam::engage(), IsolatedRun::start(), CliSessionRow::watch()) where none came yet
- *   [DS3] ★ the watch is the runner's doing: the same script with no record named has Joomla's driver unwatched
- *   [DS4] ★ a table the seam holds a copy of, and the seam's own copying of it, record nothing; a table it does not
- *         hold still does (ProcessSeam::lets(), the seal's one rule)
+ *   [DS1] ★ refused before it ran, each once in the record: a write as a write (a write that would have failed had it
+ *         run is refused, not failed), a locking SELECT and a write into a table of the process's own that reads one of
+ *         the shop's as locked reads; a SELECT, a temporary table of the process's own and a name inside a string run;
+ *         the session row is written and removed in the process's own copy, the shop's #__session holding none of it
+ *   [DS2] ★ SuiteStart attaches the seal at the first class Joomla's own loaders do not know (the component's first),
+ *         and the harness's first step on the database (DefaultSeal::begin(), from ProcessSeam::engage(),
+ *         IsolatedRun::start()) where none came yet
+ *   [DS3] ★ the seal is on whether or not the runner names a record: a process with none is watched, and refused alike
+ *   [DS4] ★ a table the seam holds a copy of, and the seam's own copying, run; a table it does not hold is refused; the
+ *         seam's seal ended (ProcessSeam::unseal()), the default seal still refuses it
  *   [DS5] the runner's lines: one per statement however many processes ran it, with how many and which scripts
- *   [DS6] Joomla's debug monitor under the watch is the watch's to drop (DebugMonitorOff): the watch stays
+ *   [DS6] ★ the watch takes Joomla's debug monitor away, which keeps every statement of a long suite in memory
  *   [DS7] ★ where the site's driver ran statements before the watch came (Joomla made it before the first class its
  *         own loaders do not know), the record says so first: how many, and the first statement it saw
+ *   [DS8] ★ a run's own tables are not the seal's: on a run (IsolatedRun) a write to the run's table runs
  *
- * The statements change no row: each names a row no table holds, or WHERE 1 = 0; the temporary table is the process's
- * own. The seam's copies (DS4) are made and dropped in the process, its folders removed at its end. Writes only in a
- * folder of its own in the system's temporary folder, removed at the end.
+ * The statements change no row: each names a row no table holds, or WHERE 1 = 0; the temporary table and the session's
+ * copy are the process's own. The seam's copies (DS4) and the run (DS8) are made and dropped in the process, their
+ * folders removed at its end. Writes only in a folder of its own in the system's temporary folder, removed at the end.
  *
  *   php tests/setup/default-seal-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/default-seal-suite.php
@@ -87,9 +87,10 @@ if (isset($options['child'])) {
     $db = \Joomla\CMS\Factory::getContainer()->get('DatabaseDriver');
     $db->createQuery();
     $unwatched = $db->getMonitor() instanceof DefaultSealWatch;
+    $onSite = $site && $db->getServerType() === 'mysql';
 
-    // [DS7] a statement before the record's watch came: no class Joomla's own loaders do not know was asked yet.
-    if ($site && $db->getServerType() === 'mysql') {
+    // [DS7] a statement before the seal's watch came: no class Joomla's own loaders do not know was asked yet.
+    if ($onSite) {
         $db->setQuery('SELECT 2')->execute();
     }
 
@@ -102,57 +103,81 @@ if (isset($options['child'])) {
         class_exists('Alfa\\Component\\Alfa\\Administrator\\Helper\\DefaultSealSuiteNoSuchClass');
     }
 
-    $said = ['before' => $unwatched, 'watched' => $db->getMonitor() instanceof DefaultSealWatch, 'type' => $db->getServerType(), 'site' => $site, 'ran' => []];
-
-    // The statements, on the site's MySQL alone.
-    if ($site && $db->getServerType() === 'mysql') {
-        $run = bin2hex(random_bytes(4));
-        $statements = [
-            'select' => 'SELECT 1',
-            'session' => 'DELETE FROM `#__session` WHERE `session_id` = ' . $db->quote('alfa-default-seal-' . $run),
-            'write' => "UPDATE `#__users` SET `name` = `name` WHERE `name` = '#__session' AND 1 = 0",
-            'lock' => 'SELECT `id` FROM `#__users` WHERE 1 = 0 FOR UPDATE',
-            'temporary' => 'CREATE TEMPORARY TABLE `#__zdefaultseal_' . $run . '` (`id` INT NOT NULL)',
-            'own' => 'INSERT INTO `#__zdefaultseal_' . $run . '` (`id`) VALUES (1)',
-        'read' => 'INSERT INTO `#__zdefaultseal_' . $run . '` (`id`) SELECT `id` FROM `#__users` WHERE 1 = 0',
-            'dropped' => 'DROP TEMPORARY TABLE `#__zdefaultseal_' . $run . '`',
-            'again' => "UPDATE `#__users` SET `name` = `name` WHERE `name` = '#__session' AND 1 = 0",
-        ];
-
-        foreach ($statements as $what => $sql) {
+    $said = ['before' => $unwatched, 'watched' => $db->getMonitor() instanceof DefaultSealWatch, 'site' => $onSite, 'ran' => []];
+    // Each statement run, refused by the seal before it ran, or failed (run, and the server refused it).
+    $tried = static function (string $sql) use ($db): string {
+        try {
             $db->setQuery($sql)->execute();
-            $said['ran'][] = $what;
+
+            return 'ran';
+        } catch (\Throwable $e) {
+            return str_starts_with($e->getMessage(), 'a statement the default seal refused, before it ran') ? 'refused' : 'failed: ' . $e->getMessage();
         }
+    };
 
-        if (isset($options['seam'])) {
-            require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
-
+    if ($onSite && isset($options['run'])) {
+        // [DS8] On a run of its own tables: the run's driver is Joomla's from here.
+        require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+        $isolated = IsolatedRun::start(docroot: $docroot, installed: true, word: 'zdseal', settings: []);
+        $isolated->componentTables(installSql: JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql', tables: ['alfa_meta']);
+        $said['run'] = (static function () use ($isolated): string {
             try {
-                ProcessSeam::engage($db, 'languages');
-                $db->setQuery('UPDATE `#__languages` SET `title` = `title` WHERE 1 = 0')->execute();
-                $db->setQuery('UPDATE `#__viewlevels` SET `title` = `title` WHERE 1 = 0')->execute();
-                $said['seam'] = ProcessSeam::holds('languages');
+                $isolated->db->setQuery("INSERT INTO `#__alfa_meta` (`name`, `value`) VALUES ('default_seal_run', '1')")->execute();
+
+                return 'ran';
             } catch (\Throwable $e) {
-                $said['seam'] = 'the seam could not be engaged here: ' . $e->getMessage();
+                return str_starts_with($e->getMessage(), 'a statement the default seal refused, before it ran') ? 'refused' : 'failed: ' . $e->getMessage();
             }
+        })();
+    } elseif ($onSite && isset($options['seam'])) {
+        // [DS4] The seam's copies, its seal, and its seal ended.
+        require_once \dirname(__DIR__) . '/harness/ProcessSeam.php';
+
+        try {
+            ProcessSeam::engage($db, 'languages');
+            $said['seam'] = [
+                'held' => $tried('UPDATE `#__languages` SET `title` = `title` WHERE 1 = 0'),
+                'not held' => $tried('UPDATE `#__viewlevels` SET `title` = `title` WHERE 1 = 0'),
+            ];
+            ProcessSeam::seal();
+            ProcessSeam::unseal();
+            $said['seam']['after unseal'] = $tried('UPDATE `#__viewlevels` SET `title` = `title` WHERE 1 = 0');
+        } catch (\Throwable $e) {
+            $said['seam'] = 'the seam could not be engaged here: ' . $e->getMessage();
         }
+    } elseif ($onSite) {
+        $run = bin2hex(random_bytes(4));
+        $session = 'alfa-default-seal-' . $run;
+        $temporary = '`#__zdefaultseal_' . $run . '`';
+        $said['ran'] = [
+            'select' => $tried('SELECT 1'),
+            'session row' => $tried('INSERT INTO `#__session` (`session_id`, `client_id`, `guest`, `time`, `userid`, `username`) VALUES (' . $db->quote($session) . ", 0, 1, 0, 0, '')"),
+        ];
+        // The shop's #__session, read on a connection of its own: no row of the process's session there.
+        require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
+        $shop = BackgroundTables::second();
+        $said['shop session'] = (int) $shop->setQuery('SELECT COUNT(*) FROM `#__session` WHERE `session_id` = ' . $shop->quote($session))->loadResult();
+        $said['ran'] += [
+            'session removed' => $tried('DELETE FROM `#__session` WHERE `session_id` = ' . $db->quote($session)),
+            'write' => $tried("UPDATE `#__users` SET `alfa_default_seal_no_such_column` = 1 WHERE `name` = '#__session' AND 1 = 0"),
+            'lock' => $tried('SELECT `id` FROM `#__users` WHERE 1 = 0 FOR UPDATE'),
+            'temporary' => $tried('CREATE TEMPORARY TABLE ' . $temporary . ' (`id` INT NOT NULL)'),
+            'own' => $tried('INSERT INTO ' . $temporary . ' (`id`) VALUES (1)'),
+            'read' => $tried('INSERT INTO ' . $temporary . ' (`id`) SELECT `id` FROM `#__users` WHERE 1 = 0'),
+            'string' => $tried("SELECT '#__users'"),
+            'dropped' => $tried('DROP TEMPORARY TABLE ' . $temporary),
+            'again' => $tried("UPDATE `#__users` SET `alfa_default_seal_no_such_column` = 1 WHERE `name` = '#__session' AND 1 = 0"),
+        ];
     }
 
     // [DS6] a driver of the site's kind with Joomla's debug monitor, never connected; where the watch is SuiteRun's.
-    if (!class_exists('DefaultSeal', false)) {
-        echo json_encode($said) . "\n";
-        exit(0);
+    if (class_exists('DefaultSeal', false)) {
+        // The site's prefix, as the watch takes a driver of the site's alone.
+        $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
+        DefaultSeal::watch($debugged);
+        $watch = $debugged->getMonitor();
+        $said['debug'] = [$watch instanceof DefaultSealWatch, $watch instanceof DefaultSealWatch ? $watch->inner : 'no watch'];
     }
-
-    // The site's prefix, as the watch takes a driver of the site's alone (build 88: a prefix of its own, not watched).
-    $debugged = new \Joomla\Database\Mysqli\MysqliDriver(['host' => '127.0.0.1', 'user' => 'none', 'password' => '', 'database' => 'none', 'prefix' => $db->getPrefix(), 'monitor' => new \Joomla\Database\Monitor\DebugMonitor()]);
-    DefaultSeal::watch($debugged);
-    $before = $debugged->getMonitor();
-    $said['debug'] = [
-        $before instanceof DefaultSealWatch && $before->inner instanceof \Joomla\Database\Monitor\DebugMonitor,
-        DefaultSeal::dropDebug($debugged),
-        $debugged->getMonitor() === $before && $before instanceof DefaultSealWatch && $before->inner === null,
-    ];
 
     echo json_encode($said) . "\n";
     exit(0);
@@ -176,15 +201,15 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 };
 $first = static fn (string $output): mixed => json_decode(trim((string) strtok($output, "\n")), true) ?? substr(trim($output), 0, 400);
 
-echo "Every process of a suite writes down what the default seal would refuse, and is refused nothing\n" . str_repeat('=', 70) . "\n";
+echo "No process of a suite writes or locks a table of the shop's: the default seal refuses it before it runs\n" . str_repeat('=', 70) . "\n";
 
 $root = sys_get_temp_dir() . '/alfa-default-seal-suite-' . bin2hex(random_bytes(3));
 mkdir($root, 0700);
 ProcessEnd::folder($root);
 $script = basename(__FILE__);
 
-// ── DS1, DS2 ────────────────────────────────────────────────────────────────
-echo "DS1 and DS2 the record of a process the runner starts\n";
+// ── DS1, DS2, DS6, DS7 ──────────────────────────────────────────────────────
+echo "DS1, DS2, DS6 and DS7 a process the runner starts\n";
 $run = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1'], cwd: $root, timeout: 120);
 $said = $first($run['output']);
 
@@ -195,36 +220,38 @@ if (!\is_array($said) || !isset($said['watched'])) {
     exit(1);
 }
 
-$onSite = ($said['site'] ?? false) === true && ($said['type'] ?? '') === 'mysql';
-$check('[DS2] ★ SuiteStart attaches the record at the first class Joomla\'s own loaders do not know: Joomla\'s driver of the site watched from then', [$said['before'] ?? null, $said['watched']], [false, true]);
+$onSite = ($said['site'] ?? false) === true;
+$check('[DS2] ★ SuiteStart attaches the seal at the first class Joomla\'s own loaders do not know: Joomla\'s driver of the site watched from then', [$said['before'] ?? null, $said['watched']], [false, true]);
 $begun = SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'begin=1'], cwd: $root, timeout: 120);
 $check('[DS2] ★ where none came yet, the harness\'s first step on the database begins it (DefaultSeal::begin())', $first($begun['output'])['watched'] ?? null, true);
-$check('[DS6] Joomla\'s debug monitor under the watch is the watch\'s to drop: the watch stays', $said['debug'] ?? null, [true, true, true]);
+$check('[DS6] ★ the watch takes Joomla\'s debug monitor away', $said['debug'] ?? null, [true, null]);
 
 if (!$onSite) {
     $skip += 2;
-    echo "  skip [DS1], [DS2] the statements: no site's MySQL here (its configuration.php), run the installed copy\n";
+    echo "  skip [DS1], [DS7] the statements: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
+    $check('[DS1] ★ refused before it ran: the write (which would have failed had it run), the locking SELECT, the write into a table of its own that reads the shop\'s; the rest ran, the session row in the process\'s own copy', [$said['ran'] ?? null, $said['shop session'] ?? null], [[
+        'select' => 'ran', 'session row' => 'ran', 'session removed' => 'ran', 'write' => 'refused', 'lock' => 'refused', 'temporary' => 'ran',
+        'own' => 'ran', 'read' => 'refused', 'string' => 'ran', 'dropped' => 'ran', 'again' => 'refused',
+    ], 0]);
     // How many statements came before the watch is the site's (Joomla's own on connecting, then the arm's one): said, not
-    // counted here (build 88: 2 on the demo).
-    $kinds = array_map(static fn (string $line): string => (string) preg_replace('/^record began late after \d+ statements?/', 'record began late after N statements', strstr($line, '): ', true) . ')'), $run['sealed']);
-    $check('[DS1] ★ the session row, the write and the lock, each once, by kind, table and process; nothing else; [DS7] first, where the watch came late, how many statements it could not see', $kinds, [
-        'record began late after N statements (1 process: ' . $script . ')',
-        'session row #__session (1 process: ' . $script . ')',
+    // counted here.
+    $kinds = array_map(static fn (string $line): string => (string) preg_replace('/^seal began late after \d+ statements?/', 'seal began late after N statements', strstr($line, '): ', true) . ')'), $run['sealed']);
+    $check('[DS1] ★ each refusal once in the record, by kind, table and process; [DS7] first, where the watch came late, how many statements it could not see', $kinds, [
+        'seal began late after N statements (1 process: ' . $script . ')',
         'write #__users (1 process: ' . $script . ')',
         'locked read #__users (1 process: ' . $script . ')',
         'locked read #__users (1 process: ' . $script . ')',
     ]);
-    $check('[DS1] ★ each with the statement\'s first 160 characters, the site\'s prefix in it; [DS7] the first statement the watch saw', array_map(
-        static fn (string $line): bool => preg_match('/\): (SELECT 1$|DELETE FROM `\w+session`|UPDATE `\w+users` SET|SELECT `id` FROM `\w+users` WHERE 1 = 0 FOR UPDATE|INSERT INTO `\w+zdefaultseal_\w+` \(`id`\) SELECT)/', $line) === 1,
+    $check('[DS1] each with the statement\'s first 160 characters, the site\'s prefix in it; [DS7] the first statement the watch saw', array_map(
+        static fn (string $line): bool => preg_match('/\): (SELECT 1$|UPDATE `\w+users` SET|SELECT `id` FROM `\w+users` WHERE 1 = 0 FOR UPDATE|INSERT INTO `\w+zdefaultseal_\w+` \(`id`\) SELECT)/', $line) === 1,
         $run['sealed'],
-    ), [true, true, true, true, true]);
-    $check('[DS2] ★ the record refused nothing: every statement ran', $said['ran'] ?? null, ['select', 'session', 'write', 'lock', 'temporary', 'own', 'read', 'dropped', 'again']);
+    ), [true, true, true, true]);
 }
 
 // ── DS3 ─────────────────────────────────────────────────────────────────────
 echo "DS3 the same script with no record named\n";
-// This process's environment but the record: a suite run by hand names none, and neither does a process SuiteRun did not start.
+// This process's environment but the record: the seal is on all the same.
 $environment = getenv();
 unset($environment[DefaultSeal::RECORD]);
 $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root, $environment);
@@ -236,21 +263,34 @@ if (\is_resource($process)) {
     proc_close($process);
 }
 
-$check('[DS3] ★ with no record named, no watch: the record is the runner\'s doing', ($first($plain)['watched'] ?? null), false);
+$plainSaid = $first($plain);
+$check('[DS3] ★ with no record named, the watch is on, and on a site the write is refused alike', [
+    \is_array($plainSaid) ? ($plainSaid['watched'] ?? null) : $plainSaid,
+    $onSite ? ($plainSaid['ran']['write'] ?? null) : 'refused',
+], [true, 'refused']);
 
 // ── DS4 ─────────────────────────────────────────────────────────────────────
 echo "DS4 the seam's copies\n";
-$seamRun = $onSite ? SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'seam=1'], cwd: $root, timeout: 300) : ['output' => '', 'sealed' => []];
-$seamSaid = $onSite ? $first($seamRun['output']) : ['seam' => 'no site\'s MySQL here (its configuration.php), run the installed copy'];
+$seamSaid = $onSite ? $first(SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'seam=1'], cwd: $root, timeout: 300)['output']) : null;
 
-if (!\is_array($seamSaid) || ($seamSaid['seam'] ?? null) !== true) {
+if (!$onSite) {
     $skip++;
-    echo '  skip [DS4]: ' . (\is_array($seamSaid) ? (string) ($seamSaid['seam'] ?? 'no answer') : (string) $seamSaid) . "\n";
+    echo "  skip [DS4]: no site's MySQL here (its configuration.php), run the installed copy\n";
 } else {
-    $tables = array_map(static fn (string $line): string => preg_replace('/^(?:session row|write) (\S+) .*$/', '$1', $line) ?? '', $seamRun['sealed']);
-    $check('[DS4] ★ the copy held and the seam\'s copying record nothing; a table not held still does', [
-        \in_array('#__languages', $tables, true), \in_array('#__viewlevels', $tables, true),
-    ], [false, true]);
+    $check('[DS4] ★ the copy held runs, a table not held is refused, and still once the seam\'s seal ended', \is_array($seamSaid) ? ($seamSaid['seam'] ?? null) : $seamSaid, [
+        'held' => 'ran', 'not held' => 'refused', 'after unseal' => 'refused',
+    ]);
+}
+
+// ── DS8 ─────────────────────────────────────────────────────────────────────
+echo "DS8 a run's own tables\n";
+$runSaid = $onSite ? $first(SuiteRun::run(command: [PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'child=1', 'run=1'], cwd: $root, timeout: 300)['output']) : null;
+
+if (!$onSite) {
+    $skip++;
+    echo "  skip [DS8]: no site's MySQL here (its configuration.php), run the installed copy\n";
+} else {
+    $check('[DS8] ★ on a run, a write to the run\'s own table runs', \is_array($runSaid) ? ($runSaid['run'] ?? null) : $runSaid, 'ran');
 }
 
 // ── DS5 ─────────────────────────────────────────────────────────────────────
@@ -259,12 +299,12 @@ $record = $root . '/record.txt';
 file_put_contents($record, implode("\n", [
     "write\t#__users\ta-suite.php\tUPDATE `x_users` SET `name` = 'n' WHERE `id` = 7",
     "write\t#__users\tApiCallWorker.php\tUPDATE `x_users` SET `name` = 'n' WHERE `id` = 7",
-    "session row\t#__session\ta-suite.php\tINSERT INTO `x_session` (`session_id`) VALUES ('s')",
+    "locked read\t#__users\ta-suite.php\tSELECT `id` FROM `x_users` WHERE `id` = 7 FOR UPDATE",
     'a line of no record',
 ]) . "\n");
 $check('[DS5] one line per statement, with how many processes and which scripts; a line of no record is left out', DefaultSeal::lines($record), [
     "write #__users (2 processes: a-suite.php, ApiCallWorker.php): UPDATE `x_users` SET `name` = 'n' WHERE `id` = 7",
-    "session row #__session (1 process: a-suite.php): INSERT INTO `x_session` (`session_id`) VALUES ('s')",
+    "locked read #__users (1 process: a-suite.php): SELECT `id` FROM `x_users` WHERE `id` = 7 FOR UPDATE",
 ]);
 
 echo "\ndefault seal: {$pass} passed, {$fail} failed, {$skip} skipped\n";

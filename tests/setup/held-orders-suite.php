@@ -21,8 +21,14 @@
  *         copies alone: the cart's line, the order and its line, the stock taken, the payment, the document's number
  *         and the series' next number read back from the copies, none of them in the shop's tables; untouched() counts
  *         nothing, and every table of the shop holds the rows it held
+ *   [HO4] ★ on a run of its own tables (harness IsolatedRun) the run's tables are the process's own: engage() names
+ *         the run's tables of the orders and the catalogue, an enabled plugin's of Alfa's groups and a method's log
+ *         among them, holds none of them in a copy (OwnRows::hold()), and a write reaches the run's own table beside
+ *         the row the run laid (build 88: a kit's copies on a run hid the run's rows and the run's drop took them in
+ *         place of its tables)
  *
- * HO1 and HO2 read the code and a listing; HO3 runs only on a site (the installed copy) and SKIPs in the repository.
+ * HO1 and HO2 read the code and a listing; HO4 a run's tables in SQLite in memory; HO3 runs only on a site (the
+ * installed copy) and SKIPs in the repository.
  *
  *   php tests/setup/held-orders-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/held-orders-suite.php
@@ -75,6 +81,7 @@ if ($installed) {
 require_once \dirname(__DIR__) . '/harness/CliSessionRow.php';
 require_once \dirname(__DIR__) . '/harness/BackgroundTables.php';
 require_once \dirname(__DIR__) . '/harness/HeldOrders.php';
+require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/OwnShop.php';
 require_once \dirname(__DIR__) . '/harness/MailOff.php';
 require_once \dirname(__DIR__) . '/harness/OwnMethods.php';
@@ -230,6 +237,50 @@ if ($installed) {
 $logs = array_values(array_filter($sources, static fn (string $t): bool => (bool) preg_match('/^alfa_(payments|shipments)_.+_logs$/', $t)));
 sort($logs);
 $check('[HO2] every log a method\'s plugin keeps is held (' . implode(', ', $logs) . ')', [$logs !== [], array_values(array_diff($logs, HeldOrders::tables(listed: $jos($logs), prefix: 'jos_')))], [true, []]);
+
+// ── HO4 ─────────────────────────────────────────────────────────────────────
+echo "HO4 on a run\n";
+// The run this process is on, as IsolatedRun keeps a site's run, for this arm alone; its tables in SQLite in memory.
+$onRun = (static function (): array {
+    $state = new ReflectionProperty(IsolatedRun::class, 'run');
+    $state->setValue(null, ['prefix' => 'zho_', 'site' => 'zhs_', 'log' => sys_get_temp_dir()]);
+    $memory = new IsolatedSqlite(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => 'zho_']);
+
+    try {
+        foreach ([
+            'CREATE TABLE `#__extensions` (`extension_id` INTEGER PRIMARY KEY, `type` TEXT, `folder` TEXT, `element` TEXT, `enabled` INTEGER)',
+            "INSERT INTO `#__extensions` (`type`, `folder`, `element`, `enabled`) VALUES ('plugin', 'alfa-payments', 'ho', 1), ('plugin', 'alfa-payments', 'hooff', 0)",
+            'CREATE TABLE `#__alfa_orders` (`id` INTEGER PRIMARY KEY, `state` INTEGER)',
+            'INSERT INTO `#__alfa_orders` (`id`, `state`) VALUES (1, 1)',
+            'CREATE TABLE `#__alfa_order_items` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__alfa_items` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__alfa_payments_ho_logs` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__plg_alfa_payments_ho` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__plg_alfa_payments_hooff` (`id` INTEGER PRIMARY KEY)',
+            'CREATE TABLE `#__alfa_user_info` (`id` INTEGER PRIMARY KEY)',
+        ] as $statement) {
+            $memory->setQuery($statement)->execute();
+        }
+
+        $named = HeldOrders::engage($memory);
+        $memory->setQuery('INSERT INTO `#__alfa_orders` (`id`, `state`) VALUES (2, 1)')->execute();
+
+        return [
+            'named' => $named,
+            'held' => array_values(array_filter($named, static fn (string $table): bool => ProcessSeam::holds($table))),
+            'rows' => array_map('intval', $memory->setQuery('SELECT `id` FROM `#__alfa_orders` ORDER BY `id`')->loadColumn() ?: []),
+        ];
+    } catch (\Throwable $e) {
+        return ['error' => $e::class . ': ' . mb_substr($e->getMessage(), 0, 240)];
+    } finally {
+        $state->setValue(null, null);
+    }
+})();
+$check('[HO4] ★ on a run: the run\'s tables of the orders and the catalogue named (an enabled plugin\'s and a method\'s log among them, a disabled plugin\'s and the addresses not), none held in a copy, and a write reaches the run\'s own table beside the row the run laid', $onRun, [
+    'named' => ['alfa_items', 'alfa_order_items', 'alfa_orders', 'alfa_payments_ho_logs', 'plg_alfa_payments_ho'],
+    'held' => [],
+    'rows' => [1, 2],
+]);
 
 // ── HO3 ─────────────────────────────────────────────────────────────────────
 if (!$installed) {
