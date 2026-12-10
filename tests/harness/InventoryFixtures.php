@@ -20,10 +20,15 @@
  * row is written (harness HeldOrders, which holds the catalogue with them, and
  * HeldRules for the taxes and the discounts), once a process: every fixture row
  * is a row of the copies, which no other process sees, from the first one.
- * begin() seals the work (ProcessSeam::seal(); on a run it holds the copies
- * first): from there every row the code under test writes is a row of the
- * copies too, and a statement that would reach a table no copy holds is
- * refused before it runs and counted. No transaction is opened: the
+ * begin() seals the work (ProcessSeam::seal()): from there every row the
+ * code under test writes is a row of the copies too, and a statement that
+ * would reach a table no copy holds is refused before it runs and counted.
+ * On a run of its own tables (harness IsolatedRun, OwnShop::onRun()) the
+ * run's tables are already the process's own: the helper holds no copy and
+ * seals nothing there, at its construction or in begin(); the seam is for a
+ * process on no run (build 88: copies held on a run hid the run's rows from
+ * its workers, and the run's drop took the copies in place of its tables).
+ * The run's guard and its census are the proof there. No transaction is opened: the
  * kernel's own transactions, and the work that runs after their commit, run
  * as they do in the shop. end() lifts the seal and reads, in this one place
  * for every suite,
@@ -481,7 +486,8 @@ final class InventoryFixtures
 
     /**
      * Hold the shop's catalogue, orders and rules in this process's own copies, once a process, and seal the work
-     * (the header, THE COPIES AND THE SEAL). No transaction is opened.
+     * (the header, THE COPIES AND THE SEAL); on a run of its own tables, neither: the run's tables are the process's
+     * own. No transaction is opened.
      *
      * @return void
      *
@@ -502,12 +508,15 @@ final class InventoryFixtures
             throw new \LogicException('InventoryFixtures: begin() inside a transaction; the copies are made outside one.');
         }
 
-        $this->hold();
-        ProcessSeam::seal();
+        if (!OwnShop::onRun()) {
+            $this->hold();
+            ProcessSeam::seal();
+        }
+
         $this->begun = true;
 
-        // The operator, when the suite named none: the run's own Super User, made in this process's copies now that the
-        // work is sealed (OwnShop makes nothing in the shop's tables).
+        // The operator, when the suite named none: the run's own Super User, made in the run's tables or, off a run, in
+        // this process's copies now that the work is sealed (OwnShop makes nothing in the shop's tables).
         $this->superUserId ??= OwnShop::superUser($this->db, $this->token);
     }
 

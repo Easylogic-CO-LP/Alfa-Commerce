@@ -125,11 +125,6 @@ $columns = [
 ];
 printf("the database: categories' days %s, a product's own date %s, a product's categories' days %s\n", ...array_values(array_map(static fn (bool $has): string => $has ? 'yes' : 'no', $columns)));
 
-$params = ComponentHelper::getParams('com_alfa');
-$kept = ['days' => $params->get('new_product_days'), 'from' => $params->get('new_product_from')];
-$params->set('new_product_days', 30);
-$params->set('new_product_from', 'created');
-
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = ActiveDateCondition::now();
 $at = static fn (float $days): string => gmdate('Y-m-d H:i:s', (int) (strtotime($now . ' UTC') + $days * 86400));
@@ -146,6 +141,14 @@ $result = ['error' => 'not run'];
 // The catalogue, this process's copies from here, the work sealed.
 HeldCatalogue::engage($db);
 ProcessSeam::seal();
+
+// The New label's Options, set once the copies are made: making them has Joomla read the components again (harness
+// ProcessSeam, Components::set()), so a record taken before is not the one the product reads (build 88: five suites
+// so, 798b65712).
+$params = ComponentHelper::getParams('com_alfa');
+$kept = ['days' => $params->get('new_product_days'), 'from' => $params->get('new_product_from')];
+$params->set('new_product_days', 30);
+$params->set('new_product_from', 'created');
 
 try {
     // The four categories: 120 days, 14 days, as the shop, 0 days.
