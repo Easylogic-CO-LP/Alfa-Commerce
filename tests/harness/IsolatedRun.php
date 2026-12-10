@@ -37,10 +37,13 @@
  * among it, beside the suite's arms. A suite runs its work itself, by its batch or by its job.
  *
  * ITS FILES. The files a run's media code writes, lists and deletes are under a folder of its own, never the shop's: on
- * a site the run's settings of the component take its upload folder as tmp/<the run's prefix>media (mediaFolder()), made
- * when the run starts and removed with its files at its end, an earlier run's of the word swept as its tables are. The
- * run's pictures (alfa_media) are laid empty, so a clean of the files no row names, which walks the upload folder alone,
- * walks the run's, and never takes a file of the shop's for one no row names.
+ * a site the run's settings of the component name its upload folder tmp/<the run's prefix>media (mediaFolder()), made
+ * when the run starts and removed with its files at its end, an earlier run's of the word swept as its tables are. It
+ * is one rule, kept wherever the run's extensions are laid (ownUploadFolder()), however the run lays its tables: laid
+ * with the shop's rows, the component's row takes the folder in its settings; laid empty, the component's own row is
+ * laid alone, its settings the folder and nothing else. The run's pictures (alfa_media) are laid empty, so a clean of
+ * the files no row names, which walks the upload folder alone, walks the run's, and never takes a file of the shop's
+ * for one no row names.
  *
  * ITS CACHE AND ITS LOG. Every process of a run keeps its cache in a folder of its own and caching off
  * (ProcessSeam::ownCache(), the seam's one way of it), so nothing the run reads from its tables is stored where the shop
@@ -418,6 +421,48 @@ final class IsolatedRun
                 $this->db->setQuery('CREATE TABLE ' . $this->db->quoteName($prefix . $name) . ' LIKE ' . $this->db->quoteName((string) $table))->execute();
             }
         });
+
+        $this->ownUploadFolder();
+    }
+
+    /**
+     * The run's settings of the component name the run's own upload folder (ITS FILES), once the run's extensions are
+     * laid: the component's row there takes it in its settings; with no such row (the extensions laid empty), the
+     * component's own row is laid from the shop's, alone, its settings the folder and nothing else. Nothing before the
+     * run's extensions are laid, and nothing in memory, where there is no site.
+     */
+    private function ownUploadFolder(): void
+    {
+        if (!$this->onSite) {
+            return;
+        }
+
+        $db = $this->db;
+        $run = $db->getPrefix();
+        $tables = array_flip(array_map('strval', $db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: []));
+
+        if (!isset($tables[$run . 'extensions'], $tables[$this->sitePrefix . 'extensions'])) {
+            return;
+        }
+
+        $component = "type = 'component' AND element = 'com_alfa'";
+        $folder = $db->quote(self::mediaFolder($run));
+        $site = $this->sitePrefix;
+
+        self::own(static function () use ($db, $run, $site, $component, $folder): void {
+            if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($run . 'extensions') . ' WHERE ' . $component)->loadResult() === 0) {
+                $columns = implode(', ', array_map(
+                    static fn (array $column): string => '`' . $column['Field'] . '`',
+                    array_filter($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($site . 'extensions'))->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
+                ));
+                $db->setQuery('INSERT INTO ' . $db->quoteName($run . 'extensions') . ' (' . $columns . ') SELECT ' . $columns . ' FROM ' . $db->quoteName($site . 'extensions') . ' WHERE ' . $component)->execute();
+                $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_OBJECT('media_save_location', {$folder}) WHERE {$component}")->execute();
+
+                return;
+            }
+
+            $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_save_location', {$folder}) WHERE {$component}")->execute();
+        });
     }
 
     /**
@@ -566,19 +611,13 @@ final class IsolatedRun
                         ProcessSeam::shutGates(db: $db, table: $run . $table);
                     }
 
-                    // The component's upload folder, the run's own (ITS FILES).
-                    if ($table === 'extensions' && $withRows) {
-                        $db->setQuery(
-                            'UPDATE ' . $db->quoteName($run . $table) . " SET params = JSON_SET(IF(JSON_VALID(params), params, '{}'), '$.media_save_location', "
-                            . $db->quote(self::mediaFolder($run)) . ") WHERE type = 'component' AND element = 'com_alfa'",
-                        )->execute();
-                    }
                 }
             } finally {
                 $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_checks')->execute();
             }
         });
 
+        $this->ownUploadFolder();
         $laid = array_map('strval', array_keys($rows));
         sort($laid);
 
