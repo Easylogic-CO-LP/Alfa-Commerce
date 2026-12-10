@@ -139,12 +139,11 @@ $keyed = static function (string $table, string $column) use ($db, $p): bool {
 HeldOrders::engage($db);
 ProcessSeam::seal();
 
-// The account, a customer of the run's own, and its customer record: in this process's copies, after the seal.
+// The account, a customer of the run's own, and its customer record, which OwnShop writes as a save leaves it: in this
+// process's copies, after the seal.
 $account = OwnShop::customer($db, 'qu' . $run);
 $accountRow = $db->setQuery("SELECT name, username, email FROM `{$p}users` WHERE id = {$account}")->loadAssoc();
-$customerRow = (object) ['id_user' => $account, 'note' => ''];
-$db->insertObject('#__alfa_users', $customerRow, 'id');
-$customer = (int) $customerRow->id;
+$customer = (int) $db->setQuery("SELECT id FROM `{$p}alfa_users` WHERE id_user = {$account}")->loadResult();
 
 try {
     $state = WordIndex::advance();

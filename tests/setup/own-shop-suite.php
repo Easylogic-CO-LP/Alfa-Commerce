@@ -12,7 +12,9 @@
  *
  *   [OS1] ★ the user: in the group the site's root grants core.admin, not blocked, no system email, no activation and
  *         no password reset asked, a password no word given verifies, an address of a reserved domain, its name and
- *         username the run's; recorded on the run's fixture line and known to ShopChanges as a user the run acted as
+ *         username the run's; recorded on the run's fixture line and known to ShopChanges as a user the run acted as;
+ *         with Alfa's customer record, one, as Alfa's sync writes it for a saved user (build 87: a suite's own record
+ *         was refused under the seal)
  *   [OS4] ★ refused where the site's root grants core.admin to no group, and off a run and outside the seal, naming the
  *         suite; nothing written
  *   [OS5] ★ ApiCall acts as the run's own Super User: open() makes it with an enabled token of its own, the token the
@@ -40,7 +42,8 @@
  *          no word verifies, on the fixture line); never among the run's Super Users, so the fixtures refuse it as
  *          their operator; refused where com_users names no group, nothing written
  *   [OS13] ★ group(): a group of the run's own, a child of the root group numbered after the last rgt, every other
- *          group's lft and rgt as they were (no rebuild of the nested set), on the fixture line; account(): a user of
+ *          group's lft and rgt as they were (no rebuild of the nested set), on the fixture line, with Alfa's settings
+ *          of it, one row, its prices not its own, as Alfa's sync writes them for a saved group; account(): a user of
  *          the run's own in the groups given (the run's group and a site's), blocked when asked, made as the Super User
  *          is, never among the run's Super Users; an account without a group or with one that is not an id is refused,
  *          nothing written
@@ -132,6 +135,9 @@ $site = static function (string $rules = '{"core.login.site":{"6":1,"2":1},"core
         'CREATE TABLE `#__user_usergroup_map` (`user_id` INTEGER NOT NULL, `group_id` INTEGER NOT NULL, PRIMARY KEY (`user_id`, `group_id`))',
         'CREATE TABLE `#__user_profiles` (`user_id` INTEGER NOT NULL, `profile_key` TEXT NOT NULL, `profile_value` TEXT NOT NULL, `ordering` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__action_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `user_id` INTEGER NOT NULL, `message` TEXT NOT NULL)',
+        'CREATE TABLE `#__alfa_users` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `id_user` INTEGER NOT NULL, `note` TEXT NOT NULL DEFAULT \'\')',
+        'CREATE TABLE `#__alfa_usergroups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `usergroup_id` INTEGER NOT NULL, `prices_enable` INTEGER NOT NULL DEFAULT 0,'
+        . ' `prices_display` TEXT NOT NULL)',
         'CREATE TABLE `#__alfa_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `handler` TEXT NOT NULL, `state` TEXT NOT NULL, `created_by` INTEGER NOT NULL DEFAULT 0,'
         . ' `subject_type` TEXT NOT NULL DEFAULT \'\', `subject_id` INTEGER NOT NULL DEFAULT 0)',
         'CREATE TABLE `#__assets` (`id` INTEGER PRIMARY KEY, `parent_id` INTEGER NOT NULL, `rules` TEXT NOT NULL)',
@@ -174,6 +180,10 @@ $check('[OS1] ★ a password no word given verifies: a hash, not of an empty wor
 ], [true, false, false]);
 $actors = (new ReflectionProperty(ShopChanges::class, 'actors'))->getValue();
 $check('[OS1] recorded on the run\'s fixture line and known to ShopChanges as a user the run acted as', [\in_array((string) $id, FixtureIds::of('users'), true), isset($actors[$id])], [true, true]);
+$check('[OS1] ★ with Alfa\'s customer record, one, as Alfa\'s sync writes it for a saved user', array_map(
+    static fn (array $row): array => [(int) $row['id_user'], (string) $row['note']],
+    $rows($db, '#__alfa_users', 'id_user = ' . $id),
+), [[$id, '']]);
 
 // ── OS4 ─────────────────────────────────────────────────────────────────────
 echo "OS4 refused\n";
@@ -392,6 +402,10 @@ $check('[OS13] ★ the group: a child of the root, numbered after the last rgt, 
     (int) $made['parent_id'], (int) $made['lft'], (int) $made['rgt'], (bool) preg_match('/^Alfa test run staff13-[0-9a-f]{8}$/', (string) $made['title']),
     \in_array((string) $runGroup, FixtureIds::of('usergroups'), true), $tree($db) === $shopTree,
 ], [1, 11, 12, true, true, true]);
+$check('[OS13] ★ with Alfa\'s settings of the group, one row, its prices not its own, as Alfa\'s sync writes them for a saved group', array_map(
+    static fn (array $row): array => [(int) $row['usergroup_id'], (int) $row['prices_enable'], \is_array(json_decode((string) $row['prices_display'], true))],
+    $rows($db, '#__alfa_usergroups', 'usergroup_id = ' . $runGroup),
+), [[$runGroup, 0, true]]);
 $check('[OS13] ★ the account: in the groups given, blocked when asked and only then, made as the Super User is, never among the run\'s Super Users', [
     array_map('intval', array_column($rows($db, '#__user_usergroup_map', 'user_id = ' . $staff . ' ORDER BY group_id'), 'group_id')),
     (int) $staffRow['block'], (int) ($rows($db, '#__users', 'id = ' . $open)[0]['block'] ?? -1),

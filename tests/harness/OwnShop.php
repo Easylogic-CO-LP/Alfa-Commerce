@@ -20,9 +20,11 @@
  *
  * WHERE ITS ROWS ARE. A maker never writes the shop's own tables. On a run of its own tables (onRun(): harness
  * IsolatedRun) its rows are the run's, made as on any site and dropped with the run. Off a run, while this process
- * is sealed (harness ProcessSeam::sealed()), they are made in this process's copies: the user, its group links
- * and its profile rows in copies of users, user_usergroup_map and user_profiles, a group by ProcessSeam::group() in
- * the copy of the tree, the maker engaging the copies it needs; they go with the connection. Anywhere else, a site
+ * is sealed (harness ProcessSeam::sealed()), they are made in this process's copies of every table a save writes
+ * (USER_TABLES, GROUP_TABLES), the maker engaging them: the user, its group links and its profile rows, a group by
+ * ProcessSeam::group() in the copy of the tree; they go with the connection. Either way a user has Alfa's customer
+ * record and a group Alfa's settings of it, written by Alfa's own sync (SyncHelper), as a save in the admin leaves
+ * them (build 87: a suite's own customer record was refused under the seal). Anywhere else, a site
  * laid fresh for the run too, every maker refuses before it writes, naming the suite: a suite that makes a user is on
  * a run or under the seal, so a maker a grep never sees can never leave a row in any site's tables, and no census has
  * a user of the run's to leave out. A user of the copies is never seen by a process the suite starts (an
@@ -68,6 +70,7 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
@@ -80,8 +83,24 @@ final class OwnShop
     /** @var array<int, string> The users this run made, each 'super', 'customer' or 'account'. */
     private static array $users = [];
 
-    /** The user tables a user of the copies has rows in, without the prefix. */
-    private const USER_COPIES = ['users', 'user_usergroup_map', 'user_profiles'];
+    /**
+     * The tables a user's save writes, without the prefix: Joomla's account, its group links and profile rows, and
+     * Alfa's customer record, which Alfa's sync writes for every saved user (SyncHelper::insertAlfaUser(), from
+     * onUserAfterSave). A user of the copies is made in copies of them all; a user of the run's has a row in each its
+     * kind needs, as a save leaves it.
+     *
+     * @var list<string>
+     */
+    public const USER_TABLES = ['users', 'user_usergroup_map', 'user_profiles', 'alfa_users'];
+
+    /**
+     * The tables a group's save writes, without the prefix: Joomla's tree, the links to it, and Alfa's settings of the
+     * group, which Alfa's sync writes for every saved group (SyncHelper::insertAlfaUsergroup(), from
+     * onUserAfterSaveGroup).
+     *
+     * @var list<string>
+     */
+    public const GROUP_TABLES = ['usergroups', 'user_usergroup_map', 'alfa_usergroups'];
 
     /**
      * A Super User of this run's own.
@@ -162,8 +181,11 @@ final class OwnShop
         $title = 'Alfa test run ' . $name . '-' . bin2hex(random_bytes(4));
 
         if ($where === 'copies') {
-            ProcessSeam::engage($db, 'usergroups', 'user_usergroup_map');
-            return ProcessSeam::group($title, $root);
+            ProcessSeam::engage($db, ...self::GROUP_TABLES);
+            $id = ProcessSeam::group($title, $root);
+            SyncHelper::insertAlfaUsergroup(db: $db, groupId: $id);
+
+            return $id;
         }
 
         $last = (int) $db->setQuery('SELECT MAX(' . $db->quoteName('rgt') . ') FROM ' . $groups)->loadResult();
@@ -176,6 +198,7 @@ final class OwnShop
         }
 
         FixtureIds::id('usergroups', $id);
+        SyncHelper::insertAlfaUsergroup(db: $db, groupId: $id);
 
         return $id;
     }
@@ -218,13 +241,14 @@ final class OwnShop
             'otep' => '',
         ];
         if ($where === 'copies') {
-            ProcessSeam::engage($db, ...self::USER_COPIES);
+            ProcessSeam::engage($db, ...self::USER_TABLES);
             $id = ProcessSeam::insert('users', (array) $user);
 
             foreach ($groups as $group) {
                 ProcessSeam::link('user_usergroup_map', ['user_id' => $id, 'group_id' => $group]);
             }
 
+            SyncHelper::insertAlfaUser(db: $db, userId: $id);
             self::$users[$id] = $kind;
             ShopChanges::actedAs($id);
 
@@ -245,6 +269,8 @@ final class OwnShop
         foreach ($groups as $group) {
             $db->setQuery('INSERT INTO ' . $db->quoteName('#__user_usergroup_map') . ' (' . $db->quoteName('user_id') . ', ' . $db->quoteName('group_id') . ') VALUES (' . $id . ', ' . (int) $group . ')')->execute();
         }
+
+        SyncHelper::insertAlfaUser(db: $db, userId: $id);
 
         return $id;
     }

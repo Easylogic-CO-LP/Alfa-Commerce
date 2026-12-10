@@ -74,6 +74,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -102,6 +103,10 @@ Factory::$application = $app;
 $app->loadLanguage();
 $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 $app->createExtensionNamespaceMap();
+// The administrator's default template style, which the batch dialog's layouts draw with ([BC11]; build 88: "Could not
+// find template", the application's template never resolved). The process boots from the site's root, so the
+// administrator's templates folder is named.
+SiteTemplate::pin($app, themes: JPATH_ADMINISTRATOR . '/templates');
 $app->loadDocument();
 
 \defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');

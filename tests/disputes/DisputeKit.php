@@ -66,6 +66,11 @@ use Joomla\CMS\User\User;
 use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
+// The component's classes reachable before this file declares its gateways below, which extend the component's
+// PaymentsPlugin: a suite requires this kit before its application would make them reachable (build 88, five suites
+// stopped here, the class not found). The harness's one way of it (ProcessSeam::extensionClasses()).
+ProcessSeam::extensionClasses();
+
 final class DisputeKit
 {
     public int $pass = 0;

@@ -451,12 +451,19 @@ final class IsolatedRun
      * component's own tables are the suite's to make (componentTables(), or its own), never copied: a suite decides
      * which of them a run has. Called once, after the suite made its own tables, which keep their own definitions. On
      * SQLite in memory there is no site: nothing is made, and a table the suite does not make is not there.
+     *
+     * One table comes with the shop's rows, as CONFIGURATION says it: the template styles (shopTables()), the default
+     * styles a page or a layout is drawn with (harness SiteTemplate), which no arm writes. A run that lays them empty
+     * has no style to draw with (build 87: four runs with no administrator default). A suite that made its own keeps
+     * them.
      */
     public function siteTables(): void
     {
         if (!$this->onSite) {
             return;
         }
+
+        $this->shopTables(['template_styles']);
 
         $prefix = $this->db->getPrefix();
         $tables = $this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [];
@@ -503,11 +510,21 @@ final class IsolatedRun
         $site = $this->sitePrefix;
 
         self::own(static function () use ($db, $run, $site, $component, $media, $store): void {
+            // The run's extensions may be a table of the suite's own, with fewer columns than the shop's (a suite that
+            // lays its own before siteTables()): the component's row is laid with the columns both have, and none where
+            // it has no settings to take (build 87, translation-reads).
+            $fields = static fn (string $table): array => array_column(array_filter(
+                $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadAssocList() ?: [],
+                static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false,
+            ), 'Field');
+            $shared = array_values(array_intersect($fields($site . 'extensions'), $fields($run . 'extensions')));
+
+            if (!\in_array('params', $shared, true) || array_diff(['type', 'element'], $shared) !== []) {
+                return;
+            }
+
             if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($run . 'extensions') . ' WHERE ' . $component)->loadResult() === 0) {
-                $columns = implode(', ', array_map(
-                    static fn (array $column): string => '`' . $column['Field'] . '`',
-                    array_filter($db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($site . 'extensions'))->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
-                ));
+                $columns = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $shared));
                 $db->setQuery('INSERT INTO ' . $db->quoteName($run . 'extensions') . ' (' . $columns . ') SELECT ' . $columns . ' FROM ' . $db->quoteName($site . 'extensions') . ' WHERE ' . $component)->execute();
                 $db->setQuery('UPDATE ' . $db->quoteName($run . 'extensions') . " SET params = JSON_OBJECT('media_save_location', {$media}, 'downloads_storage_path', {$store}) WHERE {$component}")->execute();
 
@@ -1000,6 +1017,10 @@ final class IsolatedRun
             try {
                 foreach (self::dropOrder(tables: $names, references: $references) as $name) {
                     try {
+                        // A copy this connection holds of the table (the seam's, a kit engaged on the run's driver) has
+                        // its name, and a DROP TABLE drops that copy, the run's table staying (build 88: the tables
+                        // every run left were the seam's held ones): the copy goes first, then the table.
+                        $db->setQuery('DROP TEMPORARY TABLE IF EXISTS ' . $db->quoteName($name))->execute();
                         $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
                     } catch (\Throwable $e) {
                         $left[$name] = ErrorText::of($e);

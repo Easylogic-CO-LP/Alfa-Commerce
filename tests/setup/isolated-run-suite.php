@@ -75,8 +75,14 @@
  *   [IR17] ★ on a site's MySQL: a run started by a suite's first lines, its site's framework booted and nothing of the
  *         component's reachable yet, no application, lays the shop's orders and shuts the runner's gates in its slots
  *         (ProcessSeam::extensionClasses(): build 87 stopped 46 suites there, the runner's class not found)
+ *   [IR19] ★ on a site's MySQL: a run whose process holds the seam's copies of its own tables (a kit engaged on the
+ *         run's driver) leaves none of its tables at its end (build 88: every run left the tables the seam held, a DROP
+ *         TABLE reaching the copy of the same name)
+ *   [IR18] ★ on a site's MySQL: a run whose extensions table is a suite's own, narrower than the shop's, holds the
+ *         component's row with the columns both have, its settings naming the run's folders (build 87: translation-reads
+ *         stopped there, a column the suite's table lacks)
  *
- * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8, IR12 and IR17 run only on a site (SKIP elsewhere).
+ * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8, IR12, IR17, IR18 and IR19 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -122,7 +128,10 @@ if (isset($options['early'])) {
     require $docroot . '/includes/framework.php';
     require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
     $runner = 'Alfa\\Component\\Alfa\\Administrator\\Service\\Task\\Runner';
-    $before = class_exists($runner);
+    // Whether the component's namespace is known yet, asked of the class loader's list: asking for the class itself
+    // would make Composer's loader remember it as missing, and never look for it again (build 88, IR17).
+    $composer = include JPATH_LIBRARIES . '/vendor/autoload.php';
+    $before = isset($composer->getPrefixesPsr4()['Alfa\\Component\\Alfa\\Administrator\\']);
     $early = IsolatedRun::start(docroot: $docroot, installed: true, word: 'zirearly', settings: []);
     $early->heldOrders();
     $edb = $early->db;
@@ -163,6 +172,23 @@ use Joomla\Database\Mysqli\MysqliDriver;
 
 $installed = !is_dir($repository . '/administrator/src');
 
+/**
+ * Joomla's application of a process of the run, as a suite makes its own before the product reads its settings: Joomla
+ * reads a component's settings through its cache, which asks for the application (build 87: [IR4]'s and [IR5]'s runs
+ * stopped at the first setting the media code read, "Failed to start application").
+ *
+ * @param class-string<\Joomla\CMS\Application\CMSApplication> $class The application, the administrator's or the site's.
+ */
+function ir_application(string $class): void
+{
+    $container = Factory::getContainer();
+    $container->alias('session', 'session.cli')
+        ->alias('JSession', 'session.cli')
+        ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
+        ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
+    Factory::$application = $container->get($class);
+}
+
 // [IR4]'s run, in a process of its own: the cart and its coupons, a row in each, every other table of Joomla's, then
 // its end, as asked. What it holds is printed for the suite, which judges it.
 if (isset($options['child'])) {
@@ -175,6 +201,11 @@ if (isset($options['child'])) {
     $prefix = $cdb->getPrefix();
     $tables = $cdb->getTableList();
     $component = "type = 'component' AND element = 'com_alfa'";
+
+    if ($installed) {
+        ir_application(\Joomla\CMS\Application\AdministratorApplication::class);
+    }
+
     $uploadRoot = $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() : '';
     echo json_encode([
         'prefix' => $prefix,
@@ -194,6 +225,32 @@ if (isset($options['child'])) {
         throw new RuntimeException('the run stops here, as [IR4] asks');
     }
 
+    exit(0);
+}
+
+// [IR19]'s run, in a process of its own: the seam engaged on the run's driver, as a kit does on a run (its copies are
+// temporary tables with the run's own names); the run's prefix is printed, and the process ends.
+if (isset($options['copied'])) {
+    $copied = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zircopied', settings: []);
+    // Every table of the component and of the site, as the seam's copies take the runner's and the methods' ones.
+    $copied->componentTables(installSql: $installSql);
+    $copied->siteTables();
+    ProcessSeam::engage($copied->db, 'languages');
+    echo json_encode(['prefix' => $copied->db->getPrefix(), 'holds' => ProcessSeam::holds('languages')]) . "\n";
+    exit(0);
+}
+
+// [IR18]'s run, in a process of its own: an extensions table of its own, narrower than the shop's (as a suite lays one
+// before siteTables()), then the site's other tables; the component's row it holds is printed for the suite.
+if (isset($options['narrow'])) {
+    $narrow = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zirnarrow', settings: []);
+    $narrow->db->setQuery('CREATE TABLE `#__extensions` (`extension_id` INTEGER PRIMARY KEY, `type` VARCHAR(20), `element` VARCHAR(100), `params` TEXT)' . $narrow->options)->execute();
+    $narrow->siteTables();
+    $settings = json_decode((string) $narrow->db->setQuery("SELECT `params` FROM `#__extensions` WHERE `type` = 'component' AND `element` = 'com_alfa'")->loadResult(), true);
+    echo json_encode([
+        'upload' => ($settings['media_save_location'] ?? null) === IsolatedRun::uploadFolder(),
+        'store' => ($settings['downloads_storage_path'] ?? null) === IsolatedRun::downloadStore(),
+    ]) . "\n";
     exit(0);
 }
 
@@ -352,6 +409,7 @@ if ($lock) {
     $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
     // The run's upload folder and download store: its own, under the site's tmp, where a clean of the untracked files
     // finds none and the store's guard files land, though the run's runner rows recorded the shop's store.
+    ir_application(\Joomla\CMS\Application\SiteApplication::class);
     $uploadRoot = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot();
     $said['media'] = [
         $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::folderOf($ldb->getPrefix()), is_dir($uploadRoot),
@@ -866,6 +924,54 @@ if ($site === null || !$site->onSite) {
     $check('[IR17] ★ a run started before the application, nothing of the component\'s reachable yet, lays the shop\'s orders and shuts the runner\'s gates in its slots', [
         $early['reachable before'] ?? null, ($early['gates'] ?? 0) > 0, ($early['shut'] ?? -1) === ($early['gates'] ?? -2),
     ], [false, true, true]);
+}
+
+// ── IR19 ────────────────────────────────────────────────────────────────────
+echo "IR19 a run whose process holds the seam's copies of its tables\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR19] a run's tables are dropped on a site: run the installed copy\n";
+} else {
+    $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'copied=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $copiedSaw = json_decode(trim(strtok($said, "\n") ?: ''), true);
+
+    if (!\is_array($copiedSaw)) {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
+    }
+
+    $copiedPrefix = (string) ($copiedSaw['prefix'] ?? '');
+    $check('[IR19] ★ the run held the seam\'s copies, and once it ended no table of its prefix is left', [
+        $copiedSaw['holds'] ?? null,
+        $copiedPrefix !== '' ? array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => str_starts_with($table, $copiedPrefix))) : null,
+    ], [true, []]);
+}
+
+// ── IR18 ────────────────────────────────────────────────────────────────────
+echo "IR18 a run whose extensions table is a suite's own\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR18] the component's row of a run is laid on a site: run the installed copy\n";
+} else {
+    $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'narrow=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $narrowSaw = json_decode(trim(strtok($said, "\n") ?: ''), true);
+
+    if (!\is_array($narrowSaw)) {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
+    }
+
+    $check('[IR18] ★ the component\'s row laid in a narrower extensions table, its settings naming the run\'s upload folder and store', [
+        $narrowSaw['upload'] ?? null, $narrowSaw['store'] ?? null,
+    ], [true, true]);
 }
 
 // ── IR16 ────────────────────────────────────────────────────────────────────

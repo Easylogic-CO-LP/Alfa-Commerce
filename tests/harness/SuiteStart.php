@@ -46,7 +46,7 @@ if (PHP_SAPI !== 'cli') {
     $recording = false;
     // Never answers a class: it looks whether Joomla's container stands with its configuration, and engages MailOff
     // the first time it does; from then on it returns at once. It stays registered (the header).
-    $atContainer = static function () use (&$engaged, &$said, &$recording): void {
+    $atContainer = static function (string $class) use (&$engaged, &$said, &$recording): void {
         if ($engaged) {
             // The site's driver, made since: the default seal's record watches it before its first statement.
             if ($recording) {
@@ -56,7 +56,11 @@ if (PHP_SAPI !== 'cli') {
             return;
         }
 
-        if (!class_exists(\Joomla\CMS\Factory::class, false)) {
+        // Joomla's configuration being built: its service loads JConfig from the site's configuration.php, and asks
+        // whether the class exists once it has named its file. Engaging here would build the configuration again from
+        // inside the loading of JConfig, and PHP loads no class from inside its own loading: the class would not exist,
+        // and the service would stop the process (build 87, own-product OP2). The next class engages.
+        if (strcasecmp(ltrim($class, '\\'), 'JConfig') === 0 || !class_exists(\Joomla\CMS\Factory::class, false)) {
             return;
         }
 
@@ -69,12 +73,19 @@ if (PHP_SAPI !== 'cli') {
             return;
         }
 
-        if (!$container instanceof \Joomla\DI\Container || !$container->has('config')) {
+        // Joomla's libraries not booted (Composer's loader alone, no JLoader): its configuration service names the site's
+        // configuration.php through JLoader, so engaging would stop the process (build 88, savings-percent: "Class
+        // JLoader not found"). Said once, and the next class looks again, as Joomla may boot later.
+        $booted = class_exists('JLoader', false);
+
+        if (!$container instanceof \Joomla\DI\Container || !$container->has('config') || !$booted) {
             if (!$said) {
                 $said = true;
-                fwrite(STDERR, 'MailOff was not engaged in this process: ' . ($container === false
-                    ? 'its Joomla\CMS\Factory is a stand-in, with no Joomla container'
-                    : 'its container holds no Joomla configuration') . ', so it has no Joomla mailer to stop.' . "\n");
+                fwrite(STDERR, 'MailOff was not engaged in this process: ' . match (true) {
+                    $container === false => 'its Joomla\CMS\Factory is a stand-in, with no Joomla container',
+                    !$booted => 'Joomla\'s libraries are not booted (no JLoader)',
+                    default => 'its container holds no Joomla configuration',
+                } . ', so it has no Joomla mailer to stop.' . "\n");
             }
 
             return;
