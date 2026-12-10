@@ -24,9 +24,13 @@
  *   RC10 ★ the REST orders list reads the same model, so its two filters answer from the kept result too, and its
  *        meta.reconciliation says where the check stands and when it finished; without either filter it says nothing.
  *
- * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
- * and after on a second connection: the check's kept rows and marks, its jobs and its bell, counted by their names,
- * since the runner writes the rest of those tables meanwhile (harness BackgroundTables).
+ * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
+ * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken
+ * away in the copy alone, and every job, kept row and bell the arms write is the copies'. Everything runs inside one
+ * transaction that is rolled back; a census of the rows the run reaches is taken before and after on a second
+ * connection: the check's kept rows and marks, its jobs and its bell, counted by their names, since the runner writes
+ * the rest of those tables meanwhile (harness BackgroundTables); and no row of the shop's changed
+ * (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/reconciliation-suite.php
  *
@@ -53,6 +57,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
@@ -155,12 +160,14 @@ $listed = static function (array $filters) use ($mvc): array {
     return ['ids' => $ids, 'status' => $model->getReconciliationStatus()];
 };
 
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
+ProcessSeam::engage($db);
 $db->transactionStart();
 
 try {
     $store = new ReconciliationStore(db: $db);
+    // The shop's kept result of the check, taken away in the copy (its queue's copy holds no job of the shop's).
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'order\\_reconciliation.%'")->execute();
-    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(ReconciliationJob::NAME))->execute();
 
     // ── RC1 ───────────────────────────────────────────────────────────────────
     echo "RC1 the job\n";
@@ -333,14 +340,15 @@ try {
 } finally {
     $db->transactionRollback();
     // After the rollback, never inside the transaction: the jobs the arms ask for and judge (RC6, RC7) live only in it
-    // and are gone with it, and the delete of the check's jobs above is part of what RC2 to RC6 judge. What is left to
-    // withdraw is only a delayed run owed by a committed write since the run began.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    // and are gone with it. What is left to withdraw is only a delayed run owed by a committed write since the run
+    // began, in the copy of the queue.
+    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 }
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
 $check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nreconciliation: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
