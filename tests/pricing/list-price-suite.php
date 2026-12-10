@@ -118,7 +118,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -168,10 +167,7 @@ $app->getDocument()->getWebAssetManager()->getRegistry()->addExtensionRegistryFi
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -193,20 +189,8 @@ function check(string $what, $got, $want): void
 
 echo "The products list shows what a visitor pays, and its price window changes the prices\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 // The language tables the saves write, before the transaction: made here when the installation has not made them yet,
 // so no DDL commits the transaction that is rolled back.
@@ -1016,22 +1000,9 @@ check('[LA4] the list prices its page under the bound and says once, above the l
     ],
     [true, true, true, true]);
 
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nlist price: {$pass} passed, {$fail} failed\n";
 

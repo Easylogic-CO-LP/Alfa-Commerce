@@ -29,8 +29,10 @@
  * where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), the
  * orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite names every
  * order of its marker it finds as an ENV line and removes none, for a row is removed only by the ids of the run that
- * made it. Never run two copies of this suite at once on one site. The suite censuses itself, row by row (harness/ShopChanges.php): a row another person adds or removes while
- * it runs is printed as an ENV line naming the user and the time, a row of its own left behind is a failure. Its orders
+ * made it. Never run two copies of this suite at once on one site. The suite censuses the tables it writes row by row
+ * (harness/ShopChanges.php): a row another person adds or removes while it runs is printed as an ENV line naming the
+ * user and the time, a row of its own left behind is a failure; every other table is counted, but those the shop
+ * writes on its own (harness/BackgroundTables.php). Its orders
  * are paid with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
  * harness/OwnStatuses.php, in this process's copies of their tables, which the workers adopt), and the staff words act
  * as the run's own Super User (harness/OwnShop.php).
@@ -414,7 +416,13 @@ if ($leftOrders !== []) {
 
 // The tables the run writes, read row by row (harness ShopChanges): a row another person adds or removes while the run
 // runs is an ENV line, a row of the run's left behind a failure.
-$changes = ShopChanges::start(['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_refund_report_outcomes'], rows: true);
+$byRow = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_refund_report_outcomes'];
+$changes = ShopChanges::start($byRow, rows: true);
+// Every other table by its row count, on a connection of the census's own (BackgroundTables): a table the shop writes
+// on its own is left out, and the rows of the run's own users.
+$censusDb = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
+$censusBefore = $census();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = $shopItemId > 0 ? OwnProduct::copyOf(db: $db, shopItemId: $shopItemId, tag: 'pwq' . $run) : 0;
@@ -1181,6 +1189,10 @@ unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-paymen
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
 $teardown();
 $check('[X2] the suite left every table it touched as it found it (no row of the run added or removed)', $changes->failures(), []);
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'X2');
+$check('[X2] every other table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'],
+    [array_diff_key($counted['moved'], array_flip(array_map(static fn (string $table): string => $p . $table, $byRow))), $counted['left']], [[], []]);
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $orders), []);
 $check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status, its bells and its queue were this process\'s copies alone', ProcessSeam::untouched(), []);

@@ -25,7 +25,9 @@
  * Read only, but for one notice journaled inside a transaction that is rolled back and SW5's rows of the run's own
  * there. The runner's tables are this process's own copies (harness ProcessSeam): the facts told before are forgotten
  * and the notice is journaled there alone. A census of the touched tables is taken before and after on a second
- * connection, and no row of the shop's changed (ProcessSeam::untouched()).
+ * connection, and so is every table's row count, but those the shop writes on its own meanwhile (harness
+ * BackgroundTables): no table holds a row more or less, and no table of the run is left; and no row of the shop's
+ * changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/background/stored-words-suite.php
  *
@@ -51,6 +53,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -79,7 +82,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -116,10 +118,10 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 $config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
+// Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), before the first write.
+$shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$shopBefore = $shopCensus();
 $tables = ['#__alfa_meta', '#__alfa_tasks', '#__alfa_notifications'];
 $census = static function () use ($oracle, $tables): array {
     $counts = [];
@@ -331,6 +333,9 @@ try {
 
 echo "census\n";
 $check('every table counted is as it was (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstored words: {$pass} passed, {$fail} failed\n";

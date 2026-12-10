@@ -32,10 +32,14 @@
  *         of the run's ids names are each one ENV line (others(), say()): id, kind, scope_key, created_by; a row the
  *         ids name, and a row made before the window, are not; an id 0 names nothing; an id column the queue does not
  *         have is not read; with no ids every row made meanwhile is a line
- *   [TC9] ★ a task about a record the run made is the run's whoever queued it, the shop's work with no user (created_by
- *         0) too, as ShopChanges::namesRun() reads a task (SUBJECTS, the records FixtureIds holds): rowsOf() counts it,
- *         with no ids too, and others() prints no line of it; a task about another order, or about a record of
- *         another kind with the run's order's id, is not the run's; planted() proves it with such a task of no user
+ *   [TC9] ★ a row the run plants (plant()) is recorded and known as the run's (wasPlanted()) by its key, whatever it
+ *         holds since, or by the number its table gave it for a key of one column it did not name; another key,
+ *         another table, a key of two columns it did not name are not; uproot() takes it away by its key
+ *   [TC10] ★ a task about a record the run made is the run's whoever queued it, the shop's work with no user
+ *          (created_by 0) too, as ShopChanges::namesRun() reads a task (SUBJECTS, the records FixtureIds holds):
+ *          rowsOf() counts it, with no ids too, and others() prints no line of it; a task about another order, or
+ *          about a record of another kind with the run's order's id, is not the run's; planted() proves it with such a
+ *          task of no user
  *
  * A database of its own in memory: nothing connects, nothing is written.
  *
@@ -237,6 +241,9 @@ echo "TC6 a run's rows in the tables the census leaves out\n";
  */
 final class LeftRows extends MysqliDriver
 {
+    /** The number the last row written was given (insertid()). */
+    private int $numbered = 0;
+
     /** @param array<string, array{columns: list<string>, rows: list<array<string, int|string|null>>}> $tables */
     public function __construct(public array $tables)
     {
@@ -328,8 +335,15 @@ final class LeftRows extends MysqliDriver
     public function insertObject($table, &$object, $key = null)
     {
         $this->tables[$this->replacePrefix((string) $table)]['rows'][] = (array) $object;
+        $this->numbered = (int) ($object->id ?? 0) > 0 ? 0 : \count($this->tables[$this->replacePrefix((string) $table)]['rows']) + 100;
 
         return true;
+    }
+
+    /** The number the last row written was given: none for a row that named its id. */
+    public function insertid()
+    {
+        return $this->numbered;
     }
 
     public function execute()
@@ -443,7 +457,23 @@ $check('[TC8] ★ the window opens after the queue\'s highest id (2); made after
 ]);
 
 // ── TC9 ─────────────────────────────────────────────────────────────────────
-echo "TC9 a task about a record the run made\n";
+echo "TC9 a row the run planted is known as its own\n";
+$planting = $shop();
+BackgroundTables::plant(db: $planting, table: '#__alfa_action_once', row: ['id_user' => 501, 'key_hash' => 'ab', 'claimed' => '2026-12-10 09:00:00']);
+BackgroundTables::plant(db: $planting, table: '#__alfa_search_words', row: ['lang' => 'en_gb', 'word' => 'planted', 'item_id' => 901]);
+BackgroundTables::uproot(db: $planting, table: '#__alfa_action_once', row: ['id_user' => 501, 'key_hash' => 'ab']);
+$check('[TC9] ★ a planted row is known by its key, whatever it holds since; by the number its table gave it when it named no key of one column; '
+    . 'another key, another table, or a key of two columns the row did not name are not; uproot() takes it away by its key', [
+    BackgroundTables::wasPlanted(table: 'alfa_action_once', keys: ['id_user', 'key_hash'], key: '501/ab'),
+    BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['id'], key: (string) $planting->insertid()),
+    BackgroundTables::wasPlanted(table: 'alfa_action_once', keys: ['id_user', 'key_hash'], key: '0/ab'),
+    BackgroundTables::wasPlanted(table: 'alfa_items', keys: ['id'], key: '501'),
+    BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['lang', 'id'], key: 'en_gb/' . $planting->insertid()),
+    $planting->tables['ab1_alfa_action_once']['rows'],
+], [true, true, false, false, false, []]);
+
+// ── TC10 ────────────────────────────────────────────────────────────────────
+echo "TC10 a task about a record the run made\n";
 // The run made order 41 (FixtureIds). Made while it ran, beside the rows of TC8: a single the shop's work queued about
 // order 41 with no user (7), one about another order, 43 (8), and one about a document whose id is 41 (9).
 FixtureIds::record('alfa_orders', 41);
@@ -461,7 +491,7 @@ $about = static function () use ($queue): LeftRows {
 // and about document 41.
 $quiet = $about();
 $quiet->tables['ab1_alfa_tasks']['rows'] = array_values(array_filter($quiet->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => \in_array((int) $row['id'], [1, 2, 3, 8, 9], true)));
-$check('[TC9] ★ a task about the run\'s order 41 is the run\'s whoever queued it, a person (5) or the shop\'s work with no user (7): rowsOf() counts them beside the run\'s user\'s (4, 6), and with no ids too; others() prints the runner\'s job and the tasks about order 43 and about document 41 alone; the condition reads the kind and the id together; planted() proves the check with a task of no user about order 41', [
+$check('[TC10] ★ a task about the run\'s order 41 is the run\'s whoever queued it, a person (5) or the shop\'s work with no user (7): rowsOf() counts them beside the run\'s user\'s (4, 6), and with no ids too; others() prints the runner\'s job and the tasks about order 43 and about document 41 alone; the condition reads the kind and the id together; planted() proves the check with a task of no user about order 41', [
     BackgroundTables::rowsOf(db: $about(), prefix: 'ab1_', ids: ['user_id' => [501], 'created_by' => [501]]),
     BackgroundTables::rowsOf(db: $about(), prefix: 'ab1_', ids: []),
     BackgroundTables::others(db: $about(), prefix: 'ab1_', after: $opened, ids: ['user_id' => [501], 'created_by' => [501]]),

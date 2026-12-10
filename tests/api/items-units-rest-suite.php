@@ -61,7 +61,8 @@
  *          the request sent
  *   [IU10] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, no table of the run is left, and no search word of the run's
- *          products is there; no line of the run's user is left in the action log, which the count leaves out; no file
+ *          products is there; no line of the run's user is left in the action log, no job it queued, no price index
+ *          row of the run's products, which the count leaves out; no file
  *          the fetch stored is left; every inventory table reads as it did; no delayed run of the shop's checks the
  *          run's writes owed is left; a search word of the run's product and a line of the run's user, each left behind
  *          for a moment, turn it red
@@ -585,15 +586,16 @@ check('[IU10] no PHP warning or error in any request', array_values(array_filter
 // The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
 // the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
 // environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
+$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId], 'item_id' => $runItems];
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'IU10', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 check('[IU10] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 // What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
-// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
-// which none of its writes makes.
+// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and the price index rows of the
+// run's products and the rules beside them. A price index row of a product that is gone cannot be planted: the shop's
+// foreign key removes it with its product, so the read of them after the teardown is its own proof.
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[IU10] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
+check('[IU10] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, no single or job it queued, in any state, in the shop\'s queue, and no price index row of the run\'s products', $runLeft(), []);
 // The search words the shop wrote for the run's products, which its saves owed: gone with the products.
 $itemList = implode(',', array_map('intval', array_filter($runItems)));
 check('[IU10] no search word of the run\'s products is left', $itemList === '' ? 0 : $count("SELECT COUNT(*) FROM `{$p}alfa_search_words` WHERE item_id IN ({$itemList})"), 0);

@@ -33,8 +33,8 @@
  * runs inside one transaction that is rolled back, for the stock commands the suite journals, the run's own rows. A
  * census of the rows the run reaches is taken before and after on a second connection: the check's kept rows and
  * marks, its jobs and its bell, counted by their names, since the runner writes the rest of those tables meanwhile
- * (harness BackgroundTables), and the stock commands the suite journals; and no row of the shop's changed
- * (ProcessSeam::untouched()).
+ * (harness BackgroundTables), and the stock commands the suite journals; and every table's row count, but those the
+ * shop writes on its own; and no row of the shop's changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/inventory/stock-audit-suite.php
  *
@@ -139,6 +139,10 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+// And every table's row count but those the shop writes on its own (BackgroundTables), without the rows of the run's own
+// users: the stock commands among them.
+$shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$shopBefore = $shopCensus();
 
 // Figures compared as numbers: a kept row is JSON, where a whole float reads back as a whole number.
 $numbers = static function (mixed $value) use (&$numbers): mixed {
@@ -331,6 +335,9 @@ try {
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstock audit: {$pass} passed, {$fail} failed\n";

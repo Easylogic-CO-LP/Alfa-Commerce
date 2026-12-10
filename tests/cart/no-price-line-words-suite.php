@@ -18,7 +18,8 @@
  *   [N3] ★ the quote says the custom price sentence where one may be entered, the no-price-for-this-customer sentence
  *        elsewhere, and the two differ.
  *   [N4] the new sentence is in the administrator's language file.
- *   [T1] no cart is left behind (second connection).
+ *   [T1] no cart is left behind: every table holds exactly the rows it held, read on a second connection, but those
+ *        the shop writes on its own meanwhile (harness BackgroundTables), and no table of the run is left.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/no-price-line-words-suite.php
  *
@@ -44,6 +45,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -52,7 +54,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 CliSessionRow::watch();
@@ -83,10 +84,7 @@ if ($installedTemplates !== []) {
 
 $db = $container->get('DatabaseDriver');
 $config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $db->getPrefix(),
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -118,9 +116,11 @@ $check('[N1] the quote\'s endpoint asks it too', str_contains($flat($admin . '/s
 // ── N2 ──────────────────────────────────────────────────────────────────────
 echo "N2 who may enter one\n";
 $p = $db->getPrefix();
+// Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()).
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$before = $census();
 $superUser = OwnShop::superUser($db, 'no-price-line-words');
 $currency = (int) $db->setQuery("SELECT id FROM {$p}alfa_currencies ORDER BY id LIMIT 1")->loadResult();
-$before = (int) $oracle->setQuery("SELECT COUNT(*) FROM {$p}alfa_cart")->loadResult();
 $db->transactionStart();
 
 try {
@@ -162,7 +162,9 @@ $english = (array) (@parse_ini_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_a
 $check('[N4] the new sentence is in the administrator\'s language file', $english['COM_ALFA_CART_LINE_NO_PRICE_FOR_CUSTOMER'] ?? null, 'This product has no price for this customer, so it cannot be bought until a price row of the product covers them. Delete the line, or add such a price row to the product.');
 
 echo "census\n";
-$check('[T1] no cart is left behind (second connection)', (int) $oracle->setQuery("SELECT COUNT(*) FROM {$p}alfa_cart")->loadResult(), $before);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] no cart is left behind: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nno price line words: {$pass} passed, {$fail} failed\n";
 

@@ -18,7 +18,8 @@
  *   [AP4] every label's for, and every aria-controls, aria-labelledby and aria-describedby, inside the shop's class
  *         names an id the page has.
  *   [AP5] the page answered 200 and logged no PHP error.
- *   [T1]  the modules table and its pages table hold exactly the rows they held: this run's six are gone.
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
+ *         own meanwhile (harness BackgroundTables), and no table of the run is left: this run's six modules are gone.
  *
  * The position: --position=<name>, else the position of the site's published cart module, else the position most
  * modules shown on every page use. The product: the one a visitor reaches from the site's menu. The menu's link to the
@@ -136,6 +137,7 @@ if (!is_file(JPATH_BASE . '/includes/defines.php')) {
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 CliSessionRow::watch();
 
 use Joomla\CMS\Factory;
@@ -372,8 +374,11 @@ if ($product === '') {
     exit(2);
 }
 
-$count = static fn (string $table): int => (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName($table)))->loadResult();
-$before = ['#__modules' => $count('#__modules'), '#__modules_menu' => $count('#__modules_menu')];
+// Every table's row count, on a connection of the census's own, before the run's first row: a table the shop writes on
+// its own is left out (BackgroundTables).
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $db->getPrefix());
+$before = $census();
 
 // The six modules of this run, on every page.
 $modules = [
@@ -434,7 +439,7 @@ try {
     $remove();
 }
 
-$after = ['#__modules' => $count('#__modules'), '#__modules_menu' => $count('#__modules_menu')];
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $db->getPrefix());
 $left = (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__modules'))->where($db->quoteName('title') . ' LIKE ' . $db->quote('alfa-app suite ' . $run . '%')))->loadResult();
 
 if ($answer === null) {
@@ -507,8 +512,10 @@ if ($answer === null) {
     check('[AP4] every for and aria reference inside the shop\'s class names an id the page has', array_values(array_unique($broken)), []);
 }
 
-// [T1] This run's modules are gone.
-check('[T1] the modules table and its pages table hold exactly the rows they held, this run\'s six gone', [$after, $left], [$before, 0]);
+// [T1] This run's modules are gone, and every table holds the rows it held.
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; this run\'s six modules gone',
+    [$counted['moved'], $counted['left'], $left], [[], [], 0]);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

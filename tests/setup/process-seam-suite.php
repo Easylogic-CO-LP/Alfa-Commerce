@@ -53,7 +53,9 @@
  *   [PS8] ★ two claims of the run's own in the shop's one-time keys, written in the shop's table before the table is
  *         held and changed there afterwards on another connection, as another process would: the one that names the
  *         run's user is counted, naming the table, the row, the column and why it is the run's; the one that names no
- *         one of the run is not counted and is shown as an ENV line naming the table, the row and the column
+ *         one of the run is not counted and is shown as an ENV line naming the table, the row and the column; the
+ *         claims are planted (BackgroundTables::plant()), and once taken away no later judge counts their removal or
+ *         shows it as another writer's
  *
  * That a row gone from a table the run holds is another writer's rests on a proof: every process of the run holds the
  * copies. A process the suite starts states what it holds (ProcessSeam::adoption()) and the suite checks it
@@ -753,16 +755,17 @@ if (!$installed) {
         $check('[PS7] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     }
 
-    // [PS8] Two claims of the run's own in the shop's one-time keys, inert rows (no one presents their keys), written
-    // on the census's connection before the table is held, then changed there as another process would change them:
-    // one names the run's user, the other names no one of the run (user 0). Both are removed at the end.
+    // [PS8] Two claims of the run's own in the shop's one-time keys, inert rows (no one presents their keys), planted
+    // on the census's connection before the table is held (BackgroundTables::plant()), then changed there as another
+    // process would change them: one names the run's user, the other names no one of the run (user 0). Both are taken
+    // away at the end, and their removal is the run's own: no later judge counts it or shows it as another writer's.
     echo "PS8 a change of a real row is counted only when it is the run's\n";
     $claims = ['ours' => [(int) $api->userId, hash('sha256', $key . '-ours')], 'theirs' => [0, hash('sha256', $key . '-theirs')]];
     $claimed = static fn (int $later): string => gmdate('Y-m-d H:i:s', time() + $later);
 
     try {
         foreach ($claims as [$user, $hash]) {
-            $census->setQuery("INSERT INTO `{$p}alfa_action_once` (id_user, key_hash, claimed) VALUES ({$user}, " . $census->quote($hash) . ', ' . $census->quote($claimed(0)) . ')')->execute();
+            BackgroundTables::plant(db: $census, table: '#__alfa_action_once', row: ['id_user' => $user, 'key_hash' => $hash, 'claimed' => $claimed(0)]);
         }
 
         ProcessSeam::engage($db, 'alfa_action_once');
@@ -791,9 +794,27 @@ if (!$installed) {
         $check('[PS8] the arm reached its end', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     } finally {
         foreach ($claims as [$user, $hash]) {
-            $census->setQuery("DELETE FROM `{$p}alfa_action_once` WHERE id_user = {$user} AND key_hash = " . $census->quote($hash))->execute();
+            BackgroundTables::uproot(db: $census, table: '#__alfa_action_once', row: ['id_user' => $user, 'key_hash' => $hash]);
         }
     }
+
+    $shownAfter = '';
+    ob_start();
+
+    try {
+        $afterwards = ProcessSeam::untouched();
+    } finally {
+        $shownAfter = (string) ob_get_clean();
+        echo $shownAfter;
+    }
+
+    $naming = static fn (string $text): array => array_values(array_filter(
+        array_map(static fn (array $claim): string => 'alfa_action_once ' . $claim[0] . '/' . $claim[1], $claims),
+        static fn (string $row): bool => str_contains($text, $row),
+    ));
+    $check('[PS8] ★ the claims the run planted and took away are its own: their removal is neither counted nor shown as another writer\'s', [
+        $naming(implode("\n", $afterwards)), $naming($shownAfter),
+    ], [[], []]);
 
     // [PS9] A run of this suite's own, in a process of its own: what it counts never reaches this run's verdict.
     echo "PS9 a process of the run that did not hold the copies fails the run\n";
