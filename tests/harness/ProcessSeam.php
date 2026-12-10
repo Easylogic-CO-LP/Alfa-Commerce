@@ -42,7 +42,15 @@
  *     whatever the site's setting) is kept in a folder of this process's own,
  *     in files, never in the site's cache folder or cache store: no answer read
  *     from a copy is stored where another process, a visitor's included, would
- *     read it. The folder goes when the process ends (cacheFolder()).
+ *     read it. The folder goes when the process ends (cacheFolder()). A run of
+ *     its own tables (IsolatedRun) keeps its cache the same way (ownCache()).
+ *   - Its log lines are written in a folder of the seam's own (logFolder()),
+ *     never in the site's log folder: a line the run's work writes, deferred
+ *     ones among them, names rows of the copies, which are no record of the
+ *     shop's. Every process that adopts the copies writes there too, so a suite
+ *     reads its requests' lines beside its own; the folder goes when the
+ *     process that made it ends. On a run of its own tables the run's log
+ *     folder is that folder.
  *   - A method made in a copy after this process first read the published
  *     methods is never offered in it: AlfaHelper::loadedMethods() reads them
  *     once per request (payment and shipping alike), and a command-line run is
@@ -396,6 +404,9 @@ final class ProcessSeam
     /** @var string The folder this process's cache is kept in, made when the seam is engaged: '' until then. */
     private static string $cacheFolder = '';
 
+    /** @var string The folder the log lines of the run's processes are written in, the seam's own: '' until it is engaged. */
+    private static string $logFolder = '';
+
     /**
      * @var array<string, list<array{0: string, 1: list<string>, 2: list<string>}>> Per copy (without the prefix) whose
      *      table refers to another: the shop's foreign keys, each as the table referred to (with the prefix), the
@@ -472,6 +483,7 @@ final class ProcessSeam
             self::watch($db);
 
             self::ownCache();
+            self::ownLog();
 
             // A connection the driver opens anew holds no copy: it is given them again before any
             // statement runs on it. Without the driver's announcement it cannot connect anew at all.
@@ -573,20 +585,36 @@ final class ProcessSeam
     }
 
     /**
+     * The folder the log lines of the run's processes are written in (the header): '' before the seam is engaged.
+     *
+     * @return string The folder's path.
+     *
+     * @since  2.3.0
+     */
+    public static function logFolder(): string
+    {
+        return self::$logFolder;
+    }
+
+    /**
      * Caching off for this process, and the cache its code keeps on its own in a folder of this process's own, in
      * files: Joomla's cache takes its folder and its store from the application's configuration (cache_path,
      * cache_handler) each time a cache is made, so every cache made after this is kept there, a store the site names
      * (a server's memory store) included; the one the product keeps for the process (CategoryHelper's) is made again.
      * The folder is removed when the process ends, after every other shutdown function, and only by the process that
-     * made it.
+     * made it. Once a process: the seam's first copy calls it, and so does a run of its own tables (IsolatedRun).
      *
      * @throws \RuntimeException When the folder cannot be made.
      *
      * @since  2.3.0
      */
-    private static function ownCache(): void
+    public static function ownCache(): void
     {
-        $folder = sys_get_temp_dir() . '/alfa-process-seam-cache-' . getmypid() . '-' . self::$base;
+        if (self::$cacheFolder !== '') {
+            return;
+        }
+
+        $folder = sys_get_temp_dir() . '/alfa-process-seam-cache-' . getmypid() . '-' . bin2hex(random_bytes(4));
 
         if (!is_dir($folder) && !mkdir($folder, 0700, true) && !is_dir($folder)) {
             throw new \RuntimeException('the seam cannot make this process\'s cache folder ' . $folder);
@@ -631,6 +659,67 @@ final class ProcessSeam
     }
 
     /**
+     * The log lines of this process in the seam's own folder (the header): log_path set in the configuration and the
+     * application, and every logger Joomla made before this made again there. The folder the process that adopts the
+     * copies is handed (adopt()), or the run's own folder on a run of its own tables (IsolatedRun), or one made here,
+     * removed when this process ends, after every other shutdown function, and only by it.
+     *
+     * @param string|null $folder The folder to write in, made by another process; null for this process's own.
+     *
+     * @throws \RuntimeException When the folder cannot be made.
+     *
+     * @since  2.3.0
+     */
+    private static function ownLog(?string $folder = null): void
+    {
+        // Once a process: a process that adopted its parent's folder keeps it when its first copy is made.
+        if ($folder === null && self::$logFolder !== '') {
+            return;
+        }
+
+        $config = Factory::getContainer()->get('config');
+
+        if ($folder === null && class_exists('IsolatedRun', false) && IsolatedRun::site() !== null) {
+            $folder = (string) $config->get('log_path');
+        }
+
+        if ($folder === null) {
+            $folder = sys_get_temp_dir() . '/alfa-process-seam-log-' . getmypid() . '-' . bin2hex(random_bytes(4));
+
+            if (!mkdir($folder, 0700, true) && !is_dir($folder)) {
+                throw new \RuntimeException('the seam cannot make the run\'s log folder ' . $folder);
+            }
+
+            $pid = getmypid();
+            $made = $folder;
+            register_shutdown_function(static function () use ($made, $pid): void {
+                register_shutdown_function(static function () use ($made, $pid): void {
+                    if (getmypid() !== $pid || !is_dir($made)) {
+                        return;
+                    }
+
+                    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($made, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+                        $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+                    }
+
+                    rmdir($made);
+                });
+            });
+        }
+
+        self::$logFolder = $folder;
+        $config->set('log_path', $folder);
+        Factory::$application?->set('log_path', $folder);
+
+        // A logger Joomla made before this keeps the folder it was made with: each is made again, in this folder.
+        $log = (new \ReflectionProperty(\Joomla\CMS\Log\Log::class, 'instance'))->getValue();
+
+        if ($log !== null) {
+            (new \ReflectionProperty(\Joomla\CMS\Log\Log::class, 'loggers'))->setValue($log, []);
+        }
+    }
+
+    /**
      * In a process a suite started: hold the copies its parent holds, with the same writes.
      *
      * Does nothing when the parent engaged no seam. A process may adopt before its application runs (a REST
@@ -666,6 +755,14 @@ final class ProcessSeam
 
         self::$base = (int) $spec['base'];
         self::$adopted = true;
+
+        // The cache of its own, and the log lines in its parent's folder, before the copies are made: the first copy
+        // finds them set and makes neither again.
+        self::ownCache();
+
+        if ((string) ($spec['log'] ?? '') !== '') {
+            self::ownLog(folder: (string) $spec['log']);
+        }
         $rebuild = false;
 
         foreach ($spec['writes'] as $write) {
@@ -2348,7 +2445,7 @@ final class ProcessSeam
      */
     private static function export(): void
     {
-        putenv(self::ENV . '=' . json_encode(['base' => self::$base, 'writes' => self::$writes]));
+        putenv(self::ENV . '=' . json_encode(['base' => self::$base, 'writes' => self::$writes, 'log' => self::$logFolder]));
 
         // A stop probe watching this process from outside learns when a change is in force.
         if (getenv('ALFA_SEAM_TRACE') === '1') {

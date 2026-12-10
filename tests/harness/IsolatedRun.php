@@ -32,6 +32,11 @@
  * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
  * refuses a worker that booted on the shop's tables (adopted()), so nothing it would run reaches them.
  *
+ * ITS CACHE AND ITS LOG. Every process of a run keeps its cache in a folder of its own and caching off
+ * (ProcessSeam::ownCache(), the seam's one way of it), so nothing the run reads from its tables is stored where the shop
+ * reads, and writes its log lines in the run's log folder (log_path), never in the site's: a line, deferred ones among
+ * them, names the run's rows.
+ *
  * ITS MAIL. No process of a run reaches the mailer, whatever its fixtures look like: start() and adopt() engage MailOff
  * (harness/MailOff.php), whose stand-in refuses every message as Joomla does with mail off, and every refusal of every
  * process of the run is kept in the run's log folder, read with MailOff::refused().
@@ -123,7 +128,9 @@ final class IsolatedRun
         'alfa_categories' => 'the categories, their names and who sees them',
         'alfa_manufacturers' => 'the manufacturers',
         'alfa_labels' => 'the products\' labels',
-        'alfa_media' => 'the products\' pictures',
+        // Not alfa_media, the products' pictures: the run lays it empty. No arm of a run reads the shop's, and a delete
+        // in the run of a product whose pictures were the shop's would remove the shop's files with their rows
+        // (media_full_deletion).
         'alfa_page_sections' => 'the sections a product\'s page shows',
         'alfa_page_section_' => 'the categories a page section is shown or not shown in',
         'alfa_search_' => 'the product search\'s words and rebuilds',
@@ -269,6 +276,9 @@ final class IsolatedRun
         foreach (['log_path' => $log] + $settings as $name => $value) {
             $config->set($name, $value);
         }
+
+        // Caching off and the run's cache in a folder of its own, as the seam keeps a process's.
+        ProcessSeam::ownCache();
 
         // No process of the run reaches the mailer: every message is refused and kept in the run's log folder.
         MailOff::engage(record: $log . '/' . self::MAIL);
@@ -590,6 +600,7 @@ final class IsolatedRun
         }
 
         $config->set('log_path', (string) $stated['log']);
+        ProcessSeam::ownCache();
         MailOff::engage(record: (string) $stated['log'] . '/' . self::MAIL);
         $db = self::driver($container, (string) $stated['prefix']);
         self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log']];

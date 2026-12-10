@@ -50,11 +50,14 @@
  *         the run's tables go by the same end)
  *
  * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
+ *   [IR13] ★ a process of a run keeps its cache as the seam keeps a process's (ProcessSeam::ownCache()): caching off,
+ *         the cache in a folder of its own in the system's temporary folder, gone when the process ends; its log lines
+ *         go to the run's log folder, never the site's
  *   [IR12] ★ on a site's MySQL, in [IR5]'s run: a REST request of the run (ApiCall, whose worker adopts the run) makes
  *         a currency, and the next request reads it; each answer states the run's prefix; the currency is in the run's
  *         table and not in the shop's, and the requests named no table outside the run
  *
- * memory, and its worker on a site; IR11 runs a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
+ * memory, and its worker on a site; IR11 and IR13 run a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -176,6 +179,17 @@ if (isset($options['end'])) {
 
     pcntl_waitpid($forked, $status);
     echo json_encode(['log' => $log, 'forked' => $forked > 0 && pcntl_wifexited($status), 'after fork' => is_dir($log)]) . "\n";
+    exit(0);
+}
+
+// [IR13]'s run in memory, in a process of its own: where its cache and its log lines are kept.
+if (isset($options['own'])) {
+    IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirown', settings: []);
+    $config = Factory::getContainer()->get('config');
+    echo json_encode([
+        'caching' => (int) $config->get('caching'), 'handler' => (string) $config->get('cache_handler'), 'cache' => (string) $config->get('cache_path'),
+        'folder' => ProcessSeam::cacheFolder(), 'log' => (string) $config->get('log_path'),
+    ], JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }
 
@@ -572,13 +586,13 @@ $configuration = ['languages', 'extensions', 'assets', 'usergroups', 'viewlevels
     'alfa_form_field_groups', 'alfa_orders_statuses', 'alfa_orders_statuses_en_gb', 'alfa_orderstatus_recipients', 'alfa_document_types', 'alfa_document_series', 'alfa_places', 'alfa_places_tree',
     'alfa_items', 'alfa_items_prices', 'alfa_item_fields', 'alfa_categories', 'alfa_inventory_stock', 'alfa_cart_rules', 'alfa_cart_rule_conditions',
     'alfa_taxes', 'alfa_tax_places', 'alfa_discounts', 'alfa_discount_usergroups', 'alfa_work_declarations'];
-$check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of their scopes comes with the shop\'s rows, every table of the configuration does; a table neither names (the API keys, the outbound feed\'s listeners, the runner\'s queue and its outbox) is laid empty; the payment and shipping plugins\' settings are taken blank, every other column and extension as it is', [
+$check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of their scopes comes with the shop\'s rows, every table of the configuration does; a table neither names (the API keys, the outbound feed\'s listeners, the runner\'s queue and its outbox, the products\' pictures) is laid empty; the payment and shipping plugins\' settings are taken blank, every other column and extension as it is', [
     array_values(array_filter($people, static fn (string $table): bool => IsolatedRun::copied($table) || !IsolatedRun::withheld($table))),
     array_values(array_filter($configuration, static fn (string $table): bool => !IsolatedRun::copied($table))),
-    [IsolatedRun::copied('alfa_api_keys'), IsolatedRun::copied('alfa_outbound_consumers'), IsolatedRun::copied('alfa_tasks'), IsolatedRun::copied('alfa_inventory_effect_outbox')],
+    [IsolatedRun::copied('alfa_api_keys'), IsolatedRun::copied('alfa_outbound_consumers'), IsolatedRun::copied('alfa_tasks'), IsolatedRun::copied('alfa_inventory_effect_outbox'), IsolatedRun::copied('alfa_media')],
     ProcessSeam::selected(table: 'extensions', columns: ['extension_id', 'folder', 'params']),
     ProcessSeam::selected(table: 'alfa_currencies', columns: ['id', 'params']),
-], [[], [], [false, false, false, false],
+], [[], [], [false, false, false, false, false],
     "`extension_id`, `folder`, CASE WHEN `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments') THEN '{}' ELSE `params` END",
     '`id`, `params`']);
 
@@ -621,6 +635,21 @@ $helper = json_decode((string) @file_get_contents($probe), true);
 $check('[IR11] ★ a helper\'s own end, queued one level deep, still found the run\'s log folder; a process forked from the run\'s ended with its shutdown functions and left it; the run\'s process ended and it is gone',
     [$code, $helper, $ended['forked'] ?? $ended, $ended['after fork'] ?? null, isset($ended['log']) && is_dir((string) $ended['log'])],
     [0, ['helper' => true], true, true, false]);
+
+// ── IR13 ────────────────────────────────────────────────────────────────────
+echo "IR13 a process of a run keeps its cache and its log lines to itself\n";
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'own=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+$errors = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$code = proc_close($process);
+$own = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$check('[IR13] ★ caching off, the cache in a folder of the process\'s own in the system\'s temporary folder, the seam\'s, gone once the process ended; the log lines in the run\'s folder, not the site\'s', [
+    $code, $own['caching'] ?? $own, $own['handler'] ?? null, ($own['cache'] ?? '') !== '' && ($own['cache'] ?? '') === ($own['folder'] ?? null),
+    str_starts_with((string) ($own['cache'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/alfa-process-seam-cache-'), isset($own['cache']) && !file_exists((string) $own['cache']),
+    str_contains(basename((string) ($own['log'] ?? '')), 'zirown'), str_starts_with((string) ($own['log'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/'),
+], [0, 0, 'file', true, true, true, true, true]);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -125,7 +125,12 @@
  *          and shipping plugin's; every other extension keeps its settings, as the shop's rows hold them; the shop's
  *          planted row keeps its settings; untouched() counts nothing
  *
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18 and PS19 run only on a site (the installed copy), where the seam has
+ * The log lines of the run's processes are written in a folder of the seam's own, never in the site's log folder.
+ *   [PS20] ★ a process that holds the copies writes its log lines in the seam's folder, and so does a process it
+ *          starts that adopts them; the site's log folder holds neither line; the folder is gone once the process that
+ *          made it ended
+ *
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19 and PS20 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -346,6 +351,41 @@ if (($options['child'] ?? '') === 'session') {
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS20]'s processes: one holds the copies and writes a log line, then starts one that adopts them and writes its own;
+// each answers where its lines went. The site's log folder is read for the lines' words, never written.
+if (\in_array($options['child'] ?? '', ['logs', 'logwriter'], true)) {
+    $words = $options['child'] === 'logs' ? 'PS20 the holder ' . bin2hex(random_bytes(3)) : (string) ($options['words'] ?? '');
+
+    if ($options['child'] === 'logs') {
+        ProcessSeam::engage($db);
+    } else {
+        ProcessSeam::adopt($db);
+    }
+
+    \Joomla\CMS\Log\Log::addLogger(['text_file' => 'ps20.php'], \Joomla\CMS\Log\Log::ALL, ['ps20']);
+    \Joomla\CMS\Log\Log::add($words, \Joomla\CMS\Log\Log::WARNING, 'ps20');
+    $said = ['folder' => ProcessSeam::logFolder(), 'log_path' => (string) $app->get('log_path'), 'words' => $words];
+
+    if ($options['child'] === 'logs') {
+        $process = proc_open([PHP_BINARY, __FILE__, 'child=logwriter', 'words=PS20 the adopter ' . bin2hex(random_bytes(3))], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+        $out = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($out)) ?: [], static fn (string $line): bool => $line !== ''));
+        $said['adopter'] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($out), 0, 300)];
+        $file = ProcessSeam::logFolder() . '/ps20.php';
+        $kept = is_file($file) ? (string) file_get_contents($file) : '';
+        $site = JPATH_ADMINISTRATOR . '/logs/ps20.php';
+        $siteKept = is_file($site) ? (string) file_get_contents($site) : '';
+        $said['kept'] = [str_contains($kept, $words), str_contains($kept, (string) ($said['adopter']['words'] ?? '?'))];
+        $said['site'] = [str_contains($siteKept, $words), str_contains($siteKept, (string) ($said['adopter']['words'] ?? '?'))];
+    }
+
     echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
 }
@@ -947,6 +987,7 @@ if (!$installed) {
     echo "  SKIP [PS17] a sealed process and Joomla's first-use registry need a site: run the installed copy\n";
     echo "  SKIP [PS18] a sealed process and the shop's receivers need a site: run the installed copy\n";
     echo "  SKIP [PS19] the shop's extensions and their copy need a site: run the installed copy\n";
+    echo "  SKIP [PS20] a process's log lines beside the copies need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1390,6 +1431,22 @@ if (!$installed) {
     $check('[PS19] ★ the copy holds the planted payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings; the shop\'s row keeps its own; nothing counted', [
         $blanked['planted'] ?? $blanked, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['shop'] ?? null, $blanked['counted'] ?? null,
     ], ['{}', 0, true, true, []]);
+
+    // [PS20] In a process of its own, so its folder's end is seen.
+    echo "PS20 the run's log lines in the seam's own folder\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=logs'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $logs = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $folder = (string) ($logs['folder'] ?? '');
+    $check('[PS20] ★ the holder and the process it started write their lines in the seam\'s folder, which their log_path names; the site\'s log folder holds neither; the folder is gone once the holder ended', [
+        str_starts_with(basename($folder), 'alfa-process-seam-log-'), ($logs['log_path'] ?? null) === $folder, ($logs['adopter']['folder'] ?? null) === $folder,
+        $logs['kept'] ?? $logs, $logs['site'] ?? null, $folder !== '' && !file_exists($folder),
+    ], [true, true, true, [true, true], [false, false], true]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";
