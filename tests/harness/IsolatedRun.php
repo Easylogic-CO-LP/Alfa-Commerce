@@ -15,12 +15,15 @@
  * THE SHOP'S TABLES IN THE RUN. On a site, a run whose processes work together (one holds an order's lock while another
  * queues behind it, a worker the suite talks to) holds every table its orders reach under its prefix, with the shop's
  * definition and keys (heldOrders()). Only the configuration the product reads comes with the shop's rows
- * (CONFIGURATION: the currencies, the form's fields, the languages, the plugins, the statuses, the methods, the groups
- * and their permissions, the document types, the places, the catalogue). Every table that holds people's or orders'
- * data is laid empty (PEOPLE: the accounts, the addresses, the orders, the carts, the documents, the credit, the
- * payment references, the methods' logs, the stock's ledgers of orders' lines, the action log), and so is every other
- * table of the component (among them the API keys and the outbound feed's listeners, which hold keys): the run makes
- * its own rows there. A table's foreign keys point at the run's tables, and the tables they point at come too.
+ * (CONFIGURATION: the currencies, the form's fields, the languages, the plugins, the statuses, the taxes, the
+ * discounts, the groups and their permissions, the document types, the places, the catalogue), the settings of the
+ * payment and shipping plugins blank (BLANKED). Every table that holds people's or orders' data is laid empty (PEOPLE:
+ * the accounts, the addresses, the orders, the carts, the documents, the credit, the payment references, the methods'
+ * logs, the stock's ledgers of orders' lines, the action log), and so are the shop's payment and shipping methods with
+ * their scopes, whose settings hold its gateways' keys (a run's arms use methods of their own), and every other table
+ * of the component (among them the API keys and the outbound feed's listeners, which hold keys): the run makes its own
+ * rows there. A table's foreign keys point at the run's tables, and the tables they point at come too, with the shop's
+ * rows only when they are configuration.
  *
  * A RUN THAT STOPPED. start() drops every table an earlier run of the same word left (a run killed before its end) and
  * names them (swept), never a table of the shop's.
@@ -98,13 +101,9 @@ final class IsolatedRun
         'alfa_form_fields' => 'the checkout form\'s fields, their names per language and who sees them',
         'alfa_form_field_groups' => 'the groups the form\'s fields are shown in',
         'languages' => 'the content languages, which name the tables kept per language',
-        'extensions' => 'the installed and enabled plugins, and the component\'s options',
+        'extensions' => 'the installed and enabled plugins and their settings, the component\'s options among them (the payment and shipping plugins\' settings blank: BLANKED)',
         'alfa_orders_statuses' => 'the order statuses, their names per language and what each one does',
         'alfa_orderstatus_recipients' => 'the administrators a status e-mails, by their user ids',
-        'alfa_payments' => 'the payment methods, their names per language',
-        'alfa_payment_' => 'a payment method\'s scopes and fee taxes',
-        'alfa_shipments' => 'the shipping methods, their names per language',
-        'alfa_shipment_' => 'a shipping method\'s scopes and taxes',
         'assets' => 'what each group may do, which every permission check reads',
         'usergroups' => 'the users\' groups, which every permission check reads',
         'viewlevels' => 'the access levels, the groups each one admits',
@@ -138,8 +137,9 @@ final class IsolatedRun
     ];
 
     /**
-     * What a run lays empty though CONFIGURATION names it: every table that holds people's or orders' data, by table
-     * (a name ending in _ for every table it begins, one in slashes a pattern), with why. The run makes its own rows.
+     * What a run lays empty though CONFIGURATION names it, by table (a name ending in _ for every table it begins, one in
+     * slashes a pattern), with why: every table that holds people's or orders' data, and the shop's payment and shipping
+     * methods with their scopes, whose settings hold its gateways' keys. The run makes its own rows there.
      *
      * @var array<string, string>
      */
@@ -162,6 +162,10 @@ final class IsolatedRun
         'alfa_refund_report_outcomes' => 'the outcomes of the providers\' refund reports',
         'alfa_action_once' => 'the actions done once for an order or a payment',
         '/^alfa_(payments|shipments)_[a-z0-9_]+_logs$/' => 'what a payment or shipping method logged about its payments',
+        '/^alfa_(payments|shipments)(_[a-z]{2,3}_[a-z]{2,3})?$/' => 'the shop\'s payment and shipping methods and their names per language: their settings hold its gateways\' keys, and a run\'s arms use methods of their own (OwnMethods)',
+        'alfa_payment_' => 'a payment method\'s scopes, fee taxes and the shipping methods it goes with, which follow the methods',
+        'alfa_shipment_' => 'a shipping method\'s scopes and taxes, which follow the methods',
+        'alfa_items_shipments' => 'the shipping methods each product is sent with, which follow the methods',
         'alfa_inventory_reservations' => 'the stock held for orders\' lines',
         'alfa_inventory_movements' => 'the stock\'s ledger: what each order, document and person moved',
         'alfa_inventory_operations' => 'the stock commands each order and document gave',
@@ -169,6 +173,18 @@ final class IsolatedRun
         'alfa_inventory_line_resolutions' => 'how staff resolved an order line\'s stock',
         'alfa_inventory_integrity_holds' => 'the stock held back after an order line\'s command',
         'action_logs' => 'what people did on the site, by name and address',
+    ];
+
+    /**
+     * What a table copied with the shop's rows takes blank, by table and column: the rows it applies to (a condition on
+     * the shop's row) and the value they take. The settings of the payment and shipping plugins may hold the keys of
+     * the shop's gateways, and a run needs those plugins enabled only; every other extension, the component among them,
+     * keeps its settings, which the product reads.
+     *
+     * @var array<string, array<string, array{0: string, 1: string}>>
+     */
+    public const BLANKED = [
+        'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
     ];
 
     /** A table of a run, by its prefix: the run's word, six hex digits, _. */
@@ -395,7 +411,7 @@ final class IsolatedRun
         foreach ($this->db->setQuery("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->loadColumn() ?: [] as $table) {
             $name = substr((string) $table, \strlen($this->sitePrefix));
 
-            if (str_starts_with((string) $table, $this->sitePrefix) && (str_starts_with($name, 'alfa_') || self::copied($name) || self::personal($name))) {
+            if (str_starts_with((string) $table, $this->sitePrefix) && (str_starts_with($name, 'alfa_') || self::copied($name) || self::withheld($name))) {
                 $tables[] = $name;
             }
         }
@@ -410,17 +426,37 @@ final class IsolatedRun
      */
     public static function copied(string $name): bool
     {
-        return self::of($name, self::CONFIGURATION, family: true) !== null && !self::personal($name);
+        return self::of($name, self::CONFIGURATION, family: true) !== null && !self::withheld($name);
     }
 
     /**
-     * Whether a table holds people's or orders' data (PEOPLE): a run lays it empty and makes its own rows there.
+     * Whether a run withholds the shop's rows of a table (PEOPLE): people's or orders' data, or the shop's methods and
+     * their scopes. It lays the table empty and makes its own rows there.
      *
      * @param  string  $name  The table, without the prefix.
      */
-    public static function personal(string $name): bool
+    public static function withheld(string $name): bool
     {
         return self::of($name, self::PEOPLE, family: false) !== null;
+    }
+
+    /**
+     * What the run's copy of a table takes from the shop's, column by column: each column as it is, a column BLANKED
+     * names its blank value in the rows it applies to.
+     *
+     * @param  string        $table    The table, without the prefix.
+     * @param  list<string>  $columns  Its columns, without quotes.
+     *
+     * @return string The list a SELECT of the shop's table says.
+     */
+    public static function selected(string $table, array $columns): string
+    {
+        return implode(', ', array_map(
+            static fn (string $column): string => isset(self::BLANKED[$table][$column])
+                ? 'CASE WHEN ' . self::BLANKED[$table][$column][0] . " THEN '" . str_replace("'", "''", self::BLANKED[$table][$column][1]) . "' ELSE `" . $column . '` END'
+                : '`' . $column . '`',
+            $columns,
+        ));
     }
 
     /**
@@ -451,8 +487,9 @@ final class IsolatedRun
     /**
      * Tables of the shop under the run's prefix, as the shop has them: each with the shop's definition (SHOW CREATE
      * TABLE), its foreign keys named with the run's prefix (ownConstraints()) and pointing at the run's tables, which
-     * come too; and with the shop's rows, but a table named among the empty ones. A table the site does not have, or the
-     * run has already, is passed over.
+     * come too (with the shop's rows only when they are configuration: copied()); and with the shop's rows, but a table
+     * named among the empty ones, the columns BLANKED names blank in the rows it says. A table the site does not have,
+     * or the run has already, is passed over.
      *
      * @param  list<string>  $tables  The tables laid with their rows, without the prefix.
      * @param  list<string>  $empty   The tables laid without them, named here or there.
@@ -479,7 +516,7 @@ final class IsolatedRun
             }
         }
 
-        // The tables a laid table's foreign keys point at come with their rows: a child row needs its parent.
+        // The tables a laid table's foreign keys point at come too, with the shop's rows when they are configuration.
         $references = $db->setQuery('SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()')->loadRowList() ?: [];
 
         do {
@@ -494,7 +531,7 @@ final class IsolatedRun
                 $parent = substr((string) $parent, \strlen($site));
 
                 if (isset($rows[$child]) && !isset($rows[$parent]) && isset($has[$site . $parent]) && !isset($has[$run . $parent])) {
-                    $rows[$parent] = !isset($empty[$parent]);
+                    $rows[$parent] = !isset($empty[$parent]) && self::copied($parent);
                     $more = true;
                 }
             }
@@ -511,12 +548,12 @@ final class IsolatedRun
                     $db->setQuery(self::laid(statement: (string) ($db->setQuery('SHOW CREATE TABLE ' . $shop)->loadRow()[1] ?? ''), site: $site, run: $run))->execute();
 
                     if ($withRows) {
-                        $columns = array_map(
-                            static fn (array $column): string => $db->quoteName((string) $column['Field']),
+                        $columns = array_values(array_map(
+                            static fn (array $column): string => (string) $column['Field'],
                             array_filter($db->setQuery('SHOW COLUMNS FROM ' . $shop)->loadAssocList() ?: [], static fn (array $column): bool => stripos((string) $column['Extra'], 'GENERATED') === false),
-                        );
-                        $list = implode(', ', $columns);
-                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . $list . ' FROM ' . $shop)->execute();
+                        ));
+                        $list = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $columns));
+                        $db->setQuery('INSERT INTO ' . $db->quoteName($run . $table) . ' (' . $list . ') SELECT ' . self::selected(table: $table, columns: $columns) . ' FROM ' . $shop)->execute();
                     }
                 }
             } finally {

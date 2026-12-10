@@ -27,7 +27,8 @@
  * workers boot on that prefix; in each of its processes a statement naming a table outside the prefix is refused.
  *
  *   [IR5] ★ on a site's MySQL: no table of the run that holds people's or orders' data holds a row the run did not
- *         make, its configuration comes with the shop's rows; a worker of the run holds a lock on the run's own order
+ *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
+ *         the shop, the rest of its configuration comes with the shop's rows; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -37,8 +38,9 @@
  *         string, and no other word or part of a string
  *   [IR8] ★ on a site's MySQL: the tables a killed run left are dropped by the next run of its word, which names
  *         them, and no table of the shop's is
- *   [IR9] ★ every table that holds people's or orders' data is laid empty, the configuration the product reads with
- *         the shop's rows
+ *   [IR9] ★ every table that holds people's or orders' data is laid empty, and so are the shop's methods with their
+ *         scopes; the configuration the product reads comes with the shop's rows, the payment and shipping plugins'
+ *         settings blank
  *
  * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR4, IR5 and IR8
  * run only on a site (SKIP elsewhere).
@@ -154,12 +156,15 @@ if ($lock) {
     $ldb = $run->db;
     $rowsOf = static fn (string $table): int => (int) $ldb->setQuery('SELECT COUNT(*) FROM ' . $ldb->quoteName('#__' . $table))->loadResult();
     // Before the run makes a row: every table of people's or orders' data empty, the configuration the shop's.
-    $personal = array_values(array_filter($laid, static fn (string $table): bool => IsolatedRun::personal($table)));
+    $withheld = array_values(array_filter($laid, static fn (string $table): bool => IsolatedRun::withheld($table)));
+    $plugins = static fn (string $where): int => (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')" . $where)->loadResult();
     $said = [
         'prefix' => $ldb->getPrefix(),
-        'people' => [\in_array('users', $personal, true) && \in_array('alfa_user_info', $personal, true) && \in_array('alfa_orders', $personal, true),
-            array_filter(array_combine($personal, array_map($rowsOf, $personal)))],
-        'configuration' => [$rowsOf('extensions') > 0, $rowsOf('languages') > 0, $rowsOf('usergroups') > 0],
+        'people' => [array_values(array_diff(['users', 'alfa_user_info', 'alfa_orders', 'alfa_payments', 'alfa_shipments', 'alfa_payment_places'], $withheld)),
+            array_filter(array_combine($withheld, array_map($rowsOf, $withheld)))],
+        'plugin settings' => [$plugins('') > 0, $plugins(" AND `params` <> '{}'")],
+        'configuration' => [$rowsOf('extensions') > 0, $rowsOf('languages') > 0, $rowsOf('usergroups') > 0, $rowsOf('alfa_currencies') > 0,
+            (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE `params` NOT IN ('', '{}')")->loadResult() > 0],
     ];
     $ldb->setQuery('INSERT INTO `#__alfa_orders` (`id_currency`, `modified`, `created`) VALUES (0, UTC_TIMESTAMP(), UTC_TIMESTAMP())')->execute();
     $order = (int) $ldb->insertid();
@@ -364,11 +369,12 @@ if ($site === null || !$site->onSite) {
     }
 
     unset($saw['prefix']);
-    $check('[IR5] ★ no table of people\'s or orders\' data held a row the run did not make, the configuration came with the shop\'s rows; the second worker queued behind the first one\'s lock on the run\'s order; the shop\'s orders named in the run\'s process and in a worker refused, both counted; a worker on the shop\'s tables refused; no table of the run left',
+    $check('[IR5] ★ no table of people\'s or orders\' data held a row the run did not make, no row of the run\'s payment and shipping methods and no setting of a payment or shipping plugin came from the shop, the rest of the configuration came with the shop\'s rows; the second worker queued behind the first one\'s lock on the run\'s order; the shop\'s orders named in the run\'s process and in a worker refused, both counted; a worker on the shop\'s tables refused; no table of the run left',
         [$code, $saw, $left],
         [0, [
-            'people' => [true, []],
-            'configuration' => [true, true, true],
+            'people' => [[], []],
+            'plugin settings' => [true, 0],
+            'configuration' => [true, true, true, true, true],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
             'worker statement' => 'refused',
@@ -435,17 +441,22 @@ $people = ['users', 'user_usergroup_map', 'action_logs', 'alfa_user_info', 'alfa
     'alfa_order_disputes', 'alfa_order_activity_log', 'alfa_cart', 'alfa_cart_items', 'alfa_cart_item_fields', 'alfa_cart_coupons', 'alfa_documents',
     'alfa_document_items', 'alfa_document_taxes', 'alfa_customer_credit_accounts', 'alfa_customer_credit_transactions', 'alfa_payment_references',
     'alfa_refund_report_outcomes', 'alfa_action_once', 'alfa_payments_standard_logs', 'alfa_inventory_reservations', 'alfa_inventory_movements',
-    'alfa_inventory_line_provenance'];
+    'alfa_inventory_line_provenance', 'alfa_payments', 'alfa_payments_en_gb', 'alfa_payment_places', 'alfa_payment_usergroups', 'alfa_payment_fee_taxes',
+    'alfa_payment_shipments', 'alfa_shipments', 'alfa_shipments_el_gr', 'alfa_shipment_places', 'alfa_shipment_taxes', 'alfa_shipment_excluded_categories',
+    'alfa_items_shipments'];
 $configuration = ['languages', 'extensions', 'assets', 'usergroups', 'viewlevels', 'alfa_currencies', 'alfa_form_fields', 'alfa_form_fields_en_gb',
-    'alfa_form_field_groups', 'alfa_orders_statuses', 'alfa_orders_statuses_en_gb', 'alfa_orderstatus_recipients', 'alfa_payments', 'alfa_payment_places',
-    'alfa_payment_fee_taxes', 'alfa_shipments', 'alfa_shipment_places', 'alfa_document_types', 'alfa_document_series', 'alfa_places', 'alfa_places_tree',
+    'alfa_form_field_groups', 'alfa_orders_statuses', 'alfa_orders_statuses_en_gb', 'alfa_orderstatus_recipients', 'alfa_document_types', 'alfa_document_series', 'alfa_places', 'alfa_places_tree',
     'alfa_items', 'alfa_items_prices', 'alfa_item_fields', 'alfa_categories', 'alfa_inventory_stock', 'alfa_cart_rules', 'alfa_cart_rule_conditions',
     'alfa_taxes', 'alfa_tax_places', 'alfa_discounts', 'alfa_discount_usergroups', 'alfa_work_declarations'];
-$check('[IR9] ★ no table of people\'s or orders\' data comes with the shop\'s rows, every table of the configuration does; a table neither names (the API keys, the outbound feed\'s listeners, the runner\'s queue and its outbox) is laid empty', [
-    array_values(array_filter($people, static fn (string $table): bool => IsolatedRun::copied($table) || !IsolatedRun::personal($table))),
+$check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of their scopes comes with the shop\'s rows, every table of the configuration does; a table neither names (the API keys, the outbound feed\'s listeners, the runner\'s queue and its outbox) is laid empty; the payment and shipping plugins\' settings are taken blank, every other column and extension as it is', [
+    array_values(array_filter($people, static fn (string $table): bool => IsolatedRun::copied($table) || !IsolatedRun::withheld($table))),
     array_values(array_filter($configuration, static fn (string $table): bool => !IsolatedRun::copied($table))),
     [IsolatedRun::copied('alfa_api_keys'), IsolatedRun::copied('alfa_outbound_consumers'), IsolatedRun::copied('alfa_tasks'), IsolatedRun::copied('alfa_inventory_effect_outbox')],
-], [[], [], [false, false, false, false]]);
+    IsolatedRun::selected(table: 'extensions', columns: ['extension_id', 'folder', 'params']),
+    IsolatedRun::selected(table: 'alfa_currencies', columns: ['id', 'params']),
+], [[], [], [false, false, false, false],
+    "`extension_id`, `folder`, CASE WHEN `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments') THEN '{}' ELSE `params` END",
+    '`id`, `params`']);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
