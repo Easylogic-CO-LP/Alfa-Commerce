@@ -529,8 +529,8 @@ final class ProcessSeam
             }
 
             self::refuseInTransaction();
+            // Held once its copy is whole (copy()).
             self::copy($table);
-            self::$tables[$table] = true;
             self::$writes[] = ['engage', $table];
         }
 
@@ -1918,6 +1918,11 @@ final class ProcessSeam
         if ((int) $db->setQuery('SELECT COUNT(*) FROM ' . $base)->loadResult() !== $copied) {
             throw new \RuntimeException('the copy of ' . $table . ' is not whole');
         }
+
+        // Held from the moment the name answers with the whole copy: the seam's own steps on it below (its counter,
+        // the runner's gates) are writes to a table it holds (build 89: held only once copy() returned, the counter's
+        // ALTER TABLE was refused by the seal in every suite that held Joomla's users while sealed).
+        self::$tables[$table] = true;
 
         if ($keys !== []) {
             self::$foreignKeys[$table] = $keys;

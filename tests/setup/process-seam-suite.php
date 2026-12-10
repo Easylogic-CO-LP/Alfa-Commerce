@@ -139,8 +139,12 @@
  *          made at the first engage under the site's tmp, named in the component's settings of the copy of the
  *          extensions; a sealed save of a product's image lands in the copies' folder, the shop's upload folder
  *          untouched; the folders are gone once the process ended
+ *   [PS23] ★ a sealed process holds a table that numbers its rows itself (Joomla's users, as OwnShop does for the
+ *          run's Super User): the hold runs, the copy counts as held when the seam sets its counter to the run's range,
+ *          and untouched() counts nothing (build 89: the copy counted as held only after its counter was set, so the
+ *          seal refused the seam's own step, ALTER TABLE ... AUTO_INCREMENT, in 34 suites)
  *
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20 and PS21 run only on a site (the installed copy), where the seam has
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20, PS21 and PS23 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -393,6 +397,62 @@ if (($options['child'] ?? '') === 'sealed') {
     ProcessSeam::unseal();
     $said['real'] = [$held, $real()];
     $said['left'] = \count($census->setQuery('SHOW TABLES LIKE ' . $census->quote($p . 'alfa\\_ps14\\_made' . getmypid()))->loadColumn() ?: []);
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS23]'s process: sealed, it holds Joomla's users, which numbers its rows itself, as OwnShop does for the run's Super
+// User; a monitor of its own over the seam's sees, when the seam sets the copy's counter, whether the copy counts as
+// held. It answers that, whether the hold ran, and what untouched() counted.
+if (($options['child'] ?? '') === 'serial') {
+    ProcessSeam::engage($db, 'alfa_meta');
+    ProcessSeam::seal();
+    $seam = $db->getMonitor();
+    $looking = new class ($seam) implements QueryMonitorInterface {
+        /** @var list<bool> Per counter set on the users' copy, whether the copy counted as held. */
+        public array $held = [];
+
+        public function __construct(private readonly ?QueryMonitorInterface $inner)
+        {
+        }
+
+        /**
+         * @param string     $sql         The statement.
+         * @param array|null $boundParams Its bound values.
+         */
+        public function startQuery(string $sql, ?array $boundParams = null): void
+        {
+            if (preg_match('/^\s*ALTER\s+TABLE\s+`?\w*users`?\s+AUTO_INCREMENT\b/i', $sql) === 1) {
+                $this->held[] = ProcessSeam::holds('users');
+            }
+
+            $this->inner?->startQuery($sql, $boundParams);
+        }
+
+        /**
+         * The statement ran.
+         */
+        public function stopQuery(): void
+        {
+            $this->inner?->stopQuery();
+        }
+    };
+    $db->setMonitor($looking);
+
+    try {
+        ProcessSeam::engage($db, 'users');
+        $said = ['engaged' => 'ran'];
+    } catch (\Throwable $e) {
+        $said = ['engaged' => mb_substr($e->getMessage(), 0, 200)];
+    } finally {
+        $db->setMonitor($seam);
+    }
+
+    $said['held when numbered'] = $looking->held;
+    ProcessSeam::unseal();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
     ob_end_clean();
@@ -1096,6 +1156,7 @@ if (!$installed) {
     echo "  SKIP [PS19] the shop's extensions and their copy need a site: run the installed copy\n";
     echo "  SKIP [PS20] a process's log lines beside the copies need a site: run the installed copy\n";
     echo "  SKIP [PS21] the copies' folders and a sealed image's save need a site: run the installed copy\n";
+    echo "  SKIP [PS23] a sealed process's hold of a table that numbers its rows needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1418,6 +1479,20 @@ if (!$installed) {
         $answer['before'] ?? null, $answer['engaged'] ?? null, $answer['work'] ?? null, $answer['counted'] ?? null,
         ($answer['id'] ?? '') !== '' ? (int) $census->setQuery('SELECT COUNT(*) FROM ' . $census->quoteName($p . 'session') . ' WHERE session_id = ' . $census->quote((string) $answer['id']))->loadResult() : 'no session',
     ], [false, false, 'sealed', [], 0]);
+
+    // [PS23] In a process of its own, so what its untouched() counts never reaches this run's.
+    echo "PS23 a table that numbers its rows, held while sealed\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=serial'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
+    $serial = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $check('[PS23] ★ sealed, Joomla\'s users held: the hold runs, the copy counts as held when the seam sets its counter, and untouched() counts nothing', [
+        $serial['engaged'] ?? $serial, $serial['held when numbered'] ?? null, $serial['counted'] ?? null,
+    ], ['ran', [true], []]);
 
     // [PS16] In a process of its own, so the folder it keeps its cache in is removed when it ends.
     echo "PS16 a sealed process keeps its cache in a folder of its own\n";
