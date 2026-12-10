@@ -9,15 +9,15 @@
  * (MailOff). A request in another process reads only what is committed, so the fixtures are committed rows of the
  * run's own: five products made from nothing the shop holds (OwnProduct): one that tracks stock and holds none
  * (stock written by the units at a location of the run's own), one that tracks no stock (its prices and its image
- * written), one in the trash holding stock at the run's location, and two whose stock figures are empty (one tracking
- * stock, one not). The image is fetched by the shop from its own public address (Uri::root(): the configuration's
- * live_site, else https://alfa.demosites.gr/, the demo's), a picture the package ships; every file and thumbnail the
- * fetch stored is removed after. The
- * shop's own products and locations are only read. Everything is removed by id on every exit path, with what the shop
- * derives from it: the products' search words and price index rows (OwnProduct::cleanup()), the delayed run of the
- * shop's checks their saves owed (DelayedRuns), and the lines the API's writes left in Joomla's action log, which go
- * with the run's user (ApiCall::close()). Every table is counted again after, and every inventory table must read as
- * it did.
+ * written), one in the trash holding stock at the run's location, and two whose stock figures are empty (one
+ * tracking stock, one not). The image is fetched by the shop from its own public address (Uri::root(): the
+ * configuration's live_site, else https://alfa.demosites.gr/, the demo's), a picture the package ships; the file and
+ * the thumbnail the fetch stored, recorded by their paths as the run's product's row names them, are removed after,
+ * those two and no other (a person's upload meanwhile is never touched). The shop's own products and locations are
+ * only read. Everything is removed by id on every exit path, with what the shop derives from it: the products'
+ * search words and price index rows (OwnProduct::cleanup()), the delayed run of the shop's checks their saves owed
+ * (DelayedRuns), and the lines the API's writes left in Joomla's action log, which go with the run's user
+ * (ApiCall::close()). Every table is counted again after, and every inventory table must read as it did.
  *
  * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
  * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
@@ -62,10 +62,10 @@
  *   [IU10] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
  *          held, counted on a second connection, no table of the run is left, and no search word of the run's
  *          products is there; no line of the run's user is left in the action log, no job it queued, no price index
- *          row of the run's products, which the count leaves out; no file
- *          the fetch stored is left; every inventory table reads as it did; no delayed run of the shop's checks the
- *          run's writes owed is left; a search word of the run's product and a line of the run's user, each left behind
- *          for a moment, turn it red
+ *          row of the run's products, which the count leaves out; no file is left in the media folders nor any of
+ *          the shop's changed (the census, BackgroundTables::FILES); every inventory table reads as it did; no
+ *          delayed run of the shop's checks the run's writes owed is left; a search word of the run's product and a
+ *          line of the run's user, each left behind for a moment, turn it red
  *
  * Not proved here: the permissions the routes ask (Items: Edit for the units, Items: View for the list): the run's
  * user is a Super User.
@@ -182,26 +182,6 @@ $itemTexts = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alfa
 // The image the shop fetches: a picture the package ships, at the site's own address.
 $saveFolder = trim((string) ComponentHelper::getParams('com_alfa')->get('media_save_location', 'images/commerce'), '/');
 $imageUrl = rtrim(Uri::root(), '/') . '/media/com_alfa/images/placeholders/no-image.webp';
-/** The files of the save folder named like the fetched picture: the fetch stores its file and thumbnail there. */
-$pictureFiles = static function () use ($saveFolder): array {
-    $folder = JPATH_ROOT . '/' . $saveFolder;
-    $out = [];
-
-    if (!is_dir($folder)) {
-        return [];
-    }
-
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
-        if ($file->isFile() && str_starts_with($file->getFilename(), 'no-image')) {
-            $out[] = $file->getPathname();
-        }
-    }
-
-    sort($out);
-
-    return $out;
-};
-$picturesBefore = $pictureFiles();
 
 $logs = [];
 
@@ -223,28 +203,28 @@ $itemTables = array_values(array_filter(
         ? ($db->setQuery("SHOW COLUMNS FROM `{$p}{$table}`")->loadColumn() ?: []) : [], true),
 ));
 
-// The run's rows, removed by id on every exit path.
-$owned = ['items' => []];
+// The run's rows, removed by id on every exit path; the files the fetch stored for them, by the paths its row names
+// (from the site's root), removed by those paths alone.
+/** @var array{items: list<int>, files: list<string>} $owned */
+$owned = ['items' => [], 'files' => []];
 // The run's products, kept past the teardown (which empties $owned): [IU10] reads what is left of them.
 $runItems = [];
-$teardown = static function () use (&$owned, $db, $p, $itemTables, $itemTexts, $run, $saveFolder, $pictureFiles, $picturesBefore, $logSince, $since, $api): void {
+$teardown = static function () use (&$owned, $db, $p, $itemTables, $itemTexts, $run, $logSince, $since, $api): void {
+    // The files the fetch stored, those it recorded and no other.
+    foreach ($owned['files'] as $file) {
+        if (is_file(JPATH_ROOT . '/' . $file)) {
+            unlink(JPATH_ROOT . '/' . $file);
+        }
+    }
+
+    $owned['files'] = [];
+
     // The run's products: OwnProduct's, and any a refused create made all the same (its sku names the run).
     $strays = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_items` WHERE sku LIKE " . $db->quote($run . '-%'))->loadColumn() ?: []);
     $items = array_values(array_unique(array_filter(array_merge(array_map('intval', $owned['items']), $strays))));
 
     if ($items !== []) {
         $list = implode(',', $items);
-
-        // The pictures the fetch stored for them: each file and thumbnail their media rows name in the save folder.
-        foreach ($db->setQuery("SELECT path, thumbnail FROM `{$p}alfa_media` WHERE origin = 'item' AND item_id IN ({$list})")->loadObjectList() ?: [] as $media) {
-            foreach ([(string) $media->path, (string) $media->thumbnail] as $file) {
-                $file = ltrim($file, '/');
-
-                if ($file !== '' && str_starts_with($file, $saveFolder . '/') && is_file(JPATH_ROOT . '/' . $file)) {
-                    @unlink(JPATH_ROOT . '/' . $file);
-                }
-            }
-        }
 
         $db->setQuery("DELETE FROM `{$p}alfa_media` WHERE origin = 'item' AND item_id IN ({$list})")->execute();
 
@@ -273,11 +253,6 @@ $teardown = static function () use (&$owned, $db, $p, $itemTables, $itemTexts, $
         // What the API's writes wrote to Joomla's action log as the run's user.
         $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND user_id = " . (int) $api->userId
             . ' AND log_date >= ' . $db->quote($logSince))->execute();
-    }
-
-    // Any other file the fetch left beside them (a copy a media plugin made): every picture file new since the run began.
-    foreach (array_diff($pictureFiles(), $picturesBefore) as $left) {
-        @unlink($left);
     }
 
     // The run's products' own rows, their stock ledger, their location and the search terms, last of the products.
@@ -547,6 +522,18 @@ try {
     $fetched = $ask('PATCH', $route, ['media' => [['type' => 'image', 'url' => $imageUrl, 'alt' => $run]]]);
     $stored = $media();
     $one = (array) ($stored[0] ?? []);
+
+    // The files the fetch stored, recorded at once by the paths the run's product's row names: the picture and its
+    // thumbnail, each under a name the fetch made for it in the save folder (no file had it; a product fetches an
+    // address once).
+    foreach ([(string) ($one['path'] ?? ''), (string) ($one['thumbnail'] ?? '')] as $file) {
+        $file = ltrim($file, '/');
+
+        if (str_starts_with($file, $saveFolder . '/') && !\in_array($file, $owned['files'], true)) {
+            $owned['files'][] = $file;
+        }
+    }
+
     check('[IU9] ★ (changelog: a product\'s image given by its address) an image given by its address is fetched and stored as an upload: in the catalogue folder, with a thumbnail and its colour, the row keeping the address and its hash', [
         $fetched['status'], $title($fetched), \count($stored), (string) ($one['type'] ?? ''), str_starts_with(ltrim((string) ($one['path'] ?? ''), '/'), $saveFolder . '/'),
         is_file(JPATH_ROOT . '/' . ltrim((string) ($one['path'] ?? ''), '/')), (string) ($one['thumbnail'] ?? '') !== '' && is_file(JPATH_ROOT . '/' . ltrim((string) $one['thumbnail'], '/')),
@@ -585,7 +572,6 @@ check('[IU10] nor in the tables the count leaves out: no line of the run\'s user
 // The search words the shop wrote for the run's products, which its saves owed: gone with the products.
 $itemList = implode(',', array_map('intval', array_filter($runItems)));
 check('[IU10] no search word of the run\'s products is left', $itemList === '' ? 0 : $count("SELECT COUNT(*) FROM `{$p}alfa_search_words` WHERE item_id IN ({$itemList})"), 0);
-check('[IU10] no file the fetch stored is left in the save folder', array_values(array_diff($pictureFiles(), $picturesBefore)), []);
 check('[IU10] every inventory table reads as it did before the run\'s products were made', OwnProduct::asFound(), []);
 check('[IU10] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 check('[IU10] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued', [
