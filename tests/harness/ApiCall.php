@@ -12,7 +12,7 @@
  * and removed after the request.
  *
  *   $api = ApiCall::open($db, $app->get('secret'));
- *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner']
+ *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner', 'isolated']
  *
  * 'runner' is what the request wrote to the tables read back (the runner's queue, the work it owes, its bells, its slots
  * and its own rows, and every table the suite named with ProcessSeam::readBack()), which the request's process holds
@@ -28,6 +28,10 @@
  * the tables the suite holds is no answer either: its answer states what it held, and ProcessSeam::adopted() throws a
  * RuntimeException naming the request and the tables it lacked.
  *
+ * A suite on a run of its own tables (harness IsolatedRun) opens ApiCall on the run's driver: the run's Super User and
+ * token are rows of the run, and every request works on the run's tables (ApiCallWorker adopts the run), so the
+ * records one request makes are there for the next. Its answer states the run's prefix ('isolated'); a request that
+ * was not on the run is no answer, and IsolatedRun::adopted() throws a RuntimeException naming it.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -118,11 +122,13 @@ final class ApiCall
      * @param array|null $body The JSON body, or null for none.
      * @param bool $raw Send the body exactly as given.
      *
-     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>|null>>}
+     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>|null>>, isolated: string|null}
      *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside), and
-     *               each Throwable Joomla's exception handler caught when the answer is 500 or above.
+     *               each Throwable Joomla's exception handler caught when the answer is 500 or above; isolated is the
+     *               prefix of the run the request was on, null when none.
      *
-     * @throws RuntimeException When the request's process did not complete it, or did not hold the suite's copies (the header).
+     * @throws RuntimeException When the request's process did not complete it, did not hold the suite's copies (the
+     *                          header), or was not on the suite's run of its own tables (IsolatedRun::adopted()).
      *
      * @since  2.2.1
      */
@@ -189,6 +195,11 @@ final class ApiCall
             ProcessSeam::adopted(stated: $meta['seam'] ?? null, process: 'the request ' . strtoupper($method) . ' ' . ltrim($path, '/'));
         }
 
+        // A suite on a run of its own tables: the request was on the run's too (IsolatedRun::adoption()), or it is refused.
+        if (class_exists('IsolatedRun', false)) {
+            IsolatedRun::adopted(stated: $meta['isolated'] ?? null, process: 'the request ' . strtoupper($method) . ' ' . ltrim($path, '/'));
+        }
+
         // Joomla's API writes "[]" after a 204; a web server drops a 204's body, and so does this reading.
         $status = (int) ($headers['status'] ?? 200);
 
@@ -207,6 +218,7 @@ final class ApiCall
             'json' => json_decode($answerBody, true),
             'log' => array_map(static fn (string $line): string => preg_replace('/^\[[^\]]*\] /', '', $line), $problems),
             'runner' => (array) ($meta['runner'] ?? []),
+            'isolated' => isset($meta['isolated']) ? (string) $meta['isolated'] : null,
         ];
     }
 

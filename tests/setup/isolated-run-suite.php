@@ -50,7 +50,11 @@
  *         the run's tables go by the same end)
  *
  * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
- * memory, and its worker on a site; IR11 runs a run in memory; IR4, IR5 and IR8 run only on a site (SKIP elsewhere).
+ *   [IR12] ★ on a site's MySQL, in [IR5]'s run: a REST request of the run (ApiCall, whose worker adopts the run) makes
+ *         a currency, and the next request reads it; each answer states the run's prefix; the currency is in the run's
+ *         table and not in the shop's, and the requests named no table outside the run
+ *
+ * memory, and its worker on a site; IR11 runs a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -285,6 +289,43 @@ if ($lock) {
     $said['mail kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), MailOff::refused());
     // The run's orders after the arm: its own one alone.
     $said['orders'] = $rowsOf('alfa_orders');
+
+    // [IR12]: REST requests of the run (ApiCallWorker adopts it): a currency one request makes, read back by the next,
+    // in the run's table and never in the shop's (read on a connection of the census's own, past the run's guard).
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
+    $refusedBefore = \count(IsolatedRun::refused());
+
+    try {
+        $api = ApiCall::open($ldb, (string) Factory::getContainer()->get('config')->get('secret'));
+
+        try {
+            $taken = array_map('strval', $ldb->setQuery('SELECT `code` FROM `#__alfa_currencies`')->loadColumn() ?: []);
+            $numbers = array_map('intval', $ldb->setQuery('SELECT `number` FROM `#__alfa_currencies` WHERE `number` IS NOT NULL')->loadColumn() ?: []);
+
+            do {
+                $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
+            } while (\in_array($code, $taken, true));
+
+            for ($number = 990; \in_array($number, $numbers, true) && $number > 900; $number--) {
+            }
+
+            $made = $api->request('POST', 'v1/alfa/currencies', ['name' => 'IR12 currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0]);
+            $read = $api->request('GET', 'v1/alfa/currencies/' . (int) ($made['json']['data']['id'] ?? 0));
+            $shop = BackgroundTables::second();
+            $said['rest'] = [
+                'made' => [$made['status'], $made['isolated'] === $ldb->getPrefix()],
+                'read' => [$read['status'], ($read['json']['data']['attributes']['code'] ?? null) === $code, $read['isolated'] === $ldb->getPrefix()],
+                'in the run' => (int) $ldb->setQuery('SELECT COUNT(*) FROM `#__alfa_currencies` WHERE `code` = ' . $ldb->quote($code))->loadResult(),
+                'in the shop' => (int) $shop->setQuery('SELECT COUNT(*) FROM ' . $shop->quoteName($site . 'alfa_currencies') . ' WHERE `code` = ' . $shop->quote($code))->loadResult(),
+                'named outside' => \count(IsolatedRun::refused()) - $refusedBefore,
+            ];
+            $shop->disconnect();
+        } finally {
+            $api->close();
+        }
+    } catch (RuntimeException $e) {
+        $said['rest'] = 'the requests did not complete: ' . $e->getMessage();
+    }
     echo json_encode($said, JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }
@@ -418,6 +459,8 @@ if ($site === null || !$site->onSite) {
 echo "IR5 two processes of a run on one order's lock, and the guard\n";
 // What [IR5]'s run saw of its mail, judged by [IR10].
 $mailSaw = [];
+// What [IR5]'s run saw of its REST requests, judged by [IR12].
+$restSaw = null;
 
 if ($site === null || !$site->onSite) {
     echo "  SKIP [IR5] the run's processes on MySQL need a site: run the installed copy\n";
@@ -437,7 +480,8 @@ if ($site === null || !$site->onSite) {
 
     unset($saw['prefix']);
     $mailSaw = ['worker' => $saw['worker mail'] ?? null, 'process' => $saw['process mail'] ?? null, 'kept' => $saw['mail kept'] ?? null];
-    unset($saw['worker mail'], $saw['process mail'], $saw['mail kept']);
+    $restSaw = $saw['rest'] ?? null;
+    unset($saw['worker mail'], $saw['process mail'], $saw['mail kept'], $saw['rest']);
     $check('[IR5] ★ no table of people\'s or orders\' data held a row the run did not make, no row of the run\'s payment and shipping methods and no setting of a payment or shipping plugin came from the shop, the rest of the configuration came with the shop\'s rows; the second worker queued behind the first one\'s lock on the run\'s order; the shop\'s orders named in the run\'s process and in a worker refused, both counted; a worker on the shop\'s tables refused; no table of the run left',
         [$code, $saw, $left],
         [0, [
@@ -452,6 +496,17 @@ if ($site === null || !$site->onSite) {
             'refused' => 2,
             'orders' => 1,
         ], []]);
+}
+
+// ── IR12 ────────────────────────────────────────────────────────────────────
+echo "IR12 a REST request of the run is on the run's tables\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR12] a REST request of a run on MySQL needs a site: run the installed copy\n";
+} else {
+    $check('[IR12] ★ a currency one request of the run made is read by the next, each answer on the run\'s prefix; it is in the run\'s table, not in the shop\'s, and no request named a table outside the run', $restSaw, [
+        'made' => [201, true], 'read' => [200, true, true], 'in the run' => 1, 'in the shop' => 0, 'named outside' => 0,
+    ]);
 }
 
 // ── IR6 ─────────────────────────────────────────────────────────────────────
