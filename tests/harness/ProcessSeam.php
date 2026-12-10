@@ -1546,7 +1546,7 @@ final class ProcessSeam
         }
 
         // The process's session starts when its work asks for it, sealed or not: its row is in the default seal's copy of
-        // #__session, the process's own (harness DefaultSeal), which lets() names.
+        // #__session, the process's own (harness DefaultSeal), which DefaultSeal::lets() names.
         self::$sealed = true;
     }
 
@@ -1590,39 +1590,24 @@ final class ProcessSeam
     }
 
     /**
-     * Whether a statement of this process may write a table by the seal's rule: what the process owns. That is a table
-     * it holds a copy of, a table it made (made()) or a temporary table it made, the seam's own table, any while the
-     * seam copies a table, every table of the run it is on (a run's driver names its own tables alone, dropped with
-     * it, and the run's guard keeps the shop's out, IsolatedRun), and its session row (#__session, which the default
-     * seal holds as the process's own copy). The one rule, which the seam's seal (guard()) and the default seal
-     * (DefaultSeal) read. Build 88: the seal refused a run's own users and session tables, and its drop, and the
-     * session row at a process's end.
+     * What the seam holds on its connection, for the one rule of what a connection may write (DefaultSeal::lets()):
+     * the connection, its prefix, whether it is copying, its copies by name without the prefix, the temporary tables
+     * made on it and the tables it made. Null while the process holds no copy.
      *
-     * @param string $table The table, with the prefix of the seam's driver.
-     *
-     * @return bool
+     * @return array{connection: DatabaseDriver, prefix: string, copying: bool, tables: array<string, true>, temporary: array<string, true>, made: array<string, true>}|null
      *
      * @since  2.3.0
      */
-    public static function lets(string $table): bool
+    public static function holding(): ?array
     {
-        if (self::$copying) {
-            return true;
-        }
-
         if (self::$db === null) {
-            return false;
+            return null;
         }
 
-        $prefix = (string) self::$db->getPrefix();
-        $run = class_exists('IsolatedRun', false) ? IsolatedRun::adoption() : null;
-
-        if ($run !== null && $run === $prefix && str_starts_with($table, $prefix)) {
-            return true;
-        }
-
-        return $table === $prefix . 'alfa_process_seam' || $table === $prefix . 'session' || isset(self::$temporary[$table])
-            || isset(self::$made[$table]) || (str_starts_with($table, $prefix) && isset(self::$tables[substr($table, \strlen($prefix))]));
+        return [
+            'connection' => self::$db, 'prefix' => (string) self::$db->getPrefix(), 'copying' => self::$copying,
+            'tables' => self::$tables, 'temporary' => self::$temporary, 'made' => self::$made,
+        ];
     }
 
     /**
@@ -2333,7 +2318,7 @@ final class ProcessSeam
             return;
         }
 
-        $outside = array_values(array_filter(self::reaches(sql: $sql, prefix: $prefix), static fn (string $table): bool => !self::lets($table)));
+        $outside = array_values(array_filter(self::reaches(sql: $sql, prefix: $prefix), static fn (string $table): bool => self::$db === null || !DefaultSeal::lets(connection: self::$db, table: $table)));
 
         if ($outside === []) {
             return;

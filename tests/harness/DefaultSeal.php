@@ -19,14 +19,23 @@
  * of the site's prefix the process does not own is refused before it runs, and named: what it is (a write, or a locked
  * read: a locking SELECT, or a write into a table of the process's own that reads the shop's), the tables, the
  * process's script and the statement's first 160 characters, on the error output and, where the runner names one
- * (RECORD), in the suite's record, which the runner prints under the suite's line (SEAL). A process owns a temporary
- * table it made, the session's copy, and what ProcessSeam::lets() names (the seam's copies, the tables it made, its own
- * table, a run's tables, the session row). ProcessSeam's own seal ends with unseal(); this one does not end.
+ * (RECORD), in the suite's record, which the runner prints under the suite's line (SEAL). What a connection may write
+ * is the one rule, lets(): a temporary table made on that connection (the session's copy among them), a table of the
+ * run the process is on, and on the seam's connection what the seam holds there (ProcessSeam). ProcessSeam's own seal
+ * ends with unseal(); this one does not end.
  *
- * What it does not see: a run's own driver (a run's statements never name the site's prefix but by its guard's leave,
- * IsolatedRun), a driver made apart from Joomla's container (BackgroundTables::second()), a connection of PHP's own, the
- * statements of a driver whose monitor a suite replaced for a while (ProcessSeam::monitored(), unsealed), and the
- * statements the site's driver ran before the watch came (said first, LATE).
+ * EVERY CONNECTION. A process opens more connections to the site's database than Joomla's own: a second connection to
+ * read the shop's tables as committed, the census's, a run's driver, a connection a lock-holding child opens. Each comes
+ * in by one way, watched as Joomla's driver is (build 88: a suite planted rows in the shop's tables on a second
+ * connection, which nothing saw): watched() for a Joomla driver the harness or a suite makes, mysqli() for a connection
+ * of PHP's own. tests/setup/default-seal-suite.php [DS9] fails a file of the harness or of a suite that opens a
+ * connection to MySQL any other way. A connection's temporary tables are its own: another connection's statement
+ * naming the same name reaches the shop's table.
+ *
+ * What it does not see: a connection the product's own code opens (SchemaChange, which runs on a run's prefix in the
+ * suites that reach it), the statements of a driver whose monitor a suite replaced for a while
+ * (ProcessSeam::monitored(), unsealed), and the statements Joomla's driver ran before the watch came (said first,
+ * LATE).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -67,17 +76,16 @@ final class DefaultSeal
     /** @var string The site's table prefix, as the configuration named it when the watch was attached. */
     private static string $prefix = '';
 
-    /** @var array<string, true> The temporary tables this process made, by name. */
-    private static array $temporary = [];
-
     /** @var array<string, true> The lines this process wrote to the record already. */
     private static array $written = [];
 
-    /** @var array<int, true> The drivers watched, by object id. */
-    private static array $watched = [];
-
-    /** @var array<int, true> The drivers whose #__session this process holds a copy of, by object id. */
-    private static array $sessions = [];
+    /**
+     * Every connection watched, by the connection: the site's prefix its statements are judged by, whether it holds the
+     * process's session (Joomla's own driver), and the temporary tables made on it, which only it sees.
+     *
+     * @var \WeakMap<object, array{prefix: string, session: bool, temporary: array<string, true>}>|null
+     */
+    private static ?\WeakMap $connections = null;
 
     /** How many statements the site's driver ran before its watch came, said with the first one it saw (LATE). */
     private static int $unseen = 0;
@@ -124,7 +132,7 @@ final class DefaultSeal
                     $made = $found->getInstance();
 
                     if ($made instanceof DatabaseDriver) {
-                        self::watch($made);
+                        self::own($made);
                     }
 
                     return $made;
@@ -173,7 +181,7 @@ final class DefaultSeal
         $made = $found instanceof ContainerResource ? self::made($found) : null;
 
         if ($made instanceof DatabaseDriver) {
-            self::watch($made);
+            self::own($made);
         }
     }
 
@@ -184,24 +192,187 @@ final class DefaultSeal
     }
 
     /**
-     * Watch a driver of the site's MySQL: the monitor it has keeps every statement the seal lets run, after the seal's
-     * step; Joomla's debug monitor, which keeps every statement of a long suite in memory, goes (DebugMonitorOff).
+     * Watch Joomla's own driver of the site's MySQL, the one the process's session is kept on (look()).
      *
      * @param DatabaseDriver $db The driver.
      */
-    public static function watch(DatabaseDriver $db): void
+    private static function own(DatabaseDriver $db): void
     {
-        // The site's driver alone: a run's own driver names its prefix, and its guard is the run's (IsolatedRun).
-        if (isset(self::$watched[spl_object_id($db)]) || self::$prefix === '' || $db->getPrefix() !== self::$prefix || $db->getServerType() !== 'mysql') {
+        // The site's driver alone: a run's own driver, which the container holds once the run starts, came in through
+        // watched() when the run made it (IsolatedRun).
+        if (self::$prefix === '' || $db->getPrefix() !== self::$prefix || $db->getServerType() !== 'mysql' || self::state($db) !== null) {
             return;
         }
 
-        self::$watched[spl_object_id($db)] = true;
         self::$unseen = (int) $db->getCount();
+        self::watchOn(db: $db, prefix: self::$prefix, session: true);
+    }
+
+    /**
+     * The one way in for a Joomla driver the harness or a suite makes to MySQL (the header, EVERY CONNECTION): watched
+     * from its first statement as Joomla's own is, its statements judged by the site's prefix. A driver of another kind
+     * (SQLite in memory) is not the site's database and comes back as it went.
+     *
+     * @template T of DatabaseInterface
+     *
+     * @param T $db The driver, made and not yet used.
+     *
+     * @return T The same driver.
+     *
+     * @since  2.3.0
+     */
+    public static function watched(DatabaseInterface $db): DatabaseInterface
+    {
+        if (!$db instanceof DatabaseDriver || $db->getServerType() !== 'mysql' || self::state($db) !== null) {
+            return $db;
+        }
+
+        // The site's prefix, from Joomla's configuration where the container stands; else the driver's own.
+        self::begin();
+        self::watchOn(db: $db, prefix: self::$prefix !== '' ? self::$prefix : (string) $db->getPrefix(), session: false);
+
+        return $db;
+    }
+
+    /**
+     * The one way in for a connection of PHP's own to MySQL (the header, EVERY CONNECTION), as a child that holds a
+     * lock opens it: every statement it runs judged by the site's prefix given.
+     *
+     * @param string $host     The server, as Joomla's configuration names it: a port or a socket after a colon.
+     * @param string $user     The account.
+     * @param string $password Its password.
+     * @param string $database The site's database.
+     * @param string $prefix   The site's table prefix, which the statements are judged by.
+     *
+     * @return \mysqli The connection, open.
+     *
+     * @since  2.3.0
+     */
+    public static function mysqli(string $host, string $user, string $password, string $database, string $prefix): \mysqli
+    {
+        // Its own file, loaded only here, as the watch's.
+        require_once __DIR__ . '/DefaultSealMysqli.php';
+        $port = null;
+        $socket = null;
+
+        if (preg_match('/^(.+):(\d+)$/', $host, $part) === 1) {
+            [$host, $port] = [$part[1], (int) $part[2]];
+        } elseif (preg_match('/^(.*):(\/.+)$/', $host, $part) === 1) {
+            [$host, $socket] = [$part[1] === '' ? 'localhost' : $part[1], $part[2]];
+        }
+
+        $connection = new DefaultSealMysqli($host, $user, $password, $database, $port, $socket);
+        self::register(connection: $connection, prefix: $prefix, session: false);
+
+        return $connection;
+    }
+
+    /**
+     * Put the watch on a driver: the monitor it has keeps every statement the seal lets run, after the seal's step;
+     * Joomla's debug monitor, which keeps every statement of a long suite in memory, goes (DebugMonitorOff).
+     *
+     * @param DatabaseDriver $db      The driver.
+     * @param string         $prefix  The site's prefix its statements are judged by.
+     * @param bool           $session Whether it is Joomla's own driver, which keeps the process's session.
+     */
+    private static function watchOn(DatabaseDriver $db, string $prefix, bool $session): void
+    {
         $kept = $db->getMonitor();
         // Its own file, loaded only here: this one loads where Joomla's classes do not (the runner, SuiteRun).
         require_once __DIR__ . '/DefaultSealWatch.php';
+        self::register(connection: $db, prefix: $prefix, session: $session);
         $db->setMonitor(new DefaultSealWatch(db: $db, inner: $kept instanceof DebugMonitor ? null : $kept));
+    }
+
+    /**
+     * Record a connection as watched.
+     *
+     * @param object $connection The driver or PHP's connection.
+     * @param string $prefix     The site's prefix its statements are judged by.
+     * @param bool   $session    Whether it keeps the process's session.
+     */
+    private static function register(object $connection, string $prefix, bool $session): void
+    {
+        self::$connections ??= new \WeakMap();
+        self::$connections[$connection] = ['prefix' => $prefix, 'session' => $session, 'temporary' => []];
+    }
+
+    /**
+     * What the seal keeps of a connection, or null when it is not watched.
+     *
+     * @param object $connection The driver or PHP's connection.
+     *
+     * @return array{prefix: string, session: bool, temporary: array<string, true>}|null
+     */
+    private static function state(object $connection): ?array
+    {
+        return self::$connections !== null && isset(self::$connections[$connection]) ? self::$connections[$connection] : null;
+    }
+
+    /**
+     * A temporary table made on a connection, or dropped from it: only that connection sees it.
+     *
+     * @param object $connection The connection.
+     * @param string $table      The table, with its prefix.
+     * @param bool   $made       Made, or dropped.
+     */
+    private static function temporary(object $connection, string $table, bool $made): void
+    {
+        $state = self::state($connection);
+
+        if ($state === null || self::$connections === null) {
+            return;
+        }
+
+        if ($made) {
+            $state['temporary'][$table] = true;
+        } else {
+            unset($state['temporary'][$table]);
+        }
+
+        self::$connections[$connection] = $state;
+    }
+
+    /**
+     * Whether a statement on a connection may write or lock a table: what the process owns there. The one rule, which
+     * the default seal and the seam's seal (ProcessSeam::guard()) read, and no other place names. A connection owns a
+     * temporary table made on it (its copy of #__session among them), every table of the run the process is on, and,
+     * on the run's own connection while it lays its tables from the shop's, the shop's tables it reads
+     * (IsolatedRun::laying()); the seam's connection owns what the seam holds there (ProcessSeam::holding()): its copies
+     * while it copies and after, the tables it made and its own table. Build 88: the seal refused a run's own users and
+     * session tables, and its drop, and the session row at a process's end.
+     *
+     * @param object $connection The connection the statement runs on.
+     * @param string $table      The table, with its prefix.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function lets(object $connection, string $table): bool
+    {
+        if (isset(self::state($connection)['temporary'][$table])) {
+            return true;
+        }
+
+        if (class_exists('IsolatedRun', false)) {
+            $run = IsolatedRun::adoption();
+
+            if (($run !== null && str_starts_with($table, $run)) || IsolatedRun::laying($connection)) {
+                return true;
+            }
+        }
+
+        $seam = class_exists('ProcessSeam', false) ? ProcessSeam::holding() : null;
+
+        if ($seam === null || $seam['connection'] !== $connection) {
+            return false;
+        }
+
+        $prefix = $seam['prefix'];
+
+        return $seam['copying'] || $table === $prefix . 'alfa_process_seam' || isset($seam['temporary'][$table]) || isset($seam['made'][$table])
+            || (str_starts_with($table, $prefix) && isset($seam['tables'][substr($table, \strlen($prefix))]));
     }
 
     /**
@@ -209,26 +380,41 @@ final class DefaultSeal
      * session's copy first, then the statement judged: refused, by a RuntimeException, when it reaches a table of the
      * shop's the process does not own.
      *
-     * @param DatabaseDriver $db  The driver.
-     * @param string         $sql The statement, its prefix replaced.
+     * @param object $connection The driver, or PHP's connection (DefaultSealMysqli).
+     * @param string $sql        The statement, its prefix replaced.
      *
      * @throws \RuntimeException When the seal refuses the statement, or the session cannot be held.
      */
-    public static function statement(DatabaseDriver $db, string $sql): void
+    public static function statement(object $connection, string $sql): void
     {
-        if (self::$unseen > 0) {
-            self::line(kind: self::LATE, tables: 'after ' . self::$unseen . (self::$unseen === 1 ? ' statement' : ' statements'), sql: $sql);
-            self::$unseen = 0;
+        $state = self::state($connection);
+
+        if ($state === null) {
+            return;
         }
 
-        self::holdSession(db: $db);
+        if ($state['session']) {
+            if (self::$unseen > 0) {
+                self::line(kind: self::LATE, tables: 'after ' . self::$unseen . (self::$unseen === 1 ? ' statement' : ' statements'), sql: $sql);
+                self::$unseen = 0;
+            }
+
+            if ($connection instanceof DatabaseDriver) {
+                self::holdSession(db: $connection, prefix: $state['prefix']);
+            }
+        }
+
         $refused = null;
 
         try {
             $trimmed = ltrim($sql);
 
             if (preg_match('/^CREATE\s+TEMPORARY\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_$]+)/i', $trimmed, $made) === 1) {
-                self::$temporary[$made[1]] = true;
+                self::temporary(connection: $connection, table: $made[1], made: true);
+            } elseif (preg_match('/^DROP\s+TEMPORARY\s+TABLE\s+(?:IF\s+EXISTS\s+)?(.+)$/is', $trimmed, $dropped) === 1) {
+                foreach (preg_split('/\s*,\s*/', trim($dropped[1], " ;\n\t")) ?: [] as $name) {
+                    self::temporary(connection: $connection, table: trim($name, '` '), made: false);
+                }
             }
 
             // A statement that neither writes nor locks reaches nothing: most of them, told before any string is read.
@@ -238,15 +424,15 @@ final class DefaultSeal
             }
 
             $outside = array_values(array_filter(
-                self::reaches(sql: $sql, prefix: self::$prefix),
-                static fn (string $table): bool => !isset(self::$temporary[$table]) && !(class_exists('ProcessSeam', false) && ProcessSeam::lets($table)),
+                self::reaches(sql: $sql, prefix: $state['prefix']),
+                static fn (string $table): bool => !self::lets(connection: $connection, table: $table),
             ));
 
             if ($outside !== []) {
                 // A locking SELECT reads; an INSERT or a REPLACE into a table of the process's own reads the others.
                 $target = self::target($trimmed);
                 $readOnly = preg_match('/^SELECT\b/i', $trimmed) === 1 || ($target !== null && !\in_array($target, $outside, true));
-                $refused = self::refusal(tables: $outside, sql: $sql, readOnly: $readOnly);
+                $refused = self::refusal(tables: $outside, prefix: $state['prefix'], sql: $sql, readOnly: $readOnly);
             }
         } catch (\Throwable $e) {
             self::failed('a statement could not be read: ' . $e->getMessage());
@@ -262,19 +448,22 @@ final class DefaultSeal
      * writes for the process's session, and its removal, stay in the process, whenever the session starts. Made on the
      * driver's own connection, past the driver, so the statement it comes before is not touched.
      *
-     * @param DatabaseDriver $db The driver.
+     * @param DatabaseDriver $db     The driver.
+     * @param string         $prefix The site's prefix.
      *
      * @throws \RuntimeException When the copy cannot be made.
      */
-    private static function holdSession(DatabaseDriver $db): void
+    private static function holdSession(DatabaseDriver $db, string $prefix): void
     {
-        if (isset(self::$sessions[spl_object_id($db)])) {
+        $table = $prefix . 'session';
+
+        if (isset(self::state($db)['temporary'][$table])) {
             return;
         }
 
-        self::$sessions[spl_object_id($db)] = true;
-        $table = self::$prefix . 'session';
-        $stage = self::$prefix . 'zdefaultseal_session';
+        // Held before it is made: a failure is thrown once, and the statements after it are not held up again.
+        self::temporary(connection: $db, table: $table, made: true);
+        $stage = $prefix . 'zdefaultseal_session';
         /** @var \mysqli|\PDO|null $connection Joomla's docblock says a resource: on the site's MySQL a mysqli or a PDO. */
         $connection = $db->getConnection();
 
@@ -290,8 +479,6 @@ final class DefaultSeal
         } catch (\Throwable $e) {
             throw new \RuntimeException('DefaultSeal: the process\'s session cannot be held in a copy of ' . $table . ': ' . $e->getMessage(), 0, $e);
         }
-
-        self::$temporary[$table] = true;
     }
 
     /**
@@ -337,12 +524,13 @@ final class DefaultSeal
      * statement's first 160 characters), and its sentence, which the refused statement throws.
      *
      * @param list<string> $tables   The tables refused, with the site's prefix.
+     * @param string       $prefix   The site's prefix.
      * @param string       $sql      The statement.
      * @param bool         $readOnly Whether the statement writes a table of the process's own and only reads these.
      */
-    private static function refusal(array $tables, string $sql, bool $readOnly): string
+    private static function refusal(array $tables, string $prefix, string $sql, bool $readOnly): string
     {
-        $names = implode(', ', array_map(static fn (string $table): string => '#__' . substr($table, \strlen(self::$prefix)), $tables));
+        $names = implode(', ', array_map(static fn (string $table): string => '#__' . substr($table, \strlen($prefix)), $tables));
         $kind = $readOnly ? self::LOCKED_READ : self::WRITE;
         self::line(kind: $kind, tables: $names, sql: $sql);
 

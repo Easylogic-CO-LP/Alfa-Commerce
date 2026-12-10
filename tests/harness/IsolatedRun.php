@@ -231,6 +231,9 @@ final class IsolatedRun
     /** True while the run itself names tables outside its prefix: laying its own from the shop's, dropping a stopped run's. */
     private static bool $own = false;
 
+    /** The run's own driver on a site, which the default seal watches as every connection (DefaultSeal::watched()). */
+    private static ?DatabaseDriver $driver = null;
+
     /**
      * What a run in memory needs of SQLite, by the version that brought it: the words IsolatedSqlite says MySQL's own
      * by. SHOW COLUMNS is said by pragma_table_info(), from 3.16.0 on, and the product's ON DUPLICATE KEY UPDATE by
@@ -856,6 +859,22 @@ final class IsolatedRun
     }
 
     /**
+     * Whether a statement on a connection is the run's own work on the shop's tables: on the run's driver, while it
+     * lays its tables from the shop's (own()). The one rule of what a connection may write asks it
+     * (DefaultSeal::lets()): laying reads the shop's tables as an INSERT ... SELECT does.
+     *
+     * @param  object  $connection  The connection a statement runs on.
+     *
+     * @return bool
+     *
+     * @since  2.3.0
+     */
+    public static function laying(object $connection): bool
+    {
+        return self::$own && self::$driver !== null && self::$driver === $connection;
+    }
+
+    /**
      * Run the run's own work on tables outside its prefix, past the guard.
      *
      * @param  callable  $work  The work.
@@ -919,11 +938,13 @@ final class IsolatedRun
             }
         }
 
-        $db = match ($type) {
+        // Watched by the default seal as every connection to the site's database (DefaultSeal::watched()).
+        $db = DefaultSeal::watched(match ($type) {
             'mysqli' => new IsolatedMysqli($options),
             'mysql' => new IsolatedMysql($options),
             default => self::stop("The site's database is {$type}: a run on a site is on MySQL."),
-        };
+        });
+        self::$driver = $db;
         $db->setDispatcher($container->get(DispatcherInterface::class));
         $resources = new \ReflectionProperty(Container::class, 'resources');
         $resources->setValue($container, [DatabaseInterface::class => new ContainerResource(
