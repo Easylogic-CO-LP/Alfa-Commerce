@@ -43,7 +43,8 @@
  *
  * Fixtures, all the run's own, in the run's tables: trashed places; customer addresses holding them in the first place
  * column of the addresses; trashed orders pointing at those addresses; a shipping method whose only place is one of
- * them ([PG10]); the Super User the deletes act as (OwnShop), removed before the shop's tables are counted again.
+ * them ([PG10]); the Super User the deletes act as (OwnShop). The run's drop takes them all with its tables, the one
+ * end there is: on a run OwnShop queues no end of its own.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-guard-suite.php
  *
@@ -446,8 +447,6 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    // The run's Super User, from the run's tables, before they are dropped.
-    $accountsLeft = OwnShop::cleanup($db);
 }
 
 // [PG9] the keys of the place columns, where they are made.
@@ -469,7 +468,7 @@ check('[PG9] the installation keys every place column without a key, after the k
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no statement of the run named a table outside its prefix, and its Super User is gone from its tables', [IsolatedRun::refused(), $accountsLeft], [[], []]);
+check('[T1] no statement of the run named a table outside its prefix', IsolatedRun::refused(), []);
 
 echo "\nplaces guard: {$pass} passed, {$fail} failed\n";
 

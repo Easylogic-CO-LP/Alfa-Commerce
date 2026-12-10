@@ -52,6 +52,10 @@
  *          neither the group nor the account nor their links; cleanup() takes the account, the group and every link to
  *          it, the shop's groups and the owner's rows as they were; refused while the process holds a copy of the
  *          groups or the users, an account without a group or with one that is not an id, nothing written
+ *   [OS14] ★ on a run of its own tables (harness IsolatedRun on a site: OwnShop::onRun()) neither OwnShop nor the
+ *          fixtures (InventoryFixtures) queue an end of their own: the run's drop takes their rows with its tables, the
+ *          one end there is, and the run's user is left to it; on no run both queue their end as before, and the run's
+ *          user is gone when the process ends. Each in a process of its own, read after every end it has.
  *
  * A database of its own: SQLite in memory, with the tables Joomla makes for its users.
  *
@@ -94,7 +98,11 @@ require_once \dirname(__DIR__) . '/harness/SuiteWorker.php';
 $component = \dirname(__DIR__, 2);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', is_dir($component . '/administrator/src') ? $component . '/administrator/src' : $component . '/src');
 
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Database\Sqlite\SqliteDriver;
+use Joomla\DI\Container;
+use Joomla\DI\ContainerResource;
 
 $pass = 0;
 $fail = 0;
@@ -110,7 +118,9 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
     echo "  FAIL {$label}\n    got  " . json_encode($got, JSON_UNESCAPED_SLASHES) . "\n    want " . json_encode($want, JSON_UNESCAPED_SLASHES) . "\n";
 };
 
-echo "A Super User of the run's own\n" . str_repeat('=', 70) . "\n";
+if (!isset($options['child'])) {
+    echo "A Super User of the run's own\n" . str_repeat('=', 70) . "\n";
+}
 
 /** A site's user tables in memory, with one person: user 7, a Super User, with a token, a profile and an action log. */
 $site = static function (string $rules = '{"core.login.site":{"6":1,"2":1},"core.admin":{"5":0,"12":1,"8":1}}'): SqliteDriver {
@@ -148,6 +158,35 @@ $theOwner = static fn (SqliteDriver $db): array => [
     $rows($db, '#__users', 'id = 7'), $rows($db, '#__user_usergroup_map', 'user_id = 7'), $rows($db, '#__user_profiles', 'user_id = 7'), $rows($db, '#__action_logs', 'user_id = 7'),
     $rows($db, '#__alfa_tasks', 'created_by = 7'),
 ];
+
+// [OS14]'s processes: one on a run of its own tables, as a site's run records itself (IsolatedRun), one on none, each
+// with a database of its own that the container serves. Each makes a Super User and the fixtures, says whether the
+// helpers queued an end of their own, and, after every end it has, whether the user is still there.
+if (isset($options['child'])) {
+    $db = $site();
+    $resources = new ReflectionProperty(Container::class, 'resources');
+    $container = Factory::getContainer();
+    $resources->setValue($container, [DatabaseInterface::class => new ContainerResource($container, $db, ContainerResource::SHARE | ContainerResource::PROTECT)]
+        + $resources->getValue($container));
+
+    if ($options['child'] === 'run') {
+        require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+        (new ReflectionProperty(IsolatedRun::class, 'run'))->setValue(null, ['prefix' => 'zownshop000000_', 'site' => 'os_', 'log' => sys_get_temp_dir()]);
+    }
+
+    $id = OwnShop::superUser($db, 'end');
+    $fx = new InventoryFixtures(db: $db, token: 'OwnShopEnd', superUserId: $id);
+    // It wrote nothing, and this database holds none of the shop's tables: its teardown, where queued, has nothing to do.
+    (new ReflectionProperty(InventoryFixtures::class, 'torn'))->setValue($fx, true);
+    echo 'OS14 ', json_encode(['run' => OwnShop::onRun(), 'shop' => OwnShop::queuesOwnEnd(), 'fixtures' => $fx->queuesOwnEnd()]), "\n";
+    $left = static function () use ($db, $id): void {
+        echo 'OS14 ', json_encode(['left' => (int) $db->setQuery('SELECT COUNT(*) FROM `#__users` WHERE `id` = ' . $id)->loadResult()]), "\n";
+    };
+    // Deeper than any end the process has: OwnShop's and the fixtures' one level deep, a run's two.
+    register_shutdown_function(static fn () => register_shutdown_function(static fn () => register_shutdown_function(static fn () => register_shutdown_function($left))));
+
+    exit(0);
+}
 
 // ── OS1 ─────────────────────────────────────────────────────────────────────
 echo "OS1 the user\n";
@@ -534,6 +573,28 @@ $check('[OS13] ★ cleanup() takes the accounts, the group and every link to it;
     OwnShop::cleanup($db), $rows($db, '#__usergroups', 'id = ' . $runGroup), $rows($db, '#__user_usergroup_map', 'group_id = ' . $runGroup), OwnShop::groups(), OwnShop::users(),
     $tree($db) === $shopTree, $theOwner($db), $counts(),
 ], [[], [], [], [], [], true, $owner, $first]);
+
+// ── OS14 ────────────────────────────────────────────────────────────────────
+echo "OS14 the end of a helper on a run\n";
+$child = static function (string $mode) use ($docroot): array {
+    $out = [];
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg('joomla=' . $docroot) . ' child=' . $mode . ' 2>&1', $out, $code);
+    $said = [];
+
+    foreach ($out as $line) {
+        if (str_starts_with($line, 'OS14 ')) {
+            $said += (array) json_decode(substr($line, 5), true);
+        } elseif (!str_starts_with($line, 'fixture ids:')) {
+            $said['other'][] = $line;
+        }
+    }
+
+    return [$code, $said];
+};
+$check('[OS14] ★ on a run neither OwnShop nor the fixtures queue an end of their own, and the run\'s user is left to the run\'s drop',
+    $child('run'), [0, ['run' => true, 'shop' => false, 'fixtures' => false, 'left' => 1]]);
+$check('[OS14] on no run both queue their end as before, and the run\'s user is gone when the process ends',
+    $child('alone'), [0, ['run' => false, 'shop' => true, 'fixtures' => true, 'left' => 0]]);
 
 echo "\nown shop: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
