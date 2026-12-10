@@ -400,11 +400,12 @@ try {
          is_file(JPATH_ADMINISTRATOR . '/language/en-GB/plg_task_alfainventoryeffects.ini'),
          is_file(JPATH_ADMINISTRATOR . '/language/en-GB/plg_task_alfainventoryeffects.sys.ini')],
         [false, false, false]);
-    $check('K2. nor installed', (int) $db->setQuery(
-        "SELECT COUNT(*) FROM `{$p}extensions` WHERE type = 'plugin' AND folder = 'task' AND element = 'alfainventoryeffects'",
+    // Read on the shop's own tables, by the shop's prefix: the run lays Joomla's scheduler empty.
+    $check('K2. nor installed', (int) $oracle->setQuery(
+        "SELECT COUNT(*) FROM `{$sitePrefix}extensions` WHERE type = 'plugin' AND folder = 'task' AND element = 'alfainventoryeffects'",
     )->loadResult(), 0);
-    $check('K3. nor scheduled', (int) $db->setQuery(
-        "SELECT COUNT(*) FROM `{$p}scheduler_tasks` WHERE type LIKE 'alfainventoryeffects.%'",
+    $check('K3. nor scheduled', (int) $oracle->setQuery(
+        "SELECT COUNT(*) FROM `{$sitePrefix}scheduler_tasks` WHERE type LIKE 'alfainventoryeffects.%'",
     )->loadResult(), 0);
 } catch (\Throwable $e) {
     $fail++;
