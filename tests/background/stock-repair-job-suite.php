@@ -270,10 +270,6 @@ $check('B5a the finished row is deleted, once', $deleted, ['deleted' => 1, 'kept
 $check('B5b the row is gone', (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE id = ' . (int) $queued->id)->loadResult(), 0);
 $check('B5c a row named again is kept, as no longer finished here', TaskStaff::deleteFinished(ids: [$queued->id]), ['deleted' => 0, 'kept' => 1]);
 
-// The sealed work ends: the process's own session row is removed when it ends (CliSessionRow), a write the seal would
-// refuse (build 88: the removal was refused at the process's end, and the run ended INCOMPLETE).
-ProcessSeam::unseal();
-
 // ── the database as it was ───────────────────────────────────────────────────
 echo "census\n";
 $check('every table counted is as it was', $census(), $before);
