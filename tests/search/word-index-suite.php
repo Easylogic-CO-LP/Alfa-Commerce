@@ -28,7 +28,13 @@
  *   WI9    relevance: a whole code first, then the name's first word whole, a later word of the name whole, a word the
  *          name's first word only begins;
  *   WI10   a product no longer in the shop loses its words; one unpublished keeps them;
- *   WI11   every table holds exactly the rows it held: everything ran in one transaction that is rolled back.
+ *   WI11   every table holds exactly the rows it held: everything ran in one transaction that is rolled back; and
+ *          no row of the shop's changed (ProcessSeam::untouched()).
+ * The products table is this process's own copy (harness ProcessSeam), with the price tables the item save's
+ * projections write beside it and the runner's own rows, where the index keeps its state: there the shop's products are
+ * set written and unmarked, so the run's own products are the ones the job walks and the live read takes, and the run's
+ * products are made. The shop's products are never written, not for a moment; the run's names, field values and words
+ * are written inside the transaction, in the shop's tables, and go with its rollback.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/search/word-index-suite.php
  *
@@ -53,6 +59,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
@@ -164,11 +171,14 @@ $storefront = static function (string $keyword, string $language, int $limit = 5
     return ['ids' => $result->ids(), 'partial' => $result->partial];
 };
 
+// The products, this process's copy, with the price tables the item save's projections write beside them (the index's
+// rows name a product): the shop's products are set written and unmarked there alone, and the run's are made there.
+ProcessSeam::engage($db, 'alfa_items', 'alfa_price_group_sets', 'alfa_price_contexts', 'alfa_items_price_index', 'alfa_items_price_index_discounts');
 $db->transactionStart();
 
 try {
-    // The rest of the shop as written and unmarked, so the run's own products are the ones the job walks and the
-    // live read takes: changed back with the rollback.
+    // The rest of the shop as written and unmarked, in the copy, so the run's own products are the ones the job walks
+    // and the live read takes.
     $state = WordIndex::advance();
     $build = $state['build'];
     $db->setQuery("UPDATE `{$p}alfa_items` SET search_build = {$build} WHERE search_build < {$build}")->execute();
@@ -371,6 +381,7 @@ try {
 
 echo "WI11 the tables\n";
 $check('WI11 every table holds exactly the rows it held', array_diff_assoc($census(), $before), []);
+$check('WI11 no shop row was changed: the products, the price tables and the index\'s state were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nword index: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
