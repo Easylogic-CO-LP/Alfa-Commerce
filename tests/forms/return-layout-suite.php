@@ -54,11 +54,11 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Application\CMSApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\FileLayout;
@@ -190,7 +190,7 @@ $layoutCalls = static function (string $source): array {
         }
 
         $name = $tokens[$i][1];
-        $open = null;
+        [$open, $basePosition, $optionsPosition] = [null, 0, 0];
 
         if (preg_match('~(^|\\\\)LayoutHelper$~', $name) && $kindOf($tokens[$i + 1] ?? null) === T_DOUBLE_COLON
             && \in_array(\is_array($tokens[$i + 2] ?? null) ? $tokens[$i + 2][1] : '', ['render', 'debug'], true)) {
@@ -368,8 +368,7 @@ if (!preg_match("~\\\$card\\['layout_base'\\],\\s*\\['component' => 'com_alfa', 
 
 // com_alfa pinned as installed and enabled, as a page reads it from the extensions table: a layout that names its
 // component asks whether that component is enabled, and this suite runs without a database.
-(new ReflectionProperty(ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_alfa' => new ComponentRecord(['option' => 'com_alfa', 'enabled' => 1])]);
+Components::set(['com_alfa' => new ComponentRecord(['option' => 'com_alfa', 'enabled' => 1])]);
 
 $lookup = array_map(
     static fn (string $path): string => rtrim($path, '/'),

@@ -76,6 +76,7 @@ namespace {
     define('JPATH_BASE', $docroot);
     require_once $docroot . '/includes/defines.php';
     require_once $docroot . '/libraries/vendor/autoload.php';
+    require_once \dirname(__DIR__) . '/harness/Components.php';
 
     // Where each part is: beside this suite in the repository (tests/pricing, two folders below the repository's root),
     // in the component's and the modules' folders on a site. The first that exists is read.
@@ -127,8 +128,7 @@ namespace {
     \Joomla\CMS\Factory::$language = new \Joomla\CMS\Language\Language('en-GB');
     $alfaOptions = new \Joomla\CMS\Component\ComponentRecord(['option' => 'com_alfa', 'enabled' => 1]);
     $alfaOptions->setParams(new \Joomla\Registry\Registry(['unit_display_precision' => 'auto']));
-    $components = new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components');
-    $components->setValue(null, ['com_alfa' => $alfaOptions]);
+    Components::set(['com_alfa' => $alfaOptions]);
 
     $pass = 0;
     $fail = 0;
@@ -427,13 +427,13 @@ namespace {
     $installSql = $text('administrator/sql/install.mysql.utf8.sql', 'sql/install.mysql.utf8.sql');
     $updateSql = $text('administrator/sql/updates/mysql/2.3.0.sql', 'sql/updates/mysql/2.3.0.sql');
     $installer = $text('script.php', 'script.php');
-    preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_order_items` \((.*?)\n\) ENGINE/s', $installSql, $create);
+    $created = preg_match('/CREATE TABLE IF NOT EXISTS `#__alfa_order_items` \((.*?)\n\) ENGINE/s', $installSql, $create) === 1 ? $create[1] : '';
     $alike = [];
 
     foreach (['exact_base_unit_tax_incl' => 'stated_unit_tax_incl', 'exact_reference_unit_tax_incl' => 'exact_base_unit_tax_incl', 'exact_final_unit_tax_incl' => 'exact_reference_unit_tax_incl'] as $column => $follows) {
-        $definition = preg_match("/\n  `{$column}` ([^\n]*),\n/", $create[1] ?? '', $stated) === 1 ? $stated[1] : '';
+        $definition = preg_match("/\n  `{$column}` ([^\n]*),\n/", $created, $stated) === 1 ? $stated[1] : '';
         $alike[$column] = [
-            'install' => $definition !== '' && preg_match("/\n  `{$follows}` [^\n]*\n  `{$column}` /", $create[1] ?? '') === 1,
+            'install' => $definition !== '' && preg_match("/\n  `{$follows}` [^\n]*\n  `{$column}` /", $created) === 1,
             'update' => $definition !== '' && substr_count($updateSql, "ALTER TABLE `#__alfa_order_items` ADD COLUMN `{$column}` {$definition} AFTER `{$follows}` /** CAN FAIL **/;") === 1,
             'installer' => $definition !== '' && str_contains($installer, "'{$column}' => [\"{$definition}\", '{$follows}'],"),
         ];

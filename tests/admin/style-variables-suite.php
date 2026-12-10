@@ -299,11 +299,11 @@ define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
 use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -479,9 +479,7 @@ if ($adminLanguage !== null) {
 }
 
 foreach ($styleForms as $form) {
-    if (isset($form['module'])) {
-        $own($moduleFile($form['module'], 'language/en-GB/' . $form['module'] . '.ini'));
-    }
+    $own($moduleFile($form['module'], 'language/en-GB/' . $form['module'] . '.ini'));
 }
 
 $app->loadDocument();
@@ -491,8 +489,7 @@ $app->loadDocument();
 SiteTemplate::pin($app);
 // com_alfa installed and on, as Joomla reads it from the database (the stand-in holds no row): Joomla draws a
 // component's layouts only for one it finds enabled.
-(new ReflectionProperty(ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 
 $pass = 0;
 $fail = 0;
@@ -571,6 +568,10 @@ $read = static function (string $html): array {
     $lineAt = -1;
 
     foreach ($xpath->query('./div', $controls) as $at => $div) {
+        if (!$div instanceof DOMElement) {
+            continue;
+        }
+
         $small = $xpath->query('./small[@class="form-text"]', $div)->item(0);
 
         if (str_ends_with($div->getAttribute('id'), '-desc')) {
@@ -636,7 +637,7 @@ $check('[SV1] the package\'s en-GB files are read: the component\'s, each module
     \count(array_filter(array_keys($languageFiles), static fn (string $path): bool => str_ends_with($path, '/com_alfa.ini'))) >= 2,
     array_values(array_filter(array_map(
         static fn (string $module): ?string => array_filter(array_keys($languageFiles), static fn (string $path): bool => str_ends_with($path, '/' . $module . '.ini')) === [] ? $module : null,
-        array_column(array_filter($styleForms, static fn (array $form): bool => isset($form['module'])), 'module'),
+        array_column($styleForms, 'module'),
     ))),
     \count(array_filter(array_keys($languageFiles), static fn (string $path): bool => str_starts_with($path, 'plugins/'))) > 5,
 ], [true, [], true]);
@@ -743,7 +744,7 @@ $check('[SV3] without it, the line shows as the description does, with no class'
  * The same Joomla field as Joomla draws it and with the line asked for from a folder: their rows, by folder ('' for
  * Joomla's own).
  */
-$pair = static function (string $type, string $variables) use ($read): array {
+$pair = static function (string $type, string $variables): array {
     $rows = [];
 
     foreach (['', ...array_values(array_unique(ROW_FOLDERS))] as $folder) {
@@ -844,10 +845,6 @@ $pairs = [];
 $darkRead = [];
 
 foreach ($styleForms as $id => $form) {
-    if (!isset($form['module'])) {
-        continue;
-    }
-
     $dispatcher = (string) file_get_contents($moduleFile($form['module'], 'src/Dispatcher/Dispatcher.php'));
     $css = $dispatcher;
 
@@ -886,10 +883,6 @@ $missing = [];
 $unread = [];
 
 foreach ($styleForms as $id => $form) {
-    if (!isset($form['module'])) {
-        continue;
-    }
-
     $xml = simplexml_load_file($formFile($form));
     $tab = [];
 
@@ -1060,8 +1053,7 @@ $check('[SV8] and its line layout draws what the component\'s draws, for a list 
 
 // With Alfa Commerce off, as on a site without it: Joomla finds none of its layouts. The Alfa modules' rows lose the
 // line (they use the component's piece); Easy Articles' rows keep theirs.
-(new ReflectionProperty(ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 0, 'params' => '{}'])]);
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 0, 'params' => '{}'])]);
 $without = [];
 
 foreach (['mod_alfa_cart' => 'style_radius', 'mod_easy_articles' => 'style_accent'] as $id => $name) {
@@ -1069,8 +1061,7 @@ foreach (['mod_alfa_cart' => 'style_radius', 'mod_easy_articles' => 'style_accen
     $without[$id] = $read($loadForm($styleForms[$id])->getField($name, $group)->renderField())['codes'];
 }
 
-(new ReflectionProperty(ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 $check('[SV8] ★ with Alfa Commerce off, an Alfa module\'s row has no line and Easy Articles\' row keeps its own', $without, [
     'mod_alfa_cart' => [],
     'mod_easy_articles' => ['--mod-easy-articles-accent'],

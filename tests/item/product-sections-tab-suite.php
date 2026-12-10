@@ -190,6 +190,7 @@ define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminSrc);
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
@@ -317,8 +318,7 @@ if ($adminLanguage !== null) {
 $app->loadDocument();
 // The template the layouts draw with (harness SiteTemplate).
 SiteTemplate::pin($app);
-(new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 (new ReflectionProperty(\Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords::class, 'parents'))
     ->setValue(null, [3 => 0, 7 => 3, 8 => 7, 30 => 0, 40 => 0]);
 
@@ -359,8 +359,8 @@ $form->bind(['id' => 5, 'id_category_default' => 7, 'categories' => [7, 30], 'se
     ['id' => 12, 'page_section_id' => 0, 'placement' => 'sections', 'title' => [], 'body' => []],
 ]]);
 $subform = $form->getField('sections');
-$template = $subform->loadSubForm();
-$rows = (new ReflectionMethod($subform, 'loadSubFormData'))->invoke($subform, $template);
+$template = $subform instanceof \Joomla\CMS\Form\Field\SubformField ? $subform->loadSubForm() : null;
+$rows = $template !== null ? (new ReflectionMethod($subform, 'loadSubFormData'))->invoke($subform, $template) : [];
 $check('[ST3] ★ each row and the template of a new row get the product\'s categories, its main one first, each once', array_map(
     static fn (Form $row): string => (string) $row->getFieldAttribute('variables', 'categories'),
     array_merge([$template], $rows),
@@ -380,6 +380,8 @@ $check('[ST3] with the product details and the methods, as on a section\'s scree
     \count($xpath->query('//button[contains(@data-joomla-editor-button-options, "{ashipping}")]')),
 ], [true, 1, 1]);
 $details = $xpath->query('/html/body/div/details')->item(0);
+$details = $details instanceof DOMElement ? $details : null;
+$panel = $panel instanceof DOMElement ? $panel : null;
 $fold = $panel?->parentNode;
 $check('[ST3] ★ drawn closed in Joomla\'s details, the panel inside the box the details folds, its summary Variables', [
     $details !== null && !$details->hasAttribute('open'),

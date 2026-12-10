@@ -171,6 +171,7 @@ define('JPATH_BASE', $docroot);
 require $docroot . '/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 
 // Alfa Commerce absent: every class of it is refused, as on a site where none is installed, and each one asked for is
 // written down. Joomla's own loader would find the docroot's com_alfa; this one stands before it.
@@ -293,8 +294,7 @@ Factory::$application = $app;
 // The extensions' namespaces, as Joomla maps them when it serves a request (com_content's among them).
 $app->createExtensionNamespaceMap();
 // The components Joomla reads from the database: com_content, and no com_alfa.
-(new ReflectionProperty(ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_content' => new ComponentRecord(['id' => 22, 'option' => 'com_content', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_content' => new ComponentRecord(['id' => 22, 'option' => 'com_content', 'enabled' => 1, 'params' => '{}'])]);
 $app->loadLanguage();
 $app->loadDocument();
 // The template the layouts draw with (harness SiteTemplate).
@@ -418,9 +418,9 @@ echo "EA7 its error lines land in its own log file\n";
 $logs = sys_get_temp_dir() . '/easy-articles-logs-' . bin2hex(random_bytes(4));
 mkdir($logs);
 $app->set('log_path', $logs);
-\Joomla\CMS\Log\Log::setInstance(null);
-(new ReflectionProperty(ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_content' => new ComponentRecord(['id' => 22, 'option' => 'com_content', 'enabled' => 1, 'params' => '{"show_subcategory_content":1}'])]);
+// Joomla's logger made again, on the run's folder: what Log::setInstance(null) does, whose docblock takes a Log alone.
+(new ReflectionProperty(\Joomla\CMS\Log\Log::class, 'instance'))->setValue(null, null);
+Components::set(['com_content' => new ComponentRecord(['id' => 22, 'option' => 'com_content', 'enabled' => 1, 'params' => '{"show_subcategory_content":1}'])]);
 EasyArticlesSuiteDatabase::$fails = true;
 
 try {
@@ -438,11 +438,8 @@ $check('[EA7] ★ both lines are in mod_easy_articles.php, and the tab lists not
 ], [true, true, []]);
 $check('[EA7] and no Alfa class was asked for', $askedAlfa, []);
 
-if (is_file($logs . '/mod_easy_articles.php')) {
-    unlink($logs . '/mod_easy_articles.php');
-}
-
-rmdir($logs);
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+ProcessEnd::removeTree($logs);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 exit($fail ? 1 : 0);

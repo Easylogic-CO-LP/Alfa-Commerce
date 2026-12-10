@@ -100,13 +100,13 @@ PHP_SAPI === 'cli' or exit;
 // alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
 \defined('JDEBUG') || \define('JDEBUG', false);
 
+require_once __DIR__ . '/Components.php';
 require_once __DIR__ . '/MailOff.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/OwnFolders.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
@@ -327,6 +327,8 @@ final class IsolatedRun
         }
 
         $container = Factory::getContainer();
+        // The default seal's record watches the site's driver before the run takes the prefix of its own (DefaultSeal).
+        DefaultSeal::begin();
         $config = $container->get('config');
         $log = self::logFolder($word);
 
@@ -1080,9 +1082,10 @@ final class IsolatedRun
     }
 
     /**
-     * Joomla's components as a suite of the run sets them in memory, the one way it does: the records given, keyed by
-     * their option, whose component's settings take the run's upload folder and download store beside the suite's own
-     * (the component's record made, its settings the two folders alone, when the suite gives none).
+     * Joomla's components as a suite of the run sets them in memory: the records given, keyed by their option, whose
+     * component's settings take the run's upload folder and download store beside the suite's own (the component's
+     * record made, its settings the two folders alone, when the suite gives none), set by Components::set(), the one
+     * place that writes them.
      *
      * @param  array<string, ComponentRecord>  $records  The records, keyed by option ('com_alfa', 'com_media').
      *
@@ -1097,7 +1100,7 @@ final class IsolatedRun
         $alfa = $records['com_alfa'] ?? new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']);
         $alfa->setParams(json_encode(OwnFolders::settings(settings: $alfa->getParams()->toArray())));
         $records['com_alfa'] = $alfa;
-        (new \ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, $records);
+        Components::set($records);
     }
 
     /**

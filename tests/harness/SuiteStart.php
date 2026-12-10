@@ -14,12 +14,13 @@
  * (tests/harness/OutboundOff.php) at once, before any class of the product: a webhook's request is then recorded and
  * never sent. It waits for Joomla's container with Joomla's configuration in it: the first class PHP loads once they
  * stand, before anything can reach the mailer, engages MailOff (tests/harness/MailOff.php), whose stand-in refuses every
- * message as Joomla does with mail off and records it. The loader that waits stays registered and answers no class: it
- * only looks, and once MailOff is engaged it returns at once (a loader that took itself off while PHP was asking it
- * would make PHP skip the next loader for that class, which then is not found). A process whose Joomla\CMS\Factory is
- * a suite's stand-in, or whose container holds no configuration, has no Joomla mailer to stop: it says so in one line,
- * once, and runs on. A process that never boots Joomla is left as it is but for OutboundOff, which sends nothing there
- * either. A file the server's own configuration prepended before is run first.
+ * message as Joomla does with mail off and records it, and attaches the default seal's record to the site's database
+ * driver where the runner names a record (tests/harness/DefaultSeal.php). The loader that waits stays registered and
+ * answers no class: it only looks, and once MailOff is engaged it returns at once (a loader that took itself off while
+ * PHP was asking it would make PHP skip the next loader for that class, which then is not found). A process whose
+ * Joomla\CMS\Factory is a suite's stand-in, or whose container holds no configuration, has no Joomla mailer to stop: it
+ * says so in one line, once, and runs on. A process that never boots Joomla is left as it is but for OutboundOff,
+ * which sends nothing there either. A file the server's own configuration prepended before is run first.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -42,10 +43,20 @@ if (PHP_SAPI !== 'cli') {
 
     $engaged = false;
     $said = false;
+    $recording = false;
     // Never answers a class: it looks whether Joomla's container stands with its configuration, and engages MailOff
     // the first time it does; from then on it returns at once. It stays registered (the header).
-    $atContainer = static function () use (&$engaged, &$said): void {
-        if ($engaged || !class_exists(\Joomla\CMS\Factory::class, false)) {
+    $atContainer = static function () use (&$engaged, &$said, &$recording): void {
+        if ($engaged) {
+            // The site's driver, made since: the default seal's record watches it before its first statement.
+            if ($recording) {
+                DefaultSeal::look();
+            }
+
+            return;
+        }
+
+        if (!class_exists(\Joomla\CMS\Factory::class, false)) {
             return;
         }
 
@@ -72,6 +83,9 @@ if (PHP_SAPI !== 'cli') {
         $engaged = true;
         require_once __DIR__ . '/MailOff.php';
         MailOff::engage();
+        // The default seal's record, where the runner names one: the site's driver watched from when it is made.
+        require_once __DIR__ . '/DefaultSeal.php';
+        $recording = DefaultSeal::attach($container);
     };
 
     spl_autoload_register($atContainer, true, true);
