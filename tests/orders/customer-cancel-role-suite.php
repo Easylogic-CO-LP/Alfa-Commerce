@@ -37,13 +37,13 @@
  *   [T1] no shop row was changed: the shop's statuses, their count and the Options read as before on a connection of
  *        their own, and ProcessSeam::untouched() counts no change of the run's.
  *
- * No shop row is written, not even for a moment: the order statuses, their names, their recipients and the
- * extensions table (the Options) are this process's copies (harness/ProcessSeam.php), made before the first write,
- * and every write of the run lands there, the role taken from the shop's own holder included; the copies go with the
- * connection. The statuses of the run are made through the order status model, as the edit screen and the REST API
- * make them, named in the default content language; the language table and its column are made sure of before the
- * copies are made. The operator is a Super User of the run's own (harness/OwnShop.php). No order is written: the
- * verdict is asked of an order read into memory. No mail, no stock.
+ * No shop row is written, not even for a moment: the order statuses, their names, their recipients (harness
+ * OwnStatuses.php) and the extensions table (the Options) are this process's copies (harness/ProcessSeam.php), made
+ * before the first write, and every write of the run lands there, the role taken from the shop's own holder included;
+ * the copies go with the connection. The statuses of the run are made through the order status model, as the edit
+ * screen and the REST API make them, named in the default content language; the language table and its column are made
+ * sure of before the copies are made. The operator is a Super User of the run's own (harness/OwnShop.php). No order is
+ * written: the verdict is asked of an order read into memory. No mail, no stock.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/customer-cancel-role-suite.php
  *
@@ -85,6 +85,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -272,11 +273,11 @@ $tag = MultilingualHelper::getDefaultLanguageTag();
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
 MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_orders_statuses', primaryColumnName: 'id_orderstatus', data: ['name_' . $tag => 'Customer cancel role suite']);
 
-// Every table the run writes is this process's copy from here on: the statuses, their names (listed before any copy
-// exists, as a listing never shows a copy), the recipients a status save rewrites, and the extensions table, whose
-// Options row the update's step writes. What the process read of them before is read again.
-ProcessSeam::engage($db, 'alfa_orders_statuses', 'alfa_orderstatus_recipients', 'extensions', ...array_keys(ProcessSeam::languageTables($db, 'alfa_orders_statuses')));
-OrderStatusHelper::clearCache();
+// Every table the run writes is this process's copy from here on: the statuses, their names and the recipients a
+// status save rewrites (OwnStatuses), and the extensions table, whose Options row the update's step writes. What the
+// process read of them before is read again.
+OwnStatuses::hold($db);
+ProcessSeam::engage($db, 'extensions');
 
 $refusal = Text::_('COM_ALFA_ORDERSTATUS_SAVE_CUSTOMER_CANCEL_NEEDS_CANCELLED');
 
