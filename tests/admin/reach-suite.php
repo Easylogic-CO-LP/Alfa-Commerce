@@ -127,6 +127,7 @@ define('JPATH_BASE', $docroot . '/administrator');
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
+require_once \dirname(__DIR__) . '/harness/Components.php';
 define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_alfa');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
 define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
@@ -287,8 +288,7 @@ $strings->setValue($language, $english + $strings->getValue($language));
 $app->loadDocument();
 // The template the layouts draw with (harness SiteTemplate).
 SiteTemplate::pin($app);
-(new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))
-    ->setValue(null, ['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+Components::set(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
 // The categories' tree: Clothes 3 > Knitwear 7; Furniture 30.
 (new ReflectionProperty(PageSectionRecords::class, 'parents'))->setValue(null, [3 => 0, 7 => 3, 30 => 0]);
 
@@ -394,7 +394,8 @@ foreach ($ids as $kind => $id) {
     $database->records = [$table => $record];
     $drawn = $drawList($kind, $id);
     $xpath = $dom($drawn['html']);
-    $headings[$kind] = [$xpath->query('//*[@data-reach-count]')->item(0)?->getAttribute('data-reach-count'), $text($xpath, '//*[@data-reach-count]'), $xpath->query('//tbody/tr')->length];
+    $counted = $xpath->query('//*[@data-reach-count]')->item(0);
+    $headings[$kind] = [$counted instanceof DOMElement ? $counted->getAttribute('data-reach-count') : null, $text($xpath, '//*[@data-reach-count]'), $xpath->query('//tbody/tr')->length];
     $countsAsked = array_values(array_filter($drawn['asked'], static fn (array $one): bool => $one[0] === 'result' && str_contains($one[1], 'COUNT(')));
     $counts[$kind] = \count($countsAsked);
     // The list's own count is over the list's own condition: what follows the main WHERE (after the products table and
@@ -487,7 +488,8 @@ $labelWords = [];
 foreach (['cards' => ['', 'image'], 'page' => ['image', ''], 'both' => ['', ''], 'neither' => ['image', 'image']] as $case => [$card, $pageSlot]) {
     $database->records = ['#__alfa_labels' => (object) ['state' => 1, 'list_slot' => $card, 'item_slot' => $pageSlot, 'publish_up' => null, 'publish_down' => null]];
     $xpath = $dom($drawList('label', 4)['html']);
-    $labelWords[$case] = [$xpath->query('//*[@data-reach-manual]')->item(0)?->getAttribute('data-reach-manual'), $text($xpath, '//*[@data-reach-manual]')];
+    $manual = $xpath->query('//*[@data-reach-manual]')->item(0);
+    $labelWords[$case] = [$manual instanceof DOMElement ? $manual->getAttribute('data-reach-manual') : null, $text($xpath, '//*[@data-reach-manual]')];
 }
 
 $check('[RC4] ★ a label says where it is not shown automatically and that a template override prints it there from the product\'s labels', $labelWords, [
@@ -524,12 +526,12 @@ $itemForm = new Form('com_alfa.item.reach', ['control' => 'jform']);
 $itemForm->loadFile($formsDir . '/item.xml');
 $itemForm->bind(['id' => 5, 'id_category_default' => 3, 'categories' => [3], 'sections' => [['id' => 5, 'page_section_id' => 0, 'placement' => 'manual', 'title' => [], 'body' => []]]]);
 $subform = $itemForm->getField('sections');
-$rows = (new ReflectionMethod($subform, 'loadSubFormData'))->invoke($subform, $subform->loadSubForm());
+$rows = $subform instanceof \Joomla\CMS\Form\Field\SubformField ? (new ReflectionMethod($subform, 'loadSubFormData'))->invoke($subform, $subform->loadSubForm()) : [];
 $manualNote = $rows[0]->getField('manual_note');
 $recordNote = $rows[0]->getField('record_note');
 $lines = $dom((string) $recordNote->label);
 $check('[RC4] ★ an own row placed Not shown automatically says it shows only where it is printed, by Joomla\'s note on the row\'s own showon; its note gives its ID, its code {asection own-5} and the call', [
-    $manualNote instanceof \Joomla\CMS\Form\Field\NoteField ? trim(strip_tags((string) $manualNote->label)) : null,
+    $manualNote instanceof \Joomla\CMS\Form\Field\NoteField ? trim(strip_tags((string) $manualNote->__get('label'))) : null,
     $manualNote ? (string) $manualNote->showon : null,
     array_map(static fn (DOMNode $line): string => trim((string) preg_replace('/\s+/', ' ', $line->textContent)), iterator_to_array($lines->query('//div[@class="alert alert-info"]/p'))),
     $recordNote ? (string) $recordNote->showon : null,

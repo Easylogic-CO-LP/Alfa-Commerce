@@ -76,17 +76,7 @@ $write = static function (string $path, string $content) use ($root): void {
     @mkdir(\dirname($root . '/' . $path), 0700, true);
     file_put_contents($root . '/' . $path, $content);
 };
-register_shutdown_function(static function () use ($root): void {
-    if (!is_dir($root)) {
-        return;
-    }
-
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-        $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-    }
-
-    rmdir($root);
-});
+ProcessEnd::folder($root);
 $write('slow.php', "<?php\necho \"started\\n\";\nsleep(5);\necho \"s: 1 passed, 0 failed\\n\";\n");
 $started = microtime(true);
 $slow = SuiteRun::run(command: [PHP_BINARY, 'slow.php'], cwd: $root, timeout: 1);
@@ -98,6 +88,8 @@ $site = $root . '/site';
 $tests = 'site/administrator/components/com_alfa/tests';
 $write($tests . '/run-suites.php', (string) file_get_contents(\dirname(__DIR__) . '/run-suites.php'));
 $write($tests . '/harness/SuiteRun.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/SuiteRun.php'));
+$write($tests . '/harness/ProcessEnd.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/ProcessEnd.php'));
+$write($tests . '/harness/DefaultSeal.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/DefaultSeal.php'));
 $write($tests . '/harness/SuiteStart.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/SuiteStart.php'));
 $write($tests . '/harness/OutboundOff.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/OutboundOff.php'));
 $write($tests . '/harness/MailOff.php', (string) file_get_contents(\dirname(__DIR__) . '/harness/MailOff.php'));

@@ -55,6 +55,8 @@
  *   [TC16] ★ the census lists the shop's download store too: the Options' path when it names one, else the root the
  *          install recorded (alfa_meta), an absolute path outside the site's root; a file left there is left, named by
  *          its path; a suite reads the store the same way (downloadStore())
+ *   [TC17] ★ a census a suite takes in its own end, a shutdown function queued after its first census, still lists:
+ *          the census folder is removed after every shutdown function (ProcessEnd)
  *   [TC15] ★ the census holds one folder's names at a time, never the listing: a census of 20,000 files in 100
  *          folders, and a judge that names one of them, raise the process's peak memory by less than 1 MB; of 20,000
  *          files in one folder, by less than 6 MB, what that folder's names take sorted
@@ -583,18 +585,9 @@ $check('[TC10] ★ plantedAbout(): with no order of the run\'s it answers why, w
 // ── TC11 to TC14 ────────────────────────────────────────────────────────────
 echo "TC11 to TC14 the media files\n";
 $siteRoot = sys_get_temp_dir() . '/table-census-site-' . bin2hex(random_bytes(3));
-$remove = static function (string $path) use (&$remove): void {
-    if (is_dir($path) && !is_link($path)) {
-        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $name) {
-            $remove($path . '/' . $name);
-        }
-
-        rmdir($path);
-    } elseif (file_exists($path) || is_link($path)) {
-        unlink($path);
-    }
-};
-register_shutdown_function(static fn () => $remove($siteRoot));
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+$remove = ProcessEnd::removeTree(...);
+ProcessEnd::folder($siteRoot);
 // images/commerce.jpg beside the folder images/commerce: a folder's paths come before the file, though a whole path's
 // bytes would put the file first ('.' before '/').
 $shopFiles = ['images/a.jpg' => 'a', 'images/B.jpg' => 'B', 'images/commerce.jpg' => 'cj', 'images/commerce/b.jpg' => 'bbb', 'images/commerce/sub/c.jpg' => 'ccccc', 'templates/t.php' => 'ttt'];
@@ -685,7 +678,7 @@ $store = sys_get_temp_dir() . '/table-census-store-' . bin2hex(random_bytes(3));
 mkdir($store . '/aa/bb', 0700, true);
 file_put_contents($store . '/.htaccess', 'Require all denied');
 file_put_contents($store . '/aa/bb/kept', 'k');
-register_shutdown_function(static fn () => $remove($store));
+ProcessEnd::folder($store);
 $realStore = (string) realpath($store);
 /** What a file left in the store makes of a census whose store is named by the Options' path or by the recorded root. */
 $leftInStore = static function (string $options, ?string $recorded) use ($settings, $siteRoot, $store, $remove): array {
@@ -711,6 +704,25 @@ $storeOf = static fn (string $options, ?string $recorded): string => BackgroundT
 $check('[TC16] ★ a suite reads the shop\'s download store the same way: the Options\' path, else the recorded root, else none', [
     $storeOf($store . '/', '/elsewhere'), $storeOf('', $store), $storeOf('', null),
 ], [$store, $store, '']);
+
+// ── TC17 ────────────────────────────────────────────────────────────────────
+echo "TC17 a census in a suite's own end\n";
+// A process of its own lists a folder, then queues a shutdown function that lists it again: a suite's end that takes
+// its census after the first one (build 86: late-coupon-claims, shipping-tax-documents, shipping-tax-split).
+$endSite = sys_get_temp_dir() . '/table-census-end-' . bin2hex(random_bytes(3));
+mkdir($endSite . '/images', 0700, true);
+ProcessEnd::folder($endSite);
+$endScript = '\\define("_JEXEC", 1); \\define("JPATH_BASE", ' . var_export($docroot . '/administrator', true) . ');'
+    . ' require ' . var_export($docroot . '/administrator/includes/defines.php', true) . '; require JPATH_LIBRARIES . "/bootstrap.php";'
+    . ' require ' . var_export(\dirname(__DIR__) . '/harness/BackgroundTables.php', true) . ';'
+    . ' $list = new ReflectionMethod(BackgroundTables::class, "listing");'
+    . ' $list->invoke(null, [' . var_export($endSite . '/images', true) . '], ' . var_export($endSite, true) . ');'
+    . ' register_shutdown_function(static function () use ($list): void {'
+    . ' try { $list->invoke(null, [' . var_export($endSite . '/images', true) . '], ' . var_export($endSite, true) . '); echo "listed"; }'
+    . ' catch (Throwable $e) { echo "refused: ", $e->getMessage(); } });';
+$endOut = [];
+exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($endScript) . ' 2>&1', $endOut);
+$check('[TC17] ★ a census a suite takes in a shutdown function queued after its first one still lists: the census folder goes last (ProcessEnd)', implode("\n", $endOut), 'listed');
 
 // ── TC15 ────────────────────────────────────────────────────────────────────
 echo "TC15 the census's memory\n";

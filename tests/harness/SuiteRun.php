@@ -32,10 +32,19 @@
 
 PHP_SAPI === 'cli' or exit;
 
+require_once __DIR__ . '/ProcessEnd.php';
+require_once __DIR__ . '/DefaultSeal.php';
+
 final class SuiteRun
 {
     /** The longest a suite may run, in seconds, as the build runs allow it. */
     public const TIMEOUT = 900;
+
+    /**
+     * The seconds a suite stopped past its time is given to end (SIGTERM: its end runs, its run's tables and folders
+     * removed, harness ProcessEnd) before it is killed (SIGKILL), which leaves them for the next run of its word.
+     */
+    public const GRACE = 60;
 
     /** @var string|null The folder of the ini file that names harness/SuiteStart.php, once written. */
     private static ?string $mailOff = null;
@@ -46,23 +55,27 @@ final class SuiteRun
     public const INCOMPLETE = 'incomplete';
 
     /**
-     * Run a command in a process of its own, its input empty, its output and errors together.
+     * Run a command in a process of its own, its input empty, its output and errors together, with a record of the
+     * default seal of its own (harness DefaultSeal), which every process it starts writes to as well.
      *
      * @param list<string> $command The command and its arguments.
      * @param string $cwd The folder it runs in.
      * @param int $timeout The most seconds it may run before it is stopped.
      *
-     * @return array{code: int, output: string, timedOut: bool, started: bool}
+     * @return array{code: int, output: string, timedOut: bool, started: bool, sealed: list<string>} sealed: what the
+     *         default seal would have refused in its processes (DefaultSeal::lines()), refused by nothing.
      */
     public static function run(array $command, string $cwd, int $timeout = self::TIMEOUT): array
     {
         $log = (string) tempnam(sys_get_temp_dir(), 'alfa-suite-');
-        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, self::environment());
+        $record = (string) tempnam(sys_get_temp_dir(), 'alfa-seal-');
+        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, [...self::environment(), DefaultSeal::RECORD => $record]);
 
         if (!\is_resource($process)) {
             @unlink($log);
+            @unlink($record);
 
-            return ['code' => -1, 'output' => '', 'timedOut' => false, 'started' => false];
+            return ['code' => -1, 'output' => '', 'timedOut' => false, 'started' => false, 'sealed' => []];
         }
 
         $started = time();
@@ -79,8 +92,8 @@ final class SuiteRun
             }
 
             if (time() - $started > $timeout) {
-                proc_terminate($process, 9);
                 $timedOut = true;
+                $code = self::stop(process: $process);
 
                 break;
             }
@@ -91,8 +104,38 @@ final class SuiteRun
         proc_close($process);
         $output = (string) file_get_contents($log);
         @unlink($log);
+        $sealed = DefaultSeal::lines($record);
+        @unlink($record);
 
-        return ['code' => $code, 'output' => $output, 'timedOut' => $timedOut, 'started' => true];
+        return ['code' => $code, 'output' => $output, 'timedOut' => $timedOut, 'started' => true, 'sealed' => $sealed];
+    }
+
+    /**
+     * Stop a suite past its time: SIGTERM, so it ends as on any other path, its end done (harness ProcessEnd), then
+     * SIGKILL if it has not ended within GRACE.
+     *
+     * @param resource $process The suite's process.
+     *
+     * @return int Its exit code, -1 when it was killed or none is known.
+     */
+    private static function stop($process): int
+    {
+        proc_terminate($process, 15);
+        $asked = time();
+
+        while (time() - $asked <= self::GRACE) {
+            $status = proc_get_status($process);
+
+            if (!$status['running']) {
+                return (int) $status['exitcode'];
+            }
+
+            usleep(200000);
+        }
+
+        proc_terminate($process, 9);
+
+        return -1;
     }
 
     /**
@@ -114,13 +157,8 @@ final class SuiteRun
                 throw new RuntimeException('SuiteRun: mail cannot be switched off for the suites (' . $folder . ')');
             }
 
-            $pid = getmypid();
-            register_shutdown_function(static function () use ($folder, $pid): void {
-                if (getmypid() === $pid) {
-                    @unlink($folder . '/alfa-mail-off.ini');
-                    @rmdir($folder);
-                }
-            });
+            // Removed at this process's end, however it ends but by SIGKILL (harness ProcessEnd).
+            ProcessEnd::folder($folder);
             self::$mailOff = $folder;
         }
 

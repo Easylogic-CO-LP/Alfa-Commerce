@@ -140,8 +140,12 @@ $freeCarrier = OwnMethods::shipment(['type' => 'standard', 'name' => 'payment-am
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 $runStatus = OwnStatuses::make($db, 'payment-amount quiet');
 
+// Counted by check() and skipped() through their globals, which PHPStan does not follow.
+/** @var int $pass */
 $pass = 0;
+/** @var int $fail */
 $fail = 0;
+/** @var int $skip */
 $skip = 0;
 
 function check(string $label, $got, $want): void
@@ -230,6 +234,7 @@ $details = [
     'tilefono' => '+306900000000',
 ];
 
+/** @var array<string, list<mixed>> $created The run's rows by table, recorded by the closures that make them. */
 $created = [];
 
 // The wallet member of [6]-[6c]: an account of the run's own (OwnShop). A Super User, because the operator arms ask
@@ -814,7 +819,7 @@ if ($memberId > 0) {
     // the writer's own guard is what [6c.4] and [6c.11] are about, and an arm
     // that needs money in place must not depend on it. Recorded the instant it
     // is written — 6b's sweep does not reach this far.
-    $fundRaw = static function (float $amount, string $note) use ($db, $p, $memberId): int {
+    $fundRaw = static function (float $amount, string $note) use ($db, $memberId): int {
         $row = (object) [
             'id_user'     => $memberId,
             'entry_type'  => $amount < 0 ? 'debit' : 'credit',
@@ -2146,7 +2151,7 @@ if ($memberId > 0) {
         $hintWant = [];
 
         foreach ($plantedRefusals as $tag => $refusal) {
-            $hintGot[$tag] = $refusal instanceof CreditNoteRefusedException && method_exists($refusal, 'reasonWithoutHint')
+            $hintGot[$tag] = $refusal instanceof CreditNoteRefusedException
                 ? $refusal->reasonWithoutHint()
                 : 'the refusal has no such reader';
             $hintWant[$tag] = $tag === 'ceiling' ? $wordsCeilingAlone : ($reasonWant[$tag][1] ?? 'no such refusal is expected');
@@ -2302,7 +2307,7 @@ if ($memberId > 0) {
             // give back 50.00. So a second note is stopped by the money the
             // order holds and by nothing else.
             $waitingOrderIn = static function (string $tag) use (
-                $db, $eur, $waitingUserId, $runStatus, $items, $anyPaymentMethod, $invoiceSeries, $invoiceLines,
+                $eur, $waitingUserId, $runStatus, $items, $anyPaymentMethod, $invoiceSeries, $invoiceLines,
                 $paymentsLog, $logSize, $logSince, $memberId, &$created
             ): object {
                 $made = OrderCreator::create(draft: [
@@ -3077,7 +3082,7 @@ if ($memberId > 0) {
 
                     return ['accepted'];
                 } catch (CreditNoteRefusedException $e) {
-                    return [$e->getMessage(), $e->reason(), method_exists($e, 'reasonWithoutHint') ? $e->reasonWithoutHint() : 'the refusal has no such reader'];
+                    return [$e->getMessage(), $e->reason(), $e->reasonWithoutHint()];
                 }
             };
             $aloneA      = $numberNote($orderX, 3.0, 'customer_credit');
@@ -3351,11 +3356,7 @@ if ($memberId > 0) {
                         $raceSaid[$name] = \is_array($decoded) ? $decoded : ['doc' => 0, 'number' => '', 'refused' => 'no answer', 'timing' => []];
                     }
 
-                    foreach (glob($raceDir . '/*') ?: [] as $file) {
-                        @unlink($file);
-                    }
-
-                    @rmdir($raceDir);
+                    ProcessEnd::removeTree($raceDir);
                 }
 
                 $numbered = array_filter($raceSaid, static fn (array $said): bool => (int) ($said['doc'] ?? 0) > 0);
@@ -3859,7 +3860,7 @@ check('every table of the shop\'s holds exactly the rows it held (' . \count($be
 BackgroundTables::say(judged: $counted, arm: 'X');
 check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders'] ?? []), []);
 
-echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', (array) ($created['carts'] ?? [])))), '; users=', implode(',', [$memberId, $customerId, $operatorId]), "\n";
+echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', $created['carts']))), '; users=', implode(',', [$memberId, $customerId, $operatorId]), "\n";
 
 check('[SH] no row under the copies changed: the methods and the status lived in this process only', ProcessSeam::untouched(), []);
 

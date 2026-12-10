@@ -82,77 +82,14 @@ const PA_OPEN = 'pastubopen';
 const PA_PLAIN = 'pastubplain';
 
 /**
- * Declare the two stand-in gateways, once per process, after Joomla and Alfa's namespaces are loaded.
+ * Declare the two stand-in gateways (harness/PayAgainGateways.php), once per process, after Joomla and Alfa's
+ * namespaces are loaded: they extend the component's PaymentsPlugin.
  *
  * @return void
  */
 function pa_stubs(): void
 {
-    if (class_exists('PayAgainOpenStub', false)) {
-        return;
-    }
-
-    /**
-     * A gateway of the run's own that declares it opens a new payment for an existing order. Asked for its process view,
-     * it records the order it was asked for and sends the buyer to an address of the run's own naming that order and the
-     * request's language, as a gateway sends the buyer to the payment page it made for the new attempt.
-     */
-    final class PayAgainOpenStub extends \Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin
-    {
-        /** The run's mark, in the address of its payment page. */
-        public static string $run = '';
-
-        /** @var int[] The orders its process view was asked for. */
-        public static array $asked = [];
-
-        public function supportsPayAgain(): bool
-        {
-            return true;
-        }
-
-        public function onOrderProcessView($event): void
-        {
-            $orderId = $event->getOrder()->id();
-            self::$asked[] = $orderId;
-            $event->setRedirectUrl('https://pay.invalid/' . self::$run . '/order-' . $orderId . '/' . \Joomla\CMS\Factory::getApplication()->getLanguage()->getTag());
-        }
-
-        public function onOrderCompleteView($event): void
-        {
-        }
-
-        public function onCartView($event): void
-        {
-        }
-
-        public function onItemView($event): void
-        {
-        }
-    }
-
-    /** A gateway of the run's own that does not override supportsPayAgain(); it records the orders it was asked for. */
-    final class PayAgainPlainStub extends \Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin
-    {
-        /** @var int[] The orders its process view was asked for. */
-        public static array $asked = [];
-
-        public function onOrderProcessView($event): void
-        {
-            self::$asked[] = $event->getOrder()->id();
-        }
-
-        public function onOrderCompleteView($event): void
-        {
-        }
-
-        public function onCartView($event): void
-        {
-        }
-
-        public function onItemView($event): void
-        {
-        }
-    }
+    require_once \dirname(__DIR__) . '/harness/PayAgainGateways.php';
 }
 
 /**
@@ -213,6 +150,7 @@ if (($argv[1] ?? '') === 'child') {
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
     // The run's tables, as the parent's: before anything reads the database.
     IsolatedRun::adopt();
 
@@ -228,7 +166,6 @@ if (($argv[1] ?? '') === 'child') {
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     $container->get('config')->set('live_site', (string) $site);
-    $container->get('config')->set('mailonline', false);
 
     $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
     \Joomla\CMS\Factory::$application = $app;
@@ -236,7 +173,8 @@ if (($argv[1] ?? '') === 'child') {
         ? $container->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserById((int) $viewer)
         : new \Joomla\CMS\User\User(0));
     $app->createExtensionNamespaceMap();
-    $app->set('mailonline', false);
+    // Mail off in this page's process, the configuration's and the application's alike, its mailers the stand-in's.
+    MailOff::engage();
 
     // The run's tables, with every row the parent made in them: the stand-ins' #__extensions rows and the run's methods.
     $db = $container->get('DatabaseDriver');
@@ -383,6 +321,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduc
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 
 // This process's own PHP warnings and errors, kept for [X2]; PHP still handles each as it would.
 $warnings = [];
@@ -433,10 +372,7 @@ $run = bin2hex(random_bytes(4));
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -446,7 +382,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n    want ", json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
-}
+};
 
 /**
  * One storefront request in a process of its own (the page process above), a redirect the router or the language
@@ -597,11 +533,12 @@ try {
     // every page process adopts.
     $statusId = OwnStatuses::make($db, 'Pay again ' . $run, ['state' => 0]);
 
-    // The order's language: another published language than the site's default, which the language filter serves.
+    // The order's language: another published language than the site's default whose pack the site has (its metadata,
+    // not its folder: harness Languages), which the language filter serves.
     $defaultTag = (string) MultilingualHelper::getDefaultLanguageCode();
     $languages = $db->setQuery("SELECT lang_id, lang_code FROM `{$p}languages` WHERE published = 1 ORDER BY ordering, lang_id")->loadAssocList('lang_code', 'lang_id') ?: [];
     $others = PluginHelper::isEnabled('system', 'languagefilter')
-        ? array_values(array_filter(array_diff(array_keys($languages), [$defaultTag]), static fn (string $tag): bool => is_dir(JPATH_SITE . '/language/' . $tag)))
+        ? array_values(array_filter(array_diff(array_keys($languages), [$defaultTag]), static fn (string $tag): bool => Languages::packInstalled($tag, JPATH_SITE)))
         : [];
     $orderTag = $others[0] ?? $defaultTag;
 
@@ -644,13 +581,13 @@ try {
     $order = $row();
     $key = (string) ($order->secure_key ?? '');
     $token = $key !== '' ? PaymentToken::for($orderId, $key) : '';
-    check('[PA0] fixtures: the run\'s order with its key, in its language, and its failed payment', [
+    $check('[PA0] fixtures: the run\'s order with its key, in its language, and its failed payment', [
         $orderId > 0, \strlen($key) >= 32, (int) ($order->id_language ?? -1), $failedId > 0,
     ], [true, true, (int) ($languages[$orderTag] ?? 0), true]);
 
     // [PA1]
     echo "\nthe order and its gateway\n";
-    check('[PA1] ★ (changelog: Pay again; PaymentsPlugin::supportsPayAgain()) the order owes money, its payment failed, its gateway of record is the stand-in that declares pay again, a gateway that does not override supportsPayAgain() answers false, and the order may be paid again', [
+    $check('[PA1] ★ (changelog: Pay again; PaymentsPlugin::supportsPayAgain()) the order owes money, its payment failed, its gateway of record is the stand-in that declares pay again, a gateway that does not override supportsPayAgain() answers false, and the order may be paid again', [
         PaymentLedger::amountToCollect($order) > 0,
         (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$orderId} AND transaction_status = " . $db->quote(PaymentLedger::STATUS_FAILED))->loadResult(),
         (string) $order->payment_method_type,
@@ -662,7 +599,7 @@ try {
 
     // [PA2]
     $link = PayAgain::link(order: $order);
-    check('[PA2] ★ (changelog: Pay again) Pay now\'s link carries the order\'s payment token, which opens the order, and never its key, which does not', [
+    $check('[PA2] ★ (changelog: Pay again) Pay now\'s link carries the order\'s payment token, which opens the order, and never its key, which does not', [
         $link !== '', str_contains($link, $token), str_contains($link, $key), (int) (PayAgain::orderFromLink(orderId: $orderId, token: $token)->id ?? 0),
         PayAgain::orderFromLink(orderId: $orderId, token: $key),
     ], [true, true, false, $orderId, null]);
@@ -698,13 +635,13 @@ try {
     $payWord = $wordIn($orderTag);
     $payWord = $payWord !== 'COM_ALFA_ORDEREMAIL_PAY_NOW' ? $payWord : $wordIn($app->getLanguage()->getTag());
     $mail = $composed();
-    check('[PA4] ★ (changelog: Pay again) the order\'s e-mail to its customer shows Pay now in the order\'s language, linking the order\'s Pay now link', [
+    $check('[PA4] ★ (changelog: Pay again) the order\'s e-mail to its customer shows Pay now in the order\'s language, linking the order\'s Pay now link', [
         $mail['payUrl'] === $link,
         str_contains($mail['html'], 'href="' . htmlspecialchars($link, ENT_COMPAT, 'UTF-8') . '"'),
         str_contains($mail['html'], '>' . htmlspecialchars($payWord, ENT_COMPAT, 'UTF-8') . '</a>'),
     ], [true, true, true]);
     $sent = EmailService::sendPaymentLink(orderId: $orderId);
-    check('[PA4] Send payment link with mail off: the order may be paid again, nothing is sent, the answer names the order\'s address', [
+    $check('[PA4] Send payment link with mail off: the order may be paid again, nothing is sent, the answer names the order\'s address', [
         $sent['outcome'] ?? null, $sent['recipient'] ?? null,
     ], [EmailService::OUTCOME_MAIL_OFF, 'test@easylogic.gr']);
 
@@ -714,7 +651,7 @@ try {
     $page = pa_page($site, $completedAddress, 0, $run, $orderId, [], $problems);
     $shown = pa_pay_now((string) ($page['body'] ?? ''));
     $pageLink = (string) ($page['made']['payLink'] ?? '');
-    check('[PA3] ★ (changelog: Pay again) the order\'s confirmation page, a visitor not logged in, answers 200 in the order\'s language and shows Pay now, its button in that language linking the page\'s Pay now link, with the token and without the key', [
+    $check('[PA3] ★ (changelog: Pay again) the order\'s confirmation page, a visitor not logged in, answers 200 in the order\'s language and shows Pay now, its button in that language linking the page\'s Pay now link, with the token and without the key', [
         $page['status'] ?? null, $page['language'] ?? null, $shown !== null, ($shown['href'] ?? null) === $pageLink && $pageLink !== '',
         ($shown['text'] ?? null) === trim(html_entity_decode((string) ($page['made']['button'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
         str_contains($pageLink, $token), str_contains($pageLink, $key),
@@ -740,19 +677,19 @@ try {
     $censusBefore = $census();
     $paid = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
     $processAt = (string) ($paid['made']['processAt'] ?? '');
-    check('[PA5] ★ (changelog: Pay again) Pay now followed answers 303 to the payment step in the order\'s language, the session names the order opened by its pay again address, and no gateway is asked yet', [
+    $check('[PA5] ★ (changelog: Pay again) Pay now followed answers 303 to the payment step in the order\'s language, the session names the order opened by its pay again address, and no gateway is asked yet', [
         $paid['status'] ?? null, $processAt !== '' && str_ends_with((string) ($paid['location'] ?? ''), $processAt), $paid['language'] ?? null,
         $paid['session'] ?? null, $paid['asked'] ?? null,
     ], [303, true, $orderTag, ['id' => $orderId, 'origin' => $orderId . ':' . SessionOrder::PAY_AGAIN], ['open' => [], 'plain' => []]]);
 
     $carried = [SessionOrder::ID => (int) ($paid['session']['id'] ?? 0), SessionOrder::ORIGIN => (string) ($paid['session']['origin'] ?? '')];
     $step = pa_page($site, pa_target($site, (string) ($paid['location'] ?? '')), 0, $run, $orderId, $carried, $problems);
-    check('[PA6] ★ (changelog: Pay again) the payment step asks the order\'s gateway of record for the existing order, in the order\'s language, and sends the buyer on to its payment page', [
+    $check('[PA6] ★ (changelog: Pay again) the payment step asks the order\'s gateway of record for the existing order, in the order\'s language, and sends the buyer on to its payment page', [
         $step['status'] ?? null, $step['location'] ?? null, $step['language'] ?? null, $step['asked'] ?? null,
     ], [303, 'https://pay.invalid/' . $run . '/order-' . $orderId . '/' . $orderTag, $orderTag, ['open' => [$orderId], 'plain' => []]]);
-    check('[PA6] ★ (changelog: Pay again) from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
-    check('[PA6] and neither page queued any work about the order (an e-mail, a stock single), as each request answers of its own queue', [$paid['queued'] ?? null, $step['queued'] ?? null], [0, 0]);
-    check('[PA6] and every table of the shop holds the rows it held (second connection; the shop\'s own background tables aside)', BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix)['moved'], []);
+    $check('[PA6] ★ (changelog: Pay again) from the link to the payment page nothing is placed again: no order, order line or stock movement more, no order e-mail, the order\'s payments as they were', $counts(), $countsBefore);
+    $check('[PA6] and neither page queued any work about the order (an e-mail, a stock single), as each request answers of its own queue', [$paid['queued'] ?? null, $step['queued'] ?? null], [0, 0]);
+    $check('[PA6] and every table of the shop holds the rows it held (second connection; the shop\'s own background tables aside)', BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix)['moved'], []);
 
     // [PA7]
     echo "\nan account's order\n";
@@ -765,14 +702,14 @@ try {
         $location = (string) ($refused['location'] ?? '');
         parse_str((string) parse_url($location, PHP_URL_QUERY), $loginQuery);
         $back = (string) base64_decode(strtr((string) ($loginQuery['return'] ?? ''), ' ', '+'));
-        check('[PA7] ★ (changelog: Pay again) Pay now of an account\'s order, followed by a visitor not logged in, answers 303 to the login page with the notice that asks to log in, coming back to the link; the session names no order and no gateway is asked', [
+        $check('[PA7] ★ (changelog: Pay again) Pay now of an account\'s order, followed by a visitor not logged in, answers 303 to the login page with the notice that asks to log in, coming back to the link; the session names no order and no gateway is asked', [
             $refused['status'] ?? null, $loginAt !== '' && parse_url($location, PHP_URL_PATH) === parse_url($loginAt, PHP_URL_PATH),
             $back !== '' && str_ends_with($back, $payTarget), \in_array((string) ($refused['made']['login'] ?? ''), (array) ($refused['messages'] ?? []), true),
             $refused['session']['id'] ?? null, $refused['asked'] ?? null,
         ], [303, true, true, true, 0, ['open' => [], 'plain' => []]]);
 
         $own = pa_page($site, $payTarget, $customerId, $run, $orderId, [], $problems);
-        check('[PA7] ★ (changelog: Pay again) followed by the account\'s customer logged in, it answers 303 to the payment step and the session names the order', [
+        $check('[PA7] ★ (changelog: Pay again) followed by the account\'s customer logged in, it answers 303 to the payment step and the session names the order', [
             $own['status'] ?? null, str_ends_with((string) ($own['location'] ?? ''), (string) ($own['made']['processAt'] ?? "\0")), $own['session'] ?? null,
         ], [303, true, ['id' => $orderId, 'origin' => $orderId . ':' . SessionOrder::PAY_AGAIN]]);
     } finally {
@@ -784,7 +721,7 @@ try {
     $db->setQuery("UPDATE `{$p}alfa_orders` SET payment_method_type = " . $db->quote(PA_PLAIN) . " WHERE id = {$orderId}")->execute();
     $again = pa_page($site, pa_target($site, (string) ($paid['location'] ?? '')), 0, $run, $orderId, $carried, $problems);
     $completedAt = (string) ($again['made']['completedAt'] ?? '');
-    check('[PA8] ★ (changelog: Pay again) checked again before the provider is asked: the payment step, the session the link left, answers 303 to the order\'s confirmation page with the reason, forgets the order and asks no gateway', [
+    $check('[PA8] ★ (changelog: Pay again) checked again before the provider is asked: the payment step, the session the link left, answers 303 to the order\'s confirmation page with the reason, forgets the order and asks no gateway', [
         $again['status'] ?? null, $completedAt !== '' && str_ends_with((string) ($again['location'] ?? ''), $completedAt),
         \in_array((string) ($again['made']['gateway'] ?? ''), (array) ($again['messages'] ?? []), true), $again['session']['id'] ?? null, $again['asked'] ?? null,
     ], [303, true, true, 0, ['open' => [], 'plain' => []]]);
@@ -800,14 +737,14 @@ try {
 
     $plainPage = pa_page($site, $completedAddress, 0, $run, $orderId, [], $problems);
     $plainPaid = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
-    check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) on a gateway that does not override supportsPayAgain() the order may not be paid again (gateway); its e-mail carries no Pay now and Send payment link refuses', [
+    $check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) on a gateway that does not override supportsPayAgain() the order may not be paid again (gateway); its e-mail carries no Pay now and Send payment link refuses', [
         PayAgain::verdict(orderId: $orderId), $plainMail['payUrl'], $plainMail['html'] !== '' && !str_contains($plainMail['html'], $token),
         str_contains($thrown, '(' . PayAgain::GATEWAY . ')'),
     ], [PayAgain::GATEWAY, '', true, true]);
-    check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) its confirmation page shows the order and no Pay now', [
+    $check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) its confirmation page shows the order and no Pay now', [
         $plainPage['status'] ?? null, str_contains((string) ($plainPage['body'] ?? ''), 'order-facts'), pa_pay_now((string) ($plainPage['body'] ?? '')),
     ], [200, true, null]);
-    check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) its link followed answers 303 to the order\'s confirmation page with the reason, the session naming no order, no gateway asked', [
+    $check('[PA9] ★ (changelog: PaymentsPlugin::supportsPayAgain()) its link followed answers 303 to the order\'s confirmation page with the reason, the session naming no order, no gateway asked', [
         $plainPaid['status'] ?? null, $completedAt !== '' && str_ends_with((string) ($plainPaid['location'] ?? ''), $completedAt),
         \in_array((string) ($plainPaid['made']['gateway'] ?? ''), (array) ($plainPaid['messages'] ?? []), true), $plainPaid['session']['id'] ?? null, $plainPaid['asked'] ?? null,
     ], [303, true, true, 0, ['open' => [], 'plain' => []]]);
@@ -816,7 +753,7 @@ try {
     $standard = 'Alfa\\Plugin\\AlfaPayments\\Standard\\Extension\\Standard';
 
     if (class_exists($standard)) {
-        check('[PA10] ★ (changelog: Pay again) the core Standard method keeps PaymentsPlugin\'s supportsPayAgain(), so its orders are never offered Pay now',
+        $check('[PA10] ★ (changelog: Pay again) the core Standard method keeps PaymentsPlugin\'s supportsPayAgain(), so its orders are never offered Pay now',
             (new ReflectionMethod($standard, 'supportsPayAgain'))->getDeclaringClass()->getName(), PaymentsPlugin::class);
     } else {
         echo "  note [PA10] the Standard payment plugin is not installed on this site\n";
@@ -827,7 +764,7 @@ try {
     echo "\nthe shop shows its catalogue only\n";
     $db->setQuery("UPDATE `{$p}alfa_orders` SET payment_method_type = " . $db->quote(PA_OPEN) . " WHERE id = {$orderId}")->execute();
     $sellOnline(false);
-    check('[PA11] fixtures: the shop shows its catalogue only in this process and its page processes', ShopMode::sellsOnline(), false);
+    $check('[PA11] fixtures: the shop shows its catalogue only in this process and its page processes', ShopMode::sellsOnline(), false);
 
     $catalogueMail = $composed();
     $thrown = '';
@@ -847,28 +784,28 @@ try {
 
     $cataloguePage = pa_page($site, $completedAddress, 0, $run, $orderId, [], $problems);
     $cataloguePaid = pa_page($site, $payTarget, 0, $run, $orderId, [], $problems);
-    check('[PA11] ★ the order may not be paid again while the shop shows its catalogue only; its e-mail carries no Pay now; Send payment link refuses, staff\'s with the sentence that names Online sales', [
+    $check('[PA11] ★ the order may not be paid again while the shop shows its catalogue only; its e-mail carries no Pay now; Send payment link refuses, staff\'s with the sentence that names Online sales', [
         PayAgain::verdict(orderId: $orderId), $catalogueMail['payUrl'], $catalogueMail['html'] !== '' && !str_contains($catalogueMail['html'], $token),
         str_contains($thrown, '(' . PayAgain::CATALOGUE_ONLY . ')'), $staffRefused,
     ], [PayAgain::CATALOGUE_ONLY, '', true, true, $app->getLanguage()->_('COM_ALFA_ORDER_PAYMENT_LINK_REFUSED_CATALOGUE_ONLY')]);
-    check('[PA11] ★ its confirmation page shows the order and no Pay now', [
+    $check('[PA11] ★ its confirmation page shows the order and no Pay now', [
         $cataloguePage['status'] ?? null, str_contains((string) ($cataloguePage['body'] ?? ''), 'order-facts'), pa_pay_now((string) ($cataloguePage['body'] ?? '')),
     ], [200, true, null]);
-    check('[PA11] ★ its link followed answers 403, every storefront cart task refused, the session naming no order, no gateway asked', [
+    $check('[PA11] ★ its link followed answers 403, every storefront cart task refused, the session naming no order, no gateway asked', [
         $cataloguePaid['status'] ?? null, $cataloguePaid['session']['id'] ?? null, $cataloguePaid['asked'] ?? null,
     ], [403, 0, ['open' => [], 'plain' => []]]);
     $sellOnline(true);
 } catch (Throwable $e) {
-    check('[run] the run went through', $e::class . ': ' . ErrorText::of($e) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
+    $check('[run] the run went through', $e::class . ': ' . ErrorText::of($e) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 }
 
 // [X2]
 echo "\nthe shop is as it was\n";
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'X2');
-check('[X2] ★ every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[X2] ★ no statement of the run or of a page process named a table outside the run\'s prefix: the stand-ins\' #__extensions rows, the run\'s methods and its status were the run\'s', IsolatedRun::refused(), []);
-check('[X2] ★ no PHP warning or error in this process or in any page process', array_values(array_merge($warnings, $problems)), []);
+$check('[X2] ★ every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[X2] ★ no statement of the run or of a page process named a table outside the run\'s prefix: the stand-ins\' #__extensions rows, the run\'s methods and its status were the run\'s', IsolatedRun::refused(), []);
+$check('[X2] ★ no PHP warning or error in this process or in any page process', array_values(array_merge($warnings, $problems)), []);
 
 echo "\npay again: {$pass} passed, {$fail} failed\n";
 

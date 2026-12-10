@@ -100,11 +100,13 @@ PHP_SAPI === 'cli' or exit;
 // alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
 \defined('JDEBUG') || \define('JDEBUG', false);
 
+require_once __DIR__ . '/Components.php';
 require_once __DIR__ . '/MailOff.php';
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/ProcessEnd.php';
+require_once __DIR__ . '/OwnFolders.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
@@ -325,6 +327,15 @@ final class IsolatedRun
         }
 
         $container = Factory::getContainer();
+        // The default seal's record watches the site's driver before the run takes the prefix of its own (DefaultSeal).
+        DefaultSeal::begin();
+
+        // On a site, the component's classes reachable before the run's own work names them (the runner's gates when its
+        // slots are laid): a suite starts its run before its application, which would make them reachable later. A run
+        // in memory has no site whose extensions Joomla could map; its suite reaches the classes as it does.
+        if ($onSite) {
+            ProcessSeam::extensionClasses();
+        }
         $config = $container->get('config');
         $log = self::logFolder($word);
 
@@ -968,14 +979,38 @@ final class IsolatedRun
             $db->getTableList(),
             static fn (string $table): bool => preg_match($pattern, $table) === 1,
         ));
+        // The run's tables dropped, each child before the table it references, its keys unchecked meanwhile (every one
+        // of them goes); a table that will not drop does not keep the others, and is named at the end. A connection a
+        // process left in a state that answers no statement (an error inside a result it had not read) is opened anew.
         $drop = static function (array $names) use ($db): void {
+            try {
+                $db->setQuery('SELECT 1')->execute();
+            } catch (\Throwable) {
+                $db->disconnect();
+            }
+
             $references = array_map(
                 static fn (array $row): array => [(string) $row[0], (string) $row[1]],
                 $db->setQuery('SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()')->loadRowList() ?: [],
             );
+            $left = [];
+            $db->setQuery('SET @alfa_isolated_drop_checks = @@SESSION.foreign_key_checks')->execute();
+            $db->setQuery('SET SESSION foreign_key_checks = 0')->execute();
 
-            foreach (self::dropOrder(tables: $names, references: $references) as $name) {
-                $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
+            try {
+                foreach (self::dropOrder(tables: $names, references: $references) as $name) {
+                    try {
+                        $db->setQuery('DROP TABLE IF EXISTS ' . $db->quoteName($name))->execute();
+                    } catch (\Throwable $e) {
+                        $left[$name] = ErrorText::of($e);
+                    }
+                }
+            } finally {
+                $db->setQuery('SET SESSION foreign_key_checks = @alfa_isolated_drop_checks')->execute();
+            }
+
+            if ($left !== []) {
+                throw new \RuntimeException('the tables ' . implode(', ', array_keys($left)) . ' were not dropped: ' . (string) reset($left));
             }
         };
 
@@ -991,7 +1026,7 @@ final class IsolatedRun
             fwrite(STDERR, 'IsolatedRun: dropped the ' . \count($swept) . ' tables an earlier run of ' . $word . ' left: ' . implode(', ', $swept) . "\n");
         }
 
-        self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
+        self::atEnd('the run\'s tables (' . $prefix . ')', static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
         self::makeFolders(word: $word, prefix: $prefix);
 
@@ -1012,26 +1047,9 @@ final class IsolatedRun
      */
     public static function folderOf(string $prefix, string $kind = 'media'): string
     {
-        return 'tmp/' . $prefix . $kind;
+        return OwnFolders::of(prefix: $prefix, kind: $kind);
     }
 
-    /**
-     * A folder removed with everything in it; nothing when it is not there.
-     *
-     * @param  string  $folder  The folder's path.
-     */
-    private static function removeTree(string $folder): void
-    {
-        if (!is_dir($folder)) {
-            return;
-        }
-
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $file) {
-            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-        }
-
-        rmdir($folder);
-    }
 
     /**
      * The run's upload folder and download store made under the site's tmp, an earlier run's of the word removed first,
@@ -1043,21 +1061,13 @@ final class IsolatedRun
      */
     private static function makeFolders(string $word, string $prefix): void
     {
-        foreach (['media', 'downloads'] as $kind) {
-            foreach (glob(JPATH_ROOT . '/tmp/' . $word . '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]_' . $kind, GLOB_ONLYDIR) ?: [] as $left) {
-                self::removeTree($left);
-            }
+        try {
+            OwnFolders::make(word: $word, prefix: $prefix);
+        } catch (\RuntimeException $e) {
+            self::stop('The run cannot make its folders: ' . $e->getMessage() . '.');
         }
 
         self::$folders = $prefix;
-
-        foreach ([JPATH_ROOT . '/' . self::uploadFolder(), (string) self::downloadStore()] as $folder) {
-            if (!is_dir($folder) && !mkdir($folder, 0755, true) && !is_dir($folder)) {
-                self::stop('The run cannot make its folder ' . $folder . '.');
-            }
-
-            self::atEnd(static fn () => self::removeTree($folder));
-        }
     }
 
     /**
@@ -1066,7 +1076,7 @@ final class IsolatedRun
      */
     public static function uploadFolder(): ?string
     {
-        return self::$folders === null ? null : self::folderOf(prefix: self::$folders);
+        return self::$folders === null ? null : OwnFolders::upload();
     }
 
     /**
@@ -1075,13 +1085,14 @@ final class IsolatedRun
      */
     public static function downloadStore(): ?string
     {
-        return self::$folders === null ? null : rtrim(JPATH_ROOT, '/') . '/' . self::folderOf(prefix: self::$folders, kind: 'downloads');
+        return self::$folders === null ? null : OwnFolders::store();
     }
 
     /**
-     * Joomla's components as a suite of the run sets them in memory, the one way it does: the records given, keyed by
-     * their option, whose component's settings take the run's upload folder and download store beside the suite's own
-     * (the component's record made, its settings the two folders alone, when the suite gives none).
+     * Joomla's components as a suite of the run sets them in memory: the records given, keyed by their option, whose
+     * component's settings take the run's upload folder and download store beside the suite's own (the component's
+     * record made, its settings the two folders alone, when the suite gives none), set by Components::set(), the one
+     * place that writes them.
      *
      * @param  array<string, ComponentRecord>  $records  The records, keyed by option ('com_alfa', 'com_media').
      *
@@ -1089,17 +1100,14 @@ final class IsolatedRun
      */
     public static function components(array $records): void
     {
-        if (self::$folders === null) {
+        if (self::uploadFolder() === null) {
             throw new \LogicException('IsolatedRun::components(): no run is on; start() first');
         }
 
         $alfa = $records['com_alfa'] ?? new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']);
-        $settings = $alfa->getParams()->toArray();
-        $settings['media_save_location'] = self::uploadFolder();
-        $settings['downloads_storage_path'] = self::downloadStore();
-        $alfa->setParams(json_encode($settings));
+        $alfa->setParams(json_encode(OwnFolders::settings(settings: $alfa->getParams()->toArray())));
         $records['com_alfa'] = $alfa;
-        (new \ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, $records);
+        Components::set($records);
     }
 
     /**
@@ -1132,17 +1140,8 @@ final class IsolatedRun
      */
     private static function logFolder(string $word): string
     {
-        $remove = static function (string $folder): void {
-            foreach (scandir($folder) ?: [] as $file) {
-                if ($file !== '.' && $file !== '..') {
-                    unlink($folder . '/' . $file);
-                }
-            }
-
-            rmdir($folder);
-        };
         $left = glob(sys_get_temp_dir() . '/' . $word . '-log-*', GLOB_ONLYDIR) ?: [];
-        array_map($remove, $left);
+        array_map([ProcessEnd::class, 'removeTree'], $left);
 
         if ($left !== []) {
             fwrite(STDERR, 'IsolatedRun: removed the log folders an earlier run of ' . $word . ' left: ' . implode(', ', array_map('basename', $left)) . "\n");
@@ -1154,31 +1153,25 @@ final class IsolatedRun
             self::stop("The run's log folder {$folder} cannot be made.");
         }
 
-        self::atEnd(static fn () => $remove($folder));
+        ProcessEnd::folder($folder);
 
         return $folder;
     }
 
     /**
      * Work for the run's end, done in the process that started the run alone, after everything else that process does
-     * at its end: it is queued from inside a shutdown function queued from inside another, so it comes after every
-     * shutdown function a suite registers and after the work the harness's helpers queue one level deep for their own
-     * end (OwnShop, OwnProduct, ProcessSeam, CliSessionRow), whose statements still find the run's tables. A process
-     * forked from the run's ends with the same shutdown functions and does nothing here: the run is its parent's.
+     * at its end and however it ends but by SIGKILL (harness ProcessEnd): after every shutdown function a suite
+     * registers and the work the harness's helpers queue for their own end (OwnShop, OwnProduct, ProcessSeam,
+     * CliSessionRow), whose statements still find the run's tables; after a failure's exit, an uncaught exception, a
+     * fatal error, a shutdown function that exits or throws, and SIGTERM, SIGINT or SIGHUP. A process forked from the
+     * run's does nothing here: the run is its parent's. A run SIGKILL stopped is swept by the next run of its word.
+     *
+     * @param string   $what What the work removes, as a failure names it.
+     * @param \Closure $work The work.
      */
-    private static function atEnd(\Closure $work): void
+    private static function atEnd(string $what, \Closure $work): void
     {
-        $pid = getmypid();
-
-        register_shutdown_function(static function () use ($work, $pid): void {
-            register_shutdown_function(static function () use ($work, $pid): void {
-                register_shutdown_function(static function () use ($work, $pid): void {
-                    if (getmypid() === $pid) {
-                        $work();
-                    }
-                });
-            });
-        });
+        ProcessEnd::last(what: $what, work: $work);
     }
 
     private static function stop(string $reason): never

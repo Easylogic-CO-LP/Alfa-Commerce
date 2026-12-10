@@ -79,6 +79,7 @@ PHP_SAPI === 'cli' or exit;
 
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/ShopChanges.php';
+require_once __DIR__ . '/ProcessEnd.php';
 
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Joomla\CMS\Factory;
@@ -668,8 +669,10 @@ final class BackgroundTables
 
     /**
      * The census folder of this process, made on its first listing in the system's temporary folder and removed with
-     * its files when the process that made it ends (a process forked from it leaves it). A census folder older than
-     * a day is one a killed process left (no suite runs a day): it is removed first.
+     * its files when the process that made it ends, after every shutdown function the suite and the helpers queue
+     * (ProcessEnd::last()), so a census a suite takes in its own end still has its folder (a process forked from it
+     * leaves it). A census folder older than a day is one a killed process left (no suite runs a day): it is removed
+     * first.
      */
     private static function folder(): string
     {
@@ -697,12 +700,7 @@ final class BackgroundTables
             throw new \RuntimeException('BackgroundTables: the census folder ' . $folder . ' cannot be made');
         }
 
-        $pid = getmypid();
-        register_shutdown_function(static function () use ($folder, $pid, $removeFolder): void {
-            if (getmypid() === $pid) {
-                $removeFolder($folder);
-            }
-        });
+        ProcessEnd::last('the census folder (' . $folder . ')', static fn () => $removeFolder($folder));
 
         return self::$folder = $folder;
     }

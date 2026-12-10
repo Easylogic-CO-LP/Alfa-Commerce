@@ -132,8 +132,12 @@
  *   [PS20] ★ a process that holds the copies writes its log lines in the seam's folder, and so does a process it
  *          starts that adopts them; the site's log folder holds neither line; the folder is gone once the process that
  *          made it ended
+ *   [PS21] ★ the copies have an upload folder and a download store of their own (harness OwnFolders), as a run has:
+ *          made at the first engage under the site's tmp, named in the component's settings of the copy of the
+ *          extensions; a sealed save of a product's image lands in the copies' folder, the shop's upload folder
+ *          untouched; the folders are gone once the process ended
  *
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19 and PS20 run only on a site (the installed copy), where the seam has
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20 and PS21 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -269,6 +273,45 @@ if (($options['child'] ?? '') === 'stray') {
 // own;
 // it answers what each did, what the shop's table held before and after (census connection) and what untouched()
 // counted.
+// [PS21]'s process: it holds the catalogue's copies and seals itself, makes a product of its own there and saves an
+// image of it as the product form saves a dropped file; it answers where the media code and the store work, where the
+// file is, and the copies' folders.
+if (($options['child'] ?? '') === 'image') {
+    require_once \dirname(__DIR__) . '/harness/HeldCatalogue.php';
+    require_once \dirname(__DIR__) . '/harness/OwnProduct.php';
+    HeldCatalogue::engage($db);
+    ProcessSeam::seal();
+    $said = [
+        'folders' => [rtrim(JPATH_ROOT, '/') . '/' . OwnFolders::upload(), (string) OwnFolders::store()],
+        'upload root' => \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot(),
+        'store' => \Alfa\Component\Alfa\Administrator\Service\Download\Storage::root(),
+    ];
+
+    try {
+        $item = OwnProduct::make(db: $db, tag: 'PSI' . strtoupper(bin2hex(random_bytes(3))));
+        $png = (string) tempnam(sys_get_temp_dir(), 'ps21-');
+        // One white pixel, a PNG the media code takes as an image.
+        file_put_contents($png, (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC'));
+        \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::saveMedia(
+            mediaData: ['new-0' => ['source' => 'blob:ps21', 'thumbnail' => '', 'alt' => '', 'type' => 'image', 'delete' => 0]],
+            droppedMedia: [['name' => 'ps21.png', 'tmp_name' => $png, 'error' => 0]],
+            itemId: $item,
+            mediaOrigin: 'item',
+        );
+        @unlink($png);
+        $path = (string) $db->setQuery('SELECT path FROM #__alfa_media WHERE item_id = ' . $item . ' ORDER BY id DESC', 0, 1)->loadResult();
+        $said['file'] = $path === '' ? null : rtrim(JPATH_ROOT, '/') . '/' . ltrim($path, '/');
+        $said['saved'] = $said['file'] !== null && is_file($said['file']);
+    } catch (\Throwable $e) {
+        $said['file'] = $e::class . ': ' . $e->getMessage();
+        $said['saved'] = false;
+    }
+
+    ProcessSeam::unseal();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES), "\n";
+    exit(0);
+}
+
 if (($options['child'] ?? '') === 'sealed') {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -868,9 +911,7 @@ file_put_contents($markFile, DisposableSite::mark('other_db', 'abc_') . "\n");
 $verdicts['another database'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
 file_put_contents($markFile, DisposableSite::mark('site_db', 'abc_') . "\n");
 $verdicts['its own'] = DisposableSite::refusal(root: $root, database: 'site_db', prefix: 'abc_');
-unlink($markFile);
-rmdir($root . '/tmp');
-rmdir($root);
+ProcessEnd::removeTree($root);
 $other = 'the mark in ' . DisposableSite::MARKER . ' is for another database or table prefix, not this site\'s';
 $check('[PS12] ★ no mark, or the mark of another prefix or database: refused, saying why; the mark of the site\'s own database and prefix: taken', $verdicts, [
     'none' => 'this site was not laid fresh for the run: the relay marks such a site with ' . DisposableSite::MARKER . ', and this site has no such file',
@@ -1000,6 +1041,7 @@ if (!$installed) {
     echo "  SKIP [PS18] a sealed process and the shop's receivers need a site: run the installed copy\n";
     echo "  SKIP [PS19] the shop's extensions and their copy need a site: run the installed copy\n";
     echo "  SKIP [PS20] a process's log lines beside the copies need a site: run the installed copy\n";
+    echo "  SKIP [PS21] the copies' folders and a sealed image's save need a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1008,11 +1050,12 @@ if (!$installed) {
     $inShop = static fn (): int => (int) $census->setQuery(
         "SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key LIKE " . $census->quote($key . '-%'),
     )->loadResult();
-    // The run's own Super User is made before the seam holds anything: it is a row of the shop's users, removed by close().
-    $api = ApiCall::open($db, (string) $app->get('secret'));
+    $api = null;
 
     try {
         ProcessSeam::engage($db);
+        // The run's own Super User and its token, in the seam's copies (OwnShop), which each request's process adopts.
+        $api = ApiCall::open($db, (string) $app->get('secret'));
 
         // [PS1]
         echo "PS1 a REST request holds the suite's copies, and the suite reads what it wrote\n";
@@ -1134,10 +1177,10 @@ if (!$installed) {
     } catch (\Throwable $e) {
         $check('[PS0] the run reached its arms', $e::class . ': ' . $e->getMessage(), 'no Throwable');
     } finally {
-        $api->close();
+        $api?->close();
     }
 
-    // [PS5] After the run's own Super User is gone: its group link is a row of the shop's map, removed by close().
+    // [PS5] The memberships of the copy of the group map, the run's own Super User's among them (OwnShop made it there).
     echo "PS5 a membership taken away in a copy leaves the shop's group sets and price contexts\n";
     $shopSets = static fn (): array => [
         array_map('intval', $census->setQuery("SELECT id FROM `{$p}alfa_price_group_sets` ORDER BY id")->loadColumn() ?: []),
@@ -1459,6 +1502,40 @@ if (!$installed) {
         str_starts_with(basename($folder), 'alfa-process-seam-log-'), ($logs['log_path'] ?? null) === $folder, ($logs['adopter']['folder'] ?? null) === $folder,
         $logs['kept'] ?? $logs, $logs['site'] ?? null, $folder !== '' && !file_exists($folder),
     ], [true, true, true, [true, true], [false, false], true]);
+
+    // [PS21] In a process of its own: a sealed save of a product's image, and the shop's upload folder read around it.
+    echo "PS21 the copies' folders\n";
+    $shopUploads = rtrim(JPATH_ROOT, '/') . '/' . ltrim((string) \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa')->get('media_save_location', '/images/commerce'), '/');
+    $listing = static function (string $folder): array {
+        if (!is_dir($folder)) {
+            return [];
+        }
+
+        $files = [];
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $files[] = $file->getPathname() . ':' . $file->getSize();
+        }
+
+        sort($files);
+
+        return $files;
+    };
+    $shopBefore = $listing($shopUploads);
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=image'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => str_starts_with($line, '{')));
+    $image = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    [$upload, $store] = (array) ($image['folders'] ?? ['', '']) + ['', ''];
+    $check('[PS21] ★ the copies\' own upload folder and download store, under the site\'s tmp, taken by the media code and the store; the image saved there, the shop\'s upload folder untouched; both gone once the process ended', [
+        str_starts_with((string) $upload, rtrim(JPATH_ROOT, '/') . '/tmp/' . ProcessSeam::FOLDERS), ($image['upload root'] ?? null) === $upload, ($image['store'] ?? null) === $store,
+        $image['saved'] ?? $image, str_starts_with((string) ($image['file'] ?? ''), $upload . '/'),
+        $listing($shopUploads) === $shopBefore, array_values(array_filter([(string) $upload, (string) $store], 'file_exists')),
+    ], [true, true, true, true, true, true, []]);
 }
 
 echo "\nprocess seam: {$pass} passed, {$fail} failed\n";

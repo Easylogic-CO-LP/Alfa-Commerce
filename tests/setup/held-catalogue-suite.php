@@ -222,11 +222,11 @@ if (!$installed) {
     $p = $db->getPrefix();
     $oracle = BackgroundTables::second();
     $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-    // The run's Super User first: it is written in the shop's tables, before the seal.
-    $operatorId = OwnShop::superUser($db, 'held-catalogue');
     $before = $census();
-    $app->loadIdentity(new User($operatorId));
     $held = HeldCatalogue::engage($db);
+    // The run's Super User, in the copies the kit holds (OwnShop makes it there while this process holds copies).
+    $operatorId = OwnShop::superUser($db, 'held-catalogue');
+    $app->loadIdentity(new User($operatorId));
     $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
     // The run's own shipping method, in the copies (OwnMethods holds the methods' names and scopes with them).
     [, $carrier] = OwnMethods::engage(

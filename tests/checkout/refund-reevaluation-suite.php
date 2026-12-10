@@ -36,15 +36,13 @@
  * cancelled allowed and re-evaluated; no other door (the REST settle verb, the ledger's
  * update(), its bookkeeping write, the builder, a gateway's compare-and-set) lets it through.
  *
- * The run's orders, their payments, the wallet's entries and its product live in this process's copies of their
- * tables (harness/HeldOrders.php, harness/ProcessSeam.php), and the process is sealed while the orders are made and the
- * arms run: a statement that would write a table it holds no copy of is refused and counted ([SH]). Every arm that
- * writes runs inside a transaction that is rolled back, over the copies. The customer is the run's own
- * (OwnShop::customer(), made before the first count and the seal) and removed on every exit path. The two payment
- * methods are the run's own (harness/OwnMethods.php), the three order statuses too (harness/OwnStatuses.php), and the
- * staff verbs act as the run's own Super User (harness/OwnShop.php), made before the first count.
- * [X1] counts every table of the site on a connection of its own
- * (harness/BackgroundTables.php). The Greek texts are read from the file the package ships: from the
+ * The suite runs whole on tables of its own (harness IsolatedRun, word zrre): the shop's configuration and catalogue
+ * under the run's prefix with their rows, people's and orders' data and the shop's methods empty. The run's orders,
+ * their payments, the wallet's customer (OwnShop::customer()) and entries, its product, its two payment methods
+ * (harness/OwnMethods.php), its three order statuses (harness/OwnStatuses.php) and its Super User (harness/OwnShop.php)
+ * are rows of the run's tables, dropped at its end. Every arm that writes runs inside a transaction that is rolled
+ * back. [X1] counts every table of the shop on a connection of its own under the site's prefix
+ * (harness/BackgroundTables.php), and no statement of the run may name one (IsolatedRun::refused()). The Greek texts are read from the file the package ships: from the
  * package itself when the run names it (ALFA_PACKAGE: the package zip, or the folder it was
  * unpacked into), otherwise from the copy Joomla installed from it (only where Greek is
  * installed).
@@ -79,8 +77,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/LedgerSingles.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
@@ -106,6 +103,14 @@ $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun). The shop's tables are read once more, on a connection of their own under the site's prefix, for [X1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zrre', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 // The ledger tells staff and an API client why it refused a payment record, on their request, never on a storefront
 // request; this suite reads what it tells staff, so it runs as staff's (administrator) request.
@@ -158,55 +163,27 @@ echo "A payment's refunded state follows the refunds still standing (P2-51d)\n\n
 $event = 'payment.refund_reevaluated';
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds.
+// The orders' line is a product of the run's own (OwnProduct, made below), made from nothing the shop holds.
 $itemId = 0;
 
 // Three quiet order statuses of the run's own, with the same stock claim (made below, after
-// the first count, in this process's copies; the site's own statuses are never relied on):
+// the first count; the site's own statuses are never relied on):
 // the order starts in the first; the run's mapped method moves it to the second when a
 // payment turns refunded and would move it to the third when one turns completed. None
 // issues, grants, notifies or asks a payment.
 
-// The staff verbs act as the run's own Super User, made before the first count and before this process holds a copy
-// of any table; never a person of the shop.
+// The staff verbs act as the run's own Super User; never a person of the shop.
 $superId = OwnShop::superUser($db, 'refund-reevaluation');
 
-$orders = [];
-// The wallet customer: a customer of the run's own (OwnShop), made before the first count, taken away with the run.
+// The wallet customer: a customer of the run's own (OwnShop).
 $memberMade = OwnShop::customer($db, 'refund-reevaluation');
-// When the run began: a write of an order's facts owes the shop's reconciliation check a delayed run, queued in this
-// process's copy of the queue; the shop's queue must hold none of the run's at the end (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
 
-// What the run writes is in the copies and goes with the process; the teardown ends the seal and removes what the
-// customer may hold in the shop's tables beside its account, which goes with the run's users (OwnShop).
-$teardown = static function () use (&$db, &$p, &$memberMade): void {
-    ProcessSeam::unseal();
-
-    if ($memberMade > 0) {
-        foreach (['alfa_user_info', 'alfa_users'] as $table) {
-            try {
-                $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_user = {$memberMade}")->execute();
-            } catch (\Throwable $e) {
-                echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-            }
-        }
-    }
-};
-
-register_shutdown_function($teardown);
-
-// The census: every table of the site, on a connection of the census's own, which never counts this process's copies.
+// The census: every table of the shop, on a connection of the census's own, under the site's prefix.
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 
-// The orders, their payments, documents, wallets and stock, with the catalogue they reach, in this process's copies.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
-HeldOrders::engage($db);
-
-// The run's three quiet statuses (OwnStatuses), in this process's copies, outside any transaction.
+// The run's three quiet statuses (OwnStatuses), outside any transaction.
 $startStatus = OwnStatuses::make($db, 'Refund re-evaluation start ' . $run);
 $refundedStatus = OwnStatuses::make($db, 'Refund re-evaluation refunded ' . $run);
 $completedStatus = OwnStatuses::make($db, 'Refund re-evaluation completed ' . $run);
@@ -219,14 +196,12 @@ $ready = $itemId > 0 && $startStatus > 0 && $superId > 0;
 
 if (!$ready) {
     $check('[RE0] fixtures: this install can host the suite', ['item' => $itemId, 'three quiet statuses of one stock claim' => $three, 'super' => $superId], 'every value positive');
-    $teardown();
     echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 
     exit(1);
 }
 
-// The run's two payment methods (Standard, unpublished: no checkout offers them), in this process's copies of the
-// method tables (OwnMethods), outside any transaction: one with no status map, one that moves the order when a payment
+// The run's two payment methods (Standard, unpublished: no checkout offers them) (OwnMethods), outside any transaction: one with no status map, one that moves the order when a payment
 // turns refunded or completed. The shipping method engage() asks for is never used.
 [$plainMethod] = OwnMethods::engage(
     $db,
@@ -238,10 +213,7 @@ $mappedMethod = OwnMethods::payment([
     'params' => ['status_on_refunded' => (string) $refundedStatus, 'status_on_completed' => (string) $completedStatus],
 ]);
 
-// Every real row of the run's is made: from here the process writes only its copies.
-ProcessSeam::seal();
-
-$makeOrder = static function (string $tag, int $methodId, int $userId = 0) use ($run, $itemId, $startStatus, $shopCurrency, &$orders): int {
+$makeOrder = static function (string $tag, int $methodId, int $userId = 0) use ($run, $itemId, $startStatus, $shopCurrency): int {
     $made = OrderCreator::create(draft: [
         'id_user' => $userId,
         'customer_is_guest' => $userId > 0 ? 0 : 1,
@@ -262,7 +234,6 @@ $makeOrder = static function (string $tag, int $methodId, int $userId = 0) use (
             'total_price_tax_incl' => 40.0,
         ]],
     ]);
-    $orders[] = (int) $made->orderId;
 
     return (int) $made->orderId;
 };
@@ -534,10 +505,6 @@ echo "\n[RE8] the order screen warns staff\n";
 
 $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $warning = static function (int $orderId): string {
-    if (!method_exists(PaymentLedger::class, 'refundReevaluations')) {
-        return 'PaymentLedger::refundReevaluations() does not exist';
-    }
-
     return trim(LayoutHelper::render('order.refund_reevaluations', ['reevaluated' => PaymentLedger::refundReevaluations(orderId: $orderId)], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'));
 };
 $R = $isolated(static function () use ($refunded, $orderA, $plainMethod, $form, $warning, $db, $p, $event): array {
@@ -762,14 +729,10 @@ $check(
 $check('[RE11] no transaction is left open', TransactionState::isOpen($db), false);
 
 // [X] the run left nothing.
-$teardown();
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[X1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no task of the run\'s orders is left in the shop\'s queue, in any state', OrderTasks::left(db: $oracle, orderIds: $orders), []);
-$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X3] no delayed run of the shop\'s checks that the run\'s writes owed is in the shop\'s queue', DelayedRuns::left(db: $oracle, since: $since), []);
-$check('[SH] no shop row was changed, and nothing written outside this process\'s copies: the orders, their payments, the wallet\'s entries, the run\'s three statuses and its two payment methods lived in this process only', ProcessSeam::untouched(), []);
+$check('[X1] no statement of the run named a table outside its prefix: the orders, their payments, the wallet\'s entries, the run\'s three statuses and its two payment methods were the run\'s', IsolatedRun::refused(), []);
 
 echo "\nrefund-reevaluation: {$pass} passed, {$fail} failed\n";
 

@@ -197,15 +197,24 @@ echo "The last entry of a scope part is never removed silently\n", str_repeat('=
 /** Every table's row count, on the second connection, which never counts this process's copies. */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-$runSuperUser = OwnShop::superUser($db, 'scope-guard');
 $before = $census();
 $run = bin2hex(random_bytes(3));
-// [SG7]'s customer groups, the run's own: real rows, made before the seal and removed after it (OwnShop), so real
-// accounts could be mapped to them and the shop's reads of the groups see them.
+
+// The status [SG14] e-mails for, the run's own, with the statuses' recipients, and the site's access rules [SG13]
+// denies a login in: in this process's copies. The methods' tables, with a payment and a shipping method of the run's
+// own that no arm names (OwnMethods): the arms' methods are written there. Then the fixtures' copies and the seal.
+$ownStatus = OwnStatuses::make($db, 'scope-guard ' . $run);
+ProcessSeam::engage($db, 'assets');
+OwnMethods::engage($db,
+    payment: ['type' => 'standard', 'name' => 'SG payment ' . $run, 'params' => []],
+    shipment: ['type' => 'standard', 'name' => 'SG shipment ' . $run, 'params' => []]);
+$fx = new InventoryFixtures(db: $db, token: 'SG' . $run);
+$fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
+
+// [SG7]'s customer groups, the run's own, in this process's copies of the tree, made after the seal (OwnShop): the
+// run's accounts are mapped to them and the reads of the groups see them.
 $group = OwnShop::group($db, 'sg-' . $run);
 $freeGroup = OwnShop::group($db, 'sg-free-' . $run);
 // [SG10]'s account the users field must not offer, blocked.
@@ -238,9 +247,9 @@ foreach ($groupIds as $candidate) {
 
 $check('fixture: groups that may log in to the administrator, as Super Users or by the login alone, one that may not, and one to deny the login',
     [$loginGroup > 0, $superGroup > 0, $customerGroup > 0, $denyGroup > 0], [true, true, true, true]);
-// [SG13]'s staff: accounts of the run's own, real rows made before the seal, in a group that may log in to the
-// administrator, blocked in it, in a customer's group, in that group and the one [SG13] comes to deny, and in a Super
-// Users group. Each one's name, username and e-mail are OwnShop's, read back.
+// [SG13]'s staff: accounts of the run's own, in this process's copies after the seal, in a group that may log in to
+// the administrator, blocked in it, in a customer's group, in that group and the one [SG13] comes to deny, and in a
+// Super Users group. Each one's name, username and e-mail are OwnShop's, read back.
 $staff = [];
 
 foreach (['a' => [[$loginGroup], false], 'b' => [[$loginGroup], true], 'c' => [[$customerGroup], false], 'd' => [[$loginGroup, $denyGroup], false], 'e' => [[$superGroup], false]] as $tag => [$groups, $blocked]) {
@@ -249,17 +258,6 @@ foreach (['a' => [[$loginGroup], false], 'b' => [[$loginGroup], true], 'c' => [[
 
 [$staffA, $staffB, $staffC, $staffD, $staffE] = array_values($staff);
 $staffRows = array_map(static fn (int $id): array => $id > 0 ? (array) $db->setQuery("SELECT name, username, email FROM `{$p}users` WHERE id = {$id}")->loadAssoc() : ['name' => '', 'username' => '', 'email' => ''], $staff);
-
-// The status [SG14] e-mails for, the run's own, with the statuses' recipients, and the site's access rules [SG13]
-// denies a login in: in this process's copies. The methods' tables, with a payment and a shipping method of the run's
-// own that no arm names (OwnMethods): the arms' methods are written there. Then the fixtures' copies and the seal.
-$ownStatus = OwnStatuses::make($db, 'scope-guard ' . $run);
-ProcessSeam::engage($db, 'assets');
-OwnMethods::engage($db,
-    payment: ['type' => 'standard', 'name' => 'SG payment ' . $run, 'params' => []],
-    shipment: ['type' => 'standard', 'name' => 'SG shipment ' . $run, 'params' => []]);
-$fx = new InventoryFixtures(db: $db, token: 'SG' . $run, superUserId: $runSuperUser);
-$fx->begin();
 $reached = '';
 
 try {

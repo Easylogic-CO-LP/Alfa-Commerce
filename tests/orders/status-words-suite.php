@@ -43,6 +43,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Application\AdministratorApplication;
@@ -161,7 +162,7 @@ try {
 
         $readers = ['en-GB' => $english];
 
-        if (is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini') && isset($languages['el-GR']) && \in_array('el-GR', $withTable, true)) {
+        if (Languages::packInstalled('el-GR') && is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini') && isset($languages['el-GR']) && \in_array('el-GR', $withTable, true)) {
             $readers['el-GR'] = $readerOf('el-GR');
         } else {
             echo "  skip  the Greek reader: the shop has no Greek pack or no Greek content language\n";

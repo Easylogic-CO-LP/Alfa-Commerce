@@ -141,11 +141,6 @@ echo "The products list's stock window changes the variants' stock through the s
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-$runSuperUser = OwnShop::superUser($db, 'stock-window');
 $before = $census();
 $run = bin2hex(random_bytes(3));
 
@@ -170,10 +165,12 @@ $second = $othersEnabled === [] ? [$location('SW second', 0)] : $othersEnabled;
 $off = $location('SW off', 0);
 echo '  note enabled stock locations of the shop: ' . \count($shopEnabled) . '; SW2 to SW6 run on #' . $single . ' alone, SW9 to SW13 on it and #' . implode(', #', $second) . "\n";
 
-$fx = new InventoryFixtures(db: $db, token: 'SW' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'SW' . $run);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 
 $layouts = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
 $num = static fn ($value): float => round((float) $value, 4);

@@ -55,6 +55,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
@@ -163,7 +164,8 @@ $readerOf = static function (string $tag): Language {
 // A storefront tick in English: the application's language with no component file loaded.
 $englishVisit = new Language('en-GB', false);
 $english = $readerOf('en-GB');
-$greek = is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini') ? $readerOf('el-GR') : null;
+// Joomla's Greek pack (its metadata, not its folder: harness Languages) and the component's words in it.
+$greek = Languages::packInstalled('el-GR') && is_file(JPATH_ADMINISTRATOR . '/language/el-GR/com_alfa.ini') ? $readerOf('el-GR') : null;
 $readers = array_filter(['en-GB' => $english, 'el-GR' => $greek]);
 
 if ($greek === null) {

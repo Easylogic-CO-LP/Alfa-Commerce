@@ -60,6 +60,9 @@
  *         there), before and after the suite sets Joomla's components (IsolatedRun::components()); components set
  *         past it fall back to the root's images/commerce (why the rule is one place); the folders are gone once the run
  *         ended; and no suite that starts a run sets Joomla's components but through IsolatedRun::components()
+ *   [IR16] ★ a run in memory leaves no folder of its own however its process ends but by SIGKILL (harness
+ *         ProcessEnd): its end, an exit with a failure, an uncaught exception, a shutdown function of the suite's that
+ *         exits first, SIGTERM (the tables of a run on a site go the same way: [IR4] and process-end [PE1])
  *   [IR15] ★ what a run in memory lacks of an SQLite is read by its version alone, each feature by the version that
  *         brought it: below 3.24.0 UPSERT, below 3.16.0 pragma_table_info() too, nothing from 3.24.0 on; an arm in
  *         memory is skipped only then, naming the version found and what it lacks
@@ -69,8 +72,11 @@
  *   [IR12] ★ on a site's MySQL, in [IR5]'s run: a REST request of the run (ApiCall, whose worker adopts the run) makes
  *         a currency, and the next request reads it; each answer states the run's prefix; the currency is in the run's
  *         table and not in the shop's, and the requests named no table outside the run
+ *   [IR17] ★ on a site's MySQL: a run started by a suite's first lines, its site's framework booted and nothing of the
+ *         component's reachable yet, no application, lays the shop's orders and shuts the runner's gates in its slots
+ *         (ProcessSeam::extensionClasses(): build 87 stopped 46 suites there, the runner's class not found)
  *
- * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
+ * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8, IR12 and IR17 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -99,6 +105,34 @@ $installSql = is_file($repository . '/administrator/sql/install.mysql.utf8.sql')
 if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($installSql)) {
     fwrite(STDERR, "Run with joomla=<docroot>: Joomla's database classes and the component's install SQL are read.\n");
     exit(2);
+}
+
+// [IR17]'s run, in a process of its own booted as a suite's first lines are: the site's framework, nothing of the
+// component's reachable (no namespace of the repository's, no application), then the run on the shop's orders. What
+// its slots hold of the runner's gates is printed for the suite.
+if (isset($options['early'])) {
+    \define('_JEXEC', 1);
+    \define('JPATH_BASE', $docroot);
+    $_SERVER['HTTP_HOST'] = 'localhost';
+    $_SERVER['REQUEST_URI'] = '/';
+    $_SERVER['SCRIPT_NAME'] = '/index.php';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    require $docroot . '/includes/defines.php';
+    require $docroot . '/includes/framework.php';
+    require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
+    $runner = 'Alfa\\Component\\Alfa\\Administrator\\Service\\Task\\Runner';
+    $before = class_exists($runner);
+    $early = IsolatedRun::start(docroot: $docroot, installed: true, word: 'zirearly', settings: []);
+    $early->heldOrders();
+    $edb = $early->db;
+    $gates = 'name IN (' . implode(', ', array_map([$edb, 'quote'], [$runner::GATE_PAGE, $runner::GATE_ENDPOINT, $runner::GATE_API])) . ')';
+    echo json_encode([
+        'reachable before' => $before,
+        'gates' => (int) $edb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult(),
+        'shut' => (int) $edb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates} AND lease_until = '9999-12-31 23:59:59.999'")->loadResult(),
+    ]) . "\n";
+    exit(0);
 }
 
 // [IR5]'s run boots the site as a suite does, for the workers it starts; every other part reaches Joomla through
@@ -206,6 +240,29 @@ if (isset($options['end'])) {
 
 // [IR14]'s run in memory, in a process of its own: where its media code and its download store work, before and after
 // the suite sets Joomla's components through the run, and once they are set past it.
+// [IR16]'s runs in memory, each in a process of its own, ended the way asked: it says its folders, then ends.
+if (isset($options['ends'])) {
+    IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirends', settings: []);
+    echo json_encode([rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::uploadFolder(), (string) IsolatedRun::downloadStore()], JSON_UNESCAPED_SLASHES), "\n";
+    fflush(STDOUT);
+
+    match ($options['ends']) {
+        'exit' => exit(1),
+        'throw' => throw new RuntimeException('the run stops here, as [IR16] asks'),
+        'shutdown-exit' => register_shutdown_function(static function (): void {
+            exit(1);
+        }),
+        'wait' => (static function (): void {
+            for ($second = 0; $second < 30; $second++) {
+                sleep(1);
+            }
+        })(),
+        default => null,
+    };
+
+    exit(0);
+}
+
 if (isset($options['files'])) {
     $files = IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirfiles', settings: []);
     $files->componentTables(installSql: $installSql, tables: ['alfa_meta']);
@@ -220,7 +277,7 @@ if (isset($options['files'])) {
     $said['guarded'] = array_map(static fn (string $guard): bool => is_file(IsolatedRun::downloadStore() . '/' . $guard), \Alfa\Component\Alfa\Administrator\Service\Download\Storage::GUARD_FILES);
     $said['folders'] = [$root . IsolatedRun::uploadFolder(), (string) IsolatedRun::downloadStore()];
     // Set past it, as a suite without the rule would: the component's settings name no folder of the run's.
-    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+    Components::set([
         'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
     ]);
     $said['past it'] = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() === $root . 'images/commerce';
@@ -385,33 +442,29 @@ if ($lock) {
     $refusedBefore = \count(IsolatedRun::refused());
 
     try {
+        // The run's Super User and its token: the run's drop takes them (nothing to close on a run, ApiCall::close()).
         $api = ApiCall::open($ldb, (string) Factory::getContainer()->get('config')->get('secret'));
+        $taken = array_map('strval', $ldb->setQuery('SELECT `code` FROM `#__alfa_currencies`')->loadColumn() ?: []);
+        $numbers = array_map('intval', $ldb->setQuery('SELECT `number` FROM `#__alfa_currencies` WHERE `number` IS NOT NULL')->loadColumn() ?: []);
 
-        try {
-            $taken = array_map('strval', $ldb->setQuery('SELECT `code` FROM `#__alfa_currencies`')->loadColumn() ?: []);
-            $numbers = array_map('intval', $ldb->setQuery('SELECT `number` FROM `#__alfa_currencies` WHERE `number` IS NOT NULL')->loadColumn() ?: []);
+        do {
+            $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
+        } while (\in_array($code, $taken, true));
 
-            do {
-                $code = 'Q' . chr(random_int(65, 90)) . chr(random_int(65, 90));
-            } while (\in_array($code, $taken, true));
-
-            for ($number = 990; \in_array($number, $numbers, true) && $number > 900; $number--) {
-            }
-
-            $made = $api->request('POST', 'v1/alfa/currencies', ['name' => 'IR12 currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0]);
-            $read = $api->request('GET', 'v1/alfa/currencies/' . (int) ($made['json']['data']['id'] ?? 0));
-            $shop = BackgroundTables::second();
-            $said['rest'] = [
-                'made' => [$made['status'], $made['isolated'] === $ldb->getPrefix()],
-                'read' => [$read['status'], ($read['json']['data']['attributes']['code'] ?? null) === $code, $read['isolated'] === $ldb->getPrefix()],
-                'in the run' => (int) $ldb->setQuery('SELECT COUNT(*) FROM `#__alfa_currencies` WHERE `code` = ' . $ldb->quote($code))->loadResult(),
-                'in the shop' => (int) $shop->setQuery('SELECT COUNT(*) FROM ' . $shop->quoteName($site . 'alfa_currencies') . ' WHERE `code` = ' . $shop->quote($code))->loadResult(),
-                'named outside' => \count(IsolatedRun::refused()) - $refusedBefore,
-            ];
-            $shop->disconnect();
-        } finally {
-            $api->close();
+        for ($number = 990; \in_array($number, $numbers, true) && $number > 900; $number--) {
         }
+
+        $made = $api->request('POST', 'v1/alfa/currencies', ['name' => 'IR12 currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0]);
+        $read = $api->request('GET', 'v1/alfa/currencies/' . (int) ($made['json']['data']['id'] ?? 0));
+        $shop = BackgroundTables::second();
+        $said['rest'] = [
+            'made' => [$made['status'], $made['isolated'] === $ldb->getPrefix()],
+            'read' => [$read['status'], ($read['json']['data']['attributes']['code'] ?? null) === $code, $read['isolated'] === $ldb->getPrefix()],
+            'in the run' => (int) $ldb->setQuery('SELECT COUNT(*) FROM `#__alfa_currencies` WHERE `code` = ' . $ldb->quote($code))->loadResult(),
+            'in the shop' => (int) $shop->setQuery('SELECT COUNT(*) FROM ' . $shop->quoteName($site . 'alfa_currencies') . ' WHERE `code` = ' . $shop->quote($code))->loadResult(),
+            'named outside' => \count(IsolatedRun::refused()) - $refusedBefore,
+        ];
+        $shop->disconnect();
     } catch (RuntimeException $e) {
         $said['rest'] = 'the requests did not complete: ' . $e->getMessage();
     }
@@ -791,6 +844,59 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(_
 
 sort($past);
 $check('[IR14] ★ no suite that starts a run sets Joomla\'s components but through IsolatedRun::components()', $past, []);
+
+// ── IR17 ────────────────────────────────────────────────────────────────────
+echo "IR17 a run started by a suite's first lines\n";
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR17] a run on the shop's orders needs a site: run the installed copy\n";
+} else {
+    $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'early=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $early = json_decode(trim(strtok($said, "\n") ?: ''), true);
+
+    if (!\is_array($early)) {
+        echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
+    }
+
+    $check('[IR17] ★ a run started before the application, nothing of the component\'s reachable yet, lays the shop\'s orders and shuts the runner\'s gates in its slots', [
+        $early['reachable before'] ?? null, ($early['gates'] ?? 0) > 0, ($early['shut'] ?? -1) === ($early['gates'] ?? -2),
+    ], [false, true, true]);
+}
+
+// ── IR16 ────────────────────────────────────────────────────────────────────
+echo "IR16 a run leaves nothing however it ends\n";
+
+if (!$noMemory('[IR16]')) {
+    $endings = [];
+
+    foreach (['its end' => ['end', null], 'an exit with a failure' => ['exit', null], 'an uncaught exception' => ['throw', null],
+        'a shutdown function of the suite\'s that exits first' => ['shutdown-exit', null], 'SIGTERM' => ['wait', 15]] as $path => [$mode, $signal]) {
+        if ($signal !== null && !\function_exists('pcntl_signal')) {
+            continue;
+        }
+
+        $process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'ends=' . $mode], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+        $folders = json_decode(trim((string) fgets($pipes[1])), true);
+
+        if ($signal !== null) {
+            proc_terminate($process, $signal);
+        }
+
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $endings[$path] = \is_array($folders) && \count($folders) === 2 ? array_values(array_filter($folders, 'file_exists')) : 'the run said no folders';
+    }
+
+    $check('[IR16] ★ a run in memory leaves neither its upload folder nor its download store, whatever ends its process', $endings, array_fill_keys(array_keys($endings), []));
+}
 
 // ── IR15 ────────────────────────────────────────────────────────────────────
 echo "IR15 what a run in memory needs of SQLite\n";

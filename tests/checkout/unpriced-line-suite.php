@@ -162,13 +162,7 @@ $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $runBefore = $census();
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// The run's own Super User (OwnShop): the fixtures act as it, never as a person of the shop.
-$runSuperUser = OwnShop::superUser($db, 'unpriced-line');
-$fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)), superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'UL' . bin2hex(random_bytes(5)));
 // The guest's details, and their address: a real row of the run's own, written as the placement writes a guest's (its
 // columns only), made before the seal and removed after it.
 $delivery = ['name' => 'Unpriced', 'epitheto' => 'Line', 'email' => 'test@easylogic.gr', 'tilefono' => '+306900000000'];
@@ -176,6 +170,8 @@ $addressId = $fx->address(['id_user' => 0] + UserInfoHelper::normalizeFieldValue
 // The catalogue and the orders in this process's copies, then the seal: the product, the cart and what the placement
 // writes are written there.
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
 $reached = '';
 
 try {

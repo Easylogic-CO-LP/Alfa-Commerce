@@ -34,6 +34,8 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/ProcessEnd.php';
+
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
@@ -210,19 +212,10 @@ final class RowSums
 
         self::$mine = self::PREFIX . bin2hex(random_bytes(4)) . '_';
         $mine = self::$mine;
-        $pid = getmypid();
 
-        // Queued three deep, so it runs after every shutdown function a suite or a helper queues, and only in the
-        // process that made the tables: a child forked after this point ends with the same shutdown functions.
-        register_shutdown_function(static function () use ($mine, $pid): void {
-            register_shutdown_function(static function () use ($mine, $pid): void {
-                register_shutdown_function(static function () use ($mine, $pid): void {
-                    if (getmypid() === $pid) {
-                        self::dropAll(prefix: $mine);
-                    }
-                });
-            });
-        });
+        // Dropped at the end of the process that made them, after every other end and however it ends but by SIGKILL
+        // (harness ProcessEnd); what SIGKILL leaves, the next process sweeps once it is older than KEPT.
+        ProcessEnd::last(what: 'the tables of kept rows ' . $mine . '*', work: static fn () => self::dropAll(prefix: $mine));
 
         return $mine;
     }

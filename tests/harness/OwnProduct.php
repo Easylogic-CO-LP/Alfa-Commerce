@@ -71,6 +71,7 @@ PHP_SAPI === 'cli' or exit;
 
 \defined('_JEXEC') or die;
 
+require_once __DIR__ . '/ProcessEnd.php';
 require_once __DIR__ . '/FixtureIds.php';
 require_once __DIR__ . '/OwnShop.php';
 require_once __DIR__ . '/ShopChanges.php';
@@ -479,18 +480,13 @@ final class OwnProduct
         }
 
         self::$queued = true;
-        $pid = getmypid();
 
-        // Queued from inside a shutdown function, so it runs after every shutdown
-        // function the suite registers (its teardown gives the stock back first),
-        // and only in the process that made the products: a child forked after
-        // this point ends with the same shutdown functions.
-        register_shutdown_function(static function () use ($pid): void {
-            register_shutdown_function(static function () use ($pid): void {
-                if (getmypid() === $pid && (self::$items !== [] || self::$locations !== [])) {
-                    self::cleanup(Factory::getContainer()->get('DatabaseDriver'));
-                }
-            });
+        // After every shutdown function the suite registers (its teardown gives the stock back first), however the
+        // process ends but by SIGKILL, and only in the process that made the products (harness ProcessEnd).
+        ProcessEnd::last(what: 'the products and places OwnProduct made', work: static function (): void {
+            if (self::$items !== [] || self::$locations !== []) {
+                self::cleanup(Factory::getContainer()->get('DatabaseDriver'));
+            }
         });
     }
 }

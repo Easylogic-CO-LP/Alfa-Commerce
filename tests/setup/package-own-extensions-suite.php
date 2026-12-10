@@ -147,6 +147,8 @@ $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 // The run's own log folder.
 $logs = sys_get_temp_dir() . '/alfa-own-extensions-' . bin2hex(random_bytes(4));
 mkdir($logs);
+require_once \dirname(__DIR__) . '/harness/ProcessEnd.php';
+ProcessEnd::folder($logs);
 $app->set('log_path', $logs);
 
 echo "\nOE1 the log\n";
@@ -156,8 +158,10 @@ $check('[OE1] ★ the categories the core registers name no module', array_value
     static fn (string $category): bool => str_starts_with($category, 'mod_'),
 )), []);
 
-// A request where the core registered nothing: a log of its own, then the search module's error.
-Log::setInstance(null);
+// A request where the core registered nothing: a log of its own, then the search module's error. Joomla's logger is
+// made again by its property, as Log::setInstance(null) does, whose docblock takes a Log alone.
+$freshLog = static fn () => (new ReflectionProperty(Log::class, 'instance'))->setValue(null, null);
+$freshLog();
 (new ReflectionMethod(AlfaSearchHelper::class, 'logError'))->invoke(null, 'The search could not answer.', ['q' => 'wool']);
 $line = is_file($logs . '/mod_alfa_search.php') ? (string) file_get_contents($logs . '/mod_alfa_search.php') : '';
 $check('[OE1] ★ the search module registers its own category: its error lands in its own file with nothing of the core registered', [
@@ -166,7 +170,7 @@ $check('[OE1] ★ the search module registers its own category: its error lands 
 ], [true, true]);
 
 // The core registering its categories does not take the module's.
-Log::setInstance(null);
+$freshLog();
 AlfaLog::register();
 Log::add('Not the core\'s to place.', Log::ERROR, 'mod_alfa_search');
 $check('[OE1] the core registering its own does not place a line of the module\'s category', substr_count((string) file_get_contents($logs . '/mod_alfa_search.php'), 'Not the core\'s to place.'), 0);
@@ -332,15 +336,6 @@ $check('[OE5] ★ no column comment of the install SQL or an update step names a
         || array_filter($modules, static fn (string $element): bool => stripos($one[1], $element) !== false) !== []),
 )), []);
 $check('[OE5] the comments are read: the install SQL\'s and the update steps\'', [\count($comments) > 300, isset($updates['2.3.0.sql'])], [true, true]);
-
-// The run's own log files, then its folder.
-foreach (['mod_alfa_search.php'] as $file) {
-    if (is_file($logs . '/' . $file)) {
-        unlink($logs . '/' . $file);
-    }
-}
-
-@rmdir($logs);
 
 echo "\n" . str_repeat('=', 70) . "\npackage own extensions: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

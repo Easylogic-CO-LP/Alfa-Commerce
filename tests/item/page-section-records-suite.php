@@ -102,14 +102,6 @@ $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $oracle = BackgroundTables::second();
 
-// The seam's copies first (ProcessSeam), the queue empty: the run's users are made in them, never in the
-// shop's tables (OwnShop), and the fixture's begin() adds the orders' copies and seals.
-ProcessSeam::engage($db);
-
-// An identity, as an administrator page has one: a Super User of the run's own (the delete asks the section's permission).
-$runSuperUser = OwnShop::superUser($db, 'page-section-records');
-$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
-
 $pass = 0;
 $fail = 0;
 
@@ -136,12 +128,15 @@ ItemSections::ensureSchema();
 
 $before = $census();
 $run = bin2hex(random_bytes(3));
-$fx = new InventoryFixtures(db: $db, token: 'PR' . $run, superUserId: $runSuperUser);
+$fx = new InventoryFixtures(db: $db, token: 'PR' . $run);
 $default = MultilingualHelper::getDefaultLanguageTag();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
 $fx->begin();
+// The run's own Super User, made by begin() in this process's copies now that the work is sealed.
+$runSuperUser = $fx->operator();
+$app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById($runSuperUser));
 
 /** Save a section as the screen does; the id saved and the messages the save said, or the refusal. */
 $save = static function (array $data) use ($factory, $app): array {
