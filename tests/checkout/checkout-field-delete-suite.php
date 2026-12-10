@@ -25,14 +25,19 @@
  *         own meanwhile (harness BackgroundTables), and no table of the run is left: the stand-in and the probe are
  *         dropped, and a table only the second count has is named; a registry Joomla fills on the first use of a
  *         feature (Smart Search's content types, on a site laid fresh) is printed as ENV when it only gained rows and
- *         the feature's own table did not move.
+ *         the feature's own table did not move; no shop row changed, and nothing was written outside the process's
+ *         copies and the run's two tables.
  *
  * Fixtures: the run's own checkout fields, written directly, hidden in every section (no checkout shows them, so the
- * suite runs on any site), and a stand-in for the customers' details (#__alfa_user_info_fd<run>: an id per address,
- * and the run's columns) that the model is pointed at, so that no schema change touches the shop's own table. A
- * schema change commits by itself, so the run holds no transaction: every fixture is removed at the end, whatever
- * failed. Both connections wait for a table at most 30 seconds, so a delete that waits longer fails here instead of
- * holding the run.
+ * suite runs on any site), in this process's copies of the checkout fields' tables (harness ProcessSeam), where the
+ * model's delete removes them; and a stand-in for the customers' details (#__alfa_user_info_fd<run>: an id per
+ * address, and the run's columns) that the model is pointed at, so that no schema change touches the shop's own
+ * table. The stand-in and the probe are real tables of the run's own (ProcessSeam::made()): the model changes the
+ * stand-in's columns on a connection of its own, and FD6 holds it from another, which no copy could serve. The process
+ * is sealed from before the first field to the end: a statement that would write a table it neither holds nor made is
+ * refused and counted. A schema change commits by itself, so the run holds no transaction: the two tables are dropped
+ * at the end, whatever failed. Both connections wait for a table at most 30 seconds, so a delete that waits longer
+ * fails here instead of holding the run.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/checkout-field-delete-suite.php
  *
@@ -72,6 +77,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessio
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -146,15 +152,19 @@ $run = substr(bin2hex(random_bytes(4)), 0, 8);
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
 $scratch = '#__alfa_user_info_fd' . $run;
 $probe = '#__alfa_fd_probe' . $run;
-$fields = [];
 $languageTables = array_values(array_filter(
     array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags()),
     static fn (string $tag): bool => MultilingualHelper::hasLanguageTable(tableName: '#__alfa_form_fields', langTag: $tag),
 ));
 $languageTables = array_map(static fn (string $tag): string => '#__alfa_form_fields_' . $tag, $languageTables);
 
+// The checkout fields' tables, in this process's copies: the run's fields are written there and the model's delete
+// removes them there. From here the process writes only its copies and the run's two tables.
+ProcessSeam::engage($db, 'alfa_form_fields', 'alfa_form_fields_usergroups', 'alfa_form_fields_users', ...array_keys(ProcessSeam::languageTables($db, 'alfa_form_fields')));
+ProcessSeam::seal();
+
 /** A field of this run's own: its row, its text in every language, a visibility row, and its column unless told not. */
-$makeField = static function (string $suffix, bool $withColumn = true) use ($db, $run, $super, $scratch, $languageTables, &$fields): array {
+$makeField = static function (string $suffix, bool $withColumn = true) use ($db, $run, $super, $scratch, $languageTables): array {
     $name = 'fd' . $run . '_' . $suffix;
     $db->setQuery(
         'INSERT INTO ' . $db->quoteName('#__alfa_form_fields')
@@ -162,7 +172,6 @@ $makeField = static function (string $suffix, bool $withColumn = true) use ($db,
         . " VALUES ('text', '{}', " . $db->quote($name) . ', ' . $super . ', 1)',
     )->execute();
     $id = (int) $db->insertid();
-    $fields[$id] = $name;
 
     foreach ($languageTables as $table) {
         $db->setQuery(
@@ -180,18 +189,21 @@ $makeField = static function (string $suffix, bool $withColumn = true) use ($db,
     return [$id, $name];
 };
 
-/** What is left of a field, read on the second connection: its row, its texts, its visibility rows, its column. */
-$left = static function (int $id, string $name) use ($oracle, $scratch, $languageTables): array {
+/**
+ * What is left of a field: its row, its texts, its visibility rows, read on this process's connection, where the copies
+ * are; its column, read on the second connection, which sees the stand-in as every connection does.
+ */
+$left = static function (int $id, string $name) use ($db, $oracle, $scratch, $languageTables): array {
     $texts = 0;
 
     foreach ($languageTables as $table) {
-        $texts += (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table) . ' WHERE ' . $oracle->quoteName('id_formfield') . ' = ' . $id)->loadResult();
+        $texts += (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName('id_formfield') . ' = ' . $id)->loadResult();
     }
 
     return [
-        'row' => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_form_fields') . ' WHERE ' . $oracle->quoteName('id') . ' = ' . $id)->loadResult(),
+        'row' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_form_fields') . ' WHERE ' . $db->quoteName('id') . ' = ' . $id)->loadResult(),
         'texts' => $texts,
-        'visibility' => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_form_fields_usergroups') . ' WHERE ' . $oracle->quoteName('field_id') . ' = ' . $id)->loadResult(),
+        'visibility' => (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_form_fields_usergroups') . ' WHERE ' . $db->quoteName('field_id') . ' = ' . $id)->loadResult(),
         'column' => \count($oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($scratch) . ' LIKE ' . $oracle->quote($name))->loadColumn() ?: []),
     ];
 };
@@ -227,18 +239,20 @@ $readsAs = static function (string $sentence, string $pattern): bool {
 };
 
 try {
-    $db->setQuery(
-        'CREATE TABLE ' . $db->quoteName($scratch) . ' (' . $db->quoteName('id') . ' int(11) NOT NULL AUTO_INCREMENT, '
+    ProcessSeam::made(
+        $scratch,
+        '(' . $db->quoteName('id') . ' int(11) NOT NULL AUTO_INCREMENT, '
         . $db->quoteName('id_user') . ' int(11) NOT NULL DEFAULT 0, PRIMARY KEY (' . $db->quoteName('id') . '))'
         . ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-    )->execute();
+    );
 
     // ── FD0 the plant ───────────────────────────────────────────────────────
     echo "FD0 the plant\n";
-    $db->setQuery(
-        'CREATE TABLE ' . $db->quoteName($probe) . ' (' . $db->quoteName('a') . ' varchar(10) NULL, '
+    ProcessSeam::made(
+        $probe,
+        '(' . $db->quoteName('a') . ' varchar(10) NULL, '
         . $db->quoteName('b') . ' varchar(10) GENERATED ALWAYS AS (' . $db->quoteName('a') . ') VIRTUAL) ENGINE=InnoDB',
-    )->execute();
+    );
 
     try {
         $db->setQuery('ALTER TABLE ' . $db->quoteName($probe) . ' DROP COLUMN ' . $db->quoteName('a'))->execute();
@@ -359,14 +373,9 @@ try {
         $db->transactionRollback();
     }
 
-    // Every fixture, whatever failed: the fields' rows, texts and visibility, and the two tables of this run.
-    if ($fields !== []) {
-        $ids = implode(',', array_map('intval', array_keys($fields)));
-
-        foreach (array_merge(['#__alfa_form_fields' => 'id', '#__alfa_form_fields_usergroups' => 'field_id', '#__alfa_form_fields_users' => 'field_id'], array_fill_keys($languageTables, 'id_formfield')) as $table => $key) {
-            $oracle->setQuery('DELETE FROM ' . $oracle->quoteName($table) . ' WHERE ' . $oracle->quoteName($key) . " IN ({$ids})")->execute();
-        }
-    }
+    // The fields' rows, texts and visibility are the copies' and go with the connection; the two tables of this run are
+    // dropped, whatever failed.
+    ProcessSeam::unseal();
 
     foreach ([$scratch, $probe] as $table) {
         $oracle->setQuery('DROP TABLE IF EXISTS ' . $oracle->quoteName($table))->execute();
@@ -381,6 +390,7 @@ try {
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] no shop row changed, and nothing written outside this process\'s copies and the run\'s two tables', ProcessSeam::untouched(), []);
 
 echo "\ncheckout field delete: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);
