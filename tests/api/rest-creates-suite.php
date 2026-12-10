@@ -5,19 +5,18 @@
  * and a media row takes only the types the shop writes.
  *
  * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
- * reads only what is committed, so the fixtures are committed, all of the run's own and unpublished: a category, a
- * discount and a tax that reach only that category (it holds no product, so no price is worked out again), a currency,
- * a payment method, a shipping method and an order status. Each is removed through the API's own delete, from the
- * trash, on every exit path, with what the shop derives from it: their names in each language go with them, the
- * category holds no product (no search word or price index row names it), and the lines the API's writes left in
- * Joomla's action log go with the run's user (ApiCall::close()). No order, no stock and no mail is touched.
+ * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another
+ * process reads only what is committed, so the fixtures are committed, all of the run's own and unpublished: a
+ * category, a discount and a tax that reach only that category (it holds no product, so no price is worked out again),
+ * a currency, a payment method, a shipping method and an order status. No order, no stock and no mail is touched.
  *
- * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
- * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
- * that none is left, and a job of the run's user left behind for a moment turns it red.
- * Every other row made there while the run ran is printed as an ENV line, never counted and never removed
- * (BackgroundTables::others()): nothing proves it the run's.
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table an order reaches under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the currencies, the statuses, the languages, the permissions), the accounts, the
+ * methods and the queue empty; Joomla's other tables empty. Every request's process adopts the run (ApiCallWorker),
+ * so what one request makes is there for the next. The run's drop takes every row the suite and its requests wrote
+ * (the records, their names, the run's user and its token, the action log's lines, the queue's tasks), the one end
+ * there is.
  *
  *   [RC1] ★ a create that leaves out a column its table has no default for, or one whose default the edit screen
  *         does not show, stores the default the edit screen shows (the form's declared default, read from the form
@@ -32,9 +31,10 @@
  *         saved
  *   [RC4] ★ a media row's type is image or url: "video", a list and "placeholder" (the row a read without media shows)
  *         refused, 422 at media/0/type naming the two; nothing saved
- *   [RC9] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *         held, counted on a second connection, and no table of the run is left; nor is a line of the run's user in
- *         the action log, which the count leaves out; a line of the run's user left behind for a moment turns it red
+ *   [RC9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
+ *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
+ *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
+ *         (IsolatedRun::refused())
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/rest-creates-suite.php
  *
@@ -59,10 +59,9 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -79,6 +78,14 @@ $container->alias('session', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 
+// The run, before anything reads the database (harness IsolatedRun): every table an order reaches under a prefix of its
+// own, the configuration with the shop's rows, the rest empty; Joomla's other tables empty. The session's row, if any,
+// is the run's own, dropped with its tables.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zrcreates', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $app->loadLanguage();
@@ -93,7 +100,8 @@ $app->createExtensionNamespaceMap();
 
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
-// The census's own connection: the real tables, what is committed, never a copy this process holds.
+// A connection of the census's own: by the configuration's prefix, the run's, it reads what a request committed; the
+// shop's tables are counted on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 
 $pass = 0;
@@ -116,16 +124,12 @@ function check(string $what, $got, $want): void
 
 echo "REST creates: the screen's defaults, the model's sentence, the media types\n", str_repeat('=', 70), "\n";
 
-/** Every table's rows but those of the run's own users (BackgroundTables::census()), on the census's own connection. */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-
-// The queue's highest id before the run's first write: every row after it was made while the run ran (BackgroundTables::others()).
-$queueOpened = BackgroundTables::opens(db: $oracle);
+/** Every table of the shop's and its media files, on the census's own connection under the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 $run = 'RC' . strtoupper(bin2hex(random_bytes(3)));
-$since = (string) $db->setQuery('SELECT UTC_TIMESTAMP()')->loadResult();
-$api = ApiCall::open($db, (string) $app->get('secret'));
-register_shutdown_function(static fn () => $api->close());
+// The run's Super User and its token, rows of the run's: every request signs in on the run.
+$api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
 $logs = [];
@@ -138,47 +142,10 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
     return $answer;
 };
 
-// The run's records, removed through the API's own delete from the trash on every exit path: the discount and the tax
-// before the category they reach; then what the API's writes logged as the run's user.
-$owned = ['discounts' => [], 'taxes' => [], 'categories' => [], 'currencies' => [], 'paymentmethods' => [], 'shipmentmethods' => [], 'orderstatuses' => [], 'user' => $api->userId];
-$teardown = static function () use (&$owned, $db, $p, $since, $ask, $oracle): void {
-    $tables = ['discounts' => '#__alfa_discounts', 'taxes' => '#__alfa_taxes', 'categories' => '#__alfa_categories', 'currencies' => '#__alfa_currencies',
-        'paymentmethods' => '#__alfa_payments', 'shipmentmethods' => '#__alfa_shipments', 'orderstatuses' => '#__alfa_orders_statuses'];
-    $logged = [];
-
-    foreach ($tables as $resource => $table) {
-        foreach (array_values(array_filter(array_map('intval', $owned[$resource]), static fn (int $id): bool => $id > 0)) as $id) {
-            $ask('POST', 'v1/alfa/' . $resource . '/state', ['cid' => [$id], 'state' => -2]);
-            $ask('DELETE', 'v1/alfa/' . $resource . '/' . $id);
-            $logged[] = $id;
-
-            if ((int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table) . ' WHERE id = ' . $id)->loadResult() > 0) {
-                echo "  note [teardown] {$resource} #{$id} of the run was not deleted: remove it by hand\n";
-            }
-        }
-
-        $owned[$resource] = [];
-    }
-
-    if ($logged !== []) {
-        $db->setQuery("DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN (" . implode(',', array_unique($logged)) . ') AND user_id = ' . (int) $owned['user']
-            . ' AND log_date >= ' . $db->quote($since))->execute();
-    }
-};
-register_shutdown_function($teardown);
-
 /** A text in every content language, as a write sends it. */
 $named = static fn (string $text): array => ['translations' => array_fill_keys($languages, ['name' => $text])];
-/** The id a create answered, kept for the teardown; 0 when it made none. */
-$made = static function (array $answer, string $resource) use (&$owned): int {
-    $id = (int) ($answer['json']['data']['id'] ?? 0);
-
-    if ($id > 0) {
-        $owned[$resource][] = $id;
-    }
-
-    return $id;
-};
+/** The id a create answered; 0 when it made none. */
+$made = static fn (array $answer): int => (int) ($answer['json']['data']['id'] ?? 0);
 /** The default a form's top-level field declares, as the edit screen shows it. */
 $declared = static function (string $form, string $field): ?string {
     $xml = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/' . $form . '.xml');
@@ -213,7 +180,7 @@ $says = static function (string $title, string $key) use ($english): bool {
 
 try {
     // The category the discount and the tax reach: unpublished, no product in it.
-    $categoryId = $made($ask('POST', 'v1/alfa/categories', $named($run . ' category') + ['parent_id' => 0, 'state' => 0]), 'categories');
+    $categoryId = $made($ask('POST', 'v1/alfa/categories', $named($run . ' category') + ['parent_id' => 0, 'state' => 0]));
 
     if ($categoryId === 0) {
         throw new RuntimeException('the run\'s category was not made');
@@ -223,13 +190,13 @@ try {
     // new_days is not read: the table keeps 0 for a discount that does not set its own days (DiscountTable::check()).
     $discountColumns = ['behavior', 'apply_before_tax', 'tag_bg', 'tag_color'];
     $discount = $ask('POST', 'v1/alfa/discounts', $named($run . ' discount') + ['value' => 5, 'categories' => [$categoryId], 'state' => 0]);
-    $discountId = $made($discount, 'discounts');
+    $discountId = $made($discount);
     check('[RC1] ★ a discount without behavior, apply_before_tax and badge colours: 201, each the form\'s default', [
         (int) $discount['status'], ApiCall::errorTitle($discount), $stored('#__alfa_discounts', $discountId, $discountColumns),
     ], [201, '', $defaults('discount', $discountColumns)]);
 
     $tax = $ask('POST', 'v1/alfa/taxes', $named($run . ' tax') + ['value' => 5, 'categories' => [$categoryId], 'state' => 0]);
-    $taxId = $made($tax, 'taxes');
+    $taxId = $made($tax);
     check('[RC1] ★ a tax without behavior: 201, the form\'s default', [
         (int) $tax['status'], ApiCall::errorTitle($tax), $stored('#__alfa_taxes', $taxId, ['behavior']),
     ], [201, '', $defaults('tax', ['behavior'])]);
@@ -251,28 +218,28 @@ try {
     $currencyBody = ['name' => $run . ' currency', 'code' => $code, 'number' => $number, 'symbol' => 'Q', 'state' => 0];
     $currencyColumns = ['decimal_separator', 'thousand_separator', 'decimal_place', 'format_pattern'];
     $currency = $ask('POST', 'v1/alfa/currencies', $currencyBody + ['thousand_separator' => ' ']);
-    $currencyId = $made($currency, 'currencies');
+    $currencyId = $made($currency);
     check('[RC1] ★ a currency without its decimal separator, decimal places and format: 201, each the form\'s default; the thousands separator sent is kept', [
         (int) $currency['status'], ApiCall::errorTitle($currency), $stored('#__alfa_currencies', $currencyId, $currencyColumns),
     ], [201, '', array_replace($defaults('currency', $currencyColumns), ['thousand_separator' => ' '])]);
 
     $methodColumns = ['color', 'bg_color', 'show_on_product'];
     $payment = $ask('POST', 'v1/alfa/paymentmethods', $named($run . ' payment') + ['state' => 0]);
-    $paymentId = $made($payment, 'paymentmethods');
+    $paymentId = $made($payment);
     check('[RC1] ★ a payment method without its colours and show_on_product: 201, each the form\'s default', [
         (int) $payment['status'], ApiCall::errorTitle($payment), $stored('#__alfa_payments', $paymentId, $methodColumns),
     ], [201, '', $defaults('payment', $methodColumns)]);
 
     $shipmentColumns = ['type', 'color', 'bg_color', 'show_on_product', 'shipping_tax_mode'];
     $shipment = $ask('POST', 'v1/alfa/shipmentmethods', $named($run . ' shipment') + ['state' => 0]);
-    $shipmentId = $made($shipment, 'shipmentmethods');
+    $shipmentId = $made($shipment);
     check('[RC1] ★ a shipping method without its type, colours, show_on_product and Shipping tax: 201, each the form\'s default', [
         (int) $shipment['status'], ApiCall::errorTitle($shipment), $stored('#__alfa_shipments', $shipmentId, $shipmentColumns),
     ], [201, '', $defaults('shipment', $shipmentColumns)]);
 
     $statusColumns = ['color', 'bg_color', 'stock_operation'];
     $status = $ask('POST', 'v1/alfa/orderstatuses', $named($run . ' status') + ['state' => 0]);
-    $statusId = $made($status, 'orderstatuses');
+    $statusId = $made($status);
     check('[RC1] ★ an order status without its colours and stock_operation: 201, each the form\'s default (the table\'s own stock_operation is not the screen\'s)', [
         (int) $status['status'], ApiCall::errorTitle($status), $stored('#__alfa_orders_statuses', $statusId, $statusColumns),
     ], [201, '', $defaults('orderstatus', $statusColumns)]);
@@ -280,7 +247,6 @@ try {
     // [RC2] The discount's value has no default: the form's required rule refuses it, naming it.
     $discounts = $count('#__alfa_discounts');
     $valueless = $ask('POST', 'v1/alfa/discounts', $named($run . ' valueless') + ['categories' => [$categoryId], 'state' => 0]);
-    $made($valueless, 'discounts');
     check('[RC2] ★ a discount without its value: 400, the sentence naming the field (its label), nothing saved', [
         (int) $valueless['status'], $says(ApiCall::errorTitle($valueless), 'COM_ALFA_FORM_LBL_DISCOUNT_VALUE'), $count('#__alfa_discounts'),
     ], [400, true, $discounts]);
@@ -289,9 +255,7 @@ try {
     // written (so the code the first currency holds is never reached).
     $currencies = $count('#__alfa_currencies');
     $patternless = $ask('POST', 'v1/alfa/currencies', ['format_pattern' => '{symbol}'] + $currencyBody);
-    $made($patternless, 'currencies');
     $scaled = $ask('POST', 'v1/alfa/currencies', ['decimal_place' => 12] + $currencyBody);
-    $made($scaled, 'currencies');
     $scaledTitle = ApiCall::errorTitle($scaled);
     check('[RC3] ★ a currency whose format has no {number}: 400 with the model\'s sentence; one of 12 decimal places: 400 naming 12 and the range; nothing saved', [
         (int) $patternless['status'], $says(ApiCall::errorTitle($patternless), 'COM_ALFA_ERROR_FORMAT_PATTERN'),
@@ -307,7 +271,6 @@ try {
     foreach (['video', ['image'], 'placeholder'] as $index => $type) {
         $asked = $ask('POST', 'v1/alfa/categories', $named($run . ' media ' . $index) + ['parent_id' => 0, 'state' => 0,
             'media' => [['type' => $type, 'path' => MediaHelper::PLACEHOLDER]]]);
-        $made($asked, 'categories');
         $title = ApiCall::errorTitle($asked);
         $types[] = [(int) $asked['status'], str_starts_with($title, 'media/0/type: '), str_contains($title, 'image') && str_contains($title, 'url'),
             \is_string($type) ? str_contains($title, '"' . $type . '"') : true];
@@ -318,32 +281,14 @@ try {
     ], [array_fill(0, 3, [422, true, true, true]), $categories]);
 } catch (\Throwable $e) {
     check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
-} finally {
-    $teardown();
-    $api->close();
 }
 
 // [RC9]
 check('[RC9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-// The run's ids: what names its rows in the tables the count leaves out (rowsOf()), beside the tasks about a record
-// the run made (BackgroundTables::aboutRun()); a row of the queue made meanwhile that neither names is printed as the
-// environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-BackgroundTables::say(judged: $counted, arm: 'RC9', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
-check('[RC9] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-// What the shop derives from the run's rows in the tables the count leaves out: the run's user's lines in the action
-// log and the singles and jobs it queued, in any state (ApiCall::close() removes both), and a price context of it,
-// which none of its writes makes.
-$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
-check('[RC9] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
-check('[RC9] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a line of the run\'s user in the action log, a job the run\'s user queued', [
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
-    BackgroundTables::planted(db: $db, left: $runLeft,
-        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
-            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'RC9');
+check('[RC9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[RC9] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\nrest creates: {$pass} passed, {$fail} failed\n";
 
