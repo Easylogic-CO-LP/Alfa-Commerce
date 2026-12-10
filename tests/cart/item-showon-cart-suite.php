@@ -27,13 +27,16 @@
  *         summary has no Ribbon, it costs what the line with no Ribbon costs and the cart's total is that cost; the
  *         order placed from it (the placement's own freeze of the line's money and of its fields, on an order of this
  *         run) holds that cost and no Ribbon; an add of what the line now is merges into it.
- *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its own
+ *         meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's changed and nothing
+ *         was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: a published category, a published product priced 10 that manages no stock, three choice fields scoped
  * to the category with their option rows, one cart of this run's own per case and, for [SC6], an order of this run
- * (InventoryFixtures::order()), all written inside the fixture transaction and rolled back. No shop product is read or changed and no stock is read or moved. The browser's half
- * of the same rules (the same fields hidden, the same values sent) is tests/item/item-showon-twins-suite.php.
+ * (InventoryFixtures::order()), all written in this process's copies, the work sealed (InventoryFixtures,
+ * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. No shop product is
+ * read or changed and no stock is read or moved. The browser's half of the same rules (the same fields hidden, the
+ * same values sent) is tests/item/item-showon-twins-suite.php.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-showon-cart-suite.php
  *
@@ -73,7 +76,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
@@ -125,16 +127,13 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'item-showon-cart');
 $before = $census();
-// When the run began: a committed write of an order's facts owes the shop's checks a delayed run that no id of the run
-// names. Every write of the run is inside the fixture transaction and rolled back with what it owed; the teardown
-// withdraws those owed since then all the same, and the census proves none is left (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-// The run's orders, for the census: the fixture transaction rolls them back with the tasks they owed.
+// The run's orders, for the census: the tasks they owe are written in this process's copy of the queue, and none of
+// them may be in the shop's.
 $runOrders = [];
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'SC' . $run, superUserId: $runSuperUser);
-// Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
-register_shutdown_function(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -371,16 +370,20 @@ try {
     check('the suite ran to its end', \get_class($thrown) . ': ' . $thrown->getMessage() . ' @ ' . basename($thrown->getFile()) . ':' . $thrown->getLine(), null);
 } finally {
     $app->getMessageQueue(true);
-    $fx->end();
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
-check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('[T1] no task of the run\'s orders is in the shop\'s queue, in any state (read on a second connection)', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 
 echo "\nitem showon cart: {$pass} passed, {$fail} failed\n";
 

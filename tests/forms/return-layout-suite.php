@@ -156,7 +156,9 @@ foreach ($forms as $form) {
         $without[] = basename(\dirname($form));
     }
 
-    exec('php -l ' . escapeshellarg($form) . ' 2>&1', $output, $code);
+    // Linted by the PHP this suite runs on: a bare php is whichever the PATH finds first, an older one on some hosts.
+    $output = [];
+    exec(escapeshellarg(PHP_BINARY) . ' -l ' . escapeshellarg($form) . ' 2>&1', $output, $code);
 
     if ($code !== 0) {
         $broken[] = basename(\dirname($form));

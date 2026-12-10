@@ -2412,7 +2412,7 @@ $arm('H15', 'deleting a product with order history archives it: it leaves every 
         true,
     ]);
 
-    // Its order lines still move its stock (inside the fixture transaction, rolled back).
+    // Its order lines still move its stock (in this process's copies, under the seal).
     $fx->begin();
     $returnLine(itemId: $item, combinationId: null, lineId: $shippedLine, quantity: 1.0);
     $fulfil(orderId: $pending['order_id']);

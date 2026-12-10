@@ -33,11 +33,13 @@
  *         past the path the shop keeps (MediaHelper::PATH_LENGTH) is refused in words, on the screen or by its pointer
  *         over the REST API (kept as an address or to be fetched), and writes no row.
  *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
- *         the media folder.
+ *         the media folder; the sealed work ended clean: no row of the shop's changed and nothing was written outside
+ *         this process's copies (InventoryFixtures::end()).
  *
- * Fixtures: two products of this run's own (not tracking stock) with variants, written inside the fixture transaction
- * and rolled back with every media row the saves wrote; the images are small PNG files the run makes, named after the
- * run, and every file of that name in the media folder is removed when the run ends, whatever happened.
+ * Fixtures: two products of this run's own (not tracking stock) with variants, written with every media row the saves
+ * wrote in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would
+ * reach a table no copy holds is refused and named; the images are small PNG files the run makes, named after the run,
+ * and every file of that name in the media folder is removed when the run ends, whatever happened.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/variant-image-on-save-suite.php
  *
@@ -168,6 +170,8 @@ $dropped = static function (string $name) use (&$made, $stem): array {
 };
 
 $fx = new InventoryFixtures(db: $db, token: 'VI' . $run, superUserId: $runSuperUser);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -339,8 +343,14 @@ try {
         \count($saidOnScreen), array_column(MediaUrls::refusals(), 'pointer'), $prepared, array_column($gallery($linked), 1),
     ], [1, ['/media/2/url', '/media/3/url'], [], [$longUrl]]);
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
     if (is_file($file)) {

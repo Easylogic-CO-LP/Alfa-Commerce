@@ -38,7 +38,8 @@
  *   [SW13] ★ the bound is the cells, variants times locations (StockWindow::CELLS): one variant past it and the window
  *         lists them; a save posting more figures than the bound is refused before anything.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables).
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * SW2 to SW6 need exactly one enabled stock location (only then does the grid edit a variant's stock as one figure),
  * SW9 to SW13 two. The run sets both up in this process's copy of the locations table (harness ProcessSeam): for SW2
@@ -48,7 +49,8 @@
  * written, and [T1] proves it.
  *
  * Fixtures: products and variants (InventoryFixtures), their stock received through the inventory kernel, all written
- * inside the fixture transaction and rolled back; the locations above.
+ * in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a
+ * table no copy holds is refused and named; the locations above.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/inventory/stock-window-suite.php
  *
@@ -175,6 +177,8 @@ $off = $location('SW off', 0);
 echo '  note enabled stock locations of the shop: ' . \count($shopEnabled) . '; SW2 to SW6 run on #' . $single . ' alone, SW9 to SW13 on it and #' . implode(', #', $second) . "\n";
 
 $fx = new InventoryFixtures(db: $db, token: 'SW' . $run, superUserId: $runSuperUser);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 $layouts = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
@@ -500,8 +504,15 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    $fx->end();
+
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 // [SW1] [SW2] [SW8] the sources.
 $listTemplate = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/items/default.php');

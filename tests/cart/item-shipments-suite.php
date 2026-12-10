@@ -51,13 +51,15 @@
  *         operator's parcel is: lines a list leaves out, or in a category the method does not deliver, are refused
  *         with the sentence an operator's parcel is refused with, naming the method and the line, and the parcel keeps
  *         what it held; lines whose lists and categories take the method are given to it.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: two published carriers of this run's own, admitted to everyone (the wildcard row on each scope), three
- * published, priced products in no category that do not track stock, one product with three variant rows, two carts of this run's
- * own and, for [IS17], a category of this run, a carrier that does not deliver it and a product in it, all written
- * inside the fixture transaction and rolled back. Nothing survives the run and no shop stock is read or moved. The
+ * published, priced products in no category that do not track stock, one product with three variant rows, two carts of
+ * this run's own and, for [IS17], a category of this run, a carrier that does not deliver it and a product in it, all
+ * written in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would
+ * reach a table no copy holds is refused and named. Nothing survives the run and no shop stock is read or moved. The
  * first two carriers are made before the first question about methods: the method set is read once per process. The
  * carts are opened as an operator placement, which keeps the scoped list without asking the carriers for a price (the
  * lists are the question here, not a quote).
@@ -107,7 +109,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
 
@@ -179,16 +180,13 @@ $nameOf = static fn (int $itemId): string => (string) MultilingualHelper::getTra
 // The run's own Super User (OwnShop), made before the first count: the fixtures act as it, never as a person of the shop.
 $runSuperUser = OwnShop::superUser($db, 'item-shipments');
 $before = $census();
-// When the run began: a committed parcel owes the shop's reconciliation check a delayed run that no id of the run names.
-// The fixture transaction rolls the parcels back with what they owed; what a run that stops before its rollback
-// committed is withdrawn from then (DelayedRuns).
-$since = DelayedRuns::since(db: $db);
-// The run's orders, for the census: the fixture transaction rolls them back with the tasks they owed.
+// The run's orders, for the census: the tasks they owe are written in this process's copy of the queue, and none of
+// them may be in the shop's.
 $runOrders = [];
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'IS' . $run, superUserId: $runSuperUser);
-// Registered after the fixtures' own teardown, so at shutdown it runs after it, outside any transaction.
-register_shutdown_function(static fn () => DelayedRuns::withdraw(db: $db, since: $since));
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -775,16 +773,19 @@ try {
         $forgetMethodSet();
     }
 } finally {
-    $fx->end();
-    // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $db, orderIds: $runOrders), []);
-check('[T1] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
+check('[T1] no task of the run\'s orders is in the shop\'s queue, in any state (read on a second connection)', OrderTasks::left(db: $oracle, orderIds: $runOrders), []);
 
 echo "\nitem shipments: {$pass} passed, {$fail} failed\n";
 

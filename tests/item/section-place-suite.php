@@ -17,7 +17,8 @@
  *   [SP1] ★ a section saved with a placement keeps it, one saved with none is with the sections under the product; a
  *         new section takes the Global Configuration's default access level; a save is refused, and nothing saved,
  *         for a placement that names no place, an access level the site does not have, or a publishing that finishes
- *         before it starts; a save leaves the drop of the stored pages waiting for its commit.
+ *         before it starts; a save leaves the drop of the stored pages waiting for its commit, and a rollback
+ *         discards it.
  *   [SP2] ★ each placement draws there: the section's block, its title and its content, is in its place's slot and in
  *         no other, the one in the description inside the description section; one with the sections under the
  *         product is among them and in no slot; one placed Not shown automatically is nowhere by itself. The code of
@@ -33,14 +34,17 @@
  *         time of 15 minutes and a start in 10), while a moment beyond the cache time is stored as usual.
  *   [SP5] ★ the access level: a section of a level guests do not hold is not on a guest's page, in no slot, and is on
  *         the page of a visitor who holds it, from the same read of the request.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: a category, a published product of it with a price, the sections this run saves (each limited to the
- * category) and the product's own section rows; all written inside the fixture transaction and rolled back, which also
- * drops the stored pages' drop it left waiting. The language tables of the sections and of the products' sections are
- * made before it opens (a table made inside it would commit it). Nothing survives the run and no shop stock is read or
- * moved.
+ * category) and the product's own section rows; all written in this process's copies, the work sealed
+ * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. A
+ * save commits there, and the drop of the stored pages it leaves waiting runs then, as the shop's own save runs it;
+ * [SP1] proves the wait inside a transaction of its own over the copies, rolled back with the drop. The language tables
+ * of the sections and of the products' sections are made before the seal, which refuses a table made under it. Nothing
+ * survives the run and no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/section-place-suite.php
  *
@@ -66,6 +70,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
@@ -150,7 +155,7 @@ echo "A section is shown at its place, within its dates, to the visitors its acc
 /** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
-// The language tables first: a table made inside the fixture transaction would commit it.
+// The language tables first, before the seal: it refuses a table made under it.
 MultilingualHelper::ensureLangSchema(tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, fields: PageSectionRecords::TEXTS);
 ItemSections::ensureSchema();
 
@@ -185,6 +190,8 @@ $visitor = static function (array $levels): User {
     return $user;
 };
 
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -273,7 +280,24 @@ try {
         $column($unleveled['id'], 'publish_up'),
         $column($unleveled['id'], 'publish_down'),
     ], [(int) $app->get('access'), null, null]);
-    check('[SP1] ★ a save leaves the drop of the stored pages waiting for its commit', PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED), true);
+
+    // The drop waits for the commit of the transaction a save is part of. The saves above, with none open, committed at
+    // once in the copies, and their drop ran then, as the shop's own save runs it. One more section is saved inside a
+    // transaction of this arm's own over the copies, closed as the product closes a level
+    // (TransactionState::rollBackLevel()): rolled back with the drop it left waiting, which is what is proven.
+    $db->transactionStart(true);
+
+    try {
+        $waited = $save($text('waiting'));
+        $dropWaits = PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED);
+    } finally {
+        TransactionState::rollBackLevel($db);
+        PageSectionRecords::forget();
+    }
+
+    check('[SP1] ★ a save leaves the drop of the stored pages waiting for its commit, and a rollback discards it', [
+        $waited['saved'], $dropWaits, PostCommit::waiting(db: $db, label: PageSectionRecords::STORED_PAGES_DROPPED),
+    ], [true, true, false]);
 
     $sections = $count();
     $noLevel = 1 + (int) $db->setQuery('SELECT MAX(' . $db->quoteName('id') . ') FROM ' . $db->quoteName('#__viewlevels'))->loadResult();
@@ -420,9 +444,16 @@ try {
         \in_array('sp-members-' . $run, array_column(PageSectionRecords::forItem(db: $db, categoryIds: [$category], levels: $guestLevels), 'key'), true),
     ], [true, false]);
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
+
     PageSectionRecords::forget();
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

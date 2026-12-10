@@ -40,16 +40,17 @@
  *         them at once.
  *   [FP9] the Options switch back to selling online says nothing about the fields, though a published field the
  *         customer chooses stores a place outside the buy form: that place is not read.
- *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
+ *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
+ *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
- * Fixtures: two categories; one published product of this run's own with a price and eight informational choice
- * fields, one per placement, each with one value the product carries as a specification, and a published page section
- * of {afield N} alone showing the field not shown automatically
- * the customer chooses, whose definition stores each place in turn, under the title between the arms. All written
- * inside the fixture transaction and rolled back: nothing survives the run and no shop stock is read or moved. The
- * fields and their values are made before a product is read, and the catalogue's memo of what a product carries is
- * cleared before each read that follows a change of the size field.
+ * Fixtures: two categories; one published product of this run's own with a price and eight informational choice fields,
+ * one per placement, each with one value the product carries as a specification, and a published page section of
+ * {afield N} alone showing the field not shown automatically the customer chooses, whose definition stores each place
+ * in turn, under the title between the arms. All written in this process's copies, the work sealed (InventoryFixtures,
+ * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named: nothing survives the
+ * run and no shop stock is read or moved. The fields and their values are made before a product is read, and the
+ * catalogue's memo of what a product carries is cleared before each read that follows a change of the size field.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/field-placement-suite.php
  *
@@ -170,8 +171,10 @@ $before = $census();
 $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'FP' . $run, superUserId: $runSuperUser);
 
-// The page sections' language tables, made before the transaction opens: DDL commits implicitly.
+// The page sections' language tables, made before the seal: it refuses a table made under it.
 MultilingualHelper::ensureLangSchema(tableName: PageSectionRecords::TABLE, primaryColumnName: PageSectionRecords::LANG_PK, fields: PageSectionRecords::TEXTS);
+// What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
+$endRefused = '';
 $fx->begin();
 
 try {
@@ -541,8 +544,14 @@ try {
 
     check('[FP9] the switch back to selling online says nothing about the fields, the size field among them', $said, []);
 } finally {
-    $fx->end();
+    try {
+        $fx->end();
+    } catch (\RuntimeException $e) {
+        $endRefused = $e->getMessage();
+    }
 }
+
+check('[T1] the sealed work ended clean: no row of the shop\'s changed and nothing was written outside this process\'s copies', $endRefused, '');
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');

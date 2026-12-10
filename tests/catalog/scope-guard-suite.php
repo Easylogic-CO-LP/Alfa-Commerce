@@ -15,7 +15,9 @@
  *   [SG2] ★ a category a method serves beside another is deleted, its row goes and the other stays.
  *   [SG3] ★ a delete of several is judged as a whole: a method's only two categories are refused together.
  *   [SG4] ★ a manufacturer that is the last one of a payment method is not deleted.
- *   [SG5] ★ a place that is the last one of a shipping method is not deleted.
+ *   [SG5] a place that is the last one of a shipping method: in places-guard ([PG10]), which runs on tables of its own
+ *         (harness IsolatedRun), since a place's delete reads the customers' addresses under a lock, which no copy
+ *         of this process's can serve.
  *   [SG6] ★ a category on a shipping method's categories not delivered is not deleted.
  *   [SG7] ★ a customer group that is the last one of a discount and of a payment method, and that a price row is
  *         for, refuses its delete: by the guard, and by the sync plugin's answer to Joomla's event, which names
@@ -48,21 +50,17 @@
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed and
  *         nothing was written outside this process's copies (ProcessSeam::untouched()).
  *
- * Fixtures: categories, manufacturers, a place, payment and shipping methods, a product with a price row and
- * discounts of this run's own, in this process's copies: the catalogue, the orders and the rules (harness
- * InventoryFixtures), the methods with their scopes (harness OwnMethods) and the places (harness HeldPlaces), the work
- * sealed (ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing is
- * rolled back. The customer groups of [SG7] and the accounts of [SG10] and [SG13] (in the site's groups, read as Joomla
- * reads them) are the run's own (harness OwnShop): real rows, made before the seal and removed after it, so the
- * shop's reads of the groups and the accounts see them. For SG13 a deny of the administrator login on one group in the
- * site's root rules, and for SG14 an order status of the run's own with its recipients (harness OwnStatuses): both in
- * this process's copies. SG14 gives the run's status this run's accounts as its administrator recipients and runs its
- * e-mail for an order of the run's own with mail off (nothing is sent). The group and the account that "no longer
- * exist" are ids above every existing one, never rows of the shop.
- *
- * A place's delete reads the customers' addresses under a lock (AddressPlaces::holdersOf()), which no copy can serve:
- * under the seal it is refused and named, so [SG5] awaits a run on a prefix of its own (harness IsolatedRun). It runs
- * last, so every other arm is read meanwhile.
+ * Fixtures: categories, manufacturers, payment and shipping methods, a product with a price row and discounts of this
+ * run's own, in this process's copies: the catalogue, the orders and the rules (harness InventoryFixtures) and the
+ * methods with their scopes (harness OwnMethods), the work sealed (ProcessSeam::seal()): a statement that would reach a
+ * table no copy holds is refused and named. Nothing is rolled back but [SG7]'s guard transaction, which holds only its
+ * locked reads of the copies. The customer groups of [SG7] and the accounts of [SG10] and [SG13] (in the site's groups,
+ * read as Joomla reads them) are the run's own (harness OwnShop): real rows, made before the seal and removed after it,
+ * so the shop's reads of the groups and the accounts see them. For SG13 a deny of the administrator login on one group
+ * in the site's root rules, and for SG14 an order status of the run's own with its recipients (harness OwnStatuses):
+ * both in this process's copies. SG14 gives the run's status this run's accounts as its administrator recipients and
+ * runs its e-mail for an order of the run's own with mail off (nothing is sent). The group and the account that "no
+ * longer exist" are ids above every existing one, never rows of the shop.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/scope-guard-suite.php
  *
@@ -115,7 +113,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
 
@@ -261,14 +258,12 @@ $staffRows = array_map(static fn (int $id): array => $id > 0 ? (array) $db->setQ
 
 // The status [SG14] e-mails for, the run's own, with the statuses' recipients, and the site's access rules [SG13]
 // denies a login in: in this process's copies. The methods' tables, with a payment and a shipping method of the run's
-// own that no arm names (OwnMethods), and the places (HeldPlaces): the arms' methods and place are written there. Then
-// the fixtures' copies and the seal.
+// own that no arm names (OwnMethods): the arms' methods are written there. Then the fixtures' copies and the seal.
 $ownStatus = OwnStatuses::make($db, 'scope-guard ' . $run);
 ProcessSeam::engage($db, 'assets');
 OwnMethods::engage($db,
     payment: ['type' => 'standard', 'name' => 'SG payment ' . $run, 'params' => []],
     shipment: ['type' => 'standard', 'name' => 'SG shipment ' . $run, 'params' => []]);
-HeldPlaces::engage($db);
 $fx = new InventoryFixtures(db: $db, token: 'SG' . $run, superUserId: $runSuperUser);
 $fx->begin();
 $reached = '';
@@ -306,13 +301,6 @@ try {
         $row = (object) ['state' => 1, 'modified' => $now];
         $db->insertObject('#__alfa_manufacturers', $row, 'id');
         $named('alfa_manufacturers', 'id_manufacturer', (int) $row->id, 'ALFA SG manufacturer ' . $label . ' ' . $run);
-
-        return (int) $row->id;
-    };
-    $place = static function (string $label) use ($db, $named, $run): int {
-        $row = (object) ['code2' => 'ZZ', 'code3' => 'ZZZ', 'parent_id' => 0, 'state' => 1];
-        $db->insertObject('#__alfa_places', $row, 'id');
-        $named('alfa_places', 'id_place', (int) $row->id, 'ALFA SG place ' . $label . ' ' . $run);
 
         return (int) $row->id;
     };
@@ -720,13 +708,6 @@ try {
             ]), 'unit'),
         ],
         [1, 'COM_ALFA_ORDER_TASK_EMAIL_SKIPPED', true, true, true, ['admin:' . $address('a')]]);
-
-    // [SG5] the last place of a shipping method: last, since it awaits IsolatedRun (the header).
-    $where = $place('last');
-    $shipPlace = $method('shipment', 'one place', ['places' => [$where]]);
-    $placed = $delete('Place', [$where]);
-    check('[SG5] ★ the last place of a shipping method is not deleted, and the refusal names the method',
-        [$placed['done'], $placed['scope'], str_contains($placed['refusal'], 'ALFA SG shipment one place ' . $run), $rowsOf('alfa_shipment_places', 'shipment_id', $shipPlace, 'place_id')], [false, true, true, [$where]]);
 } catch (\Throwable $e) {
     check('the fixtures and the readings', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine(), 'readings');
 } finally {
