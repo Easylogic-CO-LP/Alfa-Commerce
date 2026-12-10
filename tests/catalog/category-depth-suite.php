@@ -13,7 +13,8 @@
  *        a depth.
  *
  * Disposable categories of this run's own inside one transaction that is rolled back; the category cache is cleaned
- * after, so no tree of this run is served later.
+ * after, so no tree of this run is served later. Every table's row count is compared with the count before the run, on
+ * a second connection, but those the shop writes on its own meanwhile (harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/category-depth-suite.php
  *
@@ -38,13 +39,13 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -79,11 +80,9 @@ $check = static function (string $what, $got, $want) use (&$pass, &$fail): void 
 };
 
 $config = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($config->get('dbtype'), [
-    'host' => $config->get('host'), 'user' => $config->get('user'), 'password' => $config->get('password'),
-    'database' => $config->get('db'), 'prefix' => $p,
-]);
-$census = static fn (): int => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_categories'))->loadResult();
+$oracle = BackgroundTables::second();
+// Every table's row count but those the shop writes on its own meanwhile (BackgroundTables), before the first write.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
 
 /** The levels of a tree: its deepest branch. */
@@ -137,7 +136,9 @@ foreach ($sources as $what => $file) {
     $check('CD4 ' . $what . ' reads every level (no depth named)', array_values(array_filter($calls[1], static fn (string $args): bool => str_contains($args, ','))), []);
 }
 
-$check('the categories are as they were (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held, the categories among them (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\ncategory depth: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

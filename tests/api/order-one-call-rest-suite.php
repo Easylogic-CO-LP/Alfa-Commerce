@@ -370,7 +370,7 @@ $teardown = static function () use (&$owned, $db, $p, $orderTables, $logSince, $
 
     // Last, after every write above: the delayed runs of the shop's checks the run's writes owed and that have not
     // started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 };
 register_shutdown_function($teardown);
 

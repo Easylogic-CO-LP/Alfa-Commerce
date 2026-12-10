@@ -369,7 +369,9 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn, 
             $db->setQuery("DELETE FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_order_items` WHERE id_order = " . $orderId)->execute();
             $db->setQuery("DELETE FROM `{$p}alfa_inventory_effect_outbox` WHERE order_id = " . $orderId)->execute();
-            // Order-scoped key grammars only — this suite's notices and nobody else's.
+            // Order-scoped key grammars only, this suite's notices and nobody else's. The bells are this process's copy
+            // from the first status of the run's on, before its first order (ProcessSeam): the delete reaches the copy,
+            // and [T-clean]'s untouched() judges the shop's bells by the numbers the copy gave.
             $db->setQuery(
                 "DELETE FROM `{$p}alfa_notifications` WHERE "
                 . $db->quoteName('dedup_key') . ' LIKE ' . $db->quote('documents.autoissue.' . $orderId . '.%')
@@ -423,7 +425,7 @@ $teardown = static function () use (&$db, &$p, &$created, &$seriesCode, &$torn, 
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started: last, after
     // every DELETE above.
     $sweep(static function () use ($db, $since): void {
-        DelayedRuns::withdraw(db: $db, since: $since);
+        DelayedRuns::withdraw(db: $db, since: $since, seam: true);
     });
 
     // Only a sweep that ran to the end may stop the shutdown re-entry from

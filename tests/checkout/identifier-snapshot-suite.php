@@ -30,6 +30,10 @@
  * cuts a label only when it genuinely cannot fit, saying so in the log when it
  * does.
  *
+ * The suite's sales are offered methods of the run's own (harness OwnMethods):
+ * a payment method with no fee and a carrier that charges carriage, so the
+ * order total is the line plus the carriage whatever the shop's methods charge.
+ *
  * The suite's tax rules are rows of this process's copies of the tax tables
  * (harness ProcessSeam): no visitor is ever priced by them. Arm 13 stands the
  * shop's own taxes aside in those copies, so two combining rules of the run
@@ -288,9 +292,9 @@ check('   the fixture MPN exceeds the old 40 characters', \strlen($mpn), 60);
 check('   and the fixture SKU the old 64', \strlen($sku), 100);
 
 // ── the fixture product ─────────────────────────────────────────────────────
-// Built on the category the demo's item 2519 sells from, which a carrier
-// serves: the point of the fixture is the identifiers, so everything else
-// about it has to be ordinary.
+// Built on the category the demo's item 2519 sells from: the point of the
+// fixture is the identifiers, so everything else about it has to be ordinary.
+// The run's own methods serve every category and every place.
 $currency = Currency::getDefault();
 $currencyId = (int) $currency->getId();
 $category = (int) $db->setQuery("SELECT id_category_default FROM `{$p}alfa_items` WHERE id = 2519")->loadResult();
@@ -323,45 +327,29 @@ $taxNameTables = array_values(array_filter(
 ));
 ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
 
+// ── the methods, this run's own ─────────────────────────────────────────────
+// Every sale is offered a Standard payment method that charges no fee and a
+// carrier that charges 5.00 for any cart to any place, both of the run's own in
+// this process's copies of the method tables (harness OwnMethods): what a sale
+// comes to is the line plus the carriage whatever fee or carriage the shop's own
+// methods charge. Made before the first cart is priced, as the published
+// methods are read once per process.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
+OwnMethods::engage(
+    $db,
+    payment: ['type' => 'standard', 'name' => 'identifier-snapshot payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
+    shipment: ['type' => 'standard', 'name' => 'identifier-snapshot carrier', 'params' => OwnMethods::charging('5.00')],
+);
+
 // ── the census this run is measured against ─────────────────────────────────
-// The gate's own census covers the order, cart and catalogue tables. It does
-// NOT cover the tax tables, the categories, or any per-language table — and
-// this suite writes all three. Counted here, before the first fixture row, and
-// compared in the teardown, so a row left behind is named rather than found
-// weeks later. Read on a connection of its own, where the shop's tables are:
-// the taxes and what is derived from them (the price index, ProcessSeam's
-// DERIVATIONS) are this process's copies, judged by ProcessSeam::untouched();
-// a table the shop writes on its own is left out (BackgroundTables).
-$censusTables = array_values(array_unique(array_merge(
-    ['alfa_taxes', 'alfa_tax_categories', 'alfa_categories', 'alfa_items', 'alfa_items_categories',
-        'alfa_items_prices', 'alfa_items_price_index', 'alfa_orders', 'alfa_order_items',
-        'alfa_order_item_fields', 'alfa_order_payments', 'alfa_order_shipments',
-        'alfa_order_shipment_items', 'alfa_order_downloads', 'alfa_order_cart_rule',
-        'alfa_order_contributions', 'alfa_order_activity_log', 'alfa_cart', 'alfa_cart_items',
-        'alfa_cart_item_fields', 'alfa_cart_coupons', 'alfa_user_info', 'alfa_inventory_operations',
-        'alfa_documents'],
-    array_map(
-        static fn (string $table): string => substr($table, \strlen($p)),
-        array_filter(
-            $db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_%'")->loadColumn(),
-            static fn (string $table): bool => (bool) preg_match('/_(taxes|categories|items)_[a-z]{2,3}_[a-z]{2,3}$/', $table),
-        ),
-    ),
-)));
-
+// Every table's row count, before the first fixture row, compared in the
+// teardown, so a row left behind is named rather than found weeks later. Read
+// on a connection of its own, where the shop's tables are: the taxes and what
+// is derived from them (the price index, ProcessSeam's DERIVATIONS) are this
+// process's copies, judged by ProcessSeam::untouched(); a table the shop writes
+// on its own is left out, and the rows of the run's own users (BackgroundTables).
 $censusDb = BackgroundTables::second();
-$censusOf = static function () use ($censusDb, $p, $censusTables): array {
-    $out = [];
-
-    foreach ($censusTables as $table) {
-        if (!BackgroundTables::owns(table: $table, prefix: $p)) {
-            $out[$table] = (int) $censusDb->setQuery('SELECT COUNT(*) FROM ' . $censusDb->quoteName($p . $table))->loadResult();
-        }
-    }
-
-    return $out;
-};
-
+$censusOf = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
 $census = $censusOf();
 
 check('3. the fixture category is the one a served product sells from', $category > 0, true);
@@ -545,9 +533,10 @@ $teardown = static function () use (
             (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_categories` WHERE id IN (" . implode(',', $ownedCategories) . ')')->loadResult(), 0);
     }
 
-    // The independent answer: every table this suite can write, counted the
-    // same way before and after.
-    check('and every table it wrote is back where it found it', $censusOf(), $census);
+    // The independent answer: every table, counted the same way before and after.
+    $counted = BackgroundTables::judge(before: $census, after: $censusOf(), prefix: $p);
+    BackgroundTables::say(judged: $counted, arm: 'census');
+    check('and every table holds exactly the rows it held (' . \count($census) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
     check('no shop row changed: the tax rules and the shop\'s taxes set aside lived in this process only', ProcessSeam::untouched(), []);
     check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $observer, orderIds: $ownedOrders), []);
 
@@ -629,8 +618,8 @@ try {
     $cart->rows->chooseShipment($shipment);
     $payment = (int) (array_key_first($cart->computation->methods()->payments()) ?? 0);
 
-    check('4. the shop offers this cart a carrier', $shipment > 0, true);
-    check('   and a payment method', $payment > 0, true);
+    check('4. the run\'s own carrier is offered this cart', $shipment > 0, true);
+    check('   and its own payment method', $payment > 0, true);
 
     $lines = array_values((array) $cart->hydrator->current()->lines());
     check('   the cart holds exactly the fixture line', \count($lines), 1);

@@ -48,6 +48,9 @@
  *   $other = OwnMethods::payment(['type' => 'standard', 'name' => '...', 'params' => [], 'state' => 0]);
  *   ...
  *
+ * A shipping method that charges carriage takes its settings from charging():
+ *   shipment: ['type' => 'standard', 'name' => '...', 'params' => OwnMethods::charging('5.00')]
+ *
  * A run that needs more than one shipping method (one that charges carriage and
  * one that does not) adds each further one with shipment(), right after
  * engage() and before its first cart is priced: the published methods are read
@@ -130,6 +133,24 @@ final class OwnMethods
         }
 
         return $ids;
+    }
+
+    /**
+     * The settings of a standard shipping method that charges the given cost on every order, wherever it delivers:
+     * one zone of every postcode, weight, size and order amount.
+     *
+     * @param string $cost The carriage, as the method's settings store it ('5.00'; '0' charges none).
+     *
+     * @return array The method's 'params'.
+     *
+     * @since  2.3.0
+     */
+    public static function charging(string $cost): array
+    {
+        return ['cost-per-place' => ['cost-per-place0' => ['costs' => ['costs0' => [
+            'zip-start' => '0', 'zip-end' => '999999', 'weight-max' => '100000', 'width-max' => '100000', 'height-max' => '100000',
+            'depth-max' => '100000', 'amount-start' => '0', 'amount-end' => '0', 'cost' => $cost,
+        ]]]]];
     }
 
     /**

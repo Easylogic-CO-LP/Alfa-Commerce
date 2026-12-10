@@ -12,9 +12,10 @@
  *
  * Every arm runs on disposable fixtures of this run's own, written through the real models inside one transaction that
  * is rolled back: products as the item screen saves them (two with their own New choice), rules through the discount
- * model, variant rows and three creation dates by SQL. The shop's own discount rules are switched off inside that
- * transaction, so the engine prices the fixtures by the run's rules alone (a rule of the shop's set to "only this"
- * would otherwise be the one rule it applies) and they come back with the rollback.
+ * model, variant rows and three creation dates by SQL. The rule tables are this process's own copies (harness
+ * HeldRules, ProcessSeam), with the price contexts and the index the shop derives from them, and the shop's own rules
+ * are switched off there, so the engine prices the fixtures by the run's rules alone (a rule of the shop's set to
+ * "only this" would otherwise be the one rule it applies); no rule of the shop's is written, not for a moment.
  *
  *   [SC1] ★ a rule naming products reaches the named product and not another of its category.
  *   [SC2] ★ a product the rule excludes, and a product in a category it excludes, are not reached; the others are.
@@ -91,7 +92,10 @@
  *         gives its language table no column; a product saves its name and its alias per language.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables: the runner's queue and rows, the bells, the price
- *         index, Joomla's logs), where no row of the run's products or rules is left.
+ *         index, its contexts and their sets, Joomla's logs), where no row of the run's products, rules, rules'
+ *         reach, or price context and its set is left; the read of the context and its set finds them while the
+ *         transaction holds them (in this process's copies, harness HeldRules); no row of the shop's changed
+ *         (ProcessSeam::untouched()).
  *
  * Fixtures: products and rules of this run's own in two published categories of the shop (read, not written). The run
  * needs those two categories; it says so and stops otherwise.
@@ -142,13 +146,13 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -174,10 +178,7 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -199,23 +200,14 @@ function check(string $what, $got, $want): void
 
 echo "A discount rule reaches the products it names and never the ones left out\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'discount-scope');
 $before = $census();
+// The rules, this process's own copies from here, the shop's switched off there: the arms judge the run's rules.
+HeldRules::engage($db, 'discount');
+HeldRules::quiet('discount');
 
 $super = $runSuperUser;
 $operator = new User($super);
@@ -311,6 +303,24 @@ $now = ActiveDateCondition::now();
 
 // The ids of the run's products and rules, by the column that names them: what [T1] looks for after the rollback.
 $runIds = ['item_id' => [], 'discount_id' => []];
+// The price context of the run's own and its set of groups [SC12], in tables the census leaves out (BackgroundTables),
+// by their ids: [T1] reads them in the transaction, where they are, and after the rollback, where they must not be.
+/** @var array<string, list<int>> $runContext */
+$runContext = ['alfa_price_group_sets' => [], 'alfa_price_contexts' => []];
+$contextRows = static function (\Joomla\Database\DatabaseInterface $on) use ($p, &$runContext): array {
+    $found = [];
+
+    foreach (array_filter($runContext) as $table => $ids) {
+        $count = (int) $on->setQuery("SELECT COUNT(*) FROM `{$p}{$table}` WHERE id IN (" . implode(',', array_map('intval', $ids)) . ')')->loadResult();
+
+        if ($count > 0) {
+            $found[$p . $table] = $count;
+        }
+    }
+
+    return $found;
+};
+$contextHeld = [];
 
 $saveItem = static function (array $data) use ($app, $itemModel, $itemController, $hook, &$runIds): int {
     $app->getInput()->post->set('jform', $data);
@@ -371,9 +381,6 @@ $result = ['error' => 'not run'];
 $db->transactionStart();
 
 try {
-    // The shop's own rules, switched off inside the transaction: the arms judge the run's rules, and a rule of the
-    // shop's that reaches the fixtures' category, set to "only this", would be the one rule the engine applies.
-    $db->setQuery("UPDATE `{$p}alfa_discounts` SET state = 0 WHERE state = 1")->execute();
     $params->set(NewProducts::PARAM_DAYS, 0);
     $params->set(NewProducts::PARAM_FROM, NewProducts::FROM_CREATED);
 
@@ -731,12 +738,14 @@ try {
         $ownList = implode(',', $ownGroups);
         $db->setQuery("INSERT INTO `{$p}alfa_price_group_sets` (group_list, digest) VALUES (" . $db->quote($ownList) . ', ' . $db->quote(sha1($ownList)) . ')')->execute();
         $ownSet = (int) $db->insertid();
+        $runContext['alfa_price_group_sets'][] = $ownSet;
         $db->setQuery(
             "INSERT INTO `{$p}alfa_price_contexts` (currency_id, rule_place_id, price_place_id, priced_at_place_id, group_set_id, user_id, generation, is_live, requested_at, prepared_at)"
             . ' VALUES (' . (int) $guestRow->currency_id . ', ' . (int) $guestRow->rule_place_id . ', ' . (int) $guestRow->price_place_id . ', ' . (int) $guestRow->priced_at_place_id
             . ", {$ownSet}, 0, 1, NULL, UTC_TIMESTAMP(), NULL)",
         )->execute();
         $ownContext = (int) $db->insertid();
+        $runContext['alfa_price_contexts'][] = $ownContext;
         $forgetReads();
         $readiness['waiting'] = ['ready' => $operatorReady(), 'sorted' => $listAs($byPrice)];
 
@@ -974,6 +983,7 @@ try {
         'ids' => ['d1' => $d1, 'd2' => $d2, 'd3' => $d3, 'd4' => $d4, 'excl' => $pExcl, 'in' => $pIn], 'guard' => $guard,
         'counted' => $counted, 'card' => $card, 'listed' => $listed, 'studio' => $studio, 'byRule' => $byRule, 'readiness' => $readiness,
         'written' => ['out' => $pOut, 'switch' => $pSwitch, 'sale' => $pSale], 'clash' => $clash, 'run' => $run, 'variantRules' => $variantRules, 'followed' => $followed, 'adjustBase' => $adjustBase];
+    $contextHeld = $contextRows($db);
 } catch (\Throwable $e) {
     $result = ['error' => \get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()];
 } finally {
@@ -1188,28 +1198,24 @@ if (isset($result['error'])) {
         [false, false, false]);
 }
 
-$after = $census();
-$moved = [];
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+$moved = $counted['moved'];
 
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
+// The tables the shop writes meanwhile are not judged by their count: the run's own products, rules, the reach kept of
+// each rule, and its price context and set are looked for in them instead.
+$runLeft = BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds)
+    + BackgroundTables::metaOf(db: $oracle, prefix: $p, names: array_map(static fn (int $id): string => DiscountReach::META_PREFIX . $id, $runIds['discount_id']))
+    + $contextRows($oracle);
 
-// The tables the shop writes meanwhile are not judged by their count: the run's own products and rules are looked
-// for in them instead.
-foreach (BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds) as $table => $rows) {
+foreach ($runLeft as $table => $rows) {
     $moved[$table] = ['rows of the run' => $rows];
 }
 
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [T1] {$busy}\n";
-}
-
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] the read of the run\'s price context and its set finds them while the transaction holds them',
+    isset($result['error']) ? 'the readings stopped first' : $contextHeld, array_combine(array_map(static fn (string $table): string => $p . $table, array_keys(array_filter($runContext))), array_map('count', array_filter($runContext))));
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$moved, $counted['left']], [[], []]);
+check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ndiscount scope: {$pass} passed, {$fail} failed\n";
 

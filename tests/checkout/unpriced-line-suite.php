@@ -14,6 +14,9 @@
  *   [U2] ★ nothing is written: no order, no order line, payment, shipment or history, no address; the cart and its
  *        line are as they were; no stock moved (every table of the site as it was, read on a second connection)
  *   [U3] the orders log names the line's product and combination, at error level
+ *   [U4] nothing of the run is left once its fixtures are removed: every table holds exactly the rows it held before
+ *        the run's first row, read on a second connection, but those the shop writes on its own meanwhile (harness
+ *        BackgroundTables), and no table of the run is left
  *
  * THE SEAM. A placement whose three checks before the order pass (the line is priced when they run, so they would)
  * and whose buildOrderDraft() takes the price off the cart's hydrated line before the freeze reads it: a line that
@@ -142,6 +145,12 @@ final class PriceLostAtFreeze extends OrderPlacement
 
 echo "A checkout line with no price is a refusal\n", str_repeat('=', 70), "\n";
 
+// Every table of the site, counted on the second connection without the rows of the run's own users
+// (BackgroundTables::rows()): before the run's first row [U4], and around the placement [U2].
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$runBefore = $census();
+
 // When the run began: a placement that commits owes the shop's reconciliation check a delayed run that no id of the run
 // names. This one is refused and rolls back with what it owed; the teardown withdraws those owed since then all the
 // same (DelayedRuns).
@@ -169,8 +178,8 @@ $line = (object) ['id_cart' => $cartId, 'id_item' => $itemId, 'id_combination' =
 $db->insertObject('#__alfa_cart_items', $line, 'id');
 $lineId = (int) $line->id;
 
-// Registered after the fixtures' own teardown, so at shutdown it runs after it.
-register_shutdown_function(static function () use ($db, $p, $cartId, $since): void {
+// Registered after the fixtures' own teardown, so at shutdown it runs after it; called before [U4] as well.
+$dropCart = static function () use ($db, $p, $cartId, $since): void {
     try {
         $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = {$cartId}")->execute();
         $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = {$cartId}")->execute();
@@ -179,13 +188,12 @@ register_shutdown_function(static function () use ($db, $p, $cartId, $since): vo
         // and even when a delete above failed.
         DelayedRuns::withdraw(db: $db, since: $since);
     }
-});
+};
+register_shutdown_function($dropCart);
 echo "fixture ids: product {$itemId}, cart {$cartId}, cart line {$lineId}\n";
 
 // What a placement writes, counted before and after: every table of the site (the order and its parts, the address,
-// the cart, the stock), on the second connection, without the rows of the run's own users (BackgroundTables::rows()).
-$oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+// the cart, the stock).
 $logFile = rtrim((string) $app->get('log_path', JPATH_ADMINISTRATOR . '/logs'), '/') . '/com_alfa_orders.php';
 $logSize = is_file($logFile) ? (int) filesize($logFile) : 0;
 $before = $census();
@@ -220,6 +228,13 @@ check('[U3] the orders log names the line\'s product and combination, at error l
     '/ERROR.*A cart line reached the order with no price: product #' . $itemId . ', combination #0\./',
     $logged,
 ), true);
+
+// [U4]
+$fx->teardown();
+$dropCart();
+$left = BackgroundTables::judge(before: $runBefore, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $left, arm: 'U4');
+check('[U4] nothing of the run is left: every table holds exactly the rows it held before its first row (' . \count($runBefore) . ' read on a second connection), and no table of this run is left' . $left['which'], [$left['moved'], $left['left']], [[], []]);
 
 echo str_repeat('=', 70), "\nunpriced line: {$pass} passed, {$fail} failed\n";
 

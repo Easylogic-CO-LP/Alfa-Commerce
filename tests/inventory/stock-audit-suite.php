@@ -27,11 +27,14 @@
  *   IA10 the page reads the store only: the model has no audit of its own, the view pages the kept rows, the
  *        controller queues the job on "Check again" and after a repair.
  *
- * Everything runs inside one transaction that is rolled back: the store's rows and the job rows the run writes are
- * the run's own; the shop's own kept result, jobs and operations are taken away inside the transaction and come back
- * with the rollback. A census of the rows the run reaches is taken before and after on a second connection: the
- * check's kept rows and marks, its jobs and its bell, counted by their names, since the runner writes the rest of
- * those tables meanwhile (harness BackgroundTables), and the stock commands the suite journals.
+ * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
+ * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken
+ * away in the copy alone, and the store's rows, the job rows and the bell the run writes are the copies'. Everything
+ * runs inside one transaction that is rolled back, for the stock commands the suite journals, the run's own rows. A
+ * census of the rows the run reaches is taken before and after on a second connection: the check's kept rows and
+ * marks, its jobs and its bell, counted by their names, since the runner writes the rest of those tables meanwhile
+ * (harness BackgroundTables), and the stock commands the suite journals; and every table's row count, but those the
+ * shop writes on its own; and no row of the shop's changed (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/inventory/stock-audit-suite.php
  *
@@ -58,6 +61,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
@@ -135,6 +139,10 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+// And every table's row count but those the shop writes on its own (BackgroundTables), without the rows of the run's own
+// users: the stock commands among them.
+$shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$shopBefore = $shopCensus();
 
 // Figures compared as numbers: a kept row is JSON, where a whole float reads back as a whole number.
 $numbers = static function (mixed $value) use (&$numbers): mixed {
@@ -170,15 +178,16 @@ $runJob = static function (int $units, ?callable $betweenChunks = null): array {
     return ['chunks' => $chunks, 'result' => json_decode((string) $chunk->result, true), 'checkpoints' => $checkpoints];
 };
 
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
+ProcessSeam::engage($db);
 $db->transactionStart();
 
 try {
     $store = new StockAuditStore(db: $db);
     $sections = StockAuditStore::sections();
 
-    // The shop's own kept result and jobs of the check, taken away inside the transaction.
+    // The shop's own kept result of the check, taken away in the copy (its queue's copy holds no job of the shop's).
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'stock\\_audit.%'")->execute();
-    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(StockAuditJob::NAME))->execute();
 
     // ── IA1 ───────────────────────────────────────────────────────────────────
     echo "IA1 the job and the states\n";
@@ -326,6 +335,10 @@ try {
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstock audit: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

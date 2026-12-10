@@ -104,6 +104,12 @@ $runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 ProcessSeam::engage($db, 'assets', 'usergroups');
+// Every table's row count, before the first row of the run's own, on a connection of the census's own (it reads the
+// shop's tables, never this process's copies): a table the shop writes on its own is left out, and the rows of the
+// run's own users (BackgroundTables).
+$censusDb = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
+$censusBefore = $census();
 
 // A CONCURRENT WRITER NEEDS ITS OWN CONNECTION. Writing through $db while
 // Transition holds a transaction on it does not simulate another process: the
@@ -1664,6 +1670,9 @@ try {
     }
 
     $check('the suite left nothing of its own behind', $residue, []);
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    BackgroundTables::say(judged: $counted, arm: 'census');
+    $check('every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
     $check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $created['orders']), []);
 }
 

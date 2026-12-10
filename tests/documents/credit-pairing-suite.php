@@ -38,7 +38,8 @@
  * refusal in words · [DP16] ★ the form shows and saves the pairing of a type
  * of the merchant's own · [DP18] no product code of core decides a type from
  * the first of a list · [T0] the fixture types sort after every shop type ·
- * [T1] the teardown leaves nothing. 2026-10-05 (DOC-CORRECTS, after the
+ * [T1] the teardown leaves nothing: every table holds the rows it held
+ * before the run, but those the shop writes on its own. 2026-10-05 (DOC-CORRECTS, after the
  * build): a core test may not name the optional Returns plugin, so its half
  * is the plugin's own rma-credit-pairing suite.
  *
@@ -110,7 +111,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 // The session this run starts leaves a row in the session table; it is
@@ -157,13 +157,11 @@ $p  = $db->getPrefix();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 // A SECOND CONNECTION: what another request can see is what is COMMITTED.
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+$oracle = BackgroundTables::second();
+// Every table's row count before the run's first row, but those the shop writes on its own, without the rows of the
+// run's own users (BackgroundTables): [T1] compares it after the teardown.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: (string) $app->get('dbprefix'));
+$censusBefore = $census();
 
 $pass = 0;
 $fail = 0;
@@ -1467,6 +1465,9 @@ $check('[T1] every table the teardown names holds nothing of this run, read thro
     ]);
 
 $check('[T1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[T1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
 $check('[SH2] no shop row was changed: what this run needed otherwise lived in this process only', ProcessSeam::untouched(), []);
 

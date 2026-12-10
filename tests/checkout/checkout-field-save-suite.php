@@ -31,7 +31,7 @@
  *   [FS10] ★ a place field's column gets its key in the table the model works on, the stand-in here; the shop's
  *         customers' details keep the keys they had (the keys were made on the shop's table whatever the model's).
  *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables).
+ *         own meanwhile (harness BackgroundTables), and no table of the run is left: the stand-in is dropped.
  *
  * Fixtures: the run's own checkout fields, saved through the edit screen's path (the form, its validation, the
  * model's save), and a stand-in for the customers' details (#__alfa_user_info_fs<run>: an id per address, and the
@@ -79,7 +79,6 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
@@ -110,10 +109,7 @@ MailOff::engage();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 // The run's fields are the edit screen's: published and shown in the delivery section to every visitor, from the
 // shop's real table of checkout fields. Only a site laid fresh for the run may show them (the header).
@@ -158,20 +154,8 @@ function skip(string $reason): void
 
 echo "A checkout field is saved with its column, or not at all\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $runSuperUser = OwnShop::superUser($db, 'checkout-field-save');
 $before = $census();
@@ -515,21 +499,9 @@ try {
 }
 
 // ── T1 ──────────────────────────────────────────────────────────────────────
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-check('[T1] every table holds exactly the rows it held, and no table of this run is left', [$moved, array_values(array_diff(array_keys($after), array_keys($before)))], [[], []]);
-$noted = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($noted !== '') {
-    echo "  note [T1] {$noted}\n";
-}
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\ncheckout field save: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);

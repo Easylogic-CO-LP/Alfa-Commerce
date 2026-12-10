@@ -21,6 +21,8 @@
  * the movement it applies is owed by an order of the run's own on a product of its
  * own, with stock of its own at a location of its own (tests/harness/OwnProduct.php).
  * No obligation or notice of the shop's is ever read as owed, applied or rewritten.
+ * Every table, but those the shop writes on its own, is counted before the run's first
+ * row and after its teardown, on a connection of its own (tests/harness/BackgroundTables.php).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -105,6 +107,11 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 MailOff::engage();
 ProcessSeam::engage($db);
+// Every table's row count before the run's first row, on a connection of the census's own (it reads the shop's tables,
+// never this process's copies): a table the shop writes on its own is left out (BackgroundTables).
+$oracle = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$censusBefore = $census();
 $run = bin2hex(random_bytes(3));
 $ownOrder = 0;
 $ownAddress = 0;
@@ -402,7 +409,7 @@ try {
     echo '  FAIL the suite itself raised ', $e::class, ': ', $e->getMessage(), ' @ ', $e->getFile(), ':', $e->getLine(), "\n";
 } finally {
     check('restored: no fixture movement is in the shop\'s outbox (they were this process\'s copy)',
-        (int) BackgroundTables::second()->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
+        (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_inventory_effect_outbox` WHERE source_type = 'suite_probe'"
             . " OR (source_type = 'document' AND source_id = 910004)")->loadResult(), 0);
 
     // The run's own order and address by their recorded ids, then its own product,
@@ -428,11 +435,14 @@ try {
     check('restored: the run\'s own order, product, stock and location are gone, none of its tasks is in the shop\'s queue (they were this process\'s copy), and the inventory is exactly as found',
         [
             $ownOrder > 0 ? (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders` WHERE id = {$ownOrder}")->loadResult() : 0,
-            OrderTasks::left(db: BackgroundTables::second(), orderIds: [$ownOrder]),
+            OrderTasks::left(db: $oracle, orderIds: [$ownOrder]),
             OwnProduct::cleanup($db),
             OwnProduct::asFound(),
         ],
         [0, [], [], []]);
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    BackgroundTables::say(judged: $counted, arm: 'restored');
+    check('restored: every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
     check('[SH] no shop row changed and none of the run\'s reached the shop: its obligations, notices and status lived in this process only',
         ProcessSeam::untouched(), []);
 

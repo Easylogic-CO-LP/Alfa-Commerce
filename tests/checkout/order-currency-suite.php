@@ -398,7 +398,7 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
     }
 
     // The delayed runs of the shop's checks that the run's committed writes owed and that have not started.
-    DelayedRuns::withdraw(db: $db, since: $since);
+    DelayedRuns::withdraw(db: $db, since: $since, seam: true);
 
     $torn = true;
 };
@@ -2508,9 +2508,17 @@ try {
         ]);
 
     // GET v1/alfa/documents/:id for the credit arm's invoice, its header made
-    // to name no currency of its own: its order names none either.
-    $cDocument = (int) $oracle->setQuery("SELECT MIN(id) FROM `{$p}alfa_documents` WHERE id_order = " . (int) ($zCredit ?? 0))->loadResult();
-    $db->setQuery("UPDATE `{$p}alfa_documents` SET id_currency = 0, currency_code = '' WHERE id = " . $cDocument)->execute();
+    // to name no currency of its own: its order names none either. Only a
+    // document of the run's own order is changed: without the credit arm's
+    // order, or without its invoice, the arm stops and writes nothing.
+    $creditOrder = (int) ($zCredit ?? 0);
+    $cDocument = $creditOrder > 0 ? (int) $oracle->setQuery("SELECT MIN(id) FROM `{$p}alfa_documents` WHERE id_order = " . $creditOrder)->loadResult() : 0;
+
+    if ($cDocument <= 0) {
+        throw new \RuntimeException('the credit arm left no order of the run\'s with an invoice to read');
+    }
+
+    $db->setQuery("UPDATE `{$p}alfa_documents` SET id_currency = 0, currency_code = '' WHERE id = {$cDocument} AND id_order = {$creditOrder}")->execute();
 
     $apiDocument = (static function () use ($apiFactory, $cDocument): array {
         try {
@@ -2531,8 +2539,8 @@ try {
     })();
 
     $check('[OC6] ★ REST, a document that froze no currency on an order that names none: it is still answered, with a null currency, its stored total and the notice where the formatted amount would be',
-        [$cDocument > 0, $apiDocument],
-        [true, [null, [100.0, $notice, null], 1]]);
+        $apiDocument,
+        [null, [100.0, $notice, null], 1]);
 } catch (\Throwable $e) {
     $raised('[OC6] document', $e);
 }

@@ -59,11 +59,15 @@
  *   DF23 ★ a tile whose check waits offers Check now, which joins the waiting job and makes it due now, with no second
  *        job, and the tile then says its check waits to be picked up.
  *
- * Everything runs inside one transaction that is rolled back; a census of the rows the run reaches is taken before
- * and after on a second connection: the figures' kept rows and marks (the last Update all among them) and their jobs,
- * counted by their names, since the runner writes the rest of those tables meanwhile (harness BackgroundTables), the
- * stock command the suite journals, and the rows of the suite's own stored result. An arm that throws is a failure,
- * and the census still runs.
+ * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
+ * slots and its own rows (the kept figures, checks and marks) are held whole. Every job asked, joined, emptied or
+ * moved and every kept row cleared below is the copies', never the shop's. Everything runs inside one transaction
+ * that is rolled back, for the stock command the suite journals, the run's own row; a census of the rows the run
+ * reaches is taken before and after on a second connection: the figures' kept rows and marks (the last Update all
+ * among them) and their jobs, counted by their names, since the runner writes the rest of those tables meanwhile
+ * (harness BackgroundTables), the stock command the suite journals, and the rows of the suite's own stored result;
+ * every table's row count, but those the shop writes on its own; and no row of the shop's changed
+ * (ProcessSeam::untouched()). An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/dashboard/dashboard-figures-suite.php
  *
@@ -90,6 +94,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\AttentionTile;
@@ -200,6 +205,10 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+// And every table's row count but those the shop writes on its own (BackgroundTables), without the rows of the run's own
+// users: the stock commands among them.
+$shopCensus = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$shopBefore = $shopCensus();
 
 /** The attention strip's tiles for this viewer, as the Dashboard draws them: every tile declared on the card event. */
 $stripRows = static fn (): array => (array) (AttentionStrip::rows(tiles: CardRegistry::tiles(screen: CardRegistry::SCREEN_DASHBOARD))['rows'] ?? []);
@@ -277,12 +286,14 @@ final class SuiteWaitResult extends StoredResult
     }
 }
 
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
+ProcessSeam::engage($db);
 $db->transactionStart();
 
 try {
     $store = new DashboardFiguresStore(db: $db);
+    // The shop's kept figures, taken away in the copy (its queue's copy holds no job of the shop's).
     $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name LIKE 'dashboard\\_figures.%'")->execute();
-    $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(DashboardFiguresJob::NAME))->execute();
 
     // ── DF1 ───────────────────────────────────────────────────────────────────
     echo "DF1 the job\n";
@@ -682,7 +693,7 @@ try {
 
     // ── DF15 ──────────────────────────────────────────────────────────────────
     echo "DF15 Check again of one tile\n";
-    // The checks' runs waiting or running, by job, from none: those of the suite's transaction only.
+    // The checks' runs waiting or running, by job, from none: those of the suite's copy of the queue only.
     $checkJobs = [StockAuditJob::NAME, PriceAuditJob::NAME, ReconciliationJob::NAME, TasksPruneJob::NAME];
     $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND state IN ('pending', 'running') AND handler IN (" . implode(', ', array_map([$db, 'quote'], $checkJobs)) . ')')->execute();
     $jobsOf = static fn (string $handler, string $owner = 'com_alfa'): int => (int) $db->setQuery(
@@ -910,7 +921,7 @@ try {
     // ── DF21 ──────────────────────────────────────────────────────────────────
     echo "DF21 the next start an open page waits for\n";
     // The queue's waiting starts, from none, and no reconciliation check waiting or running for a new ask to join:
-    // only the suite's own, within its transaction.
+    // only the suite's own, in the copy of the queue.
     $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND state = 'pending' AND run_after > UTC_TIMESTAMP(3)")->execute();
     $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND state IN ('pending', 'running') AND handler = " . $db->quote(ReconciliationJob::NAME))->execute();
     $check('DF21 ★ nothing waits: no start', Runner::startsIn(), null);
@@ -994,6 +1005,10 @@ try {
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
+$counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'census');
+$check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\ndashboard figures: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

@@ -8,8 +8,7 @@
  *        its run has started (a save it reads, Check again) runs it once more from the start when that run ends;
  *   SU2  ★ a product save marks the kept checklist out of date and owes a run five minutes later, unless a run is
  *        already waiting, which it joins (a burst of saves is judged once); a save of an entity no step reads writes
- *        nothing (run outside the transaction, the shop's own mark and jobs put back after); the checklist's finished
- *        runs the shop keeps are no run waiting;
+ *        nothing; the checklist's finished runs the shop keeps are no run waiting;
  *   SU3  ★ never kept: the checklist read has no step and no moment, and its first run is owed;
  *   SU4  ★ the job, run step by step in this process (one step of the checklist a chunk), keeps one row a step, in
  *        the order the steps are listed, each with the answer the step gives when run on its own; the summary counts
@@ -19,7 +18,8 @@
  *        is the same (the step a recommended one of the run's own, not done, listed while SU6 runs);
  *   SU7  ★ out of date after a change marked; the card says where the kept checklist stands, and says it is checking
  *        (data-checking) while a run is owed;
- *   SU8  ★ the notification follows the kept checklist: raised with required steps missing, cleared without;
+ *   SU8  ★ the notification follows the kept checklist: raised with required steps missing, cleared without (the
+ *        copy of the bells holds it, raised before the transaction);
  *   SU9  no page judges a step: the helper runs a step only to keep it, the dispatcher reads the kept summary only;
  *   SU10 ★ a step that throws fails alone: a plugin step whose probe throws and one whose choices throw are kept as not
  *        checked, with why, offering no fix, a required one counted as not done; every other step is kept as usual
@@ -31,10 +31,14 @@
  *        (said for the reader of the Background screen, in words, never keys) and loads the file for the plugins'
  *        steps, which write their values when they run.
  *
- * SU3 to SU11 run inside one transaction that is rolled back; a census of the rows the run reaches is taken before and
- * after on a second connection: the checklist's kept rows and marks, its list of ignored steps, its jobs and its
- * notification, counted by their names, since the runner writes the rest of those tables meanwhile (harness
- * BackgroundTables). An arm that throws is a failure, and the census still runs.
+ * Every arm runs in this process's copies of the runner's tables (harness ProcessSeam): the kept rows and marks whole,
+ * the queue and the bells empty. A save, a run of the job, an ignored step and a notification reach the copies alone,
+ * never the shop's rows, not even for a moment. SU3 to SU11 run inside one transaction, rolled back at the end, so a
+ * notification written there waits in the connection's notice journal, which SU8 reads. A census of the rows the run
+ * reaches is taken before and after on a second connection: the checklist's kept rows and marks, its list of ignored
+ * steps, its jobs and its notification, counted by their names, since the runner writes the rest of those tables
+ * meanwhile (harness BackgroundTables); and untouched() reads every real row of the tables held. An arm that throws is
+ * a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/setup-checklist-suite.php
  *
@@ -61,6 +65,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
@@ -148,6 +153,8 @@ $census = static function () use ($oracle, $reached): array {
     return $counts;
 };
 $before = $census();
+// The runner's tables, this process's own from here: what the arms write never reaches the shop's.
+ProcessSeam::engage($db);
 $staleName = SetupChecklistStore::key() . '.stale';
 $jobIds = static fn (): array => array_map('intval', $db->setQuery(
     "SELECT id FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(SetupChecklistJob::NAME),
@@ -163,9 +170,8 @@ $policy = Runner::handler(name: SetupChecklistJob::NAME)?->policy();
 $check('SU1 ★ the handler is core\'s, under its name, declared', [Runner::handler(name: SetupChecklistJob::NAME) instanceof SetupChecklistJob, \in_array(SetupChecklistJob::NAME, Runner::coreHandlerNames(), true)], [true, true]);
 $check('SU1 ★ light, every six hours, labelled, one more run from the start for an ask that comes while it runs', [$policy?->weight, $policy?->everyMinutes, $policy?->label, $policy?->rerunOnMerge], [JobPolicy::LIGHT, 360, 'COM_ALFA_TASKS_HANDLER_SETUP_CHECKLIST', true]);
 
-// ── SU2: a product save, outside any transaction, put back after ─────────────
+// ── SU2: a product save, outside any transaction, in the copies ──────────────
 echo "SU2 a product save marks it and owes a run later\n";
-$staleBefore = $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->loadResult();
 $jobsBefore = $jobIds();
 $waitingBefore = $waitingIds();
 
@@ -185,19 +191,13 @@ try {
     sleep(1);
     SetupHelper::invalidateFor('order');
     $check('SU2 a save no step reads marks nothing and owes nothing', [(string) $db->setQuery("SELECT value FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->loadResult(), $jobIds()], [$markBefore, $jobsNow]);
-} finally {
-    $added = array_values(array_diff($jobIds(), $jobsBefore));
-
-    if ($added !== []) {
-        $db->setQuery("DELETE FROM `{$p}alfa_tasks` WHERE id IN (" . implode(',', $added) . ')')->execute();
-    }
-
-    $db->setQuery("DELETE FROM `{$p}alfa_meta` WHERE name = " . $db->quote($staleName))->execute();
-
-    if ($staleBefore !== null) {
-        $db->setQuery("INSERT INTO `{$p}alfa_meta` (name, value) VALUES (" . $db->quote($staleName) . ', ' . $db->quote((string) $staleBefore) . ')')->execute();
-    }
+} catch (\Throwable $e) {
+    $check('SU2 ran to its end', \get_class($e) . ': ' . $e->getMessage(), 'no error');
 }
+
+// The notification standing in the copy of the bells, as a kept checklist with a required step missing raises it, so
+// SU8 proves its clear on every site.
+NotificationHelper::push(dedupKey: SetupHelper::NOTIFICATION_KEY, title: NotificationText::of('COM_ALFA_NOTIFY_SETUP_TITLE', 1), options: ['group' => NotificationHelper::GROUP_SETUP, 'severity' => 'warning']);
 
 $db->transactionStart();
 
@@ -327,15 +327,11 @@ try {
     $opsBefore = $ops();
     SetupHelper::follow();
     $check('SU8 ★ raised with a required step missing', \array_slice($ops(), \count($opsBefore)), ['push']);
-
-    if (NotificationHelper::exists(SetupHelper::NOTIFICATION_KEY)) {
-        $store->store(summary: ['required_missing' => 0] + (array) $store->summary(), rowsBySection: [SetupChecklistStore::SECTION => $kept]);
-        $opsBefore = $ops();
-        SetupHelper::follow();
-        $check('SU8 ★ cleared with none missing', \array_slice($ops(), \count($opsBefore)), ['clear']);
-    } else {
-        echo "  skip  SU8 cleared: the shop holds no setup notification to clear\n";
-    }
+    $standing = NotificationHelper::exists(SetupHelper::NOTIFICATION_KEY);
+    $store->store(summary: ['required_missing' => 0] + (array) $store->summary(), rowsBySection: [SetupChecklistStore::SECTION => $kept]);
+    $opsBefore = $ops();
+    SetupHelper::follow();
+    $check('SU8 ★ cleared with none missing, the notification standing in the copy', [$standing, \array_slice($ops(), \count($opsBefore))], [true, ['clear']]);
 
     // ── SU9 ───────────────────────────────────────────────────────────────────
     echo "SU9 no page judges a step\n";
@@ -458,6 +454,7 @@ try {
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
+$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nsetup checklist: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

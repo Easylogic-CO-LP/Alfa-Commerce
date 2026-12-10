@@ -18,18 +18,22 @@
  *         its number, a key made only of digits too; the checkout's invoice_differs and the key of no field stay; an
  *         item field's rule, by number already, stays as it is. Each family is carried once and says so in
  *         #__alfa_meta (showon.by_number.<table>), so a second run reads no rule again. The step writes its line to the
- *         maintenance log, as the update does; the rows it changed and the facts it wrote are rolled back with the
- *         fixtures.
+ *         maintenance log, as the update does; the rows it reads and changes and the facts it writes are this
+ *         process's own copies (harness ProcessSeam), the shop's rules and facts among them, never the shop's tables.
  *   [KF4] ★ a page section: its form offers the key once saved; a save that sends another key saves it; one that sends
  *         none keeps the stored key, whatever the title becomes; another section's key is given -2 and the save says so.
  *   [KF5] the section's key is described in words, as a name to find the section by in its list and no link (the
  *         product page does not use it, the owner's ruling of G43); the words of an item field's key are gone.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed
+ *         (ProcessSeam::untouched()).
  *
  * Fixtures: one category, the item fields, the checkout fields and the page sections this run writes; all inside the fixture
  * transaction and rolled back. The language tables of the page sections are made before it opens (a table made inside
- * it would commit it). Nothing survives the run and no shop stock is read or moved.
+ * it would commit it). The tables whose visibility rules the update's step rewrites (the checkout fields, the item
+ * fields, their product and variant overrides) and the runner's own rows, where it keeps its facts, are this process's
+ * copies from before the fixtures, so the run's checkout and item fields are written there. Nothing survives the run
+ * and no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/keys-free-suite.php
  *
@@ -138,6 +142,9 @@ $run = bin2hex(random_bytes(3));
 $fx = new InventoryFixtures(db: $db, token: 'KF' . $run, superUserId: $runSuperUser);
 $default = MultilingualHelper::getDefaultLanguageTag();
 $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+// The tables the update's step reads and rewrites, and its facts (the runner's own rows), this process's copies: it
+// rewrites every rule it finds, the shop's among them, and it does so there alone.
+ProcessSeam::engage($db, 'alfa_form_fields', 'alfa_item_fields', 'alfa_item_field_overrides', 'alfa_item_combination_field_params');
 $fx->begin();
 
 /** Save a record through its model, as its screen does: whether it saved, the id, the error and what it said. */
@@ -259,7 +266,7 @@ try {
         require_once JPATH_ADMINISTRATOR . '/components/com_alfa/script.php';
     }
 
-    // A shop the update has not carried yet: the facts of the carried families go, inside the fixtures.
+    // A shop the update has not carried yet: the facts of the carried families go, in the copy of the runner's rows.
     $carried = static fn (): array => array_map('strval', $db->setQuery(
         'SELECT ' . $db->quoteName('name') . ' FROM ' . $db->quoteName('#__alfa_meta')
         . ' WHERE ' . $db->quoteName('name') . ' LIKE ' . $db->quote('showon.by\\_number.%') . ' ORDER BY ' . $db->quoteName('name'),
@@ -352,6 +359,7 @@ try {
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+check('[T1] no shop row was changed: the rules\' tables and the facts were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nkeys free: {$pass} passed, {$fail} failed\n";
 

@@ -228,7 +228,6 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 /**
@@ -351,14 +350,12 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSe
 ProcessSeam::engage($db, 'assets');
 
 // A SECOND CONNECTION: what another request can see is what is COMMITTED.
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+$oracle = BackgroundTables::second();
 $GLOBALS['voidReplaceSuiteOracle'] = $oracle;
+// Every table's row count before the run's first row of its own in the shop's tables, but those the shop writes on its
+// own, without the rows of the run's own users (BackgroundTables): [TS] compares it after the sweep.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: (string) $app->get('dbprefix'));
+$censusBefore = $census();
 $GLOBALS['voidReplaceSuiteWitnessed'] = [];
 
 $pass = 0;
@@ -8245,6 +8242,9 @@ CHILD;
 
     $check('[TS] no table the sweep names holds a row keyed by an id this run recorded', [$unswept, $orderIds !== [] && $documentIds !== [] && $state['users'] !== [] && $state['profiles'] !== [] && $state['series'] !== [] && $state['groups'] !== []], [[], true]);
     $check('[TS] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $orderIds), []);
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    BackgroundTables::say(judged: $counted, arm: 'TS');
+    $check('[TS] every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 } catch (\Throwable $unexpected) {
     $fail++;
     echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),

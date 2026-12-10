@@ -21,9 +21,9 @@
  *   [LC7] ★ a line invoiced in part before the coupon: the share of the quantity invoiced (the share times the
  *         quantity over the line's, rounded once) is named; the next invoice claims the rest of the line's share and the
  *         other line's share, and the part named stays named.
- *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue
- *        and the bells, which the shop writes meanwhile (harness BackgroundTables), none of the run's own rows is left
- *        in the shop's (its jobs are this process's copy of the queue, harness ProcessSeam).
+ *   [T1]-[T3] every row the run wrote is gone and every table of the site holds the rows it held; of the task queue,
+ *        the bells and the price index, which the shop writes meanwhile (harness BackgroundTables), none of the run's
+ *        own rows is left in the shop's (its jobs are this process's copy of the queue, harness ProcessSeam).
  *
  * SEEDED, and why. Two products of the run's own (unpublished, no stock), orders placed by OrderCreator with their
  * prices given (a book 10.00 at 6%, a lamp 50.00 at 24%), invoice series of the run's own, and a coupon of the run's
@@ -348,6 +348,13 @@ $verify = static function () use (&$state, &$verified, $oracle, $op, $census, $o
 
     foreach (array_filter($ownRows) as $table => $rows) {
         $moved[$op . $table] = ['rows of the run' => $rows];
+    }
+
+    // The tables the census leaves out that name a product by its id, the price index among them (BackgroundTables
+    // rowsOf()): a row of the run's products is counted. A price index row cannot outlive its product (its key to the
+    // product removes it with the product), so an empty read after [T2] is its own proof.
+    foreach (BackgroundTables::rowsOf(db: $oracle, prefix: $op, ids: ['item_id' => $ids('items')]) as $table => $rows) {
+        $moved[$table] = ['rows of the run' => $rows];
     }
 
     BackgroundTables::say(judged: $counted, arm: 'T3');

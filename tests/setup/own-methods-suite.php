@@ -58,6 +58,7 @@ $container->alias('session', 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
+$app->loadLanguage();
 $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
