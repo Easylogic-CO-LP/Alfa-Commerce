@@ -40,7 +40,9 @@
  * down: a forked worker inherits the shutdown function and the signal
  * handlers, and its exit must never remove the parent's fixtures. A worker
  * stopped by SIGTERM or SIGINT dies of the signal itself, without PHP's
- * shutdown.
+ * shutdown. On a run of its own tables (harness IsolatedRun, OwnShop::onRun())
+ * the constructor registers neither: the run's drop takes the helper's rows
+ * with the run's tables, the one end there is (queuesOwnEnd()).
  *
  * VISIBILITY. Fixture items are unpublished unless a suite says otherwise.
  * An enabled location, a published category, a claimable stock-effect
@@ -262,6 +264,9 @@ final class InventoryFixtures
 
     private bool $lateClearRegistered = false;
 
+    /** Whether the teardown is queued for the process's end: always but on a run of its own tables (OwnShop::onRun()). */
+    private readonly bool $endQueued;
+
     /** @var array<int, string> Items this helper inserted: id => sku. */
     private array $items = [];
 
@@ -409,6 +414,14 @@ final class InventoryFixtures
         $this->superUserId = $superUserId;
         $this->pid = self::processId();
 
+        // On a run of its own tables (harness IsolatedRun) the run's end drops them whole, and this helper's rows with
+        // them: no end of its own is queued, nor a signal taken from the run.
+        $this->endQueued = !OwnShop::onRun();
+
+        if (!$this->endQueued) {
+            return;
+        }
+
         // Registered before anything can write, so every exit path cleans up.
         register_shutdown_function([$this, 'teardown']);
 
@@ -452,6 +465,19 @@ final class InventoryFixtures
     public function token(): string
     {
         return $this->token;
+    }
+
+    /**
+     * Whether the teardown is queued for the end of the process that built the helper: always but on a run of its own
+     * tables (OwnShop::onRun()), whose drop is the one end there.
+     *
+     * @return bool True when it is queued.
+     *
+     * @since  2.3.0
+     */
+    public function queuesOwnEnd(): bool
+    {
+        return $this->endQueued;
     }
 
     /**

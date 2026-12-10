@@ -77,20 +77,20 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
     echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES) . "\n";
 };
 
-// A census opened at 15:00 on a shop whose users were 7, 42 and 812; its verdict on a group of rows, by its own rule:
-// [whether it counts against the run, why, the person named on it].
+// A census opened at 15:00 on a shop whose users were 7, 42 and 812, the highest; its verdict on a group of rows, by
+// its own rule: [whether it counts against the run, why, the person named on it].
 $since = '2026-12-09 15:00:00';
-$verdict = static function (array $rows, array $known = [7 => true, 42 => true, 812 => true]) use ($since): array {
+$verdict = static function (array $rows, int $known = 812) use ($since): array {
     $census = (new ReflectionClass(ShopChanges::class))->newInstanceWithoutConstructor();
 
-    foreach (['since' => $since, 'rows' => false, 'known' => $known] as $property => $value) {
+    foreach (['since' => $since, 'known' => $known] as $property => $value) {
         (new ReflectionProperty(ShopChanges::class, $property))->setValue($census, $value);
     }
 
     return (new ReflectionMethod(ShopChanges::class, 'verdict'))->invoke($census, $rows);
 };
 /** The verdict without its why: [counts, the person named]. */
-$person = static fn (array $rows, array $known = [7 => true, 42 => true, 812 => true]): array => [$verdict($rows, $known)[0], $verdict($rows, $known)[2]];
+$person = static fn (array $rows, int $known = 812): array => [$verdict($rows, $known)[0], $verdict($rows, $known)[2]];
 
 $movement = static fn (int $user, string $time, int $item = 149764): array => [
     'alfa_inventory_movements', 9001, 'added',
@@ -113,7 +113,7 @@ $check('[SC1] ★ a real user\'s edit of a shop product inside the window, its s
 echo "SC2 to SC8 what stays the run's\n";
 // Even on a shop whose users table held a row 0, user 0 is the command line's.
 $check('[SC2] ★ a row added by user 0, as a command-line run writes, is the run\'s',
-    $person([$movement(0, '2026-12-09 15:39:10'), $stock()], [0 => true, 7 => true, 42 => true, 812 => true]), [true, null]);
+    $person([$movement(0, '2026-12-09 15:39:10'), $stock()]), [true, null]);
 
 ShopChanges::actedAs(42);
 $check('[SC3] ★ a row added by a user the run acted as is the run\'s', $person([$movement(42, '2026-12-09 15:39:10')]), [true, null]);

@@ -44,9 +44,13 @@
  *   [IR10] ★ no process of a run reaches the mailer: a message the run's process sends through the container's mailer
  *         (in a run in memory, and on a site) and one a worker of the run sends (on a site, in [IR5]'s run) are each
  *         refused as Joomla refuses with mail off, and MailOff names both, from the run's log folder
+ *   [IR11] ★ the run's end comes last, and in the process that started the run alone: a helper's own end, queued one
+ *         level deep as the harness's helpers queue theirs, still finds the run's log folder; a process forked from
+ *         the run's that ends with its shutdown functions leaves it; when the run's process ends it is gone (on a site
+ *         the run's tables go by the same end)
  *
  * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
- * memory, and its worker on a site; IR4, IR5 and IR8 run only on a site (SKIP elsewhere).
+ * memory, and its worker on a site; IR11 runs a run in memory; IR4, IR5 and IR8 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -146,6 +150,28 @@ if (isset($options['mail'])) {
     }
 
     echo json_encode(['mailer' => $mailer::class, 'outcome' => $outcome, 'kept' => MailOff::refused()], JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
+}
+
+// [IR11]'s run in memory, in a process of its own: a helper's own end queued one level deep, and a process forked from
+// the run's that ends with its shutdown functions. The helper's end writes what it found to the file the suite names.
+if (isset($options['end'])) {
+    IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirend', settings: []);
+    $log = (string) Factory::getContainer()->get('config')->get('log_path');
+    $probe = (string) $options['end'];
+    register_shutdown_function(static function () use ($log, $probe): void {
+        register_shutdown_function(static function () use ($log, $probe): void {
+            file_put_contents($probe, json_encode(['helper' => is_dir($log)]));
+        });
+    });
+    $forked = pcntl_fork();
+
+    if ($forked === 0) {
+        exit(0);
+    }
+
+    pcntl_waitpid($forked, $status);
+    echo json_encode(['log' => $log, 'forked' => $forked > 0 && pcntl_wifexited($status), 'after fork' => is_dir($log)]) . "\n";
     exit(0);
 }
 
@@ -524,6 +550,22 @@ if ($site === null || !$site->onSite) {
         'kept' => ['a message refused, mail being off: \'IR10 a worker of the run\' to 1 recipients', 'a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients'],
     ]);
 }
+
+// ── IR11 ────────────────────────────────────────────────────────────────────
+echo "IR11 the run's end comes last, in the run's own process\n";
+$probe = sys_get_temp_dir() . '/zirend-probe-' . bin2hex(random_bytes(3));
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'end=' . $probe], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+$errors = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$code = proc_close($process);
+$ended = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$helper = json_decode((string) @file_get_contents($probe), true);
+@unlink($probe);
+$check('[IR11] ★ a helper\'s own end, queued one level deep, still found the run\'s log folder; a process forked from the run\'s ended with its shutdown functions and left it; the run\'s process ended and it is gone',
+    [$code, $helper, $ended['forked'] ?? $ended, $ended['after fork'] ?? null, isset($ended['log']) && is_dir((string) $ended['log'])],
+    [0, ['helper' => true], true, true, false]);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

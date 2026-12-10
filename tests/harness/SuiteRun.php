@@ -19,6 +19,11 @@
  * run. A line ends at a line end only: \R without the u flag also takes
  * the byte 0x85, which ends a star and many Greek letters in UTF-8.
  *
+ * No PHP process of a suite it runs reaches the mailer: the suite, and every PHP process the suite starts, runs
+ * harness/MailOffAtStart.php first, named in an ini file of its own that PHP_INI_SCAN_DIR adds to PHP's own folders of
+ * ini files. The file is written once, in a folder of its own in the system's temporary folder, and removed when the
+ * process that wrote it ends.
+ *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
@@ -31,6 +36,9 @@ final class SuiteRun
 {
     /** The longest a suite may run, in seconds, as the build runs allow it. */
     public const TIMEOUT = 900;
+
+    /** @var string|null The folder of the ini file that names harness/MailOffAtStart.php, once written. */
+    private static ?string $mailOff = null;
 
     public const PASSED = 'passed';
     public const FAILED = 'failed';
@@ -49,7 +57,7 @@ final class SuiteRun
     public static function run(array $command, string $cwd, int $timeout = self::TIMEOUT): array
     {
         $log = (string) tempnam(sys_get_temp_dir(), 'alfa-suite-');
-        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd);
+        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, $cwd, self::environment());
 
         if (!\is_resource($process)) {
             @unlink($log);
@@ -85,6 +93,46 @@ final class SuiteRun
         @unlink($log);
 
         return ['code' => $code, 'output' => $output, 'timedOut' => $timedOut, 'started' => true];
+    }
+
+    /**
+     * The environment a suite runs in: this process's, and PHP's folders of ini files with one more, whose ini file
+     * prepends harness/MailOffAtStart.php to every PHP script of the suite. The folders this process read stay first, by
+     * name: the ones the environment names, else the one PHP was built with (PHP_CONFIG_FILE_SCAN_DIR), whose files load
+     * the extensions on many servers (mysqli among them): a list without it would start PHP without them. A file this
+     * process's configuration prepends, but MailOffAtStart itself, is named to MailOffAtStart, which runs it first.
+     *
+     * @return array<string, string>
+     */
+    private static function environment(): array
+    {
+        if (self::$mailOff === null) {
+            $folder = sys_get_temp_dir() . '/alfa-mail-off-' . bin2hex(random_bytes(4));
+            $start = __DIR__ . '/MailOffAtStart.php';
+
+            if (!is_file($start) || !mkdir($folder, 0700) || file_put_contents($folder . '/alfa-mail-off.ini', 'auto_prepend_file="' . $start . "\"\n") === false) {
+                throw new RuntimeException('SuiteRun: mail cannot be switched off for the suites (' . $folder . ')');
+            }
+
+            $pid = getmypid();
+            register_shutdown_function(static function () use ($folder, $pid): void {
+                if (getmypid() === $pid) {
+                    @unlink($folder . '/alfa-mail-off.ini');
+                    @rmdir($folder);
+                }
+            });
+            self::$mailOff = $folder;
+        }
+
+        $folders = getenv('PHP_INI_SCAN_DIR');
+        $folders = \is_string($folders) ? $folders : PHP_CONFIG_FILE_SCAN_DIR;
+        $earlier = (string) ini_get('auto_prepend_file');
+
+        return array_merge(getenv(), [
+            'PHP_INI_SCAN_DIR' => ($folders !== '' ? $folders . PATH_SEPARATOR : '') . self::$mailOff,
+            // A runner run by a runner prepends MailOffAtStart already: what it ran first is still run first, once.
+            'ALFA_MAIL_OFF_EARLIER' => basename($earlier) === 'MailOffAtStart.php' ? (string) getenv('ALFA_MAIL_OFF_EARLIER') : $earlier,
+        ]);
     }
 
     /**

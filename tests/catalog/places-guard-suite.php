@@ -10,9 +10,11 @@
  * on their address keys, inside its transaction. The place form keeps no description and no modified date: the places
  * table has neither column.
  *
- *   [PG1] ★ the counts: a place two orders use through two addresses (one order's delivery and invoice both there, the
- *         other's twice the same address) is used by 2 orders and 2 customer addresses; a place only a saved address
- *         uses, by no order and 1 address; an unused place by nothing.
+ *   [PG1] ★ the counts: a place two orders use through two addresses (one order's delivery and invoice both there,
+ *         the other's twice the same address) is used by 2 orders and 2 customer addresses; a place only a saved
+ *         address uses, by no order and 1 address; an unused place by nothing. Each is read in a transaction of the
+ *         arm's own over the run's tables, committed, as the guard reads inside the delete's (it refuses a read
+ *         outside one).
  *   [PG2] ★ a place orders use is not deleted: the refusal names it with its orders and addresses and says to
  *         unpublish it instead; the place, its addresses and the orders stay as they were.
  *   [PG3] ★ a place only a customer's saved address uses is not deleted: the refusal counts its address and says
@@ -43,7 +45,8 @@
  *
  * Fixtures, all the run's own, in the run's tables: trashed places; customer addresses holding them in the first place
  * column of the addresses; trashed orders pointing at those addresses; a shipping method whose only place is one of
- * them ([PG10]); the Super User the deletes act as (OwnShop), removed before the shop's tables are counted again.
+ * them ([PG10]); the Super User the deletes act as (OwnShop). The run's drop takes them all with its tables, the one
+ * end there is: on a run OwnShop queues no end of its own.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/catalog/places-guard-suite.php
  *
@@ -331,14 +334,25 @@ try {
     $firstOrder = $order($delivery, $invoice);
     $secondOrder = $order($delivery, $delivery);
 
+    // The guard reads the addresses inside the transaction that deletes the places, and refuses a read outside one: the
+    // arm reads it in a transaction of its own over the run's tables, committed (it writes nothing).
+    $inTransaction = static function (callable $read) use ($db): array {
+        $db->transactionStart();
+
+        try {
+            return $read();
+        } finally {
+            $db->transactionCommit();
+        }
+    };
     $statements = new PlacesGuardStatements();
-    $held = ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered]));
+    $held = $inTransaction(static fn (): array => ProcessSeam::monitored($db, $statements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free, $saved, $ordered])));
 
     check('[PG1] ★ the counts: 2 orders and 2 addresses for the ordered place, no order and 1 address for the saved one, nothing for the free one',
         $held,
         [$ordered => ['addresses' => 2, 'orders' => 2], $saved => ['addresses' => 1, 'orders' => 0]]);
     $freeStatements = new PlacesGuardStatements();
-    $none = ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free]));
+    $none = $inTransaction(static fn (): array => ProcessSeam::monitored($db, $freeStatements, static fn (): array => AddressPlaces::holdersOf(db: $db, placeIds: [$free])));
 
     $reads = static fn (array $sent): array => array_values(array_filter($sent, static fn (string $sql): bool => (bool) preg_match('/^\s*SELECT\b/i', $sql) && str_contains($sql, $p . 'alfa_user_info')));
     $probes = $reads($freeStatements->sent);
@@ -446,8 +460,6 @@ try {
 } finally {
     $app->getMessageQueue(true);
     $app->loadIdentity(new User(0));
-    // The run's Super User, from the run's tables, before they are dropped.
-    $accountsLeft = OwnShop::cleanup($db);
 }
 
 // [PG9] the keys of the place columns, where they are made.
@@ -469,7 +481,7 @@ check('[PG9] the installation keys every place column without a key, after the k
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 check('[T1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[T1] no statement of the run named a table outside its prefix, and its Super User is gone from its tables', [IsolatedRun::refused(), $accountsLeft], [[], []]);
+check('[T1] no statement of the run named a table outside its prefix', IsolatedRun::refused(), []);
 
 echo "\nplaces guard: {$pass} passed, {$fail} failed\n";
 

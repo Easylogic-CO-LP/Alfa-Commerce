@@ -55,14 +55,16 @@
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
- * Fixtures: two published carriers of this run's own, admitted to everyone (the wildcard row on each scope), three
- * published, priced products in no category that do not track stock, one product with three variant rows, two carts of
- * this run's own and, for [IS17], a category of this run, a carrier that does not deliver it and a product in it, all
- * written in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would
- * reach a table no copy holds is refused and named. Nothing survives the run and no shop stock is read or moved. The
- * first two carriers are made before the first question about methods: the method set is read once per process. The
- * carts are opened as an operator placement, which keeps the scoped list without asking the carriers for a price (the
- * lists are the question here, not a quote).
+ * Fixtures: the methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a
+ * shipping method of the kit's own that no arm names (OwnMethods); two published carriers of this run's own,
+ * admitted to everyone (the 0 row of each scope), three published, priced products in no category that do not track
+ * stock, one product with three variant rows, two carts of this run's own and, for [IS17], a category of this run, a
+ * carrier that does not deliver it and a product in it, all written in this process's copies, the work sealed
+ * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
+ * Nothing survives the run and no shop stock is read or moved. The first two carriers are made before the first
+ * question about methods: the method set is read once per process. The carts are opened as an operator placement,
+ * which keeps the scoped list without asking the carriers for a price (the lists are the question here, not a
+ * quote).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-shipments-suite.php
  *
@@ -108,6 +110,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/InventoryFixtures.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 CliSessionRow::watch();
@@ -184,6 +187,12 @@ $before = $census();
 // them may be in the shop's.
 $runOrders = [];
 $run = bin2hex(random_bytes(3));
+// The methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a shipping
+// method of the kit's own that no arm names (OwnMethods): the carriers are written there. Then the fixtures' copies
+// and the seal.
+OwnMethods::engage($db,
+    payment: ['type' => 'standard', 'name' => 'IS kit payment', 'params' => []],
+    shipment: ['type' => 'standard', 'name' => 'IS kit shipment', 'params' => []]);
 $fx = new InventoryFixtures(db: $db, token: 'IS' . $run, superUserId: $runSuperUser);
 // What the sealed work's end finds outside this process's copies (InventoryFixtures::end()), said by [T1].
 $endRefused = '';
@@ -192,37 +201,9 @@ $fx->begin();
 try {
     $currency = (int) Currency::getDefault()->getId();
 
-    // A published carrier of this run's own, admitted to everyone: every scope a method has must admit the cart, and a
-    // scope with no row admits nobody, so each gets its wildcard row. Its name lives only in the per-language tables
-    // and the method list joins them.
-    $carrier = static function (string $label) use ($db, $p, $run): int {
-        $row = (object) [
-            'type' => 'standard', 'color' => '', 'bg_color' => '', 'params' => '{}',
-            'show_on_product' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => 1,
-        ];
-        $db->insertObject('#__alfa_shipments', $row, 'id');
-        $id = (int) $row->id;
-
-        foreach (['alfa_shipment_categories' => 'category_id', 'alfa_shipment_manufacturers' => 'manufacturer_id',
-            'alfa_shipment_users' => 'user_id', 'alfa_shipment_places' => 'place_id', 'alfa_shipment_usergroups' => 'usergroup_id'] as $table => $column) {
-            $db->setQuery("INSERT INTO `{$p}{$table}` (shipment_id, {$column}) VALUES ({$id}, 0)")->execute();
-        }
-
-        foreach ($db->setQuery("SHOW TABLES LIKE '{$p}alfa_shipments\\_%'")->loadColumn() as $table) {
-            if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
-                continue;
-            }
-
-            $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn();
-
-            if (\in_array('id_shipment', $columns, true) && \in_array('name', $columns, true)) {
-                $name = (object) ['id_shipment' => $id, 'name' => 'ALFA IS carrier ' . $label . ' ' . $run];
-                $db->insertObject($table, $name);
-            }
-        }
-
-        return $id;
-    };
+    // A published carrier of this run's own, admitted to everyone (OwnMethods: the 0 row of every scope; a scope with
+    // no row admits nobody), named in every language and on the product page.
+    $carrier = static fn (string $label): int => OwnMethods::shipment(['type' => 'standard', 'name' => 'ALFA IS carrier ' . $label . ' ' . $run, 'params' => [], 'show_on_product' => 1]);
 
     $a = $carrier('A');
     $b = $carrier('B');

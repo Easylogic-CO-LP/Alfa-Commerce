@@ -32,9 +32,10 @@
  *   [VI10] ★ an outside image kept by its address (type url) of 600 characters is saved and read back whole; an address
  *         past the path the shop keeps (MediaHelper::PATH_LENGTH) is refused in words, on the screen or by its pointer
  *         over the REST API (kept as an address or to be fetched), and writes no row.
- *   [T1]  every table holds exactly the rows it held, read on a second connection, and no file of the run is left in
- *         the media folder; the sealed work ended clean: no row of the shop's changed and nothing was written outside
- *         this process's copies (InventoryFixtures::end()).
+ *   [T1]  every table holds exactly the rows it held, read on a second connection, and the media folders hold the
+ *         files they held, as they were (the census's media files, BackgroundTables::FILES); the sealed work ended
+ *         clean: no row of the shop's changed and nothing was written outside this process's copies
+ *         (InventoryFixtures::end()).
  *
  * Fixtures: two products of this run's own (not tracking stock) with variants, written with every media row the saves
  * wrote in this process's copies, the work sealed (InventoryFixtures, ProcessSeam::seal()): a statement that would
@@ -360,7 +361,7 @@ foreach (array_merge($made, glob($folder . '/' . $stem . '*') ?: []) as $file) {
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'] . '; no file of the run is left', [$counted['moved'], $counted['left'], $runFiles()], [[], [], []]);
+check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), no table of this run is left, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 
 echo "\nvariant image on save: {$pass} passed, {$fail} failed\n";
 

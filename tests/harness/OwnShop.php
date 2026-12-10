@@ -18,7 +18,9 @@
  * so no change of it is ever taken for a person's. remove() takes one away again; cleanup() takes every one this run
  * made, with its group links, its profile rows (an API token) and the action log rows it wrote, and answers what is
  * still there. cleanup() is queued to run at the end of the process that made the first one, after every other
- * shutdown function, so a run that stops early leaves none behind; a run that is killed prints their ids.
+ * shutdown function, so a run that stops early leaves none behind; a run that is killed prints their ids. On a run of
+ * its own tables (onRun(): harness IsolatedRun) nothing is queued: the run's drop takes the users and the groups with
+ * every other table of the run, the one end there is (queuesOwnEnd()).
  *
  * A CUSTOMER. customer() makes a user of the run's own as superUser() does, in the group com_users puts a user who
  * registers in (registeredGroup()): the account a suite gives its own order, and signs in as by its id, where the
@@ -441,12 +443,37 @@ final class OwnShop
     }
 
     /**
+     * Whether this process is on a run of its own tables (harness IsolatedRun, on a site): the run's end drops them
+     * whole, the rows of the run's helpers with them, so no helper queues an end of its own there.
+     *
+     * @return bool True on a run.
+     *
+     * @since  2.3.0
+     */
+    public static function onRun(): bool
+    {
+        return class_exists('IsolatedRun', false) && IsolatedRun::site() !== null;
+    }
+
+    /**
+     * Whether this process queued cleanup() for its end: once it made a user or a group, and never on a run (onRun()).
+     *
+     * @return bool True when it is queued.
+     *
+     * @since  2.3.0
+     */
+    public static function queuesOwnEnd(): bool
+    {
+        return self::$owner !== null;
+    }
+
+    /**
      * Queue the cleanup after every other shutdown function, in the process that made the first user only: a child
      * forked later ends with the same shutdown functions.
      */
     private static function queue(): void
     {
-        if (self::$owner !== null) {
+        if (self::$owner !== null || self::onRun()) {
             return;
         }
 

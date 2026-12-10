@@ -36,10 +36,16 @@
  *                  ordering, then by id;
  *   - 'state'      1 (published) when not given; 0 writes a method the checkout
  *                  does not offer, which an order may still name;
+ *   - 'show_on_product' 1 to name it on the product page; 0 when not given;
  *   - 'categories' the categories it serves: every one when not given; a list of
  *                  categories serves those and the ones below them; an empty list
  *                  serves none (scoped to categories, none given), so every line
  *                  is refused;
+ *   - 'manufacturers', 'users', 'usergroups', 'places' (and a payment method's
+ *                  'shipments') the others it is open to, each a scope as the
+ *                  method's screen keeps it: every one when not given (its 0
+ *                  row); a list of ids opens it to those alone; an empty list to
+ *                  none;
  *   - 'taxes'      a shipping method only: the taxes its charge carries (Fixed),
  *                  by id; none when not given, an untaxed charge.
  *
@@ -240,16 +246,17 @@ final class OwnMethods
             throw new \InvalidArgumentException('a method of the run\'s own needs a type and a name');
         }
 
-        $unknown = array_keys(array_diff_key($method, array_flip(['type', 'name', 'params', 'ordering', 'state', 'categories', ...array_keys(self::RULES[$kind])])));
+        $scopes = array_keys(self::PIVOTS[$kind]);
+        $unknown = array_keys(array_diff_key($method, array_flip(['type', 'name', 'params', 'ordering', 'state', 'show_on_product', ...$scopes, ...array_keys(self::RULES[$kind])])));
 
         if ($unknown !== []) {
             throw new \InvalidArgumentException('a ' . $kind . ' method of the run\'s own takes no ' . implode(', ', $unknown));
         }
 
-        // The categories and the rules it names, read before anything is written.
+        // The scopes and the rules it names, read before anything is written.
         $named = [];
 
-        foreach (['categories', ...array_keys(self::RULES[$kind])] as $key) {
+        foreach ([...$scopes, ...array_keys(self::RULES[$kind])] as $key) {
             $list = $method[$key] ?? [];
 
             if (!\is_array($list) || array_filter($list, static fn ($id): bool => !\is_int($id) || $id <= 0) !== []) {
@@ -264,7 +271,7 @@ final class OwnMethods
             'color'           => '',
             'bg_color'        => '',
             'params'          => json_encode($method['params'] ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            'show_on_product' => 0,
+            'show_on_product' => (int) ($method['show_on_product'] ?? 0),
             'ordering'        => (int) ($method['ordering'] ?? 0),
             'created_by'      => 0,
             'modified_by'     => 0,
@@ -289,10 +296,10 @@ final class OwnMethods
             ProcessSeam::link($table, $row);
         }
 
-        // Open to everybody: the 0 row of every scope, but the categories when the method names its own (none, when it
-        // names an empty list).
+        // Open to everybody: the 0 row of every scope it does not name; a scope it names holds the ids it names (none,
+        // when it names an empty list).
         foreach (self::PIVOTS[$kind] as $pivot => $column) {
-            foreach ($pivot === 'categories' && \array_key_exists('categories', $method) ? $named['categories'] : [0] as $value) {
+            foreach (\array_key_exists($pivot, $method) ? $named[$pivot] : [0] as $value) {
                 ProcessSeam::link('alfa_' . $kind . '_' . $pivot, [$kind . '_id' => $id, $column => $value]);
             }
         }

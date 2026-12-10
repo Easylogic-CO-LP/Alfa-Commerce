@@ -860,8 +860,8 @@ final class IsolatedRun
 
     /**
      * The site's database server under the run's own prefix. The tables of a run of the same suite that was stopped
-     * before it ended are dropped first, then this run's when it ends, however it ends, each child before the table it
-     * references ({@see self::dropOrder()}).
+     * before it ended are dropped first, then this run's when it ends, however it ends, after everything else of its
+     * end ({@see self::atEnd()}), each child before the table it references ({@see self::dropOrder()}).
      */
     private static function onSite(Container $container, string $word): self
     {
@@ -901,7 +901,7 @@ final class IsolatedRun
             fwrite(STDERR, 'IsolatedRun: dropped the ' . \count($swept) . ' tables an earlier run of ' . $word . ' left: ' . implode(', ', $swept) . "\n");
         }
 
-        register_shutdown_function(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
+        self::atEnd(static fn () => $drop($runTables('/^' . preg_quote($prefix, '/') . '/')));
 
         // From here on every statement of the run is guarded, in this process and in every process it starts.
         self::$run = ['prefix' => $prefix, 'site' => $sitePrefix, 'log' => (string) $container->get('config')->get('log_path')];
@@ -953,9 +953,31 @@ final class IsolatedRun
             self::stop("The run's log folder {$folder} cannot be made.");
         }
 
-        register_shutdown_function(static fn () => $remove($folder));
+        self::atEnd(static fn () => $remove($folder));
 
         return $folder;
+    }
+
+    /**
+     * Work for the run's end, done in the process that started the run alone, after everything else that process does
+     * at its end: it is queued from inside a shutdown function queued from inside another, so it comes after every
+     * shutdown function a suite registers and after the work the harness's helpers queue one level deep for their own
+     * end (OwnShop, OwnProduct, ProcessSeam, CliSessionRow), whose statements still find the run's tables. A process
+     * forked from the run's ends with the same shutdown functions and does nothing here: the run is its parent's.
+     */
+    private static function atEnd(\Closure $work): void
+    {
+        $pid = getmypid();
+
+        register_shutdown_function(static function () use ($work, $pid): void {
+            register_shutdown_function(static function () use ($work, $pid): void {
+                register_shutdown_function(static function () use ($work, $pid): void {
+                    if (getmypid() === $pid) {
+                        $work();
+                    }
+                });
+            });
+        });
     }
 
     private static function stop(string $reason): never

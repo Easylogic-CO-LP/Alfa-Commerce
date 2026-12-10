@@ -41,8 +41,22 @@
  *          about a record of another kind with the run's order's id, is not the run's; planted() proves it with such a
  *          task of no user, which plantedAbout() plants for a suite, about the run's first order; a run that made no
  *          order fails the check with why, the check never asked; a kind no task names is refused
+ *   [TC11] ★ the census lists the site's media folders (FILES): a file and a folder another process leaves behind are
+ *          left, each named by its path in the arm's label; a name with a backslash, a tab or a new line is named
+ *          whole, and names that sort apart in another language's order (a capital letter, a lowercase one) are
+ *          compared in the order of their bytes
+ *   [TC12] ★ a file of the shop's whose size or time changed, and one that is gone, are moved, named with their size
+ *          and time
+ *   [TC13] ★ the run's own files and folders, made and removed between the two counts, leave the census as it was,
+ *          though the folder they were in has a new time
+ *   [TC14] the folders are the ones the site's settings name, as the shop's media code takes them: a setting that
+ *          names the site's root, or a folder that holds it, is not walked, and a change outside the media folders is
+ *          not read
+ *   [TC15] ★ the census holds no listing whole: a census of media folders of 20,000 files, and a judge that names
+ *          one of them, raise the process's peak memory by less than 1 MB, as they do for 20 files
  *
- * A database of its own in memory: nothing connects, nothing is written.
+ * A database of its own in memory: nothing connects, nothing is written. The media folders are a site of the suite's
+ * own in the system's temporary folder, removed at its end.
  *
  *   php tests/setup/table-census-suite.php joomla=<docroot>     (from the repository)
  *
@@ -156,10 +170,22 @@ final class CensusTables extends MysqliDriver
     /** @var list<string> */
     public array $asked = [];
 
-    /** @param array<string, int|list<int>> $tables Table => rows, or the user id of each row. */
-    public function __construct(private array $tables)
+    /**
+     * @param array<string, int|list<int>> $tables Table => rows, or the user id of each row.
+     * @param array<string, string> $components Component => its settings, as the extensions table holds them.
+     */
+    public function __construct(private array $tables, private array $components = [])
     {
         parent::__construct(['prefix' => 'ab1_']);
+    }
+
+    public function loadAssocList($key = '', $column = null)
+    {
+        if (preg_match("/^SELECT `element`, `params` FROM `ab1_extensions` WHERE `type` = 'component' AND `element` IN \\('com_media', 'com_alfa'\\)$/", (string) $this->sql) !== 1) {
+            return [['element' => 'not a read of the components', 'params' => '']];
+        }
+
+        return array_map(static fn (string $element, string $params): array => ['element' => $element, 'params' => $params], array_keys($this->components), $this->components);
     }
 
     public function connect()
@@ -540,6 +566,130 @@ $check('[TC10] ★ plantedAbout(): with no order of the run\'s it answers why, w
     [[], [1, 0], true],
     'a task names a record by order, not by document',
 ]);
+
+// ── TC11 to TC14 ────────────────────────────────────────────────────────────
+echo "TC11 to TC14 the media files\n";
+$siteRoot = sys_get_temp_dir() . '/table-census-site-' . bin2hex(random_bytes(3));
+$remove = static function (string $path) use (&$remove): void {
+    if (is_dir($path) && !is_link($path)) {
+        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $name) {
+            $remove($path . '/' . $name);
+        }
+
+        rmdir($path);
+    } elseif (file_exists($path) || is_link($path)) {
+        unlink($path);
+    }
+};
+register_shutdown_function(static fn () => $remove($siteRoot));
+$shopFiles = ['images/a.jpg' => 'a', 'images/B.jpg' => 'B', 'images/commerce/b.jpg' => 'bbb', 'images/commerce/sub/c.jpg' => 'ccccc', 'templates/t.php' => 'ttt'];
+$layShop = static function () use ($siteRoot, $shopFiles): void {
+    foreach ($shopFiles as $path => $content) {
+        is_dir(\dirname($siteRoot . '/' . $path)) || mkdir(\dirname($siteRoot . '/' . $path), 0700, true);
+        file_put_contents($siteRoot . '/' . $path, $content);
+        touch($siteRoot . '/' . $path, 1700000000);
+    }
+
+    // The folders too, so that a file made or removed in one gives it a new time.
+    foreach (['images', 'images/commerce', 'images/commerce/sub', 'templates'] as $folder) {
+        touch($siteRoot . '/' . $folder, 1700000000);
+    }
+};
+$layShop();
+$settings = ['com_media' => '{"file_path":"images","image_path":"images"}', 'com_alfa' => '{"media_save_location":"/images/commerce"}'];
+$filesOf = static fn (array $components): Closure => static fn (): array => BackgroundTables::census(db: new CensusTables(['ab1_alfa_items' => 4, 'ab1_extensions' => 2], $components), prefix: 'ab1_', site: $siteRoot);
+$fileCensus = $filesOf($settings);
+$first = $fileCensus();
+$judgeFiles = static fn (array $after): array => array_intersect_key(BackgroundTables::judge(before: $first, after: $after, prefix: 'ab1_'), ['moved' => 0, 'left' => 0, 'which' => 0]);
+$check('[TC11] the census of a site with an extensions table: its tables, and the media files under one entry', array_keys($first), ['ab1_alfa_items', 'ab1_extensions', BackgroundTables::FILES]);
+
+// A file and a folder another process leaves in the upload folder.
+exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('file_put_contents(' . var_export($siteRoot . '/images/commerce/run-left.png', true) . ', "left"); mkdir(' . var_export($siteRoot . '/images/commerce/run-folder', true) . ');'), $out, $code);
+$check('[TC11] ★ a file and a folder another process left behind are left, named by their paths', [$code, $judgeFiles($fileCensus())], [0, [
+    'moved' => [],
+    'left' => ['images/commerce/run-folder/', 'images/commerce/run-left.png'],
+    'which' => ': images/commerce/run-folder/ left; images/commerce/run-left.png left',
+]]);
+$remove($siteRoot . '/images/commerce/run-left.png');
+$remove($siteRoot . '/images/commerce/run-folder');
+
+// Names a listing's line must keep whole, and a name another language's order puts before the shop's B.jpg, and the
+// order of their bytes after it.
+$odd = "run\\back\ttab\nline.png";
+file_put_contents($siteRoot . '/images/commerce/' . $odd, 'odd');
+file_put_contents($siteRoot . '/images/A2.jpg', 'A');
+file_put_contents($siteRoot . '/images/a3.jpg', 'b');
+$check('[TC11] ★ a name with a backslash, a tab and a new line is named whole; a capital and a lowercase name are left, and no shop file is taken for gone', $judgeFiles($fileCensus()), [
+    'moved' => [],
+    'left' => ['images/A2.jpg', 'images/a3.jpg', 'images/commerce/' . $odd],
+    'which' => ': images/A2.jpg left; images/a3.jpg left; images/commerce/' . $odd . ' left',
+]);
+array_map($remove, [$siteRoot . '/images/commerce/' . $odd, $siteRoot . '/images/A2.jpg', $siteRoot . '/images/a3.jpg']);
+
+// The shop's files: one changed in time alone, one in size and time, one removed.
+touch($siteRoot . '/images/a.jpg', 1700000600);
+file_put_contents($siteRoot . '/images/commerce/b.jpg', 'bbbbbbb');
+touch($siteRoot . '/images/commerce/b.jpg', 1700000600);
+unlink($siteRoot . '/images/commerce/sub/c.jpg');
+$check('[TC12] ★ a shop file whose time changed, one whose size and time changed, and one gone are moved, each named with its size and time', $judgeFiles($fileCensus()), [
+    'moved' => ['images/a.jpg' => [1, 1], 'images/commerce/b.jpg' => [3, 7], 'images/commerce/sub/c.jpg' => [5, null]],
+    'left' => [],
+    'which' => ': images/a.jpg changed from 1 bytes at 2023-11-14 22:13:20 to 1 bytes at 2023-11-14 22:23:20; images/commerce/b.jpg changed from 3 bytes at 2023-11-14 22:13:20 to 7 bytes at 2023-11-14 22:23:20; images/commerce/sub/c.jpg gone',
+]);
+$layShop();
+
+// The run's own: a picture, its thumbnail, a folder with a file, made and removed.
+foreach (['images/commerce/run-x.png', 'images/commerce/run-x-thumb.png'] as $path) {
+    file_put_contents($siteRoot . '/' . $path, 'run');
+}
+
+mkdir($siteRoot . '/images/commerce/suite-run');
+file_put_contents($siteRoot . '/images/commerce/suite-run/stray.txt', 'suite');
+$whileThere = $fileCensus();
+array_map($remove, [$siteRoot . '/images/commerce/run-x.png', $siteRoot . '/images/commerce/run-x-thumb.png', $siteRoot . '/images/commerce/suite-run']);
+clearstatcache();
+$check('[TC13] ★ the run\'s own files and folder, made and removed, leave the census as it was, though their folder has a new time', [
+    $whileThere[BackgroundTables::FILES] !== $first[BackgroundTables::FILES], filemtime($siteRoot . '/images/commerce') !== 1700000000, $fileCensus() === $first, $judgeFiles($fileCensus()),
+], [true, true, true, ['moved' => [], 'left' => [], 'which' => '']]);
+
+// Settings that name the site's root, or a folder that holds it: only the upload folder is walked.
+$rootless = $filesOf(['com_media' => '{"file_path":"..","image_path":"templates/.."}', 'com_alfa' => '{"media_save_location":"/images/commerce"}']);
+$before = $rootless();
+file_put_contents($siteRoot . '/templates/t.php', 'changed');
+touch($siteRoot . '/images/a.jpg', 1700000900);
+$outside = BackgroundTables::judge(before: $before, after: $rootless(), prefix: 'ab1_');
+file_put_contents($siteRoot . '/images/commerce/b.jpg', 'changed');
+$inside = BackgroundTables::judge(before: $before, after: $rootless(), prefix: 'ab1_');
+$check('[TC14] the site\'s root and a folder holding it are not walked, nor a folder outside the media folders; the upload folder is', [$outside['moved'], $outside['left'], array_keys($inside['moved'])], [[], [], ['images/commerce/b.jpg']]);
+$layShop();
+
+// ── TC15 ────────────────────────────────────────────────────────────────────
+echo "TC15 the census's memory\n";
+/** What a census and a judge of one change raise the peak memory by, with as many files of the shop's as given. */
+$peakOf = static function (int $files) use ($siteRoot, $fileCensus, $remove): int {
+    mkdir($siteRoot . '/images/commerce/many');
+
+    for ($i = 0; $i < $files; $i++) {
+        file_put_contents(sprintf('%s/images/commerce/many/picture-%05d.jpg', $siteRoot, $i), 'p');
+    }
+
+    gc_collect_cycles();
+    memory_reset_peak_usage();
+    $start = memory_get_usage();
+    $before = $fileCensus();
+    unlink($siteRoot . '/images/commerce/many/picture-00000.jpg');
+    $named = BackgroundTables::judge(before: $before, after: $fileCensus(), prefix: 'ab1_')['moved'] === ['images/commerce/many/picture-00000.jpg' => [1, null]];
+    $raised = memory_get_peak_usage() - $start;
+    $remove($siteRoot . '/images/commerce/many');
+
+    return $named ? $raised : -1;
+};
+$few = $peakOf(20);
+$many = $peakOf(20000);
+$check('[TC15] ★ a census of 20,000 files and a judge naming one raise the peak memory by less than 1 MB, as for 20 files', [$few >= 0 && $few < 1048576, $many >= 0 && $many < 1048576], [true, true]);
+if ($many >= 1048576 || $few >= 1048576 || $few < 0 || $many < 0) {
+    echo "    peak raised by {$few} bytes for 20 files, {$many} bytes for 20,000\n";
+}
 
 echo "\ntable census: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

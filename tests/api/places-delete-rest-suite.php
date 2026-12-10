@@ -11,8 +11,9 @@
  * it, in a process of its own, as a Super User of the run's own with an API token of its own. A request in another process
  * reads only what is committed, so the fixtures are committed: two trashed places of the run's own (a place is deleted
  * from the trash only) and a customer's address of the run's own holding one of them in the first place column of the
- * addresses. Everything is removed by id on every exit path, with the places' names in each language; the lines the
- * API's deletes left in Joomla's action log go with the run's user (ApiCall::close()).
+ * addresses. Everything is removed by id on every exit path, with the places' names in each language and their order
+ * rows (alfa_places_tree, which the places' order job writes for every place while it builds a language's order); the
+ * lines the API's deletes left in Joomla's action log go with the run's user (ApiCall::close()).
  *
  * THE QUEUE. The singles and jobs the run's requests queued in the shop's queue are the run's, in any state: the
  * shop's runner may run them on the run's rows, and they go with the run's user (ApiCall::close()). The end arm reads
@@ -56,6 +57,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.p
 CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Service\Place\AddressPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
@@ -135,6 +137,11 @@ $teardown = static function () use (&$owned, $db, $p, $since): void {
             $db->setQuery('DELETE FROM ' . $db->quoteName((string) $table) . " WHERE id_place IN ({$list})")->execute();
         }
     }
+
+    // Their order rows: the places' order job writes one a place and language for every place while it builds a
+    // language's order (PlaceOrder::rebuild()), so a build the shop owes (a new install's) that runs meanwhile writes the
+    // run's places too; the API's delete of a place removes its own.
+    $db->setQuery('DELETE FROM ' . $db->quoteName(PlaceOrder::TABLE) . " WHERE id_place IN ({$list})")->execute();
     // What the API's deletes of these places wrote to Joomla's action log as the run's user.
     $db->setQuery(
         "DELETE FROM `{$p}action_logs` WHERE extension = 'com_alfa' AND item_id IN ({$list}) AND user_id = " . (int) $owned['user']

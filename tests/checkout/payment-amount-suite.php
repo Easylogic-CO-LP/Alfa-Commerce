@@ -20,7 +20,18 @@
  * the discounts actually frozen onto the order — and never the total of a cart
  * that has stopped existing.
  *
- * Every row it creates is removed before it returns, and it asserts that.
+ * It runs on tables of its own (harness/IsolatedRun.php): every table its
+ * orders reach is laid under the run's prefix before anything reads the
+ * database, the configuration the product reads with the shop's rows and every
+ * table of people's or orders' data empty, and all of them are dropped at the
+ * run's end, on exit or on an error; a run stopped harder leaves them, and the
+ * next run of this suite drops them. Its two numbering workers are forked from
+ * this process and keep the run's prefix. Every statement passes the run's
+ * guard: one that names a table of the shop's is refused before it runs and
+ * counted at the end. No process of the run reaches the mailer (MailOff,
+ * engaged by the run). At the end every table of the shop's is counted against
+ * its count before the first fixture, on a connection of the census's own and
+ * by the shop's prefix (harness/BackgroundTables.php).
  *
  * Run against a real install, as the site user:
  *
@@ -46,12 +57,18 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+// The run's tables, before anything reads the database: every process of the run is on them from here on.
+$isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zpam', settings: []);
+$isolatedRun->heldOrders();
+$isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureIds.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -74,11 +91,6 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H3): this suite reaches the mailer (an order placed or
-// its status changed tells the customer). Mail is off for this process.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-MailOff::engage();
-
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
@@ -99,15 +111,17 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// The run's own Super User (OwnShop), made before the seam holds its copies and before the first count: the fixtures
-// act as it, never as a person of the shop.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
-$runSuperUser = OwnShop::superUser($db, 'payment-amount');
+// The census: every table of the shop's, on a connection of the census's own and by the shop's prefix, before the first
+// fixture and after the last arm. The run's tables are not among them.
+$shopPrefix = (string) IsolatedRun::site();
+$oracle = BackgroundTables::second();
+$counts = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $shopPrefix);
+$before = $counts();
 
-// 2026-10-05 (SUITE-HAZARD-2): this run's two pricing groups are written to this process's own copy
-// of the usergroups table, never to the shop's (tests/harness/ProcessSeam.php).
+// The run's own Super User (OwnShop): the fixtures act as it, never as a person of the shop.
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-ProcessSeam::engage($db, 'usergroups');
+$runSuperUser = OwnShop::superUser($db, 'payment-amount');
 
 // The run's checkout is offered methods of its own only, in this process's copies of the method tables
 // (tests/harness/OwnMethods.php): the Standard payment, a carrier that charges 5.00 for any cart to any place, offered
@@ -171,14 +185,6 @@ echo "What the shopper is asked to pay\n", str_repeat('=', 70), "\n\n";
 
 $currency = (int) Currency::getDefault()->getId();
 
-// The census: every table of the site, on a connection of the census's own, which never counts this process's copies
-// of the groups, the methods and the statuses (tests/harness/BackgroundTables.php). The first count is taken before the
-// run's products are made and the closing one after they are removed, so the count proves they leave nothing.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-$oracle = BackgroundTables::second();
-$counts = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
-$before = $counts();
-
 // 2026-10-06 (owner ruling): a suite never sells a shop product, so the
 // product is this run's own: plain, managing no stock, published for half
 // an hour, priced for every visitor as the shop product it replaces was. The
@@ -209,8 +215,7 @@ $items = [$fxFirst, $fxSecond];
 
 // Their public price index rows are written as a shop product's are, and the
 // group-price arms re-sync the first one: the sets, contexts and index rows are
-// this process's copies, held with the copy of the group tree
-// (ProcessSeam::DERIVATIONS), and go with it.
+// the run's, in its tables.
 foreach ($items as $fxIndexed) {
     (new \Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService())->syncItem($fxIndexed);
 }
@@ -220,13 +225,6 @@ foreach ($items as $fxIndexed) {
 // it, by its id, with the products.
 $couponCode = InventoryFixtures::MARKER . '-' . $fx->token() . '-ARM5';
 FixtureIds::id('alfa_cart_rules', $fx->coupon(code: $couponCode, name: 'Payment amount coupon', value: 5.0));
-// 2026-10-09 (final gate, Lane DEMO; main's finding C): the wallet member was the site's first unblocked
-// user, a real account (the owner's), and every run moved its credit account's modified time. It is now a
-// disposable user of this run, made once the teardown is registered (below).
-$memberId = 0;
-
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-
 $details = [
     'name' => 'Amount', 'epitheto' => 'Probe', 'email' => 'amount@example.test',
     'tilefono' => '+306900000000',
@@ -234,247 +232,10 @@ $details = [
 
 $created = [];
 
-// ── teardown, registered before the first fixture is written ────────────────
-// REGISTERED, NOT LEFT INLINE. PHP runs neither the rest of the script nor a
-// `finally` on exit() or a fatal, and this suite's fixtures are price rows on a
-// SHARED catalogue item — a run that dies mid-way leaves them priced for every
-// visitor. Shutdown functions run on both paths, so it is registered here and
-// called explicitly at the normal end, where the census still has to see a
-// clean table. The flag makes the second call a no-op.
-$teardownDone = false;
-
-$teardown = static function () use (&$db, &$p, &$created, &$creditAccountCreated, &$creditCustomer, &$creditRowsCreated, &$currenciesCreated, &$documentsCreated, &$usersCreated, &$sessionCreated, &$seriesCreated, &$waitingOrders, &$customerId, &$group, &$groupId, &$groupPrice, &$operatorGroup, &$operatorGroupId, &$operatorId, &$operatorPrice, &$userInfoMark, &$teardownDone): void {
-    if ($teardownDone) {
-        return;
-    }
-
-    // 2026-10-08 (TEST-CLEANUP): EVERY STATEMENT IS GUARDED. A statement that throws (a lost connection, a
-    // lock wait, a driver error) is noted and the sweep goes on with the next one; the sweep is final
-    // only after a pass in which every statement ran, so a shutdown pass retries what failed. Every
-    // statement is keyed by recorded ids, so a second pass removes nothing the first one did not.
-    $sweepFailed = false;
-    $guarded = static function (callable $statement) use (&$sweepFailed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $sweepFailed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $fixturePrices = array_values(array_filter([(int) ($groupPrice->id ?? 0), (int) ($operatorPrice->id ?? 0)]));
-
-    if ($fixturePrices !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_items_prices` WHERE id IN (" . implode(',', $fixturePrices) . ')')->execute());
-    }
-
-    $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'user_usergroup_map` WHERE user_id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
-    $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'users` WHERE id IN (' . (int) $customerId . ', ' . (int) $operatorId . ')')->execute());
-    // The two groups exist only in this process's copy of the group tree.
-    foreach ([(int) $groupId, (int) $operatorGroupId] as $fixtureGroupId) {
-        if ($fixtureGroupId > 0) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}usergroups` WHERE id = " . $fixtureGroupId)->execute());
-        }
-    }
-
-    // COLLECTED WHILE THE ORDERS STILL EXIST. The address ids are written ON the
-    // order row, so reading them after the orders are deleted returns nothing —
-    // which is how these rows leaked on the first attempt at scoping this teardown.
-    $ownedOrders = array_values(array_unique(array_map('intval', $created['orders'] ?? [])));
-    $ownedAddresses = [];
-
-    if ($ownedOrders !== []) {
-        $orderList = implode(',', $ownedOrders);
-        $ownedAddresses = array_values(array_filter(array_map('intval', $db->setQuery(
-            "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$orderList})
-             UNION
-             SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$orderList})",
-        )->loadColumn() ?: [])));
-    }
-
-    foreach ($created['orders'] ?? [] as $orderId) {
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_shipments',
-            'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$table}` WHERE id_order = " . (int) $orderId)->execute());
-        }
-
-        // The work the order's changes owed after their commit, with the order.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id = " . (int) $orderId)->execute());
-    }
-
-    // Notifications are deliberately NOT swept by the high-water mark. The mark
-    // says "newer than when I started", which is not the same as "mine": this
-    // component raises alert rows about itself, deduplicated by key and created
-    // lazily, so a sweep by id deletes an alert the run never made — and the next
-    // instrument to start recreates it and records a row it did not expect. That
-    // is precisely how a golden master that is identical in isolation drifts in a
-    // full run. Delete the notifications this run actually caused, by their key.
-    if ($ownedOrders !== []) {
-        // Stock audit rows carry the order that caused them.
-        $guarded(static fn () => $db->setQuery(
-            "DELETE FROM `{$p}alfa_inventory_operations`
-              WHERE source_type = 'order' AND source_id IN (" . implode(',', $ownedOrders) . ")",
-        )->execute());
-    }
-
-    // OWNERSHIP IS THE INTERSECTION OF TWO FACTS, not either one alone.
-    //
-    // "Named on an order I created" is not enough: for a member,
-    // UserInfoHelper::insertOrComplete REUSES that customer's existing address row,
-    // so the order points at a row that was there before the run — and deleting it
-    // destroys real data (this showed up as alfa_user_info -1 across a gate run).
-    // "Newer than when I started" is not enough either, for the reason every other
-    // sweep in this file was rewritten. A row is this run's only when it is BOTH.
-    $ownedAddresses = array_values(array_filter(
-        $ownedAddresses,
-        static fn ($addressId): bool => (int) $addressId > $userInfoMark,
-    ));
-
-    if ($ownedAddresses !== []) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_user_info` WHERE id IN ('
-            . implode(',', $ownedAddresses) . ')')->execute());
-    }
-    // The credit rows this run wrote, by the ids it recorded when it wrote them —
-    // never every row above a mark, because the account being credited belongs to a
-    // real demo shopper and its balance column is a cache of exactly these rows.
-    if ($creditRowsCreated !== []) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_customer_credit_transactions` WHERE id IN ('
-            . implode(',', array_map('intval', $creditRowsCreated)) . ')')->execute());
-    }
-
-    if ($creditAccountCreated > 0) {
-        // Only when this run opened the account. A pre-existing account is left
-        // alone; its cached balance is restored below.
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_customer_credit_accounts` WHERE id = ' . (int) $creditAccountCreated)->execute());
-    } elseif ($creditCustomer > 0) {
-        // Deleting transactions leaves the cached balance stale, so put it back to
-        // the arithmetic truth of the rows that remain.
-        $guarded(static fn () => $db->setQuery(
-            "UPDATE `{$p}alfa_customer_credit_accounts`
-                SET balance = COALESCE((SELECT SUM(amount) FROM `{$p}alfa_customer_credit_transactions`
-                                         WHERE id_user = " . (int) $creditCustomer . "), 0)
-              WHERE id_user = " . (int) $creditCustomer,
-        )->execute());
-    }
-
-    // Added 2026-10-01 (unit P-W4): [6c.16] numbers real notes on orders of its
-    // own, two of them in forked workers that report their note's id only if
-    // they live to write it. Every document of those orders is this run's,
-    // reported or not.
-    if (!empty($waitingOrders)) {
-        $documentsCreated = array_values(array_unique(array_merge(
-            array_map('intval', $documentsCreated),
-            array_map('intval', $db->setQuery(
-                "SELECT id FROM `{$p}alfa_documents` WHERE id_order IN (" . implode(',', array_map('intval', $waitingOrders)) . ')',
-            )->loadColumn() ?: []),
-        )));
-    }
-
-    // The credit-note header the double-credit arm hands applyCreditNote(), by
-    // recorded id. Never a high-water mark: #__alfa_documents holds issued
-    // business records.
-    if (!empty($documentsCreated)) {
-        // Added 2026-10-01 (unit P-W4): a note [6c.16] issued has lines and
-        // VAT rows, which go before it.
-        $issued = implode(',', array_map('intval', $documentsCreated));
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_taxes` WHERE id_document IN ({$issued})")->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_document_items` WHERE id_document IN ({$issued})")->execute());
-
-        // Added 2026-10-01 (unit P-W3): [6c.15] voids one of these headers,
-        // and a void journals one stock operation under the document it
-        // voided, even when it put nothing back on a shelf.
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'document' AND source_id IN ("
-            . implode(',', array_map('intval', $documentsCreated)) . ')')->execute());
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_documents` WHERE id IN ('
-            . implode(',', array_map('intval', $documentsCreated)) . ')')->execute());
-    }
-
-    // Added 2026-10-01 (unit P-W4): [6c.16]'s two numbering series, by recorded
-    // id, once no document names them.
-    if (!empty($seriesCreated)) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_document_series` WHERE id IN ('
-            . implode(',', array_map('intval', $seriesCreated)) . ')')->execute());
-    }
-
-    // The fixture currencies, by recorded id — #__alfa_currencies ships rows.
-    if (!empty($currenciesCreated)) {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_currencies` WHERE id IN ('
-            . implode(',', array_map('intval', $currenciesCreated)) . ')')->execute());
-    }
-
-    // [6c.15]'s deleted account, by recorded id. The arm deletes it at once;
-    // this covers a run that dies between its insert and its delete.
-    //
-    // Added 2026-10-01 (unit P-W3): [6c.15] also records one disposable
-    // account per account state here. They are customers of this run alone,
-    // so every wallet row and every credit account row they hold is this
-    // run's too, and goes before the accounts themselves.
-    if (!empty($usersCreated)) {
-        $ownAccounts = implode(',', array_map('intval', $usersCreated));
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_customer_credit_transactions` WHERE id_user IN (' . $ownAccounts . ')')->execute());
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_customer_credit_accounts` WHERE id_user IN (' . $ownAccounts . ')')->execute());
-        // 2026-10-09 (final gate, Lane DEMO): the wallet member's group links and customer profile.
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'user_usergroup_map` WHERE user_id IN (' . $ownAccounts . ')')->execute());
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'alfa_users` WHERE id_user IN (' . $ownAccounts . ')')->execute());
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'users` WHERE id IN (' . $ownAccounts . ')')->execute());
-    }
-
-    // Added 2026-10-01 (unit P-W3 fix pass; review F2): the CLI session's
-    // metadata row, which Joomla writes when the session starts. Its id is
-    // this run's own and random, recorded where the form token is taken.
-    if ($sessionCreated !== '') {
-        $guarded(static fn () => $db->setQuery('DELETE FROM `' . $p . 'session` WHERE session_id = ' . $db->quote($sessionCreated))->execute());
-    }
-
-    foreach ($created['carts'] ?? [] as $cartId) {
-        $guarded(static fn () => $db->setQuery("DELETE f FROM `{$p}alfa_cart_item_fields` f INNER JOIN `{$p}alfa_cart_items` ci ON ci.id = f.id_cart_item WHERE ci.id_cart = " . (int) $cartId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart_items` WHERE id_cart = " . (int) $cartId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart_coupons` WHERE id_cart = " . (int) $cartId)->execute());
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_cart` WHERE id = " . (int) $cartId)->execute());
-    }
-
-    // Only a pass in which every statement ran is final: a failed one is retried by the next pass.
-    $teardownDone = !$sweepFailed;
-};
-
-// Declared before the handler is registered, so the by-reference binding above
-// has something to bind and a fatal between here and the first fixture still
-// finds an array rather than a null.
-$currenciesCreated = [];
-$documentsCreated  = [];
-$usersCreated      = [];
-// Added 2026-10-01 (unit P-W4): the numbering series and the orders of [6c.16].
-$seriesCreated     = [];
-$waitingOrders     = [];
-// The id of the CLI session this run starts, kept for the teardown.
-$sessionCreated    = '';
-
-register_shutdown_function($teardown);
-
-// The wallet member of [6]-[6c]: a disposable user of this run. A Super User, because the operator arms
-// ask core.admin of it, with the customer profile the customer screen reads; no password, so it cannot
-// sign in. Recorded in $usersCreated before anything else is written for it, so the teardown removes its
-// wallet rows, credit account, group links, profile and the user itself, by its id.
-$memberRow = (object) [
-    'name' => 'Alfa Probe Member', 'username' => 'alfa.probe.member.' . bin2hex(random_bytes(4)),
-    'email' => 'invfx-pa-' . bin2hex(random_bytes(5)) . '@example.invalid', 'password' => '',
-    'block' => 0, 'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'params' => '{}', 'authProvider' => '',
-];
-$db->insertObject('#__users', $memberRow, 'id');
-$memberId = (int) ($memberRow->id ?? 0);
-
-if ($memberId <= 0) {
-    throw new \RuntimeException('fixture not written, the run stops: the wallet member');
-}
-
-$usersCreated[] = $memberId;
-
-// Its groups, the site's own, never numbers: the one Joomla puts a user who registers in, and Super Users, the group the
-// run's own Super User is in (OwnShop).
-foreach (array_unique([OwnShop::registeredGroup(), OwnShop::superUsersGroup(db: $db)]) as $memberGroup) {
-    $db->setQuery('INSERT INTO `' . $p . 'user_usergroup_map` (user_id, group_id) VALUES (' . $memberId . ', ' . $memberGroup . ')')->execute();
-}
+// The wallet member of [6]-[6c]: an account of the run's own (OwnShop). A Super User, because the operator arms ask
+// core.admin of it, in the site's own groups, never named by number: the one Joomla puts a user who registers in, and
+// Super Users. The customer profile the customer screen reads is written for it.
+$memberId = OwnShop::account($db, 'payment-amount member', array_values(array_unique([OwnShop::registeredGroup(), OwnShop::superUsersGroup(db: $db)])));
 
 $memberProfile = (object) ['id_user' => $memberId, 'note' => ''];
 $db->insertObject('#__alfa_users', $memberProfile, 'id');
@@ -616,41 +377,13 @@ if ($freeShipment > 0) {
 }
 
 // ── 6. customer credit is measured against the ORDER, not the postage ──────
-// THE ACCOUNT CREDITED HERE is this run's disposable member (2026-10-09; it was
-// a real demo shopper's until then); every row this scenario adds to the money
-// ledger is still recorded as it is written. Teardown then deletes those rows and nothing else, and puts the
-// cached balance back to the sum of what remains.
-$creditCustomer = 0;
-$creditRowsCreated = [];
-$creditAccountCreated = 0;
-
+// THE ACCOUNT CREDITED HERE is the run's own member, in the run's tables.
 if ($memberId > 0) {
-    $creditCustomer = $memberId;
-    $accountExisted = (int) $db->setQuery(
-        "SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberId}",
-    )->loadResult();
-    $txnBefore = (int) $db->setQuery(
-        "SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId}",
-    )->loadResult();
-
     $grant = 20.0;
     CustomerCreditLedger::credit($memberId, $grant, note: 'payment-amount-suite');
     $balanceBefore = CustomerCreditLedger::balance($memberId);
 
     $r = $place([$items[0] => 1], 84, '', $memberId, true);
-
-    // Everything this scenario wrote for THIS customer, collected after the
-    // placement so the wallet spend is included too.
-    $creditRowsCreated = array_map('intval', $db->setQuery(
-        "SELECT id FROM `{$p}alfa_customer_credit_transactions`
-          WHERE id_user = {$memberId} AND id > {$txnBefore}",
-    )->loadColumn() ?: []);
-
-    if ($accountExisted === 0) {
-        $creditAccountCreated = (int) $db->setQuery(
-            "SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_accounts` WHERE id_user = {$memberId}",
-        )->loadResult();
-    }
 
     check('6. a member with credit places an order', $r['ok'], true);
     $due = $r['goods'] + $r['shipping'] - $r['discount'];
@@ -678,11 +411,10 @@ if ($memberId > 0) {
 // component params object): the wallet is the shop default's by contract, so a
 // three-decimal wallet needs a three-decimal default. Their orders are created in
 // that currency through OrderCreator with a status that mails nobody. Every row
-// written here is recorded and removed by the teardown above.
+// written here is in the run's tables.
 if ($memberId > 0) {
     $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 
-    $walletMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
     $eight = static fn ($value): string => sprintf('%.8f', (float) $value);
     $lastEntry = static fn (): string => $eight($db->setQuery(
         "SELECT amount FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId} ORDER BY id DESC",
@@ -722,9 +454,6 @@ if ($memberId > 0) {
     $identityBefore = $app->getIdentity();
     $input = $app->getInput();
     $token = Session::getFormToken();
-    // Added 2026-10-01 (unit P-W3 fix pass; review F2): the session this run
-    // started has a metadata row of its own; its id is kept for the teardown.
-    $sessionCreated = (string) $app->getSession()->getId();
     $three = $db->setQuery(
         "SELECT id, number FROM `{$p}alfa_currencies` WHERE decimal_place = 3 AND state = 1 ORDER BY id",
         0,
@@ -954,9 +683,6 @@ if ($memberId > 0) {
     } finally {
         $params->set('default_currency', $shopDefault);
         $app->loadIdentity($identityBefore);
-        $creditRowsCreated = array_values(array_unique(array_merge($creditRowsCreated, array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId} AND id > {$walletMark}",
-        )->loadColumn() ?: []))));
     }
 }
 
@@ -978,18 +704,14 @@ if ($memberId > 0) {
 // the only thing that separates the checkout's deliberate refusal from a ledger
 // exception — both raise the same code and enqueue the same sentence.
 //
-// THESE SECTIONS ARE OUTSIDE 6b's try/finally, so they carry their own: every
-// wallet row is recorded as it is written, each section sweeps whatever it
-// missed back into the teardown list, and each restores the shop default
-// currency and the identity.
+// THESE SECTIONS ARE OUTSIDE 6b's try/finally, so they carry their own: each
+// restores the shop default currency and the identity.
 if ($memberId > 0) {
     $app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
 
     $params         = ComponentHelper::getParams('com_alfa');
     $shopDefault    = $params->get('default_currency', 978);
     $identityBefore = $app->getIdentity();
-    $scaleMark      = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_customer_credit_transactions`")->loadResult();
-    $currencyMark   = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_currencies`")->loadResult();
 
     // The currency ROW is the oracle, and the arms select by CODE: the owner
     // named EUR, JPY and KWD, and a `decimal_place = 3 LIMIT 1` selector answers
@@ -1009,8 +731,7 @@ if ($memberId > 0) {
     $kwd = $currencyRow('KWD');
 
     // The shipped seed has no currency above scale 4, so the scale-8 arms bring
-    // their own row — published for the seconds the run lasts, id-scoped, and
-    // removed on every exit path including a fatal.
+    // their own row, in the run's tables.
     $scale8    = null;
     $scale8Why = 'the fixture currency could not be created';
 
@@ -1031,7 +752,6 @@ if ($memberId > 0) {
         ]);
 
         if ($fixtureTable->check() && $fixtureTable->store()) {
-            $currenciesCreated[] = (int) $fixtureTable->id;
             $scale8 = $db->setQuery(
                 "SELECT id, `number`, code, decimal_place, decimal_separator, thousand_separator
                    FROM `{$p}alfa_currencies` WHERE id = " . (int) $fixtureTable->id,
@@ -1094,7 +814,7 @@ if ($memberId > 0) {
     // the writer's own guard is what [6c.4] and [6c.11] are about, and an arm
     // that needs money in place must not depend on it. Recorded the instant it
     // is written — 6b's sweep does not reach this far.
-    $fundRaw = static function (float $amount, string $note) use ($db, $p, $memberId, &$creditRowsCreated): int {
+    $fundRaw = static function (float $amount, string $note) use ($db, $p, $memberId): int {
         $row = (object) [
             'id_user'     => $memberId,
             'entry_type'  => $amount < 0 ? 'debit' : 'credit',
@@ -1106,17 +826,15 @@ if ($memberId > 0) {
             'created_by'  => 0,
         ];
         $db->insertObject('#__alfa_customer_credit_transactions', $row, 'id');
-        $creditRowsCreated[] = (int) $row->id;
 
         return (int) $row->id;
     };
 
     // Funding THROUGH the production writer, reporting what it did — at scale 8
     // that report IS the assertion.
-    $fund = static function (float $amount, string $note) use ($memberId, &$creditRowsCreated): string {
+    $fund = static function (float $amount, string $note) use ($memberId): string {
         try {
-            $entry = CustomerCreditLedger::credit($memberId, $amount, note: $note);
-            $creditRowsCreated[] = (int) $entry->id;
+            CustomerCreditLedger::credit($memberId, $amount, note: $note);
 
             return 'accepted';
         } catch (\Throwable $e) {
@@ -1396,9 +1114,6 @@ if ($memberId > 0) {
                 Money::of(1.0, Currency::getDefault()),
                 ['reason' => 'payment-amount-suite: 6c.10'],
             );
-            $creditRowsCreated = array_values(array_unique(array_merge($creditRowsCreated, array_map('intval', $db->setQuery(
-                "SELECT id FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId} AND id > {$scaleMark}",
-            )->loadColumn() ?: []))));
 
             check('6c. A REST REFUND OF A WALLET PAYMENT RETURNS WALLET MONEY (scale ' . (int) $row->decimal_place . ')', [
                 $paymentId > 0,
@@ -1438,8 +1153,7 @@ if ($memberId > 0) {
             $overdraw   = 'accepted';
 
             try {
-                $entry = CustomerCreditLedger::debit($memberId, $balance + $minorUnit($row), note: 'payment-amount-suite: 6c.12 overdraw');
-                $creditRowsCreated[] = (int) $entry->id;
+                CustomerCreditLedger::debit($memberId, $balance + $minorUnit($row), note: 'payment-amount-suite: 6c.12 overdraw');
             } catch (\Throwable $e) {
                 $overdraw = $e->getMessage();
             }
@@ -1489,7 +1203,6 @@ if ($memberId > 0) {
             'created'          => gmdate('Y-m-d H:i:s'),
         ];
         $db->insertObject('#__alfa_documents', $note, 'id');
-        $documentsCreated[] = (int) $note->id;
 
         $collectedRow = $db->setQuery(
             "SELECT payment_type, transaction_status, amount FROM `{$p}alfa_order_payments` WHERE id = " . (int) $collected,
@@ -1513,15 +1226,13 @@ if ($memberId > 0) {
         $secondRefusal = null;
 
         try {
-            $entry = CustomerCreditLedger::applyCreditNote($note, $memberId);
-            $creditRowsCreated[] = (int) $entry->id;
+            CustomerCreditLedger::applyCreditNote($note, $memberId);
         } catch (\Throwable $e) {
             $firstCredit = $e->getMessage();
         }
 
         try {
-            $entry = CustomerCreditLedger::applyCreditNote($note, $memberId);
-            $creditRowsCreated[] = (int) $entry->id;
+            CustomerCreditLedger::applyCreditNote($note, $memberId);
         } catch (\Throwable $e) {
             $secondCredit  = $e->getMessage();
             $secondRefusal = $e;
@@ -1578,13 +1289,11 @@ if ($memberId > 0) {
                 'created'          => gmdate('Y-m-d H:i:s'),
             ];
             $db->insertObject('#__alfa_documents', $tinyNote, 'id');
-            $documentsCreated[] = (int) $tinyNote->id;
 
             $tinyCredit = 'accepted';
 
             try {
-                $entry = CustomerCreditLedger::applyCreditNote($tinyNote, $memberId);
-                $creditRowsCreated[] = (int) $entry->id;
+                CustomerCreditLedger::applyCreditNote($tinyNote, $memberId);
             } catch (\Throwable $e) {
                 $tinyCredit = $e->getMessage();
             }
@@ -1627,7 +1336,7 @@ if ($memberId > 0) {
         $ceilingPaidWhy = (int) $ceilingPaid > 0 ? '' : trim($logSince($paymentsLog, $paymentsMark));
 
         // An account that existed and was deleted: the order's id_user snapshot
-        // outlives it. Recorded for the teardown before it is removed.
+        // outlives it.
         $goneUser = (object) [
             'name'         => 'Alfa Wallet Gone',
             'username'     => 'alfa.wallet.gone.' . bin2hex(random_bytes(4)),
@@ -1641,7 +1350,6 @@ if ($memberId > 0) {
         ];
         $db->insertObject('#__users', $goneUser, 'id');
         $goneUserId     = (int) $goneUser->id;
-        $usersCreated[] = $goneUserId;
         $db->setQuery('DELETE FROM `' . $p . 'users` WHERE id = ' . $goneUserId)->execute();
 
         // Added 2026-10-01 (unit P-W3; w22-wallet-valid-account B, the owner's
@@ -1655,9 +1363,8 @@ if ($memberId > 0) {
         // the Super User its installer made on this install carries '0'. An
         // account awaiting activation is block = 1 WITH a code. An active
         // account with a password reset pending is block = 0 with the reset
-        // token in the same column. One disposable account per state, each
-        // recorded for the teardown before anything is done with it; the
-        // teardown also removes the wallet rows they hold.
+        // token in the same column. One account per state, in the run's
+        // tables.
         //
         // Re-authored 2026-10-01 (unit P-W3 fix pass; review F1). A code in
         // the activation column does not by itself mean awaiting activation:
@@ -1673,7 +1380,7 @@ if ($memberId > 0) {
         // ApplicationHelper::getHash() of a random password, a reset request
         // stores UserHelper::hashPassword() of its token and sets
         // lastResetTime and resetCount, a sign-in sets lastvisitDate.
-        $accountIn = static function (string $state, int $block, string $activation, ?string $signedIn = null, ?string $resetAsked = null) use ($db, &$usersCreated): int {
+        $accountIn = static function (string $state, int $block, string $activation, ?string $signedIn = null, ?string $resetAsked = null) use ($db): int {
             $row = (object) [
                 'name'          => 'Alfa Wallet ' . $state,
                 'username'      => 'alfa.wallet.' . $state . '.' . bin2hex(random_bytes(4)),
@@ -1690,7 +1397,6 @@ if ($memberId > 0) {
                 'authProvider'  => '',
             ];
             $db->insertObject('#__users', $row, 'id');
-            $usersCreated[] = (int) $row->id;
 
             return (int) $row->id;
         };
@@ -1836,8 +1542,8 @@ if ($memberId > 0) {
         };
 
         // applyCreditNote()'s answer for a note header planted on the same
-        // order, as [6c.13] plants one; a credit it accepts is recorded, and
-        // each refusal is kept by tag for the plain-reason check.
+        // order, as [6c.13] plants one; each refusal is kept by tag for the
+        // plain-reason check.
         $plantedNotes    = [];
         $plantedRefusals = [];
         $applyPlanted    = static function (
@@ -1847,7 +1553,7 @@ if ($memberId > 0) {
             float $total,
             string $tag,
             int $status = \Alfa\Component\Alfa\Administrator\Helper\DocumentHelper::STATUS_ISSUED,
-        ) use ($db, $ceilingOrder, &$documentsCreated, &$creditRowsCreated, &$plantedNotes, &$plantedRefusals): string {
+        ) use ($db, $ceilingOrder, &$plantedNotes, &$plantedRefusals): string {
             $note = (object) [
                 'doc_type'         => 'credit_note',
                 'status'           => $status,
@@ -1862,12 +1568,10 @@ if ($memberId > 0) {
                 'created'          => gmdate('Y-m-d H:i:s'),
             ];
             $db->insertObject('#__alfa_documents', $note, 'id');
-            $documentsCreated[] = (int) $note->id;
             $plantedNotes[]     = (int) $note->id;
 
             try {
-                $entry = CustomerCreditLedger::applyCreditNote($note, $userId);
-                $creditRowsCreated[] = (int) $entry->id;
+                CustomerCreditLedger::applyCreditNote($note, $userId);
 
                 return 'accepted';
             } catch (\Throwable $e) {
@@ -2090,7 +1794,7 @@ if ($memberId > 0) {
         // written. The id is far above any id this install will draw, so no
         // other session can create that row during the run.
         $absentId     = 2147483647;
-        $absentHeader = static function (int $orderId, int $documentId, string $tag) use ($eur, $memberId, $ceilingOrder, &$creditRowsCreated, &$plantedRefusals): string {
+        $absentHeader = static function (int $orderId, int $documentId, string $tag) use ($eur, $memberId, $ceilingOrder, &$plantedRefusals): string {
             $header = (object) [
                 'id'               => $documentId,
                 'doc_type'         => 'credit_note',
@@ -2104,8 +1808,7 @@ if ($memberId > 0) {
             ];
 
             try {
-                $entry = CustomerCreditLedger::applyCreditNote($header, $memberId);
-                $creditRowsCreated[] = (int) $entry->id;
+                CustomerCreditLedger::applyCreditNote($header, $memberId);
 
                 return 'accepted';
             } catch (\Throwable $e) {
@@ -2142,7 +1845,7 @@ if ($memberId > 0) {
         // by a gateway refund stamped with it; the order keeps headroom (50.00
         // collected, 10.00 refunded), so the order's ceiling passes and the
         // note's own ceiling answers. It runs after every leg that reads the
-        // whole 50.00 pool; its rows go with the ceiling order in the teardown.
+        // whole 50.00 pool.
         $paidNote = (object) [
             'doc_type'         => 'credit_note',
             'status'           => \Alfa\Component\Alfa\Administrator\Helper\DocumentHelper::STATUS_ISSUED,
@@ -2157,7 +1860,6 @@ if ($memberId > 0) {
             'created'          => gmdate('Y-m-d H:i:s'),
         ];
         $db->insertObject('#__alfa_documents', $paidNote, 'id');
-        $documentsCreated[] = (int) $paidNote->id;
         $plantedNotes[]     = (int) $paidNote->id;
 
         $paymentsMark = $logSize($paymentsLog);
@@ -2237,8 +1939,7 @@ if ($memberId > 0) {
         );
 
         try {
-            $entry = CustomerCreditLedger::applyCreditNote($paidNote, $memberId);
-            $creditRowsCreated[]        = (int) $entry->id;
+            CustomerCreditLedger::applyCreditNote($paidNote, $memberId);
             $applyWords['paid in full'] = 'accepted';
         } catch (\Throwable $e) {
             $plantedRefusals['paid in full'] = $e;
@@ -2280,7 +1981,7 @@ if ($memberId > 0) {
         // "Keep the underlying wallet write/clawback capable of operating on an
         // existing account so void/unwind remains possible." Each note is a
         // header planted on the accounts' own order, as [6c.13] plants one.
-        $accountNote = static function (string $tag, string $docType = 'credit_note') use ($db, $eur, $accountOrder, &$documentsCreated): object {
+        $accountNote = static function (string $tag, string $docType = 'credit_note') use ($db, $eur, $accountOrder): object {
             $note = (object) [
                 'doc_type'         => $docType,
                 'status'           => \Alfa\Component\Alfa\Administrator\Helper\DocumentHelper::STATUS_ISSUED,
@@ -2295,7 +1996,6 @@ if ($memberId > 0) {
                 'created'          => gmdate('Y-m-d H:i:s'),
             ];
             $db->insertObject('#__alfa_documents', $note, 'id');
-            $documentsCreated[] = (int) $note->id;
 
             return $note;
         };
@@ -2570,14 +2270,13 @@ if ($memberId > 0) {
 
             $waitingUserId = $accountIn('waiting', 0, '');
             $seriesRun     = strtoupper(bin2hex(random_bytes(3)));
-            $seriesIn      = static function (string $docType, string $code) use ($db, &$seriesCreated): int {
+            $seriesIn      = static function (string $docType, string $code) use ($db): int {
                 $series = (object) [
                     'doc_type' => $docType, 'code' => $code, 'title' => 'payment-amount-suite 6c.16 fixture',
                     'prefix' => $code . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'current_year' => null,
                     'is_default' => 0, 'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0,
                 ];
                 $db->insertObject('#__alfa_document_series', $series, 'id');
-                $seriesCreated[] = (int) $series->id;
 
                 return (int) $series->id;
             };
@@ -2604,7 +2303,7 @@ if ($memberId > 0) {
             // order holds and by nothing else.
             $waitingOrderIn = static function (string $tag) use (
                 $db, $eur, $waitingUserId, $runStatus, $items, $anyPaymentMethod, $invoiceSeries, $invoiceLines,
-                $paymentsLog, $logSize, $logSince, $memberId, &$created, &$waitingOrders, &$documentsCreated
+                $paymentsLog, $logSize, $logSince, $memberId, &$created
             ): object {
                 $made = OrderCreator::create(draft: [
                     'id_user'           => $waitingUserId,
@@ -2628,7 +2327,6 @@ if ($memberId > 0) {
                 $orderId = (int) $made->orderId;
                 $lineId  = (int) ($made->lineIds[0] ?? 0);
                 $created['orders'][] = FixtureIds::id('alfa_orders', $orderId);
-                $waitingOrders[]     = $orderId;
 
                 $mark = $logSize($paymentsLog);
                 $paid = (int) PaymentLedger::create([
@@ -2658,7 +2356,6 @@ if ($memberId > 0) {
                     applyStockEffect:  false,
                     actor:             new User($memberId),
                 );
-                $documentsCreated[] = (int) $invoice->id;
 
                 return (object) [
                     'id'      => $orderId,
@@ -2682,7 +2379,7 @@ if ($memberId > 0) {
             // a draft never answered is refused inside a transaction. $at, when
             // given, is told when the lock is asked for ('asked') and when it is
             // held ('locked').
-            $numberNote = static function (object $order, float $units, ?string $destination, ?callable $at = null) use ($db, $creditSeries, $memberId, &$documentsCreated): array {
+            $numberNote = static function (object $order, float $units, ?string $destination, ?callable $at = null) use ($db, $creditSeries, $memberId): array {
                 $answer = ['doc' => 0, 'number' => '', 'refused' => ''];
 
                 try {
@@ -2758,7 +2455,6 @@ if ($memberId > 0) {
 
                     $answer['doc']      = (int) $document->id;
                     $answer['number']   = (string) $document->number_formatted;
-                    $documentsCreated[] = (int) $document->id;
                 } catch (\DomainException $e) {
                     $answer['refused'] = $e->getMessage();
                 } catch (\Throwable $e) {
@@ -3569,10 +3265,8 @@ if ($memberId > 0) {
                         }
 
                         if ($pid === 0) {
-                            // The fixtures are the parent's to remove: this
-                            // worker's copy of the teardown is switched off,
-                            // and it ends without running shutdown functions.
-                            $teardownDone = true;
+                            // The run is the parent's: this worker ends
+                            // without running shutdown functions.
                             $timing = ['go' => null, 'asked' => null, 'locked' => null, 'in' => null, 'out' => null, 'waited' => false];
 
                             try {
@@ -3655,10 +3349,6 @@ if ($memberId > 0) {
                     foreach (['a', 'b'] as $name) {
                         $decoded         = json_decode((string) @file_get_contents($raceDir . '/answer-' . $name), true);
                         $raceSaid[$name] = \is_array($decoded) ? $decoded : ['doc' => 0, 'number' => '', 'refused' => 'no answer', 'timing' => []];
-
-                        if ((int) ($raceSaid[$name]['doc'] ?? 0) > 0) {
-                            $documentsCreated[] = (int) $raceSaid[$name]['doc'];
-                        }
                     }
 
                     foreach (glob($raceDir . '/*') ?: [] as $file) {
@@ -3724,9 +3414,6 @@ if ($memberId > 0) {
     } finally {
         $params->set('default_currency', $shopDefault);
         $app->loadIdentity($identityBefore);
-        $creditRowsCreated = array_values(array_unique(array_merge($creditRowsCreated, array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId} AND id > {$scaleMark}",
-        )->loadColumn() ?: []))));
     }
 
     // ── 6d. THE CART OFFERS WHAT THE CHECKOUT WILL SPEND ───────────────────
@@ -3945,28 +3632,8 @@ if ($memberId > 0) {
     } finally {
         $params->set('default_currency', $shopDefault);
         $app->loadIdentity($identityBefore);
-        $creditRowsCreated = array_values(array_unique(array_merge($creditRowsCreated, array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId} AND id > {$scaleMark}",
-        )->loadColumn() ?: []))));
     }
 
-    // ── what these two sections must have left behind: nothing unrecorded ──
-    // 6b's sweep does not reach this far, so the proof is that every row above
-    // the mark is one the teardown has been told about — anything else would be
-    // deleted by nobody, counted by the census, and folded into a real
-    // shopper's cached balance by the teardown's repair.
-    check('6c/6d. every wallet row these sections wrote is recorded for teardown', array_values(array_diff(
-        array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_customer_credit_transactions` WHERE id_user = {$memberId} AND id > {$scaleMark}",
-        )->loadColumn() ?: []),
-        array_map('intval', $creditRowsCreated),
-    )), []);
-    check('6c/6d. and every currency row', array_values(array_diff(
-        array_map('intval', $db->setQuery(
-            "SELECT id FROM `{$p}alfa_currencies` WHERE id > {$currencyMark}",
-        )->loadColumn() ?: []),
-        array_map('intval', $currenciesCreated),
-    )), []);
     check('6c/6d. the shop is settling in its own currency again', (int) $params->get('default_currency', 0), (int) $shopDefault);
 }
 
@@ -4013,32 +3680,12 @@ check('   and the cart survives to be corrected', (int) $db->setQuery("SELECT CO
 // baseline for the explicit-subject work, and when that work lands these
 // assertions must be INVERTED, not deleted: the same cart must then come to
 // the same total no matter who is holding the keyboard.
-// A CHECKED ID: 0 is usergroup 0, the PUBLIC price. 2026-10-05 (SUITE-HAZARD-2): stored in this
-// process's copy of the group tree, never the shop's (storing a group rebuilds the whole nested
-// set); the seam throws rather than answer an id that is not positive.
-$groupId = ProcessSeam::group('Alfa pricing subject probe ' . bin2hex(random_bytes(4)), 1);
-
-$makeUser = static function (string $name, array $groups) use ($db, $p): int {
-    $row = (object) [
-        'name' => $name, 'username' => strtolower(str_replace(' ', '.', $name)) . '.' . bin2hex(random_bytes(4)),
-        'email' => bin2hex(random_bytes(6)) . '@example.test', 'password' => '',
-        'block' => 0, 'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'),
-        'params' => '{}', 'authProvider' => '',
-    ];
-    $db->insertObject('#__users', $row, 'id');
-
-    foreach ($groups as $gid) {
-        $db->setQuery('INSERT INTO `' . $p . 'user_usergroup_map` (user_id, group_id) VALUES (' . (int) $row->id . ', ' . (int) $gid . ')')->execute();
-    }
-
-    return (int) $row->id;
-};
-
-// The same, for the operator's group.
-$operatorGroupId = ProcessSeam::group('Alfa pricing operator probe ' . bin2hex(random_bytes(4)), 1);
-
-$customerId = $makeUser('Alfa Probe Customer', [2, $groupId]);
-$operatorId = $makeUser('Alfa Probe Operator', [2, $operatorGroupId]);
+// The customer's group and the operator's are the run's own, and so are the two accounts, each in the site's
+// Registered group and its own (OwnShop): a group's id is checked, for 0 is usergroup 0, the PUBLIC price.
+$groupId = OwnShop::group($db, 'payment-amount subject');
+$operatorGroupId = OwnShop::group($db, 'payment-amount operator');
+$customerId = OwnShop::account($db, 'payment-amount customer', [OwnShop::registeredGroup(), $groupId]);
+$operatorId = OwnShop::account($db, 'payment-amount operator', [OwnShop::registeredGroup(), $operatorGroupId]);
 
 // A price only this group can see, far enough from the public one that no
 // rounding could ever bring the two together.
@@ -4177,7 +3824,7 @@ check('    created_by is whoever placed it', [$asCustomer['created_by'], $asOper
 // The order's own pricing context agrees with the money on its lines. It always
 // named the right subject; now the lines do too.
 // A placement that made no order has no context: the reader refuses its id, and that is a failure of these arms, not
-// the end of the run, so the teardown and the census below still run.
+// the end of the run, so the census below still runs.
 try {
     $context = \Alfa\Component\Alfa\Administrator\Helper\OrderHelper::buildOrderPriceContext((int) $asOperator['orderId']);
     check('    the order price context names the same subject the lines were priced for',
@@ -4203,32 +3850,18 @@ check('    an unnamed subject still prices for whoever is signed in',
 check('    which is NOT the customer whose cart it is',
     cents($ambientRun['goods']) !== cents($asCustomer['goods']), true);
 
-// Also registered as a shutdown function, so exit()/fatal cleans up too;
-// calling it here is what lets the census below assert a clean table. The
-// products and their prices go next: they were made after the first count.
-$teardown();
-$fx->teardown();
-
-$end = $counts();
-// Every table whose rows moved is named with its count before and after, so a fall (a row this run deleted that was
-// there before it) reads apart from a rise (a row it left). Joomla's first-use registrations and the tables the shop
-// writes on its own are said under the arm, never counted as the run's (BackgroundTables::judge(), say()).
-$counted = BackgroundTables::judge(before: $before, after: $end, prefix: $p);
-check('every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+// [X] the run left nothing of the shop's changed. Every table whose rows moved is named with its count before and
+// after; Joomla's first-use registrations and the tables the shop writes on its own are said under the arm
+// (BackgroundTables::judge(), say()).
+check('no statement of the run named a table of the shop\'s (each refused before it ran)', IsolatedRun::refused(), []);
+$counted = BackgroundTables::judge(before: $before, after: $counts(), prefix: $shopPrefix);
+check('every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X');
 check('no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $created['orders'] ?? []), []);
 
-// Added 2026-10-01 (unit P-W3 fix pass; review F2): the census above counts
-// no session row, since every visitor of the site adds one. This run's own is
-// asked for by its id: -1 when no id was recorded, so a run that started no
-// session, or lost its id, fails here.
-check('the CLI session row this run started is gone', $sessionCreated === '' ? -1 : (int) $db->setQuery(
-    'SELECT COUNT(*) FROM `' . $p . 'session` WHERE session_id = ' . $db->quote($sessionCreated),
-)->loadResult(), 0);
+echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', (array) ($created['carts'] ?? [])))), '; users=', implode(',', [$memberId, $customerId, $operatorId]), "\n";
 
-echo '  fixture ids: items=', implode(',', $fx->createdItemIds()), '; token=', $fx->token(), '; orders=', implode(',', array_unique(array_map('intval', (array) ($created['orders'] ?? [])))), '; carts=', implode(',', array_unique(array_map('intval', (array) ($created['carts'] ?? [])))), '; users=', implode(',', array_unique(array_map('intval', (array) (array_merge($usersCreated, [$customerId, $operatorId]))))), '; documents=', implode(',', array_unique(array_map('intval', (array) ($documentsCreated)))), '; currencies=', implode(',', array_unique(array_map('intval', (array) ($currenciesCreated)))), '; series=', implode(',', array_unique(array_map('intval', (array) ($seriesCreated)))), '; credit_rows=', implode(',', array_unique(array_map('intval', (array) ($creditRowsCreated)))), '; session=', $sessionCreated, "\n";
-
-check('[SH] no shop row was changed: the groups, the methods and the status lived in this process only', ProcessSeam::untouched(), []);
+check('[SH] no row under the copies changed: the methods and the status lived in this process only', ProcessSeam::untouched(), []);
 
 echo "\npayment amount: {$pass} passed, {$fail} failed" . ($skip > 0 ? ", {$skip} skipped" : '') . "\n";
 

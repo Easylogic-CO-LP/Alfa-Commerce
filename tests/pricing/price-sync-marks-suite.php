@@ -17,8 +17,11 @@
  * model in a published category of the run's own (harness OwnCatalogue), all in this process's copies of the catalogue
  * and of what the shop derives from its prices (harness HeldCatalogue), the work sealed (ProcessSeam::seal()): a
  * statement that would reach a table no copy holds is refused and named. Nothing is rolled back. A query monitor on the
- * connection watches the writer's lock asks (one GET_LOCK statement per chunk): at the second it reads the marks on the
- * same connection and stops the writer with an exception, the way a request dying between chunks stops it.
+ * connection watches the writer's asks of its products' locks (IndexRebuildLock, by their names): when it asks the lock
+ * of the second chunk's product it reads the marks on the same connection and stops the writer with an exception, the
+ * way a request dying between chunks stops it. Any other lock the shop's work asks meanwhile (a notice's, a task's) is
+ * not a chunk's (build 85: on the demo the watch, then stopping the writer at the second lock asked of any kind,
+ * stopped it before the first chunk was written).
  *
  *   [M1] ★ when the second chunk asks its locks, the first chunk's products are written and no longer marked, and
  *          the product of the second chunk is still marked: marked before the first chunk, cleared chunk by chunk.
@@ -43,6 +46,7 @@ require_once JPATH_BASE . '/includes/framework.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Projection\IndexRebuildLock;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
@@ -170,30 +174,46 @@ $product = static function (int $n) use ($saveItem, $named, $run, &$category): i
 };
 
 /**
- * Watches the writer's lock asks on the connection. At the second GET_LOCK statement (the second chunk's) it reads, on
- * the same connection, its copies and the writer's own transaction, which of the run's products are still marked and
- * how many of the first chunk's have index rows, then stops the writer with an exception.
+ * Watches the writer's asks of its products' locks on the connection, by their names (IndexRebuildLock::name()): when
+ * it asks the lock of the second chunk's product it reads, on the same connection, its copies and the writer's own
+ * transaction, which of the run's products are still marked and how many of the first chunk's have index rows, then
+ * stops the writer with an exception. Every lock ask before it is counted by the chunks it names.
  */
 final class LockWatch implements QueryMonitorInterface
 {
-    public int $locks = 0;
+    /** @var array<int, true> The chunks whose products' locks were asked, by the chunk's number (0 the first). */
+    public array $chunks = [];
 
     /** @var array{marked: int[], written: int}|null What was read at the second chunk's lock ask. */
     public ?array $seen = null;
 
-    public function __construct(private readonly \mysqli $connection, private readonly string $prefix, private readonly array $itemIds, private readonly array $firstChunk)
-    {
+    /**
+     * @param array<string, int> $lockNames Each of the run's products' lock name => its chunk's number.
+     * @param string $secondLock The lock name of the second chunk's product.
+     */
+    public function __construct(
+        private readonly \mysqli $connection,
+        private readonly string $prefix,
+        private readonly array $itemIds,
+        private readonly array $firstChunk,
+        private readonly array $lockNames,
+        private readonly string $secondLock,
+    ) {
     }
 
     public function startQuery(string $sql, ?array $boundParams = null): void
     {
-        if (!str_contains($sql, 'GET_LOCK(')) {
+        if ($this->seen !== null || !str_contains($sql, 'GET_LOCK(')) {
             return;
         }
 
-        $this->locks++;
+        foreach ($this->lockNames as $name => $chunk) {
+            if (str_contains($sql, "'" . $name . "'")) {
+                $this->chunks[$chunk] = true;
+            }
+        }
 
-        if ($this->locks !== 2) {
+        if (!str_contains($sql, "'" . $this->secondLock . "'")) {
             return;
         }
 
@@ -238,7 +258,14 @@ try {
     ProcessSeam::delete('alfa_items_price_index', ['item_id' => $runIds]);
     PriceDataLoader::forgetLoaded();
 
-    $watch = new LockWatch(connection: $db->getConnection(), prefix: $p, itemIds: $runIds, firstChunk: $firstChunk);
+    $locks = new IndexRebuildLock($db);
+    $lockNames = [];
+
+    foreach ($runIds as $position => $itemId) {
+        $lockNames[$locks->name(itemId: $itemId)] = intdiv($position, 50);
+    }
+
+    $watch = new LockWatch(connection: $db->getConnection(), prefix: $p, itemIds: $runIds, firstChunk: $firstChunk, lockNames: $lockNames, secondLock: $locks->name(itemId: $last));
     $service = new PriceIndexSyncService();
     ProcessSeam::monitored($db, $watch, static fn (): mixed => $service->syncItems($runIds));
 
@@ -255,7 +282,7 @@ try {
 
     $result = [
         'seen' => $watch->seen,
-        'locks' => $watch->locks,
+        'chunks' => array_keys($watch->chunks),
         'last' => $last,
         'interrupted' => ['products' => $interrupted->products, 'pending' => $interrupted->pending],
         'markedAfter' => $markedAfter,
@@ -275,7 +302,7 @@ if (isset($result['error'])) {
     echo "\nbetween two chunks\n";
     check('[M1] ★ at the second chunk\'s lock ask the first chunk is written and unmarked, the product left is still marked',
         [$result['seen']['written'] ?? null, $result['seen']['marked'] ?? null], [50, [$result['last']]]);
-    check('[M1] the writer asked the locks of two chunks', $result['locks'], 2);
+    check('[M1] the writer asked the locks of two chunks, the first and the second', $result['chunks'], [0, 1]);
 
     echo "\nafter the interruption\n";
     check('[M2] ★ the product of the chunk not written is still owed, and the first chunk\'s rows stand', [\in_array($result['last'], $result['markedAfter'], true), $result['writtenAfter']], [true, 50]);
