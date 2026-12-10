@@ -89,8 +89,8 @@
  * its three variants, their stock, the orders, the series and the documents are
  * all the run's own, written to the run's tables; the item is unpublished and in
  * no category, so nothing lists it and nothing can buy it. The three order
- * statuses are the suite's own in this process's copies of the run's status
- * tables (harness/OwnStatuses.php), and the voids act as the run's own Super
+ * statuses are the suite's own in the run's status tables
+ * (harness/OwnStatuses.php), and the voids act as the run's own Super
  * User (harness/OwnShop.php). The run's drop takes every row, the one end there
  * is; the closing census counts every table of the shop's, on a connection of
  * its own, by the shop's prefix (harness/BackgroundTables.php).
@@ -138,7 +138,6 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -308,8 +307,8 @@ try {
     $now = Factory::getDate()->toSql();
 
     // THE STATUSES GO IN FIRST, BEFORE ANYTHING READS THEM, outside any
-    // transaction: the suite's own (OwnStatuses), in this process's copies of
-    // the status tables, after the shop's in their order.
+    // transaction: the suite's own (OwnStatuses), in the run's status tables,
+    // after the shop's in their order.
     // AlfaHelper::getOrderStatuses() caches statically for the life of the
     // process, and StockPolicy reads it; OwnStatuses forgets it after each
     // status, and the two assertions below are what turn a warm cache into a
@@ -809,7 +808,7 @@ try {
         payload:    DocumentHelper::TYPE_DELIVERY_NOTE,
     );
 
-    // Read on this connection: the outbox is this process's copy (ProcessSeam), and the shop's never holds it.
+    // Read on this connection: the outbox is the run's, and the shop's never holds it.
     $check('[G-enqueued] the obligation is the one the issuer would have written',
         (string) ($db->setQuery(
             "SELECT status FROM `{$p}alfa_inventory_effect_outbox`"
@@ -1693,7 +1692,6 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $s
 $check('[T-clean] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T-clean');
 $check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\nedit intent: {$pass} passed, {$fail} failed\n";
 

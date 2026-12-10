@@ -366,7 +366,7 @@ define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_a
 $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
-// The run's status of its own is this process's copy of the status tables (OwnStatuses, tests/harness/ProcessSeam.php).
+// The seam's plain(): a plain connection may name no table this process holds a copy of (none on a run).
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
@@ -585,8 +585,8 @@ try {
     // shop holds, unpublished and managing no stock (tests/harness/OwnProduct.php):
     // no storefront lists it and no line of the run reaches a shop product.
     $itemId = OwnProduct::make($db, 'VR' . strtoupper($run), columns: ['state' => 0]);
-    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
-    // the status tables, never in one of the shop's.
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in the run's status
+    // tables, never in one of the shop's.
     $quietStatus = OwnStatuses::make($db, 'void-replace quiet');
     $language = DocumentHelper::defaultLanguageTag();
 
@@ -7142,8 +7142,8 @@ try {
      * The bell's notices keyed by one payment row, as the bell shows them to this run's reader, whose language the
      * sentences below are written in. A notice keeps its group as a language key and its title and message as keys
      * with their parameters, beside a copy in the shop's default administrator language, and the bell says them in
-     * the reader's language (NotificationText). Read in this process's copy of the bells, where the ledger raises them
-     * (ProcessSeam); the shop's bells hold none of the run's ([TS]).
+     * the reader's language (NotificationText). Read in the run's bells, where the ledger raises them; the shop's bells
+     * hold none of the run's ([TS]).
      */
     $noticeRD = static fn (int $rowId): array => array_map(
         static fn (object $row): array => [
@@ -8020,7 +8020,6 @@ CHILD;
 }
 
 $check('[SH2] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[SH2] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\nvoid replace: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 
