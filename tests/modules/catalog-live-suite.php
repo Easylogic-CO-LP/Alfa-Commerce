@@ -4,9 +4,11 @@
  * THE CATALOG MODULE ON AN INSTALL: WHAT THE SHOP'S OWN MODELS ANSWER ITS PROVIDERS.
  *
  * catalog-suite.php proves the module against stand-ins of the shop. This suite asks the real thing: the component's
- * models and services, on the install's own catalogue. It reads only. It creates nothing, changes nothing and
- * consumes no stock; what it finds depends on the shop, so an arm whose subject the shop does not have (no
- * category, no manufacturer, no sale) says so and is skipped, never passed.
+ * models and services, on the install's own catalogue. It writes nothing of the shop's and consumes no stock; what it
+ * finds depends on the shop, so an arm whose subject the shop does not have (no category, no manufacturer) says so
+ * and is skipped, never passed. [CL6]'s sale is the run's own: a published product of the run's own under a
+ * manufacturer of the run's own, and an order with a line of it, in this process's own copies of their tables
+ * (harness ProcessSeam), read sealed; [T1] no row of the shop's changed (ProcessSeam::untouched()).
  *
  * A count of statements is only judged where it is the same on every run. The component keeps what it learns on
  * first use, so nothing is measured on a first read; each measured read is one whose cost the code fixes (a named
@@ -21,9 +23,9 @@
  *         and each count equals the listing's own total for that manufacturer.
  *   [CL4] automatic tabs: one tab per manufacturer and per label the shop has, the names in one read per type; a
  *         shop without a published label still reads its labels once and the row stays one plain tab.
- *   [CL6] best sellers: the listing model ranks its own result in ONE statement; under a manufacturer every ranked
- *         product is that manufacturer's, and the tab shows as many products as were ranked (the filters come
- *         before the ranking, so none is lost after it).
+ *   [CL6] best sellers: the listing model ranks its own result in ONE statement; under the run's own manufacturer
+ *         every ranked product is that manufacturer's, and the tab shows as many products as were ranked (the
+ *         filters come before the ranking, so none is lost after it).
  *   [CL5] the three presentations draw for the three kinds on the shop's own records, with no empty image
  *         description and no link without an address.
  *
@@ -260,38 +262,48 @@ $ranker = static function (array $state) use ($app): object {
 
     return $model;
 };
-[$overall, $rankReads] = $reads(static fn (): array => $ranker([])->getBestSellingIds(0, 5), '/_alfa_order_items\b/');
+// A sale of the run's own, so the ranking always has one: a published product of the run's own under a manufacturer of
+// the run's own, and an order with a line of it, in this process's copies of their tables. The name tables are read
+// before their copies are made; the reads are sealed.
+$ownTag = bin2hex(random_bytes(3));
+$names = ['alfa_items' => ProcessSeam::languageTables($db, 'alfa_items'), 'alfa_manufacturers' => ProcessSeam::languageTables($db, 'alfa_manufacturers')];
+ProcessSeam::engage($db, 'alfa_items', 'alfa_items_manufacturers', 'alfa_manufacturers', 'alfa_orders', 'alfa_order_items', ...array_keys($names['alfa_items']), ...array_keys($names['alfa_manufacturers']));
+ProcessSeam::seal();
+$now = gmdate('Y-m-d H:i:s');
+$named = static function (string $base, string $key, int $id, string $label) use ($names, $ownTag): void {
+    foreach ($names[$base] as $table => $columns) {
+        $row = [$key => $id, 'name' => 'CL6 ' . $label . ' ' . $ownTag];
 
-if ($overall === []) {
-    $skipped[] = '[CL6] this shop has no sale of a product it shows';
-} else {
-    is_same('[CL6] the ranking is one statement', $rankReads, 1);
-    is_true('[CL6] no more than asked for, each product once', \count($overall) <= 5 && \count(array_unique($overall)) === \count($overall));
-
-    $sellers = array_keys($ranker([])->getManufacturerCounts(array_map(static fn (object $manufacturer): int => (int) $manufacturer->id, $manufacturers)));
-    $ranked = [];
-    $seller = 0;
-
-    // The first manufacturer with a best seller of its own.
-    foreach ($sellers as $candidate) {
-        $ranked = $ranker(['filter.manufacturer' => [$candidate]])->getBestSellingIds(0, 5);
-
-        if ($ranked !== []) {
-            $seller = $candidate;
-
-            break;
+        if (\in_array('alias', $columns, true)) {
+            $row['alias'] = 'cl6-' . $label . '-' . $ownTag;
         }
-    }
 
-    if ($seller === 0) {
-        $skipped[] = '[CL6] no manufacturer among the first 20 has a sale';
-    } else {
-        $params0 = new Registry(['bestsellers_days' => 0, 'bestsellers_cache' => 0, 'owncache' => 0]);
-        $tab = Providers::of('products')->records(Providers::of('products')->query(['source' => 'best_sellers', 'manufacturers' => [$seller], 'limit' => 5], 'grid'), $params0);
-        is_same('[CL6] the tab shows the ranked products, in their order, none lost', array_map(static fn (object $item): int => (int) $item->id, $tab), $ranked);
-        is_true('[CL6] every one of that manufacturer', array_filter($tab, static fn (object $item): bool => !\in_array($seller, array_map('intval', explode(',', (string) ($item->manufacturer_ids ?? ''))), true)) === []);
+        ProcessSeam::link($table, $row);
     }
-}
+};
+$seller = ProcessSeam::insert('alfa_manufacturers', ['state' => 1, 'modified' => $now]);
+$named('alfa_manufacturers', 'id_manufacturer', $seller, 'maker');
+$sold = ProcessSeam::insert('alfa_items', ['id_category_default' => 0, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
+$named('alfa_items', 'id_item', $sold, 'product');
+ProcessSeam::link('alfa_items_manufacturers', ['item_id' => $sold, 'manufacturer_id' => $seller]);
+$order = ProcessSeam::insert('alfa_orders', ['id_currency' => 0, 'state' => 1, 'created' => $now, 'modified' => $now]);
+ProcessSeam::insert('alfa_order_items', ['id_order' => $order, 'id_item' => $sold, 'id_shipment_method' => 0, 'name' => 'CL6 product ' . $ownTag, 'quantity' => 3]);
+echo "fixture ids: alfa_manufacturers={$seller} alfa_items={$sold} alfa_orders={$order} (in this process's copies)\n";
+
+[$overall, $rankReads] = $reads(static fn (): array => $ranker([])->getBestSellingIds(0, 5), '/_alfa_order_items\b/');
+is_same('[CL6] the ranking is one statement', $rankReads, 1);
+is_true('[CL6] no more than asked for, each product once', $overall !== [] && \count($overall) <= 5 && \count(array_unique($overall)) === \count($overall));
+
+$ranked = $ranker(['filter.manufacturer' => [$seller]])->getBestSellingIds(0, 5);
+$params0 = new Registry(['bestsellers_days' => 0, 'bestsellers_cache' => 0, 'owncache' => 0]);
+$tab = Providers::of('products')->records(Providers::of('products')->query(['source' => 'best_sellers', 'manufacturers' => [$seller], 'limit' => 5], 'grid'), $params0);
+is_same('[CL6] the run\'s own sale is ranked under its manufacturer', \in_array($sold, $ranked, true), true);
+is_same('[CL6] the tab shows the ranked products, in their order, none lost', array_map(static fn (object $item): int => (int) $item->id, $tab), $ranked);
+is_true('[CL6] every one of that manufacturer', array_filter($tab, static fn (object $item): bool => !\in_array($seller, array_map('intval', explode(',', (string) ($item->manufacturer_ids ?? ''))), true)) === []);
+
+// The reads are done: the seal ends.
+ProcessSeam::unseal();
+is_same('[T1] no shop row was changed and no table of the shop\'s was reached: the sale was this process\'s copies alone', ProcessSeam::untouched(), []);
 
 foreach ($skipped as $line) {
     echo "  SKIPPED  {$line}\n";
