@@ -20,22 +20,21 @@
  * same way (two of them while a fourth connection holds a READ lock on the order activity log, so a row written before
  * its mark would be seen without it).
  *
- * Its committed fixtures are its orders, each marked by its customer e-mail ('invfx-rq-<run>-<tag>@invalid'), and
- * everything keyed to them: their rows, and the product of its own the orders name, which moves no stock
- * (harness/OwnProduct.php). The notifications the shop raises about them and the work it queues are each process's
- * copies of the bells and the queue (harness/ProcessSeam.php) and go with it: the shop's bells are judged by the
- * numbers the run's copies give (ProcessSeam::untouched(), X3), never row by row, for the shop raises bells of its own
- * there while the run runs, a job's notice naming no person. The teardown removes them on exit and,
- * where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an open transaction rolled back), the
- * orders last. A run stopped harder (SIGKILL, a host restart) leaves them: the next run of this suite names every
- * order of its marker it finds as an ENV line and removes none, for a row is removed only by the ids of the run that
- * made it. Never run two copies of this suite at once on one site. The suite censuses the tables it writes row by row
- * (harness/ShopChanges.php): a row another person adds or removes while it runs is printed as an ENV line naming the
- * user and the time, a row of its own left behind is a failure; every other table is counted, but those the shop
- * writes on its own (harness/BackgroundTables.php). Its orders
- * are paid with a Standard method and placed in a quiet status of the run's own (harness/OwnMethods.php,
- * harness/OwnStatuses.php, in this process's copies of their tables, which the workers adopt), and the staff words act
- * as the run's own Super User (harness/OwnShop.php).
+ * It runs on tables of its own (harness/IsolatedRun.php), for its processes commit what the others read: every table
+ * its orders reach is laid under the run's prefix before anything reads the database, the configuration the product
+ * reads with the shop's rows and every table of people's or orders' data empty, and all of them are dropped at the
+ * run's end: on exit, on an error and, where pcntl is available, on SIGTERM and SIGINT (the workers stopped first, an
+ * open transaction rolled back). A run stopped harder (SIGKILL, a host restart) leaves them, and the next run of this
+ * suite drops them. Never run two copies of this suite at once on one site. Its workers boot on the run's prefix, and
+ * every statement of every process of the run passes the run's guard: one that names a table of the shop's is refused
+ * before it runs and counted (X2). Its committed fixtures are its orders and everything keyed to them, and the product
+ * of its own the orders name, which moves no stock (harness/OwnProduct.php), all in the run's tables. The
+ * notifications raised about them and the work queued are each process's copies of the bells and the queue
+ * (harness/ProcessSeam.php) and go with it (X3). The shop's tables are counted before the first fixture and after the
+ * last round, on a connection of the census's own and by the shop's prefix: each holds the rows it held, but those the
+ * shop writes on its own (harness/BackgroundTables.php). Its orders are paid with a Standard method and placed in a
+ * quiet status of the run's own (harness/OwnMethods.php, harness/OwnStatuses.php, in this process's copies of their
+ * tables, which the workers adopt), and the staff words act as the run's own Super User (harness/OwnShop.php).
  *
  * The quick harness: 286 rounds, the one run-gates runs and the mutants use. The full one (provider-word-race-suite.php,
  * 2,311 rounds, about 25 minutes) is the dedicated proof, run alone (it is not on the gate roster).
@@ -64,10 +63,15 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+// The run's tables, before anything reads the database: every process of the run is on them from here on.
+$isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zpwq', settings: []);
+$isolatedRun->heldOrders();
+$isolatedRun->siteTables();
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DebugMonitorOff.php';
 \DebugMonitorOff::apply();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ShopChanges.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
@@ -258,12 +262,16 @@ $attempt = static function (callable $arm) {
     }
 };
 
+// The shop's tables, each with its rows, on a connection of the census's own and by the shop's prefix: before the first
+// fixture and after the last round (X2). The run's tables are not among them.
+$shopPrefix = (string) IsolatedRun::site();
+$censusDb = BackgroundTables::second();
+$census = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $shopPrefix);
+$censusBefore = $census();
+
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
-// The orders' line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds.
-$itemId = 0;
 // The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies.
 $quietStatus = OwnStatuses::make($db, 'provider-word-race-quick quiet');
 // The run's own Standard method that maps no order status, in this process's copies of the method tables (OwnMethods),
@@ -273,105 +281,28 @@ $quietStatus = OwnStatuses::make($db, 'provider-word-race-quick quiet');
     payment: ['type' => 'standard', 'name' => 'provider-word-race-quick payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
     shipment: ['type' => 'standard', 'name' => 'provider-word-race-quick carrier', 'params' => []],
 );
-// The staff words act as the run's own Super User, never as a person of the shop: OwnShop tells the row census so, and
-// a change that names it is the run's, never another person's.
+// The staff words act as the run's own Super User, never as a person of the shop.
 $superId = OwnShop::superUser($db, 'provider-word-race-quick');
 
-$outcomeTable = $p . 'alfa_refund_report_outcomes';
-$torn = false;
 $orders = [];
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
 
-// The marker of every order this suite creates (its customer e-mail; LeakCensus marks the family invfx-%@invalid).
+// The customer e-mail of the run's orders.
 const RACE_MARKER = 'invfx-rq-';
 
-// Remove these orders and everything keyed to them: the order's rows, the orders last, so a teardown stopped midway
-// never leaves a row that cannot be found again from a marked order. $ownAddress says which of their delivery and
-// invoice addresses go with them. True when every statement ran.
-$purge = static function (array $orderIds, \Closure $ownAddress) use (&$db, &$p, $outcomeTable): bool {
-    $failed = false;
-    $guarded = static function (callable $statement) use (&$failed): void {
-        try {
-            $statement();
-        } catch (\Throwable $e) {
-            $failed = true;
-            echo '  note a teardown statement failed: ', $e->getMessage(), "\n";
-        }
-    };
-
-    $owned = array_values(array_unique(array_filter(array_map('intval', $orderIds), static fn (int $id): bool => $id > 0)));
-
-    if ($owned === []) {
-        return true;
-    }
-
-    $list = implode(',', $owned);
-    $present = array_flip(array_map('strtolower', $db->getTableList()));
-    $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-        "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-         UNION SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-    )->loadColumn() ?: []), static fn (int $id): bool => $id > 0 && $ownAddress($id)));
-
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$outcomeTable}` WHERE id_order IN ({$list})")->execute());
-
-    // The order's own rows; the tables an older or newer schema lacks are skipped (the provenance of an order line
-    // also goes with its line, by its foreign key).
-    foreach (['alfa_order_shipment_items', 'alfa_order_item_fields', 'alfa_order_items', 'alfa_order_disputes', 'alfa_order_payments', 'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule', 'alfa_order_contributions', 'alfa_order_downloads', 'alfa_payments_standard_logs'] as $t) {
-        if (isset($present[strtolower($p . $t)])) {
-            $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}{$t}` WHERE id_order IN ({$list})")->execute());
-        }
-    }
-
-    if (isset($present[strtolower($p . 'alfa_inventory_line_provenance')])) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_line_provenance` WHERE order_id IN ({$list})")->execute());
-    }
-
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})")->execute());
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_documents` WHERE id_order IN ({$list})")->execute());
-
-    if ($addresses !== []) {
-        $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')')->execute());
-    }
-
-    $guarded(static fn () => $db->setQuery("DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})")->execute());
-
-    return !$failed;
-};
-
-// This run's own: the orders it made, the addresses made since it started, then its product (after the orders that
-// named it) and the delayed runs its writes owed.
-$teardown = static function () use (&$db, &$orders, &$userInfoMark, &$torn, $purge): void {
-    if ($torn) {
-        return;
-    }
-
-    $torn = $purge($orders, static fn (int $id): bool => $id > $userInfoMark);
-
-    try {
-        OwnProduct::cleanup(db: $db);
-    } catch (\Throwable $e) {
-        $torn = false;
-        echo '  note the run\'s product could not be removed: ', $e->getMessage(), "\n";
-    }
-
-};
-
-register_shutdown_function($teardown);
-
-// A run stopped by SIGTERM (run-gates' time limit) or SIGINT tears down too, where pcntl is available: its workers are
+// A run stopped by SIGTERM (run-gates' time limit) or SIGINT ends cleanly too, where pcntl is available: its workers are
 // stopped first (their connections close: their transactions roll back, the order and the activity log are free), its
-// own open transaction is rolled back, then the teardown runs and the run ends with 128 + the signal. The workers are
-// separate processes (proc_open()), never forks of this one.
+// own open transaction is rolled back, and the run ends with 128 + the signal, its tables dropped as it ends. The
+// workers are separate processes (proc_open()), never forks of this one.
 $workers = null;
 
 if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal')) {
     pcntl_async_signals(true);
 
     foreach ([\SIGTERM, \SIGINT] as $signal) {
-        pcntl_signal($signal, static function (int $signo) use (&$workers, &$db, $teardown): void {
+        pcntl_signal($signal, static function (int $signo) use (&$workers, &$db): void {
             pcntl_signal(\SIGTERM, \SIG_IGN);
             pcntl_signal(\SIGINT, \SIG_IGN);
-            echo "\n  note stopped by signal {$signo}: the workers are stopped and this run's fixtures removed\n";
+            echo "\n  note stopped by signal {$signo}: the workers are stopped and the run's tables dropped\n";
 
             foreach (\is_array($workers) ? $workers : [] as $w) {
                 if ($w instanceof SuiteWorker) {
@@ -393,31 +324,10 @@ if (\function_exists('pcntl_async_signals') && \function_exists('pcntl_signal'))
                 }
             }
 
-            $teardown();
-
             exit(128 + $signo);
         });
     }
 }
-
-// What an earlier run of this suite left when it was stopped without its teardown (SIGKILL, a host restart): the orders
-// of this suite's marker, named as the environment and never removed here, for a row is removed only by the ids of the
-// run that made it. This run's orders carry its own run in the marker, so none of them is read as one of these.
-$leftOrders = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_orders` WHERE customer_email LIKE " . $db->quote(RACE_MARKER . '%@invalid'))->loadColumn() ?: []);
-
-if ($leftOrders !== []) {
-    echo '  ENV   ', \count($leftOrders), ' orders of marker ', RACE_MARKER, '...@invalid an earlier stopped run left, not removed: ', implode(', ', $leftOrders), "\n";
-}
-
-// The tables the run writes, read row by row (harness ShopChanges): a row another person adds or removes while the run
-// runs is an ENV line, a row of the run's left behind a failure.
-$byRow = ['alfa_orders', 'alfa_order_items', 'alfa_order_payments', 'alfa_order_activity_log', 'alfa_user_info', 'alfa_documents', 'alfa_refund_report_outcomes'];
-$changes = ShopChanges::start($byRow, rows: true);
-// Every other table by its row count, on a connection of the census's own (BackgroundTables): a table the shop writes
-// on its own is left out, and the rows of the run's own users.
-$censusDb = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $censusDb, prefix: $p);
-$censusBefore = $census();
 
 // The product of the run's own that the fixture orders name: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'pwq' . $run);
@@ -466,7 +376,6 @@ $ready = $itemId > 0 && $quietStatus > 0 && $methodId > 0 && $superId > 0;
 
 if (!$ready) {
     $check('[SR0] fixtures: this install can host the suite', ['item' => $itemId, 'quiet' => $quietStatus, 'standard' => $methodId, 'super' => $superId], 'every value positive');
-    $teardown();
     echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 
     exit(1);
@@ -1182,15 +1091,13 @@ if ($workers !== null) {
 P262StubGateway::$reported = [];
 unset(ExtensionHelper::$extensions[PluginInterface::class]['p262stub:alfa-payments']);
 $check('[X1] no transaction is left open', TransactionState::isOpen($db), false);
-$teardown();
-$check('[X2] the suite left every table it touched as it found it (no row of the run added or removed)', $changes->failures(), []);
-$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+$check('[X2] no statement of the run, in this process or a worker, named a table of the shop\'s (each refused before it ran)', IsolatedRun::refused(), []);
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $shopPrefix);
 BackgroundTables::say(judged: $counted, arm: 'X2');
-$check('[X2] every other table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'],
-    [array_diff_key($counted['moved'], array_flip(array_map(static fn (string $table): string => $p . $table, $byRow))), $counted['left']], [[], []]);
+$check('[X2] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix)' . $counted['which'],
+    [$counted['moved'], $counted['left']], [[], []]);
 $check('[X2] no task of the run\'s orders is left, in any state', OrderTasks::left(db: BackgroundTables::second(), orderIds: $orders), []);
-$check('[X2] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
-$check('[X3] no shop row changed: the stub gateway\'s #__extensions row, the run\'s method and its status, its bells and its queue were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('[X3] no row under the copies changed: the stub gateway\'s #__extensions row, the run\'s method and its status, its bells and its queue were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprovider-word-race-quick: {$pass} passed, {$fail} failed\n";
 

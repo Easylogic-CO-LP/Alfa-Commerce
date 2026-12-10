@@ -639,6 +639,15 @@ final class IsolatedRun
     }
 
     /**
+     * The shop's own table prefix while this process is on a run, for a census of the shop's tables on a connection of
+     * its own (BackgroundTables::census()); null when it is on none.
+     */
+    public static function site(): ?string
+    {
+        return self::$run['site'] ?? null;
+    }
+
+    /**
      * What the guard refused in every process of the run, one line each (guard()); empty when it refused nothing.
      *
      * @return list<string>
