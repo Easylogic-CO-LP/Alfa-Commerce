@@ -383,11 +383,11 @@ try {
     $check('[U2] set again on the first by an update, it moves back: the first alone', [$savedBack, $holders()], [true, [$a]]);
 
     // U3: refused outside the cancelled family
-    $before = $count();
+    $statusesBeforeU3 = $count();
     [$savedC, , $messagesC] = $save($status('C', ['is_customer_cancel' => 1]));
     $check('[U3] a new status with the role and without Cancellation status is refused', $savedC, false);
     $check('[U3] with the sentence', \in_array($refusal, $messagesC, true), true);
-    $check('[U3] nothing is written: no new status, the holder as it was', [$count(), $holders()], [$before, [$a]]);
+    $check('[U3] nothing is written: no new status, the holder as it was', [$count(), $holders()], [$statusesBeforeU3, [$a]]);
 
     [$savedD, $d] = $save($status('D', ['customer_can_cancel' => 1]));
     $check('[U3] a status outside the cancelled family that allows the cancel is saved', [$savedD, $d > 0], [true, true]);
