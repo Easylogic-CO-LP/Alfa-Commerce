@@ -45,7 +45,10 @@
  *          Change State for the list's Enable and Pause, and Use Maintenance Tools for the deliveries' actions
  *   [WH12] ★ a DELETE removes the webhook with every change it was owed: 204; asked again, 404
  *   [WH13] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it
- *          held, read on a second connection, and no shop row changed (ProcessSeam::untouched())
+ *          held, read on a second connection, no table of the run is left, and no shop row changed
+ *          (ProcessSeam::untouched()); no line of the run's user is left in the action log and no job it queued in the
+ *          queue, which the count leaves out; a line of the run's user and a job it queued, each left behind for a
+ *          moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/webhooks-rest-suite.php
  *
@@ -88,7 +91,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
 $container = Factory::getContainer();
@@ -110,10 +112,7 @@ $app->createExtensionNamespaceMap();
 $db = $container->get('DatabaseDriver');
 $p = $db->getPrefix();
 $conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -135,20 +134,8 @@ function check(string $what, $got, $want): void
 
 echo "The shop's webhooks over REST\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static function () use ($oracle, $p): array {
-    $out = [];
-
-    foreach ($oracle->setQuery("SHOW TABLES LIKE '" . str_replace('_', '\\_', $p) . "%'")->loadColumn() as $table) {
-        if (str_contains($table, 'session')) {
-            continue;
-        }
-
-        $out[$table] = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$table}`")->loadResult();
-    }
-
-    return $out;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 $before = $census();
 $run = 'WH' . strtoupper(bin2hex(random_bytes(3)));
@@ -432,23 +419,21 @@ try {
 
 // [WH13]
 check('[WH13] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
-$after = $census();
-$moved = [];
-
-foreach ($before as $key => $count) {
-    if (($after[$key] ?? null) !== $count && !BackgroundTables::owns(table: $key, prefix: $p)) {
-        $moved[$key] = [$count, $after[$key] ?? null];
-    }
-}
-
-$busy = BackgroundTables::movedLine(before: $before, after: $after, prefix: $p);
-
-if ($busy !== '') {
-    echo "  note [WH13] {$busy}\n";
-}
-
-check('[WH13] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
+BackgroundTables::say(judged: $counted, arm: 'WH13');
+check('[WH13] nothing of the run is left: every table holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[WH13] no shop row changed and none of the run\'s reached the shop: its webhook, its deliveries, their jobs and notices lived in the run\'s copies', ProcessSeam::untouched(), []);
+// What the run's requests wrote as its user in the tables the count leaves out: its lines in Joomla's action log, which
+// the teardown and ApiCall::close() remove, and a job it queued, which its copies hold.
+$runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: ['user_id' => [$api->userId], 'created_by' => [$api->userId]]);
+check('[WH13] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued in the shop\'s queue', $runLeft(), []);
+check('[WH13] a row of each kind the run\'s rows give rise to, left behind, turns this check red: a line of the run\'s user in the action log, a job the run\'s user queued', [
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__action_logs' => ['message_language_key' => $run, 'message' => '{}', 'log_date' => gmdate('Y-m-d H:i:s'), 'extension' => 'com_alfa', 'user_id' => $api->userId]]),
+    BackgroundTables::planted(db: $oracle, left: $runLeft,
+        rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
+], [[], []]);
 
 echo "\nwebhooks rest: {$pass} passed, {$fail} failed\n";
 

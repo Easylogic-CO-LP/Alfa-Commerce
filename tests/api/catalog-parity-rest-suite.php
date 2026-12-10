@@ -62,9 +62,10 @@
  *          read back with the check
  *   [CP14] no PHP warning or error in any request; nothing of the run is left: every table holds exactly the rows it held,
  *          read on a second connection, and no table of the run is left; nor is a line of the run's user in the action
- *          log or a delayed run its writes owed, which the count leaves out; the run's checkout field made no column in
- *          the customers' table; a search word of the run's product and a line of the run's user, each left behind for
- *          a moment, turn it red
+ *          log, a job it queued, a delayed run its writes owed or the reach the shop keeps of its discount, which the
+ *          count leaves out; the run's checkout field made no column in the customers' table; a search word of the
+ *          run's product, a line of the run's user, a job it queued and its discount's reach, each left behind for a
+ *          moment, turn it red
  *   [CP15] ★ Location names each record a write created at its address as before (http://localhost/api/index.php/ and
  *          its route): a category and a product made by the create, Save as Copy, a download, a field value made over
  *          REST, a combination made over REST of that value
@@ -203,8 +204,9 @@ $ask = static function (string $method, string $route, ?array $body = null) use 
 // downloads' files through the code the Downloads tab deletes them with, the rest by the ids recorded here. An empty
 // list skips its statement.
 $owned = ['items' => [], 'categories' => [], 'field' => 0, 'values' => [], 'formfield' => 0, 'group' => 0, 'discount' => 0, 'user' => $api->userId];
-// The run's products, kept after the teardown for [CP14].
+// The run's products and its discount, kept after the teardown for [CP14].
 $runItems = [];
+$runDiscount = 0;
 $teardown = static function () use (&$owned, $db, $p, $fieldNames, $languages, $since, $owedSince, $ask): void {
     $items = array_values(array_filter(array_map('intval', $owned['items']), static fn (int $id): bool => $id > 0));
     $logged = $items;
@@ -386,7 +388,7 @@ try {
     $rule = (object) ['value' => 5, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 0, 'state' => 0, 'ordering' => 0, 'created_by' => 0,
         'modified' => $since, 'modified_by' => 0, 'tag_bg' => '#123456', 'tag_corner' => 'top-right'];
     $db->insertObject('#__alfa_discounts', $rule, 'id');
-    $owned['discount'] = (int) $rule->id;
+    $owned['discount'] = $runDiscount = (int) $rule->id;
     $db->setQuery("INSERT INTO `{$p}alfa_discount_categories` (discount_id, category_id) VALUES (" . (int) $rule->id . ", {$cat})")->execute();
 
     check('[CP0] the fixtures: two categories, a product, a field with two values, a checkout field and group, a discount', [
@@ -804,12 +806,15 @@ check('[CP14] nothing of the run is left: every table holds exactly the rows it 
 // which none of its writes makes.
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 check('[CP14] nor in the tables the count leaves out: no line of the run\'s user in Joomla\'s action log, and no single or job it queued, in any state, in the shop\'s queue', $runLeft(), []);
+// The fact the shop keeps of the run's discount's reach (DiscountReach), in the shop's facts the count leaves out.
+$metaLeft = static fn (): array => BackgroundTables::metaOf(db: $oracle, prefix: $p, names: [DiscountReach::META_PREFIX . $runDiscount]);
+check('[CP14] nor in the shop\'s facts: no reach of the run\'s discount is kept', $metaLeft(), []);
 check('[CP14] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $owedSince), []);
 check('[CP14] the run\'s checkout field made no column in the customers\' table: the batch moves it between groups only', array_values(array_filter(
     array_map('strval', $oracle->setQuery('SHOW COLUMNS FROM ' . $oracle->quoteName($p . 'alfa_user_info'))->loadColumn() ?: []),
     static fn (string $column): bool => str_contains(strtolower($column), strtolower($run)),
 )), []);
-check('[CP14] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued', [
+check('[CP14] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued, the reach of the run\'s discount', [
     BackgroundTables::planted(db: $db, left: static fn (): array => BackgroundTables::judge(before: $before, after: $census(), prefix: $p)['moved'],
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
     BackgroundTables::planted(db: $db, left: $runLeft,
@@ -817,7 +822,8 @@ check('[CP14] a row of each kind the run\'s rows give rise to, left behind, turn
     BackgroundTables::planted(db: $db, left: $runLeft,
         rows: ['#__alfa_tasks' => ['type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => gmdate('Y-m-d H:i:s'),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'), 'created_by' => $api->userId]]),
-], [[], [], []]);
+    BackgroundTables::planted(db: $db, left: $metaLeft, rows: ['#__alfa_meta' => ['name' => DiscountReach::META_PREFIX . $runDiscount, 'value' => '{}']]),
+], [[], [], [], []]);
 
 echo "\ncatalog parity rest: {$pass} passed, {$fail} failed\n";
 

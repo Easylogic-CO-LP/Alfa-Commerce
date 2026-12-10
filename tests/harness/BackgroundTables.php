@@ -186,6 +186,32 @@ final class BackgroundTables
     }
 
     /**
+     * The run's rows still in the shop's facts (alfa_meta), a table the census leaves out, by the names they are kept
+     * under: a fact of the run's is named for a record of the run (a discount's reach, DiscountReach::META_PREFIX and
+     * the discount's id), so its name is the id that names it there. Empty when none is left; a suite proves the read
+     * with planted().
+     *
+     * @param DatabaseInterface $db     A connection that reads what is committed (the census's second connection).
+     * @param string            $prefix The site's table prefix.
+     * @param list<string>      $names  The names of the run's facts.
+     *
+     * @return array<string, int> The table, by name with the prefix, with the run's facts left in it.
+     */
+    public static function metaOf(DatabaseInterface $db, string $prefix, array $names): array
+    {
+        $names = array_values(array_unique(array_filter(array_map('strval', $names), static fn (string $name): bool => $name !== '')));
+
+        if ($names === []) {
+            return [];
+        }
+
+        $count = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName($prefix . 'alfa_meta') . ' WHERE ' . $db->quoteName('name')
+            . ' IN (' . implode(',', array_map([$db, 'quote'], $names)) . ')')->loadResult();
+
+        return $count > 0 ? [$prefix . 'alfa_meta' => $count] : [];
+    }
+
+    /**
      * The run's ids as rowsOf() and others() read them, and the columns that hold them in each of the tables named: each
      * list of ids made of positive ids without repeats, a column with no id left out, and a column of a table that
      * names a row of any kind (ANY_KIND) not read there.

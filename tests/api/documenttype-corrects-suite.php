@@ -36,8 +36,9 @@
  * inserted before anything reads the registry. A fixture that is not created
  * stops the run; only positive ids are recorded; the teardown removes the
  * types and the name rows a save wrote, by those ids only, and a statement
- * whose id list is empty is not run. After it the row counts of every table it
- * names are compared on a second connection.
+ * whose id list is empty is not run. After it every table's row count is
+ * compared with the count before the run, on a second connection, but those
+ * the shop writes on its own meanwhile (harness BackgroundTables).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/documenttype-corrects-suite.php
  *
@@ -66,6 +67,7 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 
@@ -80,7 +82,6 @@ use Joomla\CMS\MVC\Factory\ApiMVCFactory;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Event\DispatcherInterface;
 use Joomla\Session\SessionInterface;
 
@@ -122,13 +123,7 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // A SECOND CONNECTION: what another request can see is what is COMMITTED.
-$oracle = (new DatabaseFactory())->getDriver((string) $app->get('dbtype'), [
-    'host'     => (string) $app->get('host'),
-    'user'     => (string) $app->get('user'),
-    'password' => (string) $app->get('password'),
-    'database' => (string) $app->get('db'),
-    'prefix'   => (string) $app->get('dbprefix'),
-]);
+$oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
@@ -194,18 +189,9 @@ $nameTables = array_map('strval', $oracle->setQuery(
     . ' AND TABLE_NAME LIKE ' . $oracle->quote($p . 'alfa_document_types%')
     . ' AND COLUMN_NAME = ' . $oracle->quote('id_document_type'),
 )->loadColumn() ?: []);
-$censusTables = array_merge([$p . 'alfa_document_types'], $nameTables);
 
-/** Row counts of every table the teardown names, on the second connection. */
-$census = static function () use ($oracle, $censusTables): array {
-    $counts = [];
-
-    foreach ($censusTables as $table) {
-        $counts[$table] = (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
-    }
-
-    return $counts;
-};
+/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $censusBefore = $census();
 // When the run began: a committed write can owe one of the shop's checks a delayed run that no id of the run names, and
 // the teardown withdraws those owed since then (DelayedRuns).
@@ -400,16 +386,18 @@ try {
     echo '  FAIL raised ', \get_class($e), ': ', $e->getMessage(), "\n";
 } finally {
     $teardown();
-    $censusAfter = $census();
+    $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $p);
+    BackgroundTables::say(judged: $counted, arm: 'DTC0');
 
-    $check('[DTC0] nothing of this run is left: every table the teardown names counts as before it, on a second connection, and no type of this run remains',
+    $check('[DTC0] nothing of this run is left: every table holds exactly the rows it held (' . \count($censusBefore) . ' read on a second connection), no table of this run is left, and no type of this run remains' . $counted['which'],
         [
-            $censusAfter === $censusBefore ? 'same' : $censusAfter,
+            $counted['moved'],
+            $counted['left'],
             (int) $oracle->setQuery(
                 "SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias LIKE " . $oracle->quote('dtcorr' . $run . '.%')
             )->loadResult(),
         ],
-        ['same', 0]);
+        [[], [], 0]);
     $check('[DTC0] no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
 }
 

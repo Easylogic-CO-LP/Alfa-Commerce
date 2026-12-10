@@ -69,8 +69,8 @@
  *          it held (the kit's [census]), the one-time keys by their rows (none the run claimed left, none the shop
  *          still keeps gone), and the shop's default series are its own again. The jobs its writes owed, a delayed run
  *          of the shop's checks among them, were in the queue its processes held of their own (harness ProcessSeam). No
- *          line of the run's user is left in the action log, which the count leaves out, and no search word of the
- *          run's product; a search word of the run's product and a line of the run's user, each left behind for a
+ *          line of the run's user is left in the action log, no price index row of the run's product, which the count
+ *          leaves out, and no search word of the run's product; a search word of the run's product and a line of the run's user, each left behind for a
  *          moment, turn it red
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/api/order-parity-rest-suite.php
@@ -830,13 +830,15 @@ $api->close();
 $oracle = BackgroundTables::second();
 // The run's ids: what names its rows in the tables the count leaves out (rowsOf()); a row of the queue made
 // meanwhile that they do not name is printed as the environment (others()), never counted, never removed.
-$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId]];
+$runIds = ['user_id' => [$api->userId], 'created_by' => [$api->userId], 'item_id' => $runItems];
 BackgroundTables::say(judged: [], arm: 'OP11', others: BackgroundTables::others(db: $oracle, prefix: $p, after: $queueOpened, ids: $runIds));
 $runLeft = static fn (): array => BackgroundTables::rowsOf(db: $oracle, prefix: $p, ids: $runIds);
 $wordsLeft = static fn (): array => array_filter([$p . 'alfa_search_words' => (int) $oracle->setQuery(
     'SELECT COUNT(*) FROM ' . $oracle->quoteName('#__alfa_search_words') . ' WHERE item_id IN (' . implode(',', array_map('intval', $runItems ?: [0])) . ')',
 )->loadResult()]);
-$k->check('[OP11] no line of the run\'s user is left in Joomla\'s action log, no single or job it queued in the shop\'s queue, in any state, and no search word of the run\'s product', [$runLeft(), $wordsLeft()], [[], []]);
+// The price index rows of the run's product are read by its id with the rest: a row of a product that is gone cannot be
+// planted, as the shop's foreign key removes it with its product, so the read after the teardown is its own proof.
+$k->check('[OP11] no line of the run\'s user is left in Joomla\'s action log, no single or job it queued in the shop\'s queue, in any state, no price index row of the run\'s product, and no search word of it', [$runLeft(), $wordsLeft()], [[], []]);
 $k->check('[OP11] a row of each kind the run\'s rows give rise to, left behind, turns these checks red: a search word of the run\'s product, a line of the run\'s user in the action log, a job the run\'s user queued in the shop\'s queue', [
     BackgroundTables::planted(db: $db, left: $wordsLeft,
         rows: ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => strtolower($run), 'item_id' => (int) ($runItems[0] ?? 0)]]),
