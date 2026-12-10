@@ -9,9 +9,9 @@
  *   IS2 ★ begin() and hold() are refused inside a transaction; nothing is held and nothing sealed when they are.
  *   IS3 ★ off a run the constructor holds the copies before any row is written, so no fixture row is ever one of the
  *       shop's own tables: nothing is left to sweep.
- *   IS4 ★ an address is made only where the address table is the run's: off a run and off a site laid fresh for the
- *       run it is refused before any statement, naming the suite, and nothing is written; on a run it is made before
- *       begin(); while sealed it is refused and nothing is written.
+ *   IS4 ★ an address is made only where the address table is the run's: off a run it is refused before any statement,
+ *       naming the suite, and nothing is written, a site laid fresh for the run no other place (the fixtures read no
+ *       DisposableSite); on a run it is made before begin(); while sealed it is refused and nothing is written.
  *   IS5 ★ end() is refused without begin(); it lifts the seal and throws, naming each, when ProcessSeam::untouched()
  *       counted anything; when it counted nothing it returns.
  *   IS6 ★ teardown() lifts the seal and writes nothing, and nothing is kept for the process's end.
@@ -183,7 +183,7 @@ $check('IS2 nothing is held and nothing sealed when they are refused', [$state($
 echo "IS3 the copies, from the first row\n";
 $built = $code('__construct');
 $check('IS3 ★ off a run the constructor holds the copies, its last step, before any row is written', [
-    str_contains($built, 'if (!OwnShop::onRun()) {'), str_contains($built, '$this->hold();'),
+    str_contains($built, 'if (!OwnRows::onRun()) {'), str_contains($built, '$this->hold();'),
     preg_match('/insertObject|setQuery|->execute\(/', $built),
 ], [true, true, 0]);
 $check('IS3 ★ no fixture row is the shop\'s, so nothing sweeps one', [
@@ -203,8 +203,9 @@ $db->setMonitor($watch);
 $refused = $thrown(static fn () => $fx->address(['id_user' => 0, 'name' => 'IS off a run']), 'inventory-fixtures-seal-suite.php would make an address in the shop\'s own alfa_user_info');
 $db->setMonitor(null);
 $statements = $watch->getLogs();
-$check('IS4 ★ off a run and off a site laid fresh for the run: refused before any statement, naming the suite, nothing written',
+$check('IS4 ★ off a run: refused before any statement, naming the suite, nothing written',
     [$refused, $statements, $addresses($db)], [[\LogicException::class, true], [], 0]);
+$check('IS4 ★ a site laid fresh for the run is no other place: the fixtures read no DisposableSite', str_contains($source, 'DisposableSite'), false);
 $onRun(['site' => 'x_', 'prefix' => 'zseal123456_']);
 
 try {

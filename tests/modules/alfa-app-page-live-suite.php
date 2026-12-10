@@ -22,15 +22,13 @@
  *   [AP5] the page answered 200 and logged no PHP error, from a process on the run's tables (IsolatedRun::adoption()).
  *   [T1]  every table of the shop's holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile and those another writer added (harness BackgroundTables); no statement of the
- *         run, in any of its processes, named a table outside its prefix (IsolatedRun::refused()); no row of the run's
- *         tables changed outside this process's copies (ProcessSeam::untouched()).
+ *         run, in any of its processes, named a table outside its prefix (IsolatedRun::refused()).
  *
  * The position: --position=<name>, else the position of the site's published cart module, else the position most
  * modules shown on every page use. The product: one of the run's own, published, public, in a published category of
- * the run's own (harness OwnCatalogue), named in every language, in this process's copies of the run's catalogue
- * tables (harness ProcessSeam), the work sealed after it: a statement that would reach a table no copy holds is
- * refused and named. The page process adopts the run (IsolatedRun::adopt()) and the copies (ProcessSeam::adopt()),
- * so the site draws the run's product, and no shop product is read for it. Its page is opened at the component's
+ * the run's own (harness OwnCatalogue), named in every language, in the run's catalogue tables (harness OwnRows: on a
+ * run nothing is held in a copy). The page process adopts the run (IsolatedRun::adopt()), so the site draws the run's
+ * product, and no shop product is read for it. Its page is opened at the component's
  * address; every redirect is followed as a browser follows it, up to five: the language's prefix, the address the
  * router writes.
  *
@@ -82,24 +80,21 @@ if (($argv[1] ?? '') === '--page') {
     require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
     // The suite's run, which this process inherits, before anything reads the database (harness IsolatedRun).
     IsolatedRun::adopt();
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-    CliSessionRow::watch();
 
+    // PHP's errors in the run's own log folder (log_path, which the run names for every process that adopts it, and
+    // removes with the run), never in the site's tmp folder.
+    $container = \Joomla\CMS\Factory::getContainer();
     error_reporting(E_ALL);
     ini_set('display_errors', '0');
-    $errorLog = JPATH_ROOT . '/tmp/alfa-app-page-' . bin2hex(random_bytes(6)) . '.log';
+    $errorLog = rtrim((string) $container->get('config')->get('log_path'), '/') . '/alfa-app-page-' . bin2hex(random_bytes(6)) . '.log';
     ini_set('log_errors', '1');
     ini_set('error_log', $errorLog);
 
-    $container = \Joomla\CMS\Factory::getContainer();
     $container->alias('session', 'session.cli')
         ->alias('JSession', 'session.cli')
         ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
         ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
     $container->get('config')->set('live_site', (string) $site);
-    // The suite's copies, the run's product in them, before the application reads anything.
-    ProcessSeam::adopt($container->get('DatabaseDriver'));
 
     $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
     \Joomla\CMS\Factory::$application = $app;
@@ -151,15 +146,14 @@ if (!is_file(JPATH_BASE . '/includes/defines.php')) {
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
-// The component's classes, as Joomla's namespace map names them: this process makes no application to load it, and
-// the copies (ProcessSeam) read the runner's names.
+// The component's classes, as Joomla's namespace map names them: this process makes no application to load it.
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', JPATH_ADMINISTRATOR . '/components/com_alfa/src');
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', JPATH_SITE . '/components/com_alfa/src');
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalogue.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 
 // The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
 // their rows, the site's menus and modules with theirs (the page is the site's page), Joomla's other tables empty
@@ -170,7 +164,6 @@ $isolated->heldOrders();
 $isolated->shopTables(['menu', 'menu_types', 'modules', 'modules_menu']);
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
-CliSessionRow::watch();
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
@@ -390,32 +383,27 @@ try {
         )->execute();
     }
 
-    // The run's product, in this process's copies of the run's catalogue: a published category of the run's own and
-    // the product in it, named in every language (the name tables are listed before their copies are made). The page
-    // process adopts them. The work is sealed from here.
+    // The run's product, in the run's catalogue: a published category of the run's own and the product in it, named in
+    // every language. The page process adopts the run.
     $now = gmdate('Y-m-d H:i:s');
     $itemNames = ProcessSeam::languageTables($db, 'alfa_items');
     $shelf = OwnCatalogue::category($db, name: 'alfa-app page shelf ' . $run);
-    ProcessSeam::engage($db, 'alfa_items', 'alfa_items_categories', ...array_keys($itemNames));
-    $product = ProcessSeam::insert('alfa_items', ['id_category_default' => $shelf, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
+    OwnRows::hold($db, 'alfa_items', 'alfa_items_categories', ...array_keys($itemNames));
+    $product = OwnRows::insert($db, 'alfa_items', ['id_category_default' => $shelf, 'state' => 1, 'manage_stock' => 0, 'modified' => $now, 'created' => $now]);
 
     foreach ($itemNames as $table => $columns) {
-        ProcessSeam::link($table, ['id_item' => $product, 'name' => 'alfa-app page product ' . $run] + (\in_array('alias', $columns, true) ? ['alias' => 'alfa-app-page-product-' . $run] : []));
+        OwnRows::link($db, $table, ['id_item' => $product, 'name' => 'alfa-app page product ' . $run] + (\in_array('alias', $columns, true) ? ['alias' => 'alfa-app-page-product-' . $run] : []));
     }
 
-    ProcessSeam::link('alfa_items_categories', ['item_id' => $product, 'category_id' => $shelf]);
-    echo "fixture ids: alfa_categories={$shelf} alfa_items={$product} (in this process's copies)\n";
-    ProcessSeam::seal();
+    OwnRows::link($db, 'alfa_items_categories', ['item_id' => $product, 'category_id' => $shelf]);
+    echo "fixture ids: alfa_categories={$shelf} alfa_items={$product} (in the run's tables)\n";
 
     // The product's page, with this run's mark in its query, so a page cache serves no copy drawn before the six
     // modules were there.
     $answer = page($site, 'index.php?option=com_alfa&view=item&id=' . $product . '&alfaapp=' . $run);
 } finally {
     $shown = $ids;
-    ProcessSeam::unseal();
 }
-
-$touched = ProcessSeam::untouched();
 
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 
@@ -494,7 +482,6 @@ BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a second connection), and no table of this run is left' . $counted['which'],
     [$counted['moved'], $counted['left']], [[], []]);
 $check('[T1] ★ no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[T1] no row of the run\'s tables changed outside this process\'s copies', $touched, []);
 
 echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
 

@@ -24,22 +24,15 @@
  *   [TC6] ★ rowsOf() counts a run's rows in the tables a census leaves out by the ids that name them, a table each; an
  *         action log line is the run's by its user, never by an item_id of the run's, which may be another extension's
  *         row; a table the census judges by its count is not read
- *   [TC7] ★ planted() proves a suite's check of what its run left: a row written for a moment must be named by the
- *         check while it is there and not once it is gone; a check that misses it, or names its table still, is
- *         answered by table; the row goes whatever the check does, a check that throws too
  *   [TC8] ★ the queue's rows made while the run ran (after its highest id as the window opened, opens()) that none
  *         of the run's ids names are each one ENV line (others(), say()): id, kind, scope_key, created_by; a row the
  *         ids name, and a row made before the window, are not; an id 0 names nothing; an id column the queue does not
  *         have is not read; with no ids every row made meanwhile is a line
- *   [TC9] ★ a row the run plants (plant()) is recorded and known as the run's (wasPlanted()) by its key, whatever it
- *         holds since, or by the number its table gave it for a key of one column it did not name; another key,
- *         another table, a key of two columns it did not name are not; uproot() takes it away by its key
  *   [TC10] ★ a task about a record the run made is the run's whoever queued it, the shop's work with no user
  *          (created_by 0) too, as ShopChanges::namesRun() reads a task (SUBJECTS, the records FixtureIds holds):
  *          rowsOf() counts it, with no ids too, and others() prints no line of it; a task about another order, or
- *          about a record of another kind with the run's order's id, is not the run's; planted() proves it with such a
- *          task of no user, which plantedAbout() plants for a suite, about the run's first order; a run that made no
- *          order fails the check with why, the check never asked; a kind no task names is refused
+ *          about a record of another kind with the run's order's id, is not the run's; the suite's in-memory double
+ *          proves the read with such a task of no user about the run's order, named while there and not once gone
  *   [TC11] ★ the census lists the site's media folders (FILES): a file and a folder another process leaves behind are
  *          left, each named by its path in the arm's label; a name with a backslash, a tab or a new line is named
  *          whole, and names that sort apart in another language's order (a capital letter, a lowercase one) are
@@ -59,8 +52,8 @@
  *   [TC18] ★ another writer's rows are the environment, by the one rule of whose change a row is (ProcessSeam::
  *          attribution()): the owner adds a value to a field in the admin while the run runs (build 86, the demo), and
  *          the values' table and its name table each gain a row that names nothing of the run: nothing is counted, each
- *          table is an ENV line with its counts and the rows' keys. A row that names the run (an id of its range) and
- *          a row the run planted count, named with why in the arm's label. Counted by their count, as before: rows
+ *          table is an ENV line with its counts and the rows' keys. A row that names the run (an id of its range)
+ *          counts, named with why in the arm's label. Counted by their count, as before: rows
  *          gone with rows added, a row added below the highest key, more rows than are read one by one, rows gone, and
  *          any move where the process's own writes reach the shop's tables (no copies held, no run)
  *   [TC15] ★ the census holds one folder's names at a time, never the listing: a census of 20,000 files in 100
@@ -282,14 +275,10 @@ echo "TC6 a run's rows in the tables the census leaves out\n";
 
 /**
  * Tables in memory with their columns and rows: information_schema answers which of the tables named have the columns
- * named, COUNT(*) counts by a WHERE of column IN lists and of a task's subject (its kind and its ids) joined by OR, an
- * insert adds a row and a DELETE takes away the rows a WHERE of column = value joined by AND names.
+ * named, COUNT(*) counts by a WHERE of column IN lists and of a task's subject (its kind and its ids) joined by OR.
  */
 final class LeftRows extends MysqliDriver
 {
-    /** The number the last row written was given (insertid()). */
-    private int $numbered = 0;
-
     /** @param array<string, array{columns: list<string>, rows: list<array<string, int|string|null>>}> $tables */
     public function __construct(public array $tables)
     {
@@ -378,36 +367,6 @@ final class LeftRows extends MysqliDriver
         return array_map(static fn (array $row): array => array_intersect_key($row + array_fill_keys($named, null), array_flip($named)), $rows);
     }
 
-    public function insertObject($table, &$object, $key = null)
-    {
-        $this->tables[$this->replacePrefix((string) $table)]['rows'][] = (array) $object;
-        $this->numbered = (int) ($object->id ?? 0) > 0 ? 0 : \count($this->tables[$this->replacePrefix((string) $table)]['rows']) + 100;
-
-        return true;
-    }
-
-    /** The number the last row written was given: none for a row that named its id. */
-    public function insertid()
-    {
-        return $this->numbered;
-    }
-
-    public function execute()
-    {
-        preg_match('/^DELETE FROM `(\w+)` WHERE (.+)$/', (string) $this->sql, $m);
-        preg_match_all("/`(\\w+)` = '([^']*)'/", $m[2] ?? '', $terms, PREG_SET_ORDER);
-        $this->tables[$m[1]]['rows'] = array_values(array_filter($this->tables[$m[1]]['rows'] ?? [], static function (array $row) use ($terms): bool {
-            foreach ($terms as [, $column, $value]) {
-                if ((string) ($row[$column] ?? '') !== $value) {
-                    return true;
-                }
-            }
-
-            return false;
-        }));
-
-        return true;
-    }
 }
 
 // The run's user is 501 and its product 900; 900 is also an article of com_content that user 7 edited.
@@ -431,37 +390,6 @@ $check('[TC6] ★ the run\'s rows by table: its user\'s line in the action log, 
     ['ab1_action_logs' => 1, 'ab1_alfa_items_price_index' => 1],
     ['ab1_alfa_items_price_index' => 1],
     [],
-]);
-
-// ── TC7 ─────────────────────────────────────────────────────────────────────
-echo "TC7 a suite's check proven by a row planted for a moment\n";
-$word = ['#__alfa_search_words' => ['lang' => 'en_gb', 'word' => 'planted', 'item_id' => 901]];
-$line = ['#__action_logs' => ['id' => 3, 'extension' => 'com_alfa', 'user_id' => 502, 'item_id' => 0]];
-$probe = static function (callable $check, array $rows) use ($shop): array {
-    $db = $shop();
-    $kept = $db->tables;
-
-    try {
-        $missed = BackgroundTables::planted(db: $db, left: static fn (): array => $check($db), rows: $rows);
-    } catch (\RuntimeException $e) {
-        $missed = 'threw: ' . $e->getMessage();
-    }
-
-    return [$missed, $db->tables === $kept];
-};
-$wordsOf = static fn (LeftRows $db): array => array_filter(['ab1_alfa_search_words' => \count(array_filter($db->tables['ab1_alfa_search_words']['rows'], static fn (array $row): bool => (int) $row['item_id'] === 901))]);
-$check('[TC7] ★ a check that names the table while the row is there and not after proves it; one that misses it is "not found"; one that names the table still is "still named"; one that throws throws; each time the tables read as they did', [
-    $probe($wordsOf, $word),
-    $probe(static fn (LeftRows $db): array => BackgroundTables::rowsOf(db: $db, prefix: 'ab1_', ids: ['user_id' => [502]]), $line),
-    $probe(static fn (LeftRows $db): array => [], $word),
-    $probe(static fn (LeftRows $db): array => ['ab1_alfa_search_words' => 1], $word),
-    $probe(static fn (LeftRows $db): array => throw new \RuntimeException('the check failed'), $word + $line),
-], [
-    [[], true],
-    [[], true],
-    [['#__alfa_search_words' => 'not found'], true],
-    [['#__alfa_search_words' => 'still named'], true],
-    ['threw: the check failed', true],
 ]);
 
 // ── TC8 ─────────────────────────────────────────────────────────────────────
@@ -502,32 +430,8 @@ $check('[TC8] ★ the window opens after the queue\'s highest id (2); made after
     "  ENV   [T9] {$runner}\n  ENV   [T9] {$person}\n",
 ]);
 
-// ── TC9 ─────────────────────────────────────────────────────────────────────
-echo "TC9 a row the run planted is known as its own\n";
-$planting = $shop();
-BackgroundTables::plant(db: $planting, table: '#__alfa_action_once', row: ['id_user' => 501, 'key_hash' => 'ab', 'claimed' => '2026-12-10 09:00:00']);
-BackgroundTables::plant(db: $planting, table: '#__alfa_search_words', row: ['lang' => 'en_gb', 'word' => 'planted', 'item_id' => 901]);
-BackgroundTables::uproot(db: $planting, table: '#__alfa_action_once', row: ['id_user' => 501, 'key_hash' => 'ab']);
-$check('[TC9] ★ a planted row is known by its key, whatever it holds since; by the number its table gave it when it named no key of one column; '
-    . 'another key, another table, or a key of two columns the row did not name are not; uproot() takes it away by its key', [
-    BackgroundTables::wasPlanted(table: 'alfa_action_once', keys: ['id_user', 'key_hash'], key: '501/ab'),
-    BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['id'], key: (string) $planting->insertid()),
-    BackgroundTables::wasPlanted(table: 'alfa_action_once', keys: ['id_user', 'key_hash'], key: '0/ab'),
-    BackgroundTables::wasPlanted(table: 'alfa_items', keys: ['id'], key: '501'),
-    BackgroundTables::wasPlanted(table: 'alfa_search_words', keys: ['lang', 'id'], key: 'en_gb/' . $planting->insertid()),
-    $planting->tables['ab1_alfa_action_once']['rows'],
-], [true, true, false, false, false, []]);
-
 // ── TC10 ────────────────────────────────────────────────────────────────────
 echo "TC10 a task about a record the run made\n";
-// Before the run made an order: plantedAbout() has nothing to prove the check with, so it answers why, which fails the
-// check, and never asks the check.
-$asked = 0;
-$noOrder = BackgroundTables::plantedAbout(db: $queue(), left: static function () use (&$asked): array {
-    $asked++;
-
-    return [];
-}, kind: 'order');
 // The run made order 41 (FixtureIds). Made while it ran, beside the rows of TC8: a single the shop's work queued about
 // order 41 with no user (7), one about another order, 43 (8), and one about a document whose id is 41 (9).
 FixtureIds::record('alfa_orders', 41);
@@ -541,51 +445,42 @@ $about = static function () use ($queue): LeftRows {
 
     return $db;
 };
+/**
+ * The suite's in-memory double of a proof that a check names what the run left: the row is added to the double's table,
+ * the check is read with it there, then the row is taken away and the check read again. Never a shop's real table.
+ *
+ * @return array{0: bool, 1: bool} Whether the check named the table with the row there, and once it was gone.
+ */
+$provenHere = static function (LeftRows $db, string $table, array $row, callable $left): array {
+    $kept = $db->tables[$table]['rows'];
+    $db->tables[$table]['rows'][] = $row;
+
+    try {
+        $with = \array_key_exists($table, $left());
+    } finally {
+        $db->tables[$table]['rows'] = $kept;
+    }
+
+    return [$with, \array_key_exists($table, $left())];
+};
 // A queue with nothing of the run's: the rows from before the window, the runner's job, and the tasks about order 43
 // and about document 41.
 $quiet = $about();
 $quiet->tables['ab1_alfa_tasks']['rows'] = array_values(array_filter($quiet->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => \in_array((int) $row['id'], [1, 2, 3, 8, 9], true)));
-$check('[TC10] ★ a task about the run\'s order 41 is the run\'s whoever queued it, a person (5) or the shop\'s work with no user (7): rowsOf() counts them beside the run\'s user\'s (4, 6), and with no ids too; others() prints the runner\'s job and the tasks about order 43 and about document 41 alone; the condition reads the kind and the id together; planted() proves the check with a task of no user about order 41', [
+$check('[TC10] ★ a task about the run\'s order 41 is the run\'s whoever queued it, a person (5) or the shop\'s work with no user (7): rowsOf() counts them beside the run\'s user\'s (4, 6), and with no ids too; others() prints the runner\'s job and the tasks about order 43 and about document 41 alone; the condition reads the kind and the id together; the suite\'s in-memory double proves the read with a task of no user about order 41, named while there and not once gone', [
     BackgroundTables::rowsOf(db: $about(), prefix: 'ab1_', ids: ['user_id' => [501], 'created_by' => [501]]),
     BackgroundTables::rowsOf(db: $about(), prefix: 'ab1_', ids: []),
     BackgroundTables::others(db: $about(), prefix: 'ab1_', after: $opened, ids: ['user_id' => [501], 'created_by' => [501]]),
     BackgroundTables::aboutRun(db: $about()),
-    BackgroundTables::planted(db: $quiet, left: static fn (): array => BackgroundTables::rowsOf(db: $quiet, prefix: 'ab1_', ids: ['created_by' => [501]]),
-        rows: ['#__alfa_tasks' => ['id' => 10, 'type' => 'single', 'handler' => 'notice', 'subject_type' => 'order', 'subject_id' => 41, 'created_by' => 0]]),
+    $provenHere($quiet, 'ab1_alfa_tasks', ['id' => 10, 'type' => 'single', 'handler' => 'notice', 'subject_type' => 'order', 'subject_id' => 41, 'scope_key' => null, 'created_by' => 0, 'created_at' => '2026-12-10 09:00:07'],
+        static fn (): array => BackgroundTables::rowsOf(db: $quiet, prefix: 'ab1_', ids: ['created_by' => [501]])),
 ], [
     ['ab1_alfa_tasks' => 4],
     ['ab1_alfa_tasks' => 2],
     [$runner, $queued(8, 'single order.status_email', 'none', 0), $queued(9, 'single notice', 'none', 0)],
     "(`subject_type` = 'order' AND `subject_id` IN (41))",
-    [],
+    [true, false],
 ]);
-// plantedAbout() plants that task for the suites: a single of no user about the run's first order, read while there
-// and gone after.
-$seen = [];
-$quietBefore = $quiet->tables['ab1_alfa_tasks']['rows'];
-$plantedAbout = BackgroundTables::plantedAbout(db: $quiet, left: static function () use ($quiet, &$seen): array {
-    $seen[] = \count(array_filter($quiet->tables['ab1_alfa_tasks']['rows'], static fn (array $row): bool => ($row['subject_type'] ?? null) === 'order' && (string) ($row['subject_id'] ?? '') === '41' && (string) ($row['created_by'] ?? '') === '0' && ($row['type'] ?? null) === 'single'));
-
-    return BackgroundTables::rowsOf(db: $quiet, prefix: 'ab1_', ids: ['created_by' => [501]]);
-}, kind: 'order');
-$refused = '';
-
-try {
-    BackgroundTables::plantedAbout(db: $quiet, left: static fn (): array => [], kind: 'document');
-} catch (\InvalidArgumentException $e) {
-    $refused = $e->getMessage();
-}
-
-$check('[TC10] ★ plantedAbout(): with no order of the run\'s it answers why, which fails the check (an id 0 names nothing), and never asks the check; with order 41 it plants a single of no user about it, which the check finds while there and lets go after; a kind no task names a record by is refused', [
-    [$noOrder, $asked],
-    [$plantedAbout, $seen, $quiet->tables['ab1_alfa_tasks']['rows'] === $quietBefore],
-    $refused,
-], [
-    [['#__alfa_tasks' => 'not planted: the run made no order for a task to be about'], 0],
-    [[], [1, 0], true],
-    'a task names a record by order, not by document',
-]);
-
 // ── TC11 to TC14 ────────────────────────────────────────────────────────────
 echo "TC11 to TC14 the media files\n";
 $siteRoot = sys_get_temp_dir() . '/table-census-site-' . bin2hex(random_bytes(3));
@@ -733,14 +628,11 @@ echo "TC18 another writer's rows\n";
 
 /**
  * Tables in memory, each keyed by one integer column (id): information_schema names that key, a count is read with the
- * highest key, the rows above a key up to another are read in its order (at most the rows its LIMIT asks), and a row
- * written is given the next number, as the census, the judge and plant() ask them.
+ * highest key, and the rows above a key up to another are read in its order (at most the rows its LIMIT asks), as the
+ * census and the judge ask them.
  */
 final class KeyedTables extends MysqliDriver
 {
-    /** The number the last row written was given. */
-    private int $numbered = 0;
-
     /** @param array<string, list<array<string, int|string|null>>> $tables Table => its rows. */
     public function __construct(public array $tables)
     {
@@ -798,20 +690,6 @@ final class KeyedTables extends MysqliDriver
 
         return [(string) \count($ids), $ids === [] ? null : (string) max($ids)];
     }
-
-    public function insertObject($table, &$object, $key = null)
-    {
-        $name = $this->replacePrefix((string) $table);
-        $this->numbered = max([0, ...array_map(static fn (array $row): int => (int) $row['id'], $this->tables[$name] ?? [])]) + 1;
-        $this->tables[$name][] = ['id' => $this->numbered] + (array) $object;
-
-        return true;
-    }
-
-    public function insertid()
-    {
-        return $this->numbered;
-    }
 }
 
 // The run holds the seam's copies (its range from 1900010000), so its own writes do not reach the shop's tables.
@@ -847,15 +725,14 @@ $check('[TC18] ★ another writer\'s value and its name, which name nothing of t
 ], [[], '', [$ownerLine('alfa_item_field_values'), $ownerLine('alfa_item_field_values_el_gr')],
     '  ENV   [T1] ' . $ownerLine('alfa_item_field_values') . "\n" . '  ENV   [T1] ' . $ownerLine('alfa_item_field_values_el_gr') . "\n"]);
 
-// A value of a field of the run's (an id of its range) reached the shop's table, and the run planted a product there.
+// A value of a field of the run's (an id of its range) reached the shop's table.
 $ofRun = $judged(static function (KeyedTables $db) use ($valueAdded): void {
     $valueAdded($db, 1_900_010_007);
-    BackgroundTables::plant(db: $db, table: '#__alfa_items', row: ['sku' => 'planted']);
 });
-$check('[TC18] ★ a row that names the run and a row the run planted count, each named with why in the arm\'s label', [$ofRun['moved'], $ofRun['environment'], $ofRun['which']], [
-    ['ab1_alfa_item_field_values' => [2, 3], 'ab1_alfa_items' => [1, 2]],
+$check('[TC18] ★ a row that names the run counts, named with why in the arm\'s label', [$ofRun['moved'], $ofRun['environment'], $ofRun['which']], [
+    ['ab1_alfa_item_field_values' => [2, 3]],
     [],
-    ': #__alfa_item_field_values from 2 to 3 (id 52: item_field_id names 1900010007, of this run\'s id range); #__alfa_items from 1 to 2 (id 13: planted by the run)',
+    ': #__alfa_item_field_values from 2 to 3 (id 52: item_field_id names 1900010007, of this run\'s id range)',
 ]);
 
 // What the census cannot read row by row counts by its count, as before.

@@ -678,9 +678,11 @@ $check('[RC5] ★ a repeat of the same event is a duplicate that writes nothing 
 // ═══ [RC6] concurrency: the decision is made under the order lock ═══════════
 $childCode = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own (harness DefaultSeal).
+require $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->set_charset('utf8mb4');
     $m->query('SET SESSION innodb_lock_wait_timeout = 20');
     $m->begin_transaction();
@@ -706,7 +708,7 @@ CHILD;
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
-$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p, $runOnly): array {
+$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p, $sitePrefix, $runOnly): array {
     $line   = '';
     $rest   = '';
     $result = null;
@@ -730,6 +732,8 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
         'user'       => (string) $config->get('user'),
         'password'   => (string) $config->get('password'),
         'db'         => (string) $config->get('db'),
+        'seal'       => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php',
+        'site'       => $sitePrefix,
         'statements' => $statements,
     ]));
     fclose($pipes[0]);

@@ -34,29 +34,28 @@
  * a payment method with no fee and a carrier that charges carriage, so the
  * order total is the line plus the carriage whatever the shop's methods charge.
  *
- * The suite's tax rules are rows of this process's copies of the tax tables
- * (harness ProcessSeam): no visitor is ever priced by them. Arm 13 stands the
- * shop's own taxes aside in those copies, so two combining rules of the run
+ * The suite's tax rules are rows of the run's tax tables (harness OwnRows,
+ * the kits' one rule): no visitor is ever priced by them. Arm 13 stands the
+ * shop's own taxes aside in the run's table, so two combining rules of the run
  * are the only ones a cart meets, and the label the shop quotes for them, wider
  * than one catalogue name, is sold through real checkout.
  *
- * Its carts, orders, products, categories and places are this process's
- * copies too (harness HeldOrders, OwnCatalogue, HeldPlaces): the products sell
- * from a category of the run's own to a country of the run's own, and the
- * direct order of arm 14 stands in a status of the run's own (OwnStatuses). The sales are placed by a registered customer of the
- * run's own (OwnShop), whose address is made before the seal by the very call
- * the placement makes, so the placement finds it identical and keeps it: the
- * seam cannot hold the customers' details. From the seal on, a statement that
- * would write a table the process holds no copy of is refused and counted.
+ * Its carts, orders, products, categories and places are the run's too
+ * (harness HeldOrders, OwnCatalogue, HeldPlaces): the products sell from a
+ * category of the run's own to a country of the run's own, and the direct
+ * order of arm 14 stands in a status of the run's own (OwnStatuses). The sales
+ * are placed by a registered customer of the run's own (OwnShop), whose address
+ * is made by the very call the placement makes, so the placement finds it
+ * identical and keeps it.
  *
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
  * started before anything reads the database: every table an order reaches
  * under the run's prefix, laid from the shop's definition with its keys, the
  * configuration with the shop's rows, the accounts, the addresses and the
- * orders empty; Joomla's other tables empty. The copies and the seal above are
- * of the run's tables; the customer and its two addresses, made before the
- * seal, are rows of the run's. A statement that names a table outside the
- * run's prefix is refused and counted. The run's drop takes every row, the one
+ * orders empty; Joomla's other tables empty. On a run its tables are the
+ * process's own: no kit holds a copy of them there and nothing is sealed. A
+ * statement that names a table outside the run's prefix is refused and
+ * counted. The run's drop takes every row, the one
  * end there is; the end counts every table of the shop's, by its prefix.
  *
  * Run from the site root as the site user.
@@ -124,6 +123,7 @@ MailOff::engage();
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldOrders.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldPlaces.php';
@@ -179,7 +179,7 @@ echo "Order lines freeze the catalogue's identifiers in full\n", str_repeat('=',
 // ── 1. the structural pin ───────────────────────────────────────────────────
 // The installer is the authority on what a clean install can hold. An order
 // line snapshots the catalogue, so its column must be at least as wide as the
-// column it copies — on the item and on the combination, either of which can
+// column it copies, on the item and on the combination, either of which can
 // be the source of the identifier a line freezes.
 $installSql = SourceFile::read(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql');
 
@@ -331,22 +331,22 @@ $createdNameTables = [];
 $createdTaxes = [];
 $itemId = 0;
 
-// ── the tax tables, this process's own ──────────────────────────────────────
-// Every tax rule the suite makes is a row of this process's copy of the tax
-// tables (harness ProcessSeam), engaged before the census and the first
-// fixture: the rule, its name in each language and the category it is scoped
-// to. The copies answer this process only, so no visitor is priced by them.
+// ── the tax tables, the run's own ───────────────────────────────────────────
+// Every tax rule the suite makes is a row of the run's tax tables, held before
+// the census and the first fixture (harness OwnRows: on a run nothing is held
+// in a copy, the run's tables being the process's own): the rule, its name in
+// each language and the category it is scoped to. No visitor is priced by them.
 $taxNameTables = array_values(array_filter(
     array_map(static fn (string $table): string => substr($table, \strlen($p)), $db->setQuery("SHOW TABLES LIKE '{$p}alfa\\_taxes\\_%'")->loadColumn()),
     static fn (string $table): bool => (bool) preg_match('/^alfa_taxes_[a-z]{2,3}_[a-z]{2,3}$/', $table)
         && array_diff(['id_tax', 'name'], $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName('#__' . $table))->loadColumn()) === [],
 ));
-ProcessSeam::engage($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
+OwnRows::hold($db, 'alfa_taxes', 'alfa_tax_categories', ...$taxNameTables);
 
 // ── the methods, this run's own ─────────────────────────────────────────────
 // Every sale is offered a Standard payment method that charges no fee and a
 // carrier that charges 5.00 for any cart to any place, both of the run's own in
-// this process's copies of the method tables (harness OwnMethods): what a sale
+// the run's method tables (harness OwnMethods): what a sale
 // comes to is the line plus the carriage whatever fee or carriage the shop's own
 // methods charge. Made before the first cart is priced, as the published
 // methods are read once per process.
@@ -366,15 +366,15 @@ $censusOf = static fn (): array => BackgroundTables::census(db: $censusDb, prefi
 $census = $censusOf();
 
 // ── the place the sales go to, the run's own ────────────────────────────────
-// A published country in this process's copies of the places (harness
-// HeldPlaces), with codes no country holds and a name in every content
-// language, made before the address that names it.
+// A published country in the run's places (harness HeldPlaces, OwnRows), with
+// codes no country holds and a name in every content language, made before the
+// address that names it.
 HeldPlaces::engage($db);
-$deliveryPlace = ProcessSeam::insert('alfa_places', ['code2' => 'QS', 'code3' => 'QSI', 'subdivision_code' => null, 'currency_id' => 0,
+$deliveryPlace = OwnRows::insert($db, 'alfa_places', ['code2' => 'QS', 'code3' => 'QSI', 'subdivision_code' => null, 'currency_id' => 0,
     'parent_id' => 0, 'state' => 1, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'source_key' => null]);
 
 foreach (array_keys(ProcessSeam::languageTables($db, 'alfa_places')) as $table) {
-    ProcessSeam::link($table, ['id_place' => $deliveryPlace, 'name' => 'identifier-snapshot ' . $run]);
+    OwnRows::link($db, $table, ['id_place' => $deliveryPlace, 'name' => 'identifier-snapshot ' . $run]);
 }
 
 // A telephone number of the run's own too: a merchant may mark the field unique, and a placement of a registered
@@ -382,12 +382,11 @@ foreach (array_keys(ProcessSeam::languageTables($db, 'alfa_places')) as $table) 
 $details = ['name' => 'Identifier', 'epitheto' => 'Snapshot', 'email' => 'identifier-snapshot.' . $run . '@example.test',
     'tilefono' => '+3069' . sprintf('%08d', random_int(0, 99999999)), 'country' => $deliveryPlace];
 
-// ── the run's real rows, all before the seal ────────────────────────────────
+// ── the run's shopper ───────────────────────────────────────────────────────
 // The shopper: a registered customer of the run's own (OwnShop). Its address is
 // made here by the call the placement makes (UserInfoHelper::insertOrComplete()),
-// so each placement finds it identical and keeps it, writing no address: the
-// seam cannot hold the customers' details. The address arm 14's direct order
-// names is made here too.
+// so each placement finds it identical and keeps it, writing no address. The
+// address arm 14's direct order names is made here too.
 $customerId = OwnShop::customer($db, 'identifier-snapshot');
 $customer = new User($customerId);
 $subject = CartSubject::shopper($customer);
@@ -396,10 +395,8 @@ UserInfoHelper::insertOrComplete(userId: $customerId, data: $details);
 $directAddress = (object) ['id_user' => 0, 'name' => 'Tax Label Snapshot', 'email' => 'tax-label-snapshot.' . $run . '@example.test'];
 $db->insertObject('#__alfa_user_info', $directAddress, 'id');
 
-// The carts, the orders and the catalogue they reach, in this process's copies; every real row of the run's is made,
-// so from here the process writes only its copies.
+// The carts, the orders and the catalogue they reach (HeldOrders).
 HeldOrders::engage($db);
-ProcessSeam::seal();
 
 $category = OwnCatalogue::category($db, name: 'identifier-snapshot ' . $run);
 // The status arm 14's direct orders stand in: published, mailing nobody and issuing nothing (OwnStatuses).
@@ -680,23 +677,23 @@ try {
         // the fixture takes the orderings below the lowest there is. One name
         // is one rule that says "only this tax"; several are rules that
         // combine, in the order given, which the shop quotes as one label of
-        // their names joined. Each is a row of this process's copies.
+        // their names joined. Each is a row of the run's tax tables.
         $count = \count($taxNames);
         $lowest = (int) $db->setQuery("SELECT COALESCE(MIN(ordering), 0) FROM `{$p}alfa_taxes`")->loadResult();
         $first = min($lowest - $count, -$count);
         $taxIds = [];
 
         foreach (array_values($taxNames) as $position => $taxName) {
-            $taxId = ProcessSeam::insert('alfa_taxes', ['value' => 7, 'behavior' => $count === 1 ? 0 : 1, 'state' => 1,
+            $taxId = OwnRows::insert($db, 'alfa_taxes', ['value' => 7, 'behavior' => $count === 1 ? 0 : 1, 'state' => 1,
                 'created_by' => 0, 'modified' => $stamp, 'modified_by' => 0, 'ordering' => $first + $position]);
             $createdTaxes[] = $taxId;
             $taxIds[] = $taxId;
 
             foreach ($taxNameTables as $table) {
-                ProcessSeam::link($table, ['id_tax' => $taxId, 'name' => $taxName]);
+                OwnRows::link($db, $table, ['id_tax' => $taxId, 'name' => $taxName]);
             }
 
-            ProcessSeam::link('alfa_tax_categories', ['tax_id' => $taxId, 'category_id' => $scope]);
+            OwnRows::link($db, 'alfa_tax_categories', ['tax_id' => $taxId, 'category_id' => $scope]);
         }
 
         return ['item' => $id, 'taxes' => $taxIds, 'category' => $scope];
@@ -842,7 +839,7 @@ try {
     ));
 
     if ($shopTaxes !== []) {
-        ProcessSeam::update('alfa_taxes', ['state' => 0], ['id' => $shopTaxes]);
+        OwnRows::update($db, 'alfa_taxes', ['state' => 0], ['id' => $shopTaxes]);
     }
 
     // Measured rather than assumed: a rule that reaches every product and says
@@ -878,7 +875,7 @@ try {
     $soldWide = $sell($wide['item']);
 
     if ($shopTaxes !== []) {
-        ProcessSeam::update('alfa_taxes', ['state' => 1], ['id' => $shopTaxes]);
+        OwnRows::update($db, 'alfa_taxes', ['state' => 1], ['id' => $shopTaxes]);
     }
 
     $check('13b. the shop quotes the two combining rules as one label, joined in their order', $soldWide['quoted'], $wideLabel);
@@ -1030,7 +1027,6 @@ $counted = BackgroundTables::judge(before: $census, after: $censusOf(), prefix: 
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table of the shop\'s holds exactly the rows it held (' . \count($census) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('nothing written outside this process\'s copies after the seal: the carts, orders, catalogue and tax rules lived in them', ProcessSeam::untouched(), []);
 
 echo "\nidentifier snapshot: {$pass} passed, {$fail} failed\n";
 

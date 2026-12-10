@@ -19,7 +19,8 @@
  * of actions done once; and every log a payment or shipping method's plugin keeps (LOGS). The runner's tables, among
  * them the inventory's effect outbox and the outbound deliveries, are held by every process that engages the seam.
  * A suite seals its work after it (ProcessSeam::seal()), so a table an order's write reaches that the kit does not hold
- * is refused and named the first time it is reached.
+ * is refused and named the first time it is reached. On a run of its own tables (harness IsolatedRun) the run's tables
+ * are already the process's own: nothing is held there (OwnRows::hold()), and the suite's work writes the run's tables.
  *
  * WHAT IT LEAVES TO THE SHOP (LEFT). What the order's code reads and never writes (the currencies, the form's fields,
  * the languages, who listens to the outbound feed, ...), the methods and their scopes (OwnMethods holds them for
@@ -48,6 +49,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/HeldCatalogue.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -94,11 +96,12 @@ final class HeldOrders
 
     /**
      * Hold the catalogue, then every table of the orders the site lists and what an order writes beside them, in this
-     * process's copies.
+     * process's copies; on a run nothing, the run's tables being the process's own (OwnRows::hold()).
      *
      * @param DatabaseInterface $db The process's driver, outside a transaction.
      *
-     * @return list<string> Every table held for the orders and the catalogue, without the prefix, sorted.
+     * @return list<string> Every table of the orders and the catalogue, without the prefix, sorted: held in copies off
+     *                      a run, the run's own on one.
      */
     public static function engage(DatabaseInterface $db): array
     {
@@ -107,7 +110,7 @@ final class HeldOrders
         $listed = $db->setQuery('SHOW TABLES LIKE ' . $db->quote(str_replace('_', '\\_', $prefix) . '%'))->loadColumn() ?: [];
         $catalogue = HeldCatalogue::engage($db);
         $tables = self::tables(listed: array_map('strval', $listed), prefix: $prefix);
-        ProcessSeam::engage($db, ...$tables);
+        OwnRows::hold($db, ...$tables);
         $held = array_values(array_unique([...$catalogue, ...$tables]));
         sort($held);
 

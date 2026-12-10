@@ -66,10 +66,8 @@ use Joomla\Database\Monitor\DebugMonitor;
 use Joomla\Registry\Registry;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
-CliSessionRow::watch();
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -120,6 +118,16 @@ function is_same(string $what, mixed $got, mixed $want): void
 
     $fail++;
     echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
+}
+
+/** The count line and the exit code, from the counts is_true() and is_same() keep. */
+function finish(): never
+{
+    global $pass, $fail;
+
+    echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+
+    exit($fail ? 1 : 0);
 }
 
 /** The statements a call runs, counted: every one of them, or the ones a pattern matches. */
@@ -327,6 +335,4 @@ is_true('[CL6] every one of that manufacturer', array_filter($tab, static fn (ob
 ProcessSeam::unseal();
 is_same('[T1] no shop row was changed and no table of the shop\'s was reached: the run\'s records were this process\'s copies alone', ProcessSeam::untouched(), []);
 
-echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
-
-exit($fail ? 1 : 0);
+finish();

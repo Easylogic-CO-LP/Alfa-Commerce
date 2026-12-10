@@ -21,23 +21,25 @@
  *         connection holds them in an open transaction, the delete is refused after that wait, saying why, and the
  *         field is as it was.
  *   [FD7] ★ inside a transaction already open, a field whose column would be removed is refused, and nothing changes.
- *   [T1]  every table holds exactly the rows it held, read on a second connection, but those the shop writes on its
- *         own meanwhile (harness BackgroundTables), and no table of the run is left: the stand-in and the probe are
- *         dropped, and a table only the second count has is named; a registry Joomla fills on the first use of a
- *         feature (Smart Search's content types, on a site laid fresh) is printed as ENV when it only gained rows and
- *         the feature's own table did not move; no shop row changed, and nothing was written outside the process's
- *         copies and the run's two tables.
+ *   [T1]  every table of the shop's holds exactly the rows it held, read on a second connection by the shop's prefix,
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables), and no table was made there; a
+ *         registry Joomla fills on the first use of a feature (Smart Search's content types, on a site laid fresh) is
+ *         printed as ENV when it only gained rows and the feature's own table did not move; no statement of the run
+ *         named a table outside its prefix.
  *
- * Fixtures: the run's own checkout fields, written directly, hidden in every section (no checkout shows them, so the
- * suite runs on any site), in this process's copies of the checkout fields' tables (harness ProcessSeam), where the
+ * Fixtures: the run's own checkout fields, written directly in the run's tables, hidden in every section, where the
  * model's delete removes them; and a stand-in for the customers' details (#__alfa_user_info_fd<run>: an id per
- * address, and the run's columns) that the model is pointed at, so that no schema change touches the shop's own
- * table. The stand-in and the probe are real tables of the run's own (ProcessSeam::made()): the model changes the
- * stand-in's columns on a connection of its own, and FD6 holds it from another, which no copy could serve. The process
- * is sealed from before the first field to the end: a statement that would write a table it neither holds nor made is
- * refused and counted. A schema change commits by itself, so the run holds no transaction: the two tables are dropped
- * at the end, whatever failed. Both connections wait for a table at most 30 seconds, so a delete that waits longer
- * fails here instead of holding the run.
+ * address, and the run's columns) that the model is pointed at, and a probe, both among the run's tables: the model
+ * changes the stand-in's columns on a connection of its own, and FD6 holds it from another. A schema change commits by
+ * itself, so the run holds no transaction. Both connections wait for a table at most 30 seconds, so a delete that
+ * waits longer fails here instead of holding the run.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
+ * database: every table of the site under the run's prefix, the configuration with the shop's rows, the rest empty.
+ * The connection of its own a schema change runs on (SchemaChange) takes the run's prefix from the configuration the
+ * run sets, so the product's own schema change lands among the run's tables, never the shop's. A statement that names
+ * a table outside the run's prefix is refused and counted, and one that writes a table of the shop's is refused by the
+ * default seal (harness DefaultSeal). The run's drop takes every row and both tables, the one end there is.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/checkout/checkout-field-delete-suite.php
  *
@@ -70,21 +72,23 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
-use Joomla\Database\DatabaseFactory;
 use Joomla\Session\SessionInterface;
 
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database (the header, THE RUN).
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zfielddel', settings: []);
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
 
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
@@ -98,12 +102,8 @@ MailOff::engage();
 \defined('JPATH_COMPONENT_SITE') || \define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
 
 $db = $container->get('DatabaseDriver');
-$p = $db->getPrefix();
-$conf = $app->getConfig();
-$oracle = (new DatabaseFactory())->getDriver($conf->get('dbtype'), [
-    'host' => $conf->get('host'), 'user' => $conf->get('user'), 'password' => $conf->get('password'),
-    'database' => $conf->get('db'), 'prefix' => $p,
-]);
+// A second connection: the run's tables as committed (its prefix the run's).
+$oracle = BackgroundTables::second();
 
 foreach ([$db, $oracle] as $connection) {
     $connection->setQuery('SET SESSION lock_wait_timeout = 30')->execute();
@@ -139,8 +139,8 @@ function skip(string $reason): void
 
 echo "A checkout field is deleted with its column, or not at all\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection. */
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+/** Every table of the shop's and its row count, on the second connection by the shop's prefix. */
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 
 $before = $census();
 
@@ -153,11 +153,6 @@ $languageTables = array_values(array_filter(
     static fn (string $tag): bool => MultilingualHelper::hasLanguageTable(tableName: '#__alfa_form_fields', langTag: $tag),
 ));
 $languageTables = array_map(static fn (string $tag): string => '#__alfa_form_fields_' . $tag, $languageTables);
-
-// The checkout fields' tables, in this process's copies: the run's fields are written there and the model's delete
-// removes them there. From here the process writes only its copies and the run's two tables.
-ProcessSeam::engage($db, 'alfa_form_fields', 'alfa_form_fields_usergroups', 'alfa_form_fields_users', ...array_keys(ProcessSeam::languageTables($db, 'alfa_form_fields')));
-ProcessSeam::seal();
 
 $super = OwnShop::superUser($db, 'checkout-field-delete');
 check('fixture: a Super User acts', $super > 0, true);
@@ -189,10 +184,7 @@ $makeField = static function (string $suffix, bool $withColumn = true) use ($db,
     return [$id, $name];
 };
 
-/**
- * What is left of a field: its row, its texts, its visibility rows, read on this process's connection, where the copies
- * are; its column, read on the second connection, which sees the stand-in as every connection does.
- */
+/** What is left of a field: its row, its texts, its visibility rows, and its column, read on the second connection. */
 $left = static function (int $id, string $name) use ($db, $oracle, $scratch, $languageTables): array {
     $texts = 0;
 
@@ -239,20 +231,18 @@ $readsAs = static function (string $sentence, string $pattern): bool {
 };
 
 try {
-    ProcessSeam::made(
-        $scratch,
-        '(' . $db->quoteName('id') . ' int(11) NOT NULL AUTO_INCREMENT, '
+    $db->setQuery(
+        'CREATE TABLE ' . $db->quoteName($scratch) . ' (' . $db->quoteName('id') . ' int(11) NOT NULL AUTO_INCREMENT, '
         . $db->quoteName('id_user') . ' int(11) NOT NULL DEFAULT 0, PRIMARY KEY (' . $db->quoteName('id') . '))'
         . ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-    );
+    )->execute();
 
     // ── FD0 the plant ───────────────────────────────────────────────────────
     echo "FD0 the plant\n";
-    ProcessSeam::made(
-        $probe,
-        '(' . $db->quoteName('a') . ' varchar(10) NULL, '
+    $db->setQuery(
+        'CREATE TABLE ' . $db->quoteName($probe) . ' (' . $db->quoteName('a') . ' varchar(10) NULL, '
         . $db->quoteName('b') . ' varchar(10) GENERATED ALWAYS AS (' . $db->quoteName('a') . ') VIRTUAL) ENGINE=InnoDB',
-    );
+    )->execute();
 
     try {
         $db->setQuery('ALTER TABLE ' . $db->quoteName($probe) . ' DROP COLUMN ' . $db->quoteName('a'))->execute();
@@ -297,7 +287,7 @@ try {
     // ── FD4 a column of placed orders ───────────────────────────────────────
     // The run's own placed order: an address of the run's stand-in for the customers' details, and an order of its
     // own naming it, in a stand-in for the orders that only this run's connection sees (a temporary table of the same
-    // name hides the shop's from that connection alone, and from no other). No order of the shop is read or written.
+    // name hides the run's from that connection alone). No order of the shop is read or written.
     echo "FD4 a column holding a value of a placed order's address\n";
     [$id, $name] = $makeField('b');
     $db->setQuery('INSERT INTO ' . $db->quoteName($scratch) . ' (' . $db->quoteName($name) . ") VALUES ('kept')")->execute();
@@ -373,24 +363,17 @@ try {
         $db->transactionRollback();
     }
 
-    // The fields' rows, texts and visibility are the copies' and go with the connection; the two tables of this run are
-    // dropped, whatever failed.
-    ProcessSeam::unseal();
-
-    foreach ([$scratch, $probe] as $table) {
-        $oracle->setQuery('DROP TABLE IF EXISTS ' . $oracle->quoteName($table))->execute();
-    }
-
+    // The run's drop takes the fields' rows and the two tables.
     $app->getMessageQueue(true);
 }
 
 // ── T1 ──────────────────────────────────────────────────────────────────────
 // A table that moved is named in the failure's own line; Joomla's own registry filled on the first use of a feature
 // (Smart Search's content types, on a site laid fresh) is the environment (BackgroundTables::judge() and say()).
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-check('[T1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+check('[T1] every table of the shop\'s holds exactly the rows it held, by the shop\'s prefix, and no table was made there' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T1');
-check('[T1] no shop row changed, and nothing written outside this process\'s copies and the run\'s two tables', ProcessSeam::untouched(), []);
+check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\ncheckout field delete: {$pass} passed, {$fail} failed, {$skipped} skipped\n";
 exit($fail === 0 ? 0 : 1);

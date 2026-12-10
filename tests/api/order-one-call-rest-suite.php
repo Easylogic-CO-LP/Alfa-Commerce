@@ -4,27 +4,26 @@
  * AN ORDER IS CREATED IN ONE CALL OVER REST, AND CHANGED, PAID AND SHIPPED OVER REST, BY THE RULES THE ORDER SCREEN
  * KEEPS, as the 2.3.0 changelog says. Each arm names the entries it proves in their own words, in short.
  *
- * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php runs
- * it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that process
- * (MailOff). A request in another process reads what is committed and the copies of the tables this process holds,
- * which it adopts (ProcessSeam). The run's settings live in those copies, every shop row of their tables as it was:
- * two order statuses (OwnStatuses: published, as an order may only open in a published one, with no role, no recipient
- * and nothing e-mailed), two payment methods (OwnMethods: Standard, unpublished), three shipping methods (OwnMethods,
- * every shop method unpublished beside them: one serving every category, one serving none, one whose charge carries
- * the run's tax), that tax (OwnTaxes: scoped to a category no product is in, so it reaches no product's price) and two
- * currencies (OwnCurrencies: codes the shop does not use, one published, one not). The rest are committed rows of the
- * run's own: two products (made from nothing the shop holds, tracking no stock, OwnProduct), and for the update arms a
- * required delivery field, made by POST as small-parity-rest-suite SP24 makes checkout fields; it is published for the
- * arms that need it and removed with its column right after them. Every order is a guest's at test@easylogic.gr,
- * placed in a status of the run's own with "silent": true.
+ * WHAT IT DRIVES. Real requests (harness/ApiCall.php and ApiCallWorker.php): the API application as api/index.php
+ * runs it, in a process of its own, as a Super User of the run's own with an API token of its own, mail off in that
+ * process (MailOff). A request in another process adopts the run and reads what is committed there. The run's
+ * settings live in the run's tables (on a run nothing is held in a copy: harness OwnRows), every shop row as it was:
+ * two order statuses (OwnStatuses: published, as an order may only open in a published one, with no role, no
+ * recipient and nothing e-mailed), two payment methods (OwnMethods: Standard, unpublished), three shipping methods
+ * (OwnMethods, every shop method unpublished beside them: one serving every category, one serving none, one whose
+ * charge carries the run's tax), that tax (OwnTaxes: scoped to a category no product is in, so it reaches no
+ * product's price) and two currencies (OwnCurrencies: codes the shop does not use, one published, one not). The rest
+ * are committed rows of the run's own: two products (made from nothing the shop holds, tracking no stock,
+ * OwnProduct), and for the update arms a required delivery field, made by POST as small-parity-rest-suite SP24 makes
+ * checkout fields; it is published for the arms that need it and removed with its column right after them. Every
+ * order is a guest's at test@easylogic.gr, placed in a status of the run's own with "silent": true.
  *
  * THE RUN. The suite and every request run on tables of their own (harness IsolatedRun; a request's process adopts
  * the run, ApiCallWorker), started before anything reads the database: every table an order reaches under the run's
  * prefix, laid from the shop's definition with its keys, the configuration with the shop's rows, the accounts, the
- * addresses, the orders and the queue empty; Joomla's other tables empty. The copies above are of the run's tables.
- * The committed rows, the delivery field's column in the customers' details, the action log and the queue are the
- * run's; the run's drop takes them, the one end there is. A statement that names a table outside the run's prefix is
- * refused and counted.
+ * addresses, the orders and the queue empty; Joomla's other tables empty. The committed rows, the delivery field's
+ * column in the customers' details, the action log and the queue are the run's; the run's drop takes them, the one
+ * end there is. A statement that names a table outside the run's prefix is refused and counted.
  *
  *   [OC0]  the fixtures were made
  *   [OC1]  ★ (changelog: an order is created in one call; the parcel of a one-call order carries its lines; creating an
@@ -92,8 +91,7 @@
  *          on a connection of the census's own under the shop's prefix, no table was made there, and the media
  *          folders and the download store hold the files they held; the run's column is gone from its customers'
  *          table; no statement of the run, in any of its processes, named a table outside its prefix
- *          (IsolatedRun::refused()); the run's statuses, methods, tax and currencies changed no row outside the copies
- *          (ProcessSeam::untouched())
+ *          (IsolatedRun::refused())
  *
  * Not proved here, each proved elsewhere: an update changes only the fields it sends (order-parity-rest-suite OP12),
  * filter[changed_since] on the orders (order-api-coupons-sync-suite S1), meta.reconciliation on the orders
@@ -850,7 +848,6 @@ BackgroundTables::say(judged: $counted, arm: 'OC20');
 $check('[OC20] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[OC20] the run\'s column is gone from its customers\' table', $runColumns(), []);
 $check('[OC20] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[OC20] the run\'s statuses, methods, tax and currencies changed no row outside this process\'s copies and its requests\'', ProcessSeam::untouched(), []);
 
 echo "\norder one call rest: {$pass} passed, {$fail} failed\n";
 

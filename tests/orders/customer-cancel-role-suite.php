@@ -34,20 +34,19 @@
  *        naming a cancellation status, no holder: that status takes the role, the value goes and every other Option
  *        stays; a second run finds nothing; a value naming a status outside the cancelled family sets no role and goes;
  *        a status that holds the role already keeps it and the value goes.
- *   [T1] every write was in this process's copies: the run's statuses, their count and the Options read as before
- *        on a connection of their own, and ProcessSeam::untouched() counts no change; every table of the shop's holds
- *        exactly the rows it held, read by the shop's prefix, and no statement of the run named a table outside its
- *        prefix (IsolatedRun::refused()).
+ *   [T1] no write reached the shop: the shop's statuses, their count and its Options read as before on a connection
+ *        of their own by the shop's prefix; every table of the shop's holds exactly the rows it held, and no statement
+ *        of the run named a table outside its prefix (IsolatedRun::refused()).
  *
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
  * database: the configuration with the shop's rows (the order statuses, their names and the extensions among them),
  * the accounts and the orders empty; Joomla's other tables empty. No shop row is written, not even for a moment, and
- * no column is added to a table of the shop's. Within the run, the order statuses, their names, their recipients
- * (harness OwnStatuses.php) and the extensions table (the Options) are this process's copies
- * (harness/ProcessSeam.php), made before the first write, and every write of the run lands there, the role taken
- * from the shop's holder (as the run's configuration holds it) included. The statuses of the run are made through
- * the order status model, as the edit screen and the REST API make them, named in the default content language; the
- * language table and its column are made sure of before the copies are made. The operator is a Super User of the
+ * no column is added to a table of the shop's. The order statuses, their names, their recipients (harness
+ * OwnStatuses.php) and the extensions table (the Options) are the run's, the process's own (on a run nothing is held
+ * in a copy: harness OwnRows), and every write of the run lands there, the role taken from the shop's holder (as the
+ * run's configuration holds it) included. The statuses of the run are made through the order status model, as the
+ * edit screen and the REST API make them, named in the default content language; the language table and its column
+ * are made sure of before the first write. The operator is a Super User of the
  * run's own (harness/OwnShop.php). No order is written: the verdict is asked of an order read into memory. No mail,
  * no stock.
  *
@@ -90,7 +89,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 
@@ -120,8 +119,7 @@ $app->createExtensionNamespaceMap();
 
 $db = TransactionState::driver($container->get('DatabaseDriver'));
 $p = $db->getPrefix();
-// The run's tables as committed, never a copy this process holds (by the configuration's prefix, the run's); the
-// shop's are counted on it by the shop's prefix.
+// A connection of the census's own: the shop's tables are counted and read on it by the shop's prefix.
 $oracle = BackgroundTables::second();
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
@@ -171,14 +169,14 @@ if ($operatorId <= 0) {
 
 $app->loadIdentity(new User($operatorId));
 
-/** The run's statuses as committed, compared before and after, read on the census's connection. */
+/** The shop's statuses, compared before and after, read on the census's connection by the shop's prefix. */
 $statuses = static fn (): array => $oracle->setQuery(
-    "SELECT id, state, is_initial, is_cancelled, is_completed, is_customer_cancel, customer_can_cancel FROM `{$p}alfa_orders_statuses` ORDER BY id",
+    "SELECT id, state, is_initial, is_cancelled, is_completed, is_customer_cancel, customer_can_cancel FROM `{$sitePrefix}alfa_orders_statuses` ORDER BY id",
 )->loadAssocList() ?: [];
 
-/** The run's Options exactly as committed, read on the census's connection. */
+/** The shop's Options exactly as stored, read on the census's connection by the shop's prefix. */
 $optionsRaw = static fn (): string => (string) $oracle->setQuery(
-    "SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'",
+    "SELECT params FROM `{$sitePrefix}extensions` WHERE type = 'component' AND element = 'com_alfa'",
 )->loadResult();
 
 /** The statuses that hold the role, by id. */
@@ -192,7 +190,7 @@ $row = static fn (int $id): array => array_map('intval', (array) $db->setQuery(
 )->loadAssoc());
 
 $count = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders_statuses`")->loadResult();
-$shopCount = static fn (): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}alfa_orders_statuses`")->loadResult();
+$shopCount = static fn (): int => (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$sitePrefix}alfa_orders_statuses`")->loadResult();
 
 $statusesBefore = $statuses();
 $optionsBefore = $optionsRaw();
@@ -284,16 +282,16 @@ $check('[F2] and those of the Options field are gone', [
 ], [false, false, false, false]);
 
 // The statuses of the run are named in the default content language. Its table and column are made sure of here,
-// before the copies are made: a copy is made of the table as it is.
+// before the first write.
 $tag = MultilingualHelper::getDefaultLanguageTag();
 $run = substr(bin2hex(random_bytes(4)), 0, 8);
 MultilingualHelper::ensureLangSchemaForData(tableName: '#__alfa_orders_statuses', primaryColumnName: 'id_orderstatus', data: ['name_' . $tag => 'Customer cancel role suite']);
 
-// Every table the run writes is this process's copy from here on: the statuses, their names and the recipients a
-// status save rewrites (OwnStatuses), and the extensions table, whose Options row the update's step writes. What the
-// process read of them before is read again.
+// Every table the run writes is the run's: the statuses, their names and the recipients a status save rewrites
+// (OwnStatuses), and the extensions table, whose Options row the update's step writes (on a run nothing is held in a
+// copy: OwnRows). The statuses the process read before are read again.
 OwnStatuses::hold($db);
-ProcessSeam::engage($db, 'extensions');
+OwnRows::hold($db, 'extensions');
 
 $refusal = Text::_('COM_ALFA_ORDERSTATUS_SAVE_CUSTOMER_CANCEL_NEEDS_CANCELLED');
 
@@ -457,14 +455,12 @@ try {
     $fail++;
     echo '  FAIL the run stopped: ', \get_class($e), ': ', $e->getMessage(), ' (', basename($e->getFile()), ':', $e->getLine(), ")\n";
 } finally {
-    // Every write of the run is in this process's copies, which go with its connection.
     $app->loadIdentity(new User(0));
 }
 
-$check('[T1] the run\'s statuses as committed are as they were, its holder of the role included', $statuses(), $statusesBefore);
-$check('[T1] as many statuses as before, as committed', $shopCount(), $countBefore);
-$check('[T1] the run\'s Options as committed are as they were, byte for byte', $optionsRaw(), $optionsBefore);
-$check('[T1] every write of the run was in this process\'s copies', ProcessSeam::untouched(), []);
+$check('[T1] the shop\'s statuses are as they were, its holder of the role included', $statuses(), $statusesBefore);
+$check('[T1] the shop has as many statuses as before', $shopCount(), $countBefore);
+$check('[T1] the shop\'s Options are as they were, byte for byte', $optionsRaw(), $optionsBefore);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);

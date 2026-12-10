@@ -15,7 +15,9 @@
  * every manufacturer, place, customer group and customer (the 0 row of each). It names no product, so it reaches every
  * product the other parts take in. The product's own queries read the copies, and the price, discount and tax rows the
  * pricing loaded before are forgotten (PriceDataLoader::forgetLoaded()); every other process reads the real tables,
- * which are never written. The copies go when the connection closes.
+ * which are never written. The copies go when the connection closes. On a run of its own tables (harness IsolatedRun)
+ * those tables are already the process's own: nothing is held there, and the tax is written in the run's tables
+ * (harness OwnRows, the one rule of the kits).
  *
  * Holding the tax tables holds what the shop derives from them too (ProcessSeam::DERIVATIONS): the price contexts and
  * the price index, whole, in the same copies.
@@ -42,6 +44,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -86,18 +89,18 @@ final class OwnTaxes
         }
 
         self::engage($db);
-        $id = ProcessSeam::insert(self::TABLE, [
+        $id = OwnRows::insert($db, self::TABLE, [
             'value' => number_format($value, 3, '.', ''), 'behavior' => $behavior, 'state' => $state, 'created_by' => 0,
             'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0, 'ordering' => 0,
         ]);
 
         foreach (array_keys(self::$names) as $table) {
-            ProcessSeam::link($table, ['id_tax' => $id, 'name' => $name]);
+            OwnRows::link($db, $table, ['id_tax' => $id, 'name' => $name]);
         }
 
         foreach (self::SCOPES as $table => $column) {
             foreach ($table === 'alfa_tax_categories' && $categories !== null ? array_values(array_unique($categories)) : [0] as $scope) {
-                ProcessSeam::link($table, ['tax_id' => $id, $column => $scope]);
+                OwnRows::link($db, $table, ['tax_id' => $id, $column => $scope]);
             }
         }
 
@@ -108,7 +111,8 @@ final class OwnTaxes
     }
 
     /**
-     * Hold the tax table, its name tables and its scope tables in this process's copies, once.
+     * Hold the tax table, its name tables and its scope tables in this process's copies, once (on a run, nothing:
+     * OwnRows).
      *
      * @param DatabaseInterface $db The process's driver.
      *
@@ -122,7 +126,7 @@ final class OwnTaxes
 
         // The name tables are listed before any copy exists: a listing never shows a copy.
         $names = ProcessSeam::languageTables($db, self::TABLE);
-        ProcessSeam::engage($db, self::TABLE, ...array_keys($names), ...array_keys(self::SCOPES));
+        OwnRows::hold($db, self::TABLE, ...array_keys($names), ...array_keys(self::SCOPES));
         self::$names = $names;
     }
 }

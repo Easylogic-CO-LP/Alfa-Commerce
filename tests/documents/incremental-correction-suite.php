@@ -62,8 +62,8 @@
  * and counted. The fixture types, their series, the orders, their addresses,
  * the product (OwnProduct, unpublished, managing no stock) and the documents
  * are all the run's own, written to the run's tables; the orders stand in a
- * quiet status of the run's own (OwnStatuses, in this process's copies of the
- * run's status tables). The run's drop takes every row, the one end there is;
+ * quiet status of the run's own (OwnStatuses, in the run's status
+ * tables). The run's drop takes every row, the one end there is;
  * every table of the shop's is counted on a connection of the census's own,
  * by the shop's prefix [T1].
  *
@@ -114,7 +114,6 @@ use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -255,8 +254,8 @@ try {
     // shop holds, unpublished and managing no stock (tests/harness/OwnProduct.php):
     // no storefront lists it and no line of the run reaches a shop product.
     $itemId = OwnProduct::make($db, 'ICOR' . strtoupper($run), columns: ['state' => 0]);
-    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in this process's copies of
-    // the status tables, never in one of the shop's.
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in the run's status
+    // tables, never in one of the shop's.
     $quietStatus = OwnStatuses::make($db, 'incremental-correction quiet');
     // The fixture types' own default series, the only series of each.
     $salesSeries = $creditSeries = 0;
@@ -2837,7 +2836,6 @@ $counted = BackgroundTables::judge(before: $censusBefore, after: $census(), pref
 $check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T1');
 $check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[T1] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\nincremental correction: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
 

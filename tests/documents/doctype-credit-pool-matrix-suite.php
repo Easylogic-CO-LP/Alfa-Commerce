@@ -52,7 +52,7 @@
  * the product (OwnProduct, managing no stock) and the documents are all the
  * run's own, written to the run's tables; the order lands in a status of the
  * run's own that notifies nobody and issues nothing by itself (OwnStatuses, in
- * this process's copies of the run's status tables). The run's drop takes
+ * the run's status tables). The run's drop takes
  * every row, the one end there is. Every table of the shop's is counted on a
  * connection of the census's own, by the shop's prefix (BackgroundTables).
  *
@@ -99,7 +99,6 @@ use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
@@ -900,7 +899,6 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $s
 $check('[T-clean] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'T-clean');
 $check('[T-clean] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[T-clean] the run\'s status, this process\'s copy of the status tables, changed no row of the run\'s own tables outside it', ProcessSeam::untouched(), []);
 
 echo "\ndoctype credit pool matrix: {$pass} passed, {$fail} failed\n";
 

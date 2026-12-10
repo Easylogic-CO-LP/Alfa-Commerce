@@ -81,8 +81,6 @@ if (($argv[1] ?? '') === '--context') {
 
     require_once JPATH_BASE . '/includes/defines.php';
     require_once JPATH_BASE . '/includes/framework.php';
-    require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-    CliSessionRow::watch();
 
     $container = \Joomla\CMS\Factory::getContainer();
     $container->alias('session', 'session.cli')

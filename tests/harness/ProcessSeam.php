@@ -90,8 +90,6 @@
  *     person's change, a row only renumbered in its tree (lft and rgt, which
  *     Joomla renumbers in a whole nested set when a row is added or removed
  *     anywhere in it), and a row gone, which names no one once it is gone.
- *     A row the run planted itself (BackgroundTables::plant()) and took away
- *     is the run's own removal, neither counted nor shown.
  *     That a row gone is another writer's rests on the proof below that every
  *     process of the run held the copies; when one did not, every change and
  *     every row gone in these tables is counted as possibly its. Every row of
@@ -213,8 +211,8 @@
  * table the product writes there (OWN_CONNECTIONS);
  * tests/setup/process-seam-suite.php [PS10] reads the product's code and fails
  * when another place opens a connection of its own. An arm that changes such
- * a table runs only on a site the relay laid fresh for the run
- * (harness/DisposableSite.php), and prints SKIP everywhere else.
+ * a table runs on a run of its own tables (harness IsolatedRun), where that
+ * connection takes the run's prefix from the configuration the run sets.
  * With ALFA_SEAM_TRACE=1 in the environment each write also prints one line to
  * STDERR, so a probe that stops the run from outside knows a change is in force.
  *
@@ -233,18 +231,16 @@
  * DELETE: shared next-key locks to the end of the transaction at REPEATABLE
  * READ), every table a statement that changes or locks one names, and a
  * locking read's; the seam's own read of a table it is copying goes through
- * (copy()); a temporary table the process makes is its own, and so
- * is a real table the suite makes through made(), one that another
- * connection must see (a column the product changes on a connection of its
- * own, a lock another connection holds): made() creates it, so a table that
- * exists already, one of the shop's, is refused by the server and never
- * becomes the run's; the suite drops it. The refusal is thrown, and untouched() counts it even when the code that ran it
+ * (copy()); a temporary table the process makes is its own. A real table
+ * another connection must see (a column the product changes on a connection
+ * of its own, a lock another connection holds) is a table of a run's own,
+ * under the run's prefix (harness IsolatedRun): never one made among the
+ * shop's. The refusal is thrown, and untouched() counts it even when the code that ran it
  * caught it, naming the tables, so a table the suite forgot to hold is named
- * the first time its work reaches it. seal() starts the process's session
- * first, when nothing has started it: Joomla starts it the first time work
- * asks for it (a user state, a model's messages, a form token, a list model's
- * state) and records it as a row of #__session, which the seal would refuse.
- * That row is the process's own and goes when the process ends (CliSessionRow).
+ * the first time its work reaches it. The process's session row (Joomla
+ * records one in #__session the first time work asks for the session) is in
+ * the default seal's copy of #__session, the process's own, sealed or not
+ * (harness DefaultSeal).
  *
  * WHO CALLS IT. A suite, once its container exists and before its first
  * fixture, names the tables it needs to change:
@@ -255,8 +251,7 @@
  * then writes through it, never with its own statement: update(), insert(),
  * link(), delete(), column(), group() and carry(), runs an operation under a
  * monitor of its own with monitored(), seals the work that must reach no table
- * of the shop's with seal() and unseal(), makes a real table of the run's own
- * with made(), and names with readBack()
+ * of the shop's with seal() and unseal(), and names with readBack()
  * the tables beside the runner's whose rows its processes write and it reads.
  * It asserts ProcessSeam::untouched() is
  * empty; shopSchema() reads the shop's own definition of a table; copies()
@@ -274,7 +269,6 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/BackgroundTables.php';
-require_once __DIR__ . '/CliSessionRow.php';
 require_once __DIR__ . '/Components.php';
 require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/ProcessEnd.php';
@@ -456,8 +450,6 @@ final class ProcessSeam
     /** @var array<string, true> The temporary tables this process made, by name with the prefix, as the watch saw them. */
     private static array $temporary = [];
 
-    /** @var array<string, true> The real tables the suite made for the run (made()), by name with the prefix. */
-    private static array $made = [];
 
     /** @var list<string> Each statement the seal refused, as untouched() names it. */
     private static array $refused = [];
@@ -537,8 +529,8 @@ final class ProcessSeam
             }
 
             self::refuseInTransaction();
+            // Held once its copy is whole (copy()).
             self::copy($table);
-            self::$tables[$table] = true;
             self::$writes[] = ['engage', $table];
         }
 
@@ -1300,11 +1292,6 @@ final class ProcessSeam
                     if ($kind === 'gone') {
                         $stock = self::stock($table, 'removed');
 
-                        if (BackgroundTables::wasPlanted(table: $table, keys: $keys, key: (string) $key)) {
-                            // A row the run planted and took away itself (BackgroundTables::plant()): its own removal.
-                            continue;
-                        }
-
                         if ($stock !== null) {
                             $differences[] = $table . ' ' . $key . ': gone from the shop while the run ran: ' . $stock;
                         } elseif ($unproven !== null) {
@@ -1511,36 +1498,6 @@ final class ProcessSeam
     }
 
     /**
-     * Make a real table of the run's own, one another connection must see, and let this process write it, sealed or
-     * not (the header, THE SEAL). It is created here, without IF NOT EXISTS, so a table that exists already is refused
-     * by the server and never becomes the run's. The suite drops it; the census names it if it is left.
-     *
-     * @param string $table      Its name, '#__' first.
-     * @param string $definition What follows the name in CREATE TABLE: its columns, keys and options.
-     *
-     * @throws \LogicException When the process holds no copy yet: engage() first.
-     *
-     * @since  2.3.0
-     */
-    public static function made(string $table, string $definition): void
-    {
-        if (self::$db === null) {
-            throw new \LogicException('the seam makes a table of the run\'s own for a process that holds copies: engage() first');
-        }
-
-        $name = self::$db->replacePrefix($table);
-        self::$made[$name] = true;
-
-        try {
-            self::$db->setQuery('CREATE TABLE ' . self::$db->quoteName($name) . ' ' . $definition)->execute();
-        } catch (\Throwable $e) {
-            unset(self::$made[$name]);
-
-            throw $e;
-        }
-    }
-
-    /**
      * From here until unseal(), this process writes only what it holds: a statement that would write a table it holds
      * no copy of, or lock rows of one, is refused before it runs (the header, THE SEAL).
      *
@@ -1554,16 +1511,8 @@ final class ProcessSeam
             throw new \LogicException('the seam seals a process that holds copies: engage() first');
         }
 
-        // The process's session, started now if nothing started it yet: sealed work would start it the first time it
-        // asks for it, and the start writes its row in #__session, which the seal refuses. Its row is the process's
-        // own, removed when the process ends (CliSessionRow).
-        $session = Factory::$application?->getSession();
-
-        if ($session !== null && !$session->isStarted()) {
-            CliSessionRow::watch();
-            $session->start();
-        }
-
+        // The process's session starts when its work asks for it, sealed or not: its row is in the default seal's copy of
+        // #__session, the process's own (harness DefaultSeal), which DefaultSeal::lets() names.
         self::$sealed = true;
     }
 
@@ -1580,7 +1529,8 @@ final class ProcessSeam
     }
 
     /**
-     * The seal ends: from here this process writes the shop's tables again (its teardown, the run's own Super User).
+     * The seam's seal ends: from here this process writes what it holds and its own as before, and the default seal
+     * (harness DefaultSeal), which does not end, still refuses every table of the shop's it does not own.
      *
      * @since  2.3.0
      */
@@ -1606,39 +1556,24 @@ final class ProcessSeam
     }
 
     /**
-     * Whether a statement of this process may write a table by the seal's rule: what the process owns. That is a table
-     * it holds a copy of, a table it made (made()) or a temporary table it made, the seam's own table, any while the
-     * seam copies a table, every table of the run it is on (a run's driver names its own tables alone, dropped with
-     * it, and the run's guard keeps the shop's out, IsolatedRun), and its session row (#__session, the row Joomla
-     * writes as the process starts its session, which CliSessionRow removes by its id at the end). The one rule, which
-     * the seal (guard()) and the record of the default seal (DefaultSeal) read. Build 88: the seal refused a run's own
-     * users and session tables, and its drop, and the shop's session row at a process's end.
+     * What the seam holds on its connection, for the one rule of what a connection may write (DefaultSeal::lets()):
+     * the connection, its prefix, whether it is copying, its copies by name without the prefix, and the temporary
+     * tables made on it. Null while the process holds no copy.
      *
-     * @param string $table The table, with the prefix of the seam's driver.
-     *
-     * @return bool
+     * @return array{connection: DatabaseDriver, prefix: string, copying: bool, tables: array<string, true>, temporary: array<string, true>}|null
      *
      * @since  2.3.0
      */
-    public static function lets(string $table): bool
+    public static function holding(): ?array
     {
-        if (self::$copying) {
-            return true;
-        }
-
         if (self::$db === null) {
-            return false;
+            return null;
         }
 
-        $prefix = (string) self::$db->getPrefix();
-        $run = class_exists('IsolatedRun', false) ? IsolatedRun::adoption() : null;
-
-        if ($run !== null && $run === $prefix && str_starts_with($table, $prefix)) {
-            return true;
-        }
-
-        return $table === $prefix . 'alfa_process_seam' || $table === $prefix . 'session' || isset(self::$temporary[$table])
-            || isset(self::$made[$table]) || (str_starts_with($table, $prefix) && isset(self::$tables[substr($table, \strlen($prefix))]));
+        return [
+            'connection' => self::$db, 'prefix' => (string) self::$db->getPrefix(), 'copying' => self::$copying,
+            'tables' => self::$tables, 'temporary' => self::$temporary,
+        ];
     }
 
     /**
@@ -1984,6 +1919,11 @@ final class ProcessSeam
             throw new \RuntimeException('the copy of ' . $table . ' is not whole');
         }
 
+        // Held from the moment the name answers with the whole copy: the seam's own steps on it below (its counter,
+        // the runner's gates) are writes to a table it holds (build 89: held only once copy() returned, the counter's
+        // ALTER TABLE was refused by the seal in every suite that held Joomla's users while sealed).
+        self::$tables[$table] = true;
+
         if ($keys !== []) {
             self::$foreignKeys[$table] = $keys;
         }
@@ -2229,13 +2169,14 @@ final class ProcessSeam
     {
         if (self::$real === null) {
             $config = Factory::getContainer()->get('config');
-            $real = (new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
+            // Watched as every connection of the process's own (DefaultSeal::watched()); it reads the real tables.
+            $real = DefaultSeal::watched((new DatabaseFactory())->getDriver((string) $config->get('dbtype', 'mysqli'), [
                 'host'     => (string) $config->get('host'),
                 'user'     => (string) $config->get('user'),
                 'password' => (string) $config->get('password'),
                 'database' => (string) $config->get('db'),
                 'prefix'   => (string) $config->get('dbprefix'),
-            ]);
+            ]));
 
             if (!$real instanceof DatabaseDriver) {
                 throw new \RuntimeException('the seam\'s own connection is no driver of Joomla\'s: ' . $real::class);
@@ -2349,7 +2290,7 @@ final class ProcessSeam
             return;
         }
 
-        $outside = array_values(array_filter(self::reaches(sql: $sql, prefix: $prefix), static fn (string $table): bool => !self::lets($table)));
+        $outside = array_values(array_filter(self::reaches(sql: $sql, prefix: $prefix), static fn (string $table): bool => self::$db === null || !DefaultSeal::lets(connection: self::$db, table: $table)));
 
         if ($outside === []) {
             return;

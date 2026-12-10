@@ -94,9 +94,6 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/FixtureId
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/DelayedRuns.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
-// The session this run starts leaves a row in the session table: the process's own, removed when it ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
 
 use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
@@ -241,7 +238,8 @@ $run = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 $tag = strtolower($run);
 
 // What the run writes is this process's copies (harness HeldOrders, OwnCurrencies, OwnShop) and goes with the
-// connection; the run's session row is CliSessionRow's. Nothing of the shop's is written, so nothing is torn down.
+// connection; the run's session row is in the default seal's copy (harness DefaultSeal). Nothing of the shop's is
+// written, so nothing is torn down.
 $owned = [
     'orders' => [], 'currencies' => [], 'series' => [], 'types' => [],
     'items' => [], 'prices' => [], 'documents' => [],

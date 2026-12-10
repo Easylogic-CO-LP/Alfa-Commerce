@@ -13,13 +13,8 @@
  * WHAT A SUITE DOES WITH IT. Its census still reads these tables, but the comparison leaves them out (owns()) and says
  * in one line which of them moved meanwhile (movedLine()). A suite that writes in one of them itself judges its own rows
  * there by what names them: its products, rules or orders, through rowsOf() or its own reads, after its teardown or its
- * rollback. Every other table of the census is still judged by its count. planted() proves such a check on the shop's
- * own tables: a row of each kind the run's rows give rise to, written there for a moment, turns it red.
- *
- * A row the run writes in a shop's real table of its own accord, to prove a check (planted(), or a suite's arm by
- * hand), is written with plant() and taken away with uproot(): plant() records it, the one place that knows it, so
- * the judges of what the run changed know it as the run's (wasPlanted(); ProcessSeam::untouched() takes its removal
- * as the run's own, neither counted nor shown as another writer's).
+ * rollback. Every other table of the census is still judged by its count. No row is ever written in a shop's real
+ * table to prove such a check: a suite proves it where the rows are its own (its run's tables, or an in-memory double).
  *
  * Joomla also fills registries of its own the first time a feature of it is used on a site (FIRST_USE): on a site
  * laid fresh for the run they move under any suite, on a site in use they never move again. Such a table is not left
@@ -40,8 +35,8 @@
  * table's count the census keeps its highest key, read in the same statement (KEYS: a key of one integer column).
  * Where this process's own writes do not reach the shop's tables (it holds the seam's copies, ProcessSeam::base(), or
  * it is on a run of its own tables, IsolatedRun::site()), a table that only gained rows, all of them above the highest
- * key it held, has them read on the census's connection: a row the run planted (wasPlanted()) or one that names the
- * run (an id of its range, a record it made, a user it acted as) counts, named with why in the arm's label; when no
+ * key it held, has them read on the census's connection: a row that names the run (an id of its range, a record it
+ * made, a user it acted as) counts, named with why in the arm's label; when no
  * row does, the move is another writer's, an ENV line (say()), and is not counted. Every other move counts by its
  * count: rows gone (nothing is left on them to name anyone), rows added below that key, a table without such a key,
  * more rows than READ, or a process whose own writes reach the shop's tables.
@@ -185,12 +180,6 @@ final class BackgroundTables
     private static ?string $folder = null;
 
     /**
-     * @var array<string, list<array{0: array<string, int|string|null>, 1: int}>> Per table, without a prefix: each row
-     *      the run planted in it (plant()), as written, with the number the table gave it (0 when it gives none).
-     */
-    private static array $planted = [];
-
-    /**
      * Whether a census leaves a table out: one the shop writes on its own while a suite runs.
      *
      * @param string $table The table's name: in full, with Joomla's #__ placeholder, or without a prefix.
@@ -262,8 +251,7 @@ final class BackgroundTables
     /**
      * The run's rows still in the shop's facts (alfa_meta), a table the census leaves out, by the names they are kept
      * under: a fact of the run's is named for a record of the run (a discount's reach, DiscountReach::META_PREFIX and
-     * the discount's id), so its name is the id that names it there. Empty when none is left; a suite proves the read
-     * with planted().
+     * the discount's id), so its name is the id that names it there. Empty when none is left.
      *
      * @param DatabaseInterface $db     A connection that reads what is committed (the census's second connection).
      * @param string            $prefix The site's table prefix.
@@ -520,7 +508,6 @@ final class BackgroundTables
             return [false, 'more rows than are read one by one'];
         }
 
-        $bare = self::bare(table: $table, prefix: $prefix);
         $column = $db->quoteName($key);
         $where = [...($above === null ? [] : [$column . ' > ' . $above]), $column . ' <= ' . $upTo];
         $rows = $db->setQuery(
@@ -535,7 +522,7 @@ final class BackgroundTables
 
         foreach ($rows as $row) {
             $id = (string) ($row[$key] ?? '');
-            $why = self::wasPlanted(table: $bare, keys: [$key], key: $id) ? 'planted by the run' : ProcessSeam::attribution($row);
+            $why = ProcessSeam::attribution($row);
 
             if ($why !== null) {
                 return [false, $key . ' ' . $id . ': ' . $why];
@@ -1086,151 +1073,5 @@ final class BackgroundTables
         }
 
         return $moved === [] ? '' : 'written by the shop meanwhile, not judged by their count: ' . implode(', ', $moved);
-    }
-
-    /**
-     * A suite's check of what its run left, proven on the shop's own tables: for each kind of row the run's rows give
-     * rise to, one row naming the run is written in its table, the check is read with it there and again once it is
-     * taken away. The check must name the table with the row and must not name it without.
-     *
-     * Each row goes at once, by every value it was written with, whatever the check does. The connection must commit
-     * at once: no transaction open on it, no copy of these tables held on it (ProcessSeam).
-     *
-     * @param DatabaseInterface $db The connection the rows are written on.
-     * @param callable(): array<string, mixed> $left The suite's check: what of the run it finds left, by table name
-     *                                                with the site's prefix; empty when nothing.
-     * @param array<string, array<string, int|string>> $rows By table, with Joomla's #__ placeholder: the row to write.
-     *
-     * @return array<string, string> The tables the check did not prove, by #__ name: 'not found' (the row was there and
-     *                               the check did not name the table) or 'still named' (the row was gone and the check
-     *                               named the table). Empty when the check found every row and let it go.
-     */
-    public static function planted(DatabaseInterface $db, callable $left, array $rows): array
-    {
-        $missed = [];
-
-        foreach ($rows as $table => $row) {
-            $name = $db->replacePrefix((string) $table);
-            self::plant(db: $db, table: (string) $table, row: $row);
-
-            try {
-                $found = \array_key_exists($name, $left());
-            } finally {
-                self::uproot(db: $db, table: (string) $table, row: $row);
-            }
-
-            if (!$found) {
-                $missed[(string) $table] = 'not found';
-            } elseif (\array_key_exists($name, $left())) {
-                $missed[(string) $table] = 'still named';
-            }
-        }
-
-        return $missed;
-    }
-
-    /**
-     * planted() of a single of no user (created_by 0) in the shop's queue about the first record of the kind given that
-     * the run made (aboutRun()): the proof that a task about a record of the run's is the run's, whoever queued it. The
-     * suite makes that record itself (an order of its own, OwnProduct::make() for a product to place it with), so the
-     * row is always planted; a run that made none has nothing to prove it with, and the answer says so, failing the
-     * check.
-     *
-     * @param DatabaseInterface $db The connection the row is written on, as planted() asks.
-     * @param callable(): array<string, mixed> $left The suite's check, as planted() asks.
-     * @param string $kind A kind a task names a record by (ShopChanges::SUBJECTS).
-     *
-     * @return array<string, string> As planted(); for a run that made no record of the kind, its table with why.
-     *
-     * @throws \InvalidArgumentException When no task names a record by that kind.
-     */
-    public static function plantedAbout(DatabaseInterface $db, callable $left, string $kind): array
-    {
-        if (!isset(ShopChanges::SUBJECTS[$kind])) {
-            throw new \InvalidArgumentException('a task names a record by ' . implode(', ', array_keys(ShopChanges::SUBJECTS)) . ', not by ' . $kind);
-        }
-
-        $record = self::subjects()[$kind][0] ?? 0;
-
-        if ($record === 0) {
-            return ['#__' . self::QUEUE => 'not planted: the run made no ' . $kind . ' for a task to be about'];
-        }
-
-        $now = gmdate('Y-m-d H:i:s');
-
-        return self::planted(db: $db, left: $left, rows: ['#__' . self::QUEUE => [
-            'type' => 'single', 'handler' => 'notice', 'state' => 'done', 'owner' => 'com_alfa', 'payload' => '{}', 'run_after' => $now,
-            'created_at' => $now, 'updated_at' => $now, 'created_by' => 0, 'subject_type' => $kind, 'subject_id' => $record,
-        ]]);
-    }
-
-    /**
-     * Write a row of the run's own in a shop's real table, on a connection that commits at once, and record it (the
-     * header): the run's judges know it as the run's (wasPlanted()). Taken away with uproot().
-     *
-     * @param DatabaseInterface $db    The connection: no transaction open on it, no copy of the table held on it.
-     * @param string            $table The table, with Joomla's #__ placeholder.
-     * @param array<string, int|string|null> $row The row, by column.
-     *
-     * @since  2.3.0
-     */
-    public static function plant(DatabaseInterface $db, string $table, array $row): void
-    {
-        $written = (object) $row;
-        $db->insertObject($table, $written);
-        self::$planted[self::bare(table: $table, prefix: $db->getPrefix())][] = [$row, (int) $db->insertid()];
-    }
-
-    /**
-     * Take away a row the run planted, by the values given: every value it was written with, or its key when the arm
-     * changed it since. It stays recorded, so its removal is known as the run's.
-     *
-     * @param DatabaseInterface $db    The connection it was planted on.
-     * @param string            $table The table, with Joomla's #__ placeholder.
-     * @param array<string, int|string> $row The values that name it, by column.
-     *
-     * @since  2.3.0
-     */
-    public static function uproot(DatabaseInterface $db, string $table, array $row): void
-    {
-        $db->setQuery('DELETE FROM ' . $db->quoteName($table) . ' WHERE ' . implode(' AND ', array_map(
-            static fn (string $column, int|string $value): string => $db->quoteName($column) . ' = ' . $db->quote((string) $value),
-            array_keys($row),
-            $row,
-        )))->execute();
-    }
-
-    /**
-     * Whether a row of a table is one the run planted (plant()), by its key as ProcessSeam names a row: its key
-     * columns' values joined with '/' ('12', or '3/7'). A table's own number stands for a key of one column the row
-     * did not name.
-     *
-     * @param string       $table The table, without a prefix.
-     * @param list<string> $keys  Its key columns.
-     * @param string       $key   The row's key.
-     *
-     * @since  2.3.0
-     */
-    public static function wasPlanted(string $table, array $keys, string $key): bool
-    {
-        foreach (self::$planted[$table] ?? [] as [$row, $number]) {
-            $values = [];
-
-            foreach ($keys as $column) {
-                if (\array_key_exists($column, $row)) {
-                    $values[] = (string) $row[$column];
-                } elseif (\count($keys) === 1 && $number > 0) {
-                    $values[] = (string) $number;
-                } else {
-                    continue 2;
-                }
-            }
-
-            if (implode('/', $values) === $key) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

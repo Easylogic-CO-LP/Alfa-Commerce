@@ -548,9 +548,10 @@ echo "The isolated run's tables beside the shop's own\n" . str_repeat('=', 70) .
 
 // The longest prefix a run makes: z and ten letters, six hex digits, _.
 $prefix = 'zabcdefghij' . 'a1b2c3' . '_';
-// Joomla's MySQL driver, never connected: it replaces #__ as it does on the site.
-$mysql = new MysqliDriver(['prefix' => $prefix]);
-$shop = new MysqliDriver(['prefix' => 'jos_']);
+// Joomla's MySQL driver, never connected: it replaces #__ as it does on the site. Through the default seal's one way in,
+// as every MySQL driver a suite makes (DefaultSeal::watched()).
+$mysql = DefaultSeal::watched(new MysqliDriver(['prefix' => $prefix]));
+$shop = DefaultSeal::watched(new MysqliDriver(['prefix' => 'jos_']));
 $creates = array_values(array_filter(DatabaseDriver::splitSql((string) file_get_contents($installSql)), static fn (string $statement): bool => str_starts_with(trim($statement), 'CREATE TABLE IF NOT EXISTS `#__')));
 $names = static function (string $sql): array {
     preg_match_all('/\bCONSTRAINT\s+`(\w+)`/i', $sql, $found);

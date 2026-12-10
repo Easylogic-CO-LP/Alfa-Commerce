@@ -13,7 +13,8 @@
  * not, and a code the shop does not use, from the codes no country holds (QM to QZ, then any letter), so no gateway,
  * rate or lookup of a real currency can name it. It has no ISO number, so no lookup by number finds it. The product's
  * own queries read the copy; every other process reads the real table, which is never written. The copy goes when the
- * connection closes.
+ * connection closes. On a run of its own tables (harness IsolatedRun) the currency table is already the process's own:
+ * nothing is held there, and the currency is written in the run's table (harness OwnRows, the one rule of the kits).
  *
  * WHO CALLS IT. A suite, once its container exists and before its first fixture, outside a transaction:
  *
@@ -39,6 +40,7 @@ PHP_SAPI === 'cli' or exit;
 \defined('_JEXEC') or die;
 
 require_once __DIR__ . '/ProcessSeam.php';
+require_once __DIR__ . '/OwnRows.php';
 
 use Joomla\Database\DatabaseInterface;
 
@@ -80,7 +82,7 @@ final class OwnCurrencies
         }
 
         if (!ProcessSeam::holds(self::TABLE)) {
-            ProcessSeam::engage($db, self::TABLE);
+            OwnRows::hold($db, self::TABLE);
         }
 
         // The codes the copy holds: the shop's, and the run's made before this one.
@@ -101,7 +103,7 @@ final class OwnCurrencies
             throw new \RuntimeException('every code from QMA to QZZ is in use: no currency of the run\'s own can be made');
         }
 
-        return ProcessSeam::insert(self::TABLE, [
+        return OwnRows::insert($db, self::TABLE, [
             'name' => $name, 'code' => $code, 'number' => null, 'symbol' => $symbol ?? $code, 'decimal_place' => $decimals,
             'decimal_separator' => $decimalSeparator, 'thousand_separator' => $thousandSeparator, 'format_pattern' => $formatPattern,
             'ordering' => 0, 'state' => $published ? 1 : 0, 'created_by' => 0, 'modified_by' => 0,

@@ -23,7 +23,7 @@
  * begin() seals the work (ProcessSeam::seal()): from there every row the
  * code under test writes is a row of the copies too, and a statement that
  * would reach a table no copy holds is refused before it runs and counted.
- * On a run of its own tables (harness IsolatedRun, OwnShop::onRun()) the
+ * On a run of its own tables (harness IsolatedRun, OwnRows::onRun()) the
  * run's tables are already the process's own: the helper holds no copy and
  * seals nothing there, at its construction or in begin(); the seam is for a
  * process on no run (build 88: copies held on a run hid the run's rows from
@@ -37,7 +37,7 @@
  * rolled back; the copies, with the run's rows, go with the connection.
  *
  * LIFETIME. The copies, with every fixture row, go with the connection, and a
- * run's tables with the run (harness IsolatedRun, OwnShop::onRun()): nothing
+ * run's tables with the run (harness IsolatedRun, OwnRows::onRun()): nothing
  * of the fixtures is swept, and no row of the shop's is ever made (an
  * address neither: ADDRESSES). What end() or teardown() lifts is the seal.
  * residue() reports what is left of the run in the shop's tables (read on a
@@ -71,16 +71,16 @@
  * Super Users group is OwnShop's too: the group that user is in.
  *
  * ORDER STATUSES. A fixture order is put in a status of the run's own
- * (OwnStatuses::make(), in this process's copy of the status table), which
- * the suite makes before its first fixture; never in one of the shop's.
+ * (OwnStatuses::make(), in this process's copy of the status table or the
+ * run's, OwnStatuses::ours()), which the suite makes before its first
+ * fixture; never in one of the shop's.
  *
  * ADDRESSES. A customer's address (alfa_user_info) is a table no copy can
  * hold (ProcessSeam::OWN_CONNECTIONS), so address() makes one only where the
- * table is the run's: on a run of its own tables (harness IsolatedRun), or on
- * a site laid fresh for the run (harness DisposableSite), before begin(), for
- * the run's orders to name; the seal refuses one made after. Anywhere else it
- * refuses before any statement, naming the suite: a real row of the shop's
- * would be made. The run's drop, or the disposable site, is its end.
+ * table is the run's: on a run of its own tables (harness IsolatedRun), before
+ * begin(), for the run's orders to name; the seal refuses one made after.
+ * Anywhere else it refuses before any statement, naming the suite: a real row
+ * of the shop's would be made. The run's drop is its end.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -113,10 +113,11 @@ use Joomla\Database\DatabaseInterface;
 
 require_once __DIR__ . '/ShopChanges.php';
 require_once __DIR__ . '/OwnShop.php';
-require_once __DIR__ . '/DisposableSite.php';
+require_once __DIR__ . '/OwnRows.php';
 require_once __DIR__ . '/ProcessSeam.php';
 require_once __DIR__ . '/HeldOrders.php';
 require_once __DIR__ . '/HeldRules.php';
+require_once __DIR__ . '/OwnStatuses.php';
 
 final class InventoryFixtures
 {
@@ -397,7 +398,7 @@ final class InventoryFixtures
         // Off a run of its own tables the copies are held now, before any row is written (the header, THE COPIES AND
         // THE SEAL): every fixture row is a row of the copies from the first one, and goes with the connection. On a
         // run (harness IsolatedRun) the run's drop takes the helper's rows with the run's tables.
-        if (!OwnShop::onRun()) {
+        if (!OwnRows::onRun()) {
             $this->hold();
         }
     }
@@ -508,7 +509,7 @@ final class InventoryFixtures
             throw new \LogicException('InventoryFixtures: begin() inside a transaction; the copies are made outside one.');
         }
 
-        if (!OwnShop::onRun()) {
+        if (!OwnRows::onRun()) {
             $this->hold();
             ProcessSeam::seal();
         }
@@ -608,8 +609,8 @@ final class InventoryFixtures
      *
      * @return int The address's id.
      *
-     * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run and a site laid
-     *                         fresh for the run, before any statement: it would be a real row of the shop's.
+     * @throws \LogicException While the work is sealed (the seal refuses the table), and off a run, before any
+     *                         statement: it would be a real row of the shop's.
      *
      * @since  2.3.0
      */
@@ -619,15 +620,10 @@ final class InventoryFixtures
             throw new \LogicException('InventoryFixtures: an address is made before begin(); no copy holds alfa_user_info, and the seal refuses it.');
         }
 
-        if (!OwnShop::onRun()) {
-            $database = class_exists('JConfig', false) ? (string) (new \JConfig())->db : '';
-            $fresh = $database === '' ? 'no site configuration names a database' : DisposableSite::refusal(root: JPATH_ROOT, database: $database, prefix: $this->db->getPrefix());
+        if (!OwnRows::onRun()) {
+            $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
 
-            if ($fresh !== null) {
-                $suite = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['argv'][0] ?? 'the suite'));
-
-                throw new \LogicException('InventoryFixtures: ' . $suite . ' would make an address in the shop\'s own alfa_user_info, which no copy can hold. An address is made on a run of the suite\'s own tables (IsolatedRun) or on a site laid fresh for the run (DisposableSite), never in the shop\'s: ' . $fresh);
-            }
+            throw new \LogicException('InventoryFixtures: ' . $suite . ' would make an address in the shop\'s own alfa_user_info, which no copy can hold. An address is made on a run of the suite\'s own tables (IsolatedRun), never in the shop\'s.');
         }
 
         $row = (object) $columns;
@@ -1769,8 +1765,8 @@ final class InventoryFixtures
             throw new \InvalidArgumentException('InventoryFixtures: order #' . $orderId . ' is not a fixture of this run.');
         }
 
-        // The run's own statuses live in this process's copy of the status table, numbered above the run's base.
-        $own = ProcessSeam::holds('alfa_orders_statuses') && $statusId > ProcessSeam::base() && (int) $this->db->setQuery(
+        // A status of the run's own is one OwnStatuses made in this process, in its copies or on its run.
+        $own = OwnStatuses::ours($statusId) && (int) $this->db->setQuery(
             'SELECT COUNT(*) FROM ' . $this->db->quoteName('#__alfa_orders_statuses')
             . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $statusId . ' AND ' . $this->db->quoteName('state') . ' = 1',
         )->loadResult() === 1;

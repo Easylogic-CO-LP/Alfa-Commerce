@@ -24,10 +24,7 @@
  *               differs is the site's own, named without its value), the rows the installer seeds (a seeded row
  *               missing is a failure, a value the shop changed is its own) and the guided tours by their uid.
  *   behaviour   a named set of suites that need nothing of the shop's records and make their own, run on both sites:
- *               their results must match. A suite that runs only on a site the relay laid fresh for the run
- *               (DisposableSite) refuses on a site that is not, before it does anything; where it refused for that
- *               site's own reason, it is not compared, by design, and named under that heading with the reason.
- *               A result that differs on any other ground is a failure.
+ *               their results must match. A result that differs is a failure.
  *
  * What is never compared, by design, is listed in {@see self::NOT_COMPARED} and printed with every run. A snapshot
  * holds hashes, names and structure, never a value of a setting or a row, and nothing of the configuration: the
@@ -48,8 +45,8 @@ use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
 
+require_once __DIR__ . '/DefaultSeal.php';
 require_once __DIR__ . '/SuiteRun.php';
-require_once __DIR__ . '/DisposableSite.php';
 
 /**
  * The snapshot of one site and the judgement of two.
@@ -78,7 +75,6 @@ final class InstallCompare
         'the order of a table\'s columns and their comments: named as notes, not counted',
         'the test tree (administrator/components/com_alfa/tests), laid on both sites by hand',
         'template overrides and the files a site put in the app\'s folders: named; with before=<snapshot taken before the update>, each must be as it was, or it is a failure',
-        'a suite that runs only on a site the relay laid fresh for the run, on a site that is not: it refuses there before it does anything, and is named below with the reason',
     ];
 
     /**
@@ -123,9 +119,7 @@ final class InstallCompare
 
     /**
      * The suites run on both sites, relative to administrator/components/com_alfa/tests: each needs nothing of the
-     * shop's records and makes what it uses, so an empty shop and a used one give the same result. One that runs only
-     * on a site the relay laid fresh for the run refuses on any other, by its own check, and is compared only where
-     * both sites are such sites (judgeBehaviour()).
+     * shop's records and makes what it uses, so an empty shop and a used one give the same result.
      *
      * @var string[]
      */
@@ -140,7 +134,7 @@ final class InstallCompare
         'catalog/places-import-suite.php',
         // Records of the run's own in a transaction rolled back.
         'admin/plugin-type-save-suite.php',
-        // Checkout fields of the run's own and a stand-in for the customers' details; only on a site laid fresh for the run.
+        // Checkout fields of the run's own and a stand-in for the customers' details, on a run of its own tables or in its copies.
         'checkout/checkout-field-save-suite.php',
         'checkout/checkout-field-delete-suite.php',
         // The background registry, only read; the counts are the suite's own.
@@ -207,13 +201,10 @@ final class InstallCompare
             $out['error'] = 'a read of the database failed (' . self::errorName(e: $e) . ')';
         }
 
-        // Why this site is not one the relay laid fresh for the run, or null: a suite that runs only on such a site
-        // refuses here with these words.
-        $notFresh = DisposableSite::refusal(root: $root, database: $config['db'] ?? '', prefix: $prefix);
         $out['suites'] = [];
 
         foreach ($suites as $suite) {
-            $out['suites'][$suite] = self::runSuite(root: $root, suite: $suite, php: $php, scrub: $scrub, notFresh: $notFresh);
+            $out['suites'][$suite] = self::runSuite(root: $root, suite: $suite, php: $php, scrub: $scrub);
         }
 
         return $out;
@@ -308,7 +299,7 @@ final class InstallCompare
         $files = [];
 
         foreach ($lists as [$languages, $source, $side]) {
-            foreach ($languages?->language ?? [] as $language) {
+            foreach ($languages->language ?? [] as $language) {
                 if ((string) $language['tag'] === $tag) {
                     $file = trim((string) $language);
                     $files[] = $repository ? $source . '/' . trim((string) $languages['folder']) . '/' . $file : $side . '/language/' . $tag . '/' . basename($file);
@@ -835,7 +826,8 @@ final class InstallCompare
             $options['charset'] = 'utf8mb4';
         }
 
-        $db = (new DatabaseFactory())->getDriver($type, $options);
+        // Watched as every connection a process opens to a site's database (DefaultSeal::watched()); it only reads.
+        $db = DefaultSeal::watched((new DatabaseFactory())->getDriver($type, $options));
         $db->connect();
 
         return $db;
@@ -1168,13 +1160,10 @@ final class InstallCompare
      * @param string $suite The suite, relative to the tests folder.
      * @param string $php The PHP binary.
      * @param \Closure $scrub The site's cleaner ({@see self::scrubber()}).
-     * @param ?string $notFresh Why the site is not one the relay laid fresh for the run (DisposableSite::refusal()), or
-     *                          null when it is: a suite that ends skipped with these words refused for that reason
-     *                          ('not laid fresh', with its line).
      *
-     * @return array{state: string, code?: int, last?: string, fails?: string[], said?: string}
+     * @return array{state: string, code?: int, last?: string, fails?: string[]}
      */
-    public static function runSuite(string $root, string $suite, string $php, \Closure $scrub, ?string $notFresh = null): array
+    public static function runSuite(string $root, string $suite, string $php, \Closure $scrub): array
     {
         $file = $root . '/administrator/components/com_alfa/tests/' . $suite;
 
@@ -1189,14 +1178,6 @@ final class InstallCompare
         }
 
         $verdict = SuiteRun::verdict(code: $run['code'], output: $run['output'], timedOut: $run['timedOut']);
-
-        if ($notFresh !== null && !$run['timedOut'] && $run['code'] === 2) {
-            foreach (preg_split('~\r\n|\r|\n~', $run['output']) ?: [] as $line) {
-                if (str_contains($line, $notFresh)) {
-                    return ['state' => 'not laid fresh', 'said' => mb_substr($scrub(trim($line)), 0, 400)];
-                }
-            }
-        }
 
         $lines = preg_split('~\r\n|\r|\n~', $run['output']) ?: [];
         $why = [];
@@ -1737,17 +1718,6 @@ final class InstallCompare
         foreach (array_keys($c + $u) as $suite) {
             $a = (array) ($c[$suite] ?? ['state' => 'absent']);
             $b = (array) ($u[$suite] ?? ['state' => 'absent']);
-            $refused = array_filter(['clean' => $a, 'updated' => $b], static fn (array $result): bool => $result['state'] === 'not laid fresh');
-
-            if ($refused !== []) {
-                $add('behaviour', 'design', $suite . ': it runs only on a site the relay laid fresh for the run, and the ' . implode(' and the ', array_keys($refused)) . ' site ' . (\count($refused) === 1 ? 'is' : 'are') . ' not', array_map(
-                    static fn (string $site, array $result): string => $site . ': ' . $result['said'],
-                    array_keys($refused),
-                    $refused,
-                ));
-
-                continue;
-            }
 
             if ($a['state'] !== 'run' || $b['state'] !== 'run') {
                 $add('behaviour', 'note', $suite . ': not compared (environment): ' . $a['state'] . ' on the clean site, ' . $b['state'] . ' on the updated site');

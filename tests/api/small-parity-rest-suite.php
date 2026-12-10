@@ -12,20 +12,17 @@
  * in every section, its column in the customers' table made by its first save and dropped after, on a site laid fresh
  * for the run alone) and an order of the
  * run's own (a guest's, its address test@easylogic.gr, one line of a product of the run's own that tracks no stock,
- * placed without touching stock). Its payment and shipping methods are the run's own, in this process's copies of the
- * method tables (harness/OwnMethods.php), and so are its two order statuses (unpublished, no role, no e-mail on), in
- * its copies of the status tables with the recipients a save rewrites (harness/OwnStatuses.php); its requests adopt
- * the copies (ApiCallWorker), and what a request's save rewrites there goes with the request. What a request writes
- * to the statuses is read back from it and held for the suite and the next request (ProcessSeam::readBack(),
- * carry()).
+ * placed without touching stock). Its payment and shipping methods are the run's own (harness/OwnMethods.php), and
+ * so are its two order statuses (unpublished, no role, no e-mail on: harness/OwnStatuses.php), rows of the run's
+ * tables: on a run nothing is held in a copy (harness OwnRows), so what a request writes there the suite and the next
+ * request read as it is.
  *
  * THE RUN. The suite and every request run on tables of their own (harness IsolatedRun; a request's process adopts
  * the run, ApiCallWorker), started before anything reads the database: every table an order reaches under the run's
  * prefix, laid from the shop's definition with its keys, the configuration with the shop's rows, the accounts, the
- * addresses, the orders and the queue empty; Joomla's other tables empty. The copies above are of the run's tables.
- * The committed rows, the fields' columns in the customers' details, the action log and the queue are the run's; the
- * run's drop takes them, the one end there is. A statement that names a table outside the run's prefix is refused and
- * counted.
+ * addresses, the orders and the queue empty; Joomla's other tables empty. The committed rows, the fields' columns in
+ * the customers' details, the action log and the queue are the run's; the run's drop takes them, the one end there
+ * is. A statement that names a table outside the run's prefix is refused and counted.
  *
  *   [SP1]  ★ gap 15, a checkout field: its layout and its visibility rule written by PATCH and read back by name
  *          (display_layout, showon), its type's settings kept; a PATCH of another key keeps all three (it emptied the
@@ -73,21 +70,21 @@
  *   [SP14] ★ gap 37, the reservations: listed newest first with what each holds and for what, as the Reservations
  *          screen lists them; filter[state] keeps that state only
  *   [SP15] ★ gap 42, a new web-cron address: answered once, the web-cron task with the key the request now keeps (by
- *          its hash), and whether one was replaced. The request keeps it in its own copy of the runner's rows
- *          (ProcessSeam), so the shop's own key, and its address, are never replaced
+ *          its hash), and whether one was replaced. The request keeps it among the run's runner rows, so the shop's
+ *          own key, and its address, are never replaced
  *   [SP16] ★ gap 44, the Tools page's Security buttons: Recheck answers the verdict checked now (status, sentence, the
  *          files by kind, when); the download store's Check again its result (the warning and the server rule only for
- *          a store exposed or unverified), each kept in the request's own copy of the runner's rows, so the shop's own
- *          results are never replaced; Export package the archive, and the changed-only export the archive or the
+ *          a store exposed or unverified), each kept among the run's runner rows, so the shop's own results are never
+ *          replaced; Export package the archive, and the changed-only export the archive or the
  *          page's refusal (409)
- *   [SP17] ★ gap 47, the bell: two notifications of the run's own (in the copies of the bells, ProcessSeam) listed as
+ *   [SP17] ★ gap 47, the bell: two notifications of the run's own (in the run's bells) listed as
  *          the bell shows them; Mark read records the reader, Dismiss sends one to the history, one that cannot be
  *          dismissed refused (409) and kept; the bell no longer lists the dismissed one, its history does; a scope that
  *          is not one 400, no notification 404
  *   [SP18] ★ gap 48, the setup checklist: read as the card shows it; Check again 202 with its job; a step that is not
  *          done ignored and shown again; refused: a step not on the checklist, none named, a fix no step has (422), a
- *          required step ignored (409). The stored list of ignored steps is the requests' own copy, so the shop's is
- *          never written; no fix is run
+ *          required step ignored (409). The stored list of ignored steps is the run's, so the shop's is never written;
+ *          no fix is run
  *   [SP19] ★ gap 50, a payment method's Check connection on the run's Standard method (offline, writes nothing): its steps
  *          or the notice; refused: a variant that is not one (422), a method that does not exist (404)
  *   [SP20] ★ gap 51, the API routes page: its report (counts, sources, endpoints with their permissions), its
@@ -105,10 +102,10 @@
  *          releases a lock another user holds); for any other user the loop stops at that record. A list's padlock
  *          is clickable by the same rule (AlfaHelper::canCheckin()), never for a user without Edit. ★ System >
  *          Global Check-in covers Alfa Commerce: every Alfa table with both checked_out and checked_out_time, one
- *          row of each locked by another user, is listed by com_checkin's model and released by it, in this
- *          process's copies of those tables (ProcessSeam), made last, once the census is done: no lock of the shop's
- *          is set or released; every list with a Check-in is on such a table. A table with a lock column but not
- *          both is named (com_checkin passes it over)
+ *          row of each locked by another user, is listed by com_checkin's model and released by it, in the run's
+ *          tables, last, once the census is done: no lock of the shop's is set or released; every list with a
+ *          Check-in is on such a table. A table with a lock column but not both is named (com_checkin passes it
+ *          over)
  *   [SP24] ★ two checkout fields named alike, the name ending in a number (Field <run> 2026), made by POST: the first
  *          has the column field-<run>-2026, the second field-<run>-2026-2 after it, never field-<run>-2027; both
  *          columns are in the customers' table. ★ A field whose column name is left empty takes it from its name, cut
@@ -118,8 +115,7 @@
  *   [SP9]  no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
  *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
  *          and the download store hold the files they held; no statement of the run, in any of its processes, named a
- *          table outside its prefix (IsolatedRun::refused()); its methods and statuses changed no row outside this
- *          process's copies (ProcessSeam::untouched())
+ *          table outside its prefix (IsolatedRun::refused())
  *
  * Run from the site root: php administrator/components/com_alfa/tests/api/small-parity-rest-suite.php
  *
@@ -151,6 +147,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiRouteRegistrar;
@@ -232,16 +229,16 @@ $before = $census();
 $run = 'SP' . strtoupper(bin2hex(random_bytes(3)));
 // The run's Super User and its token, rows of the run's: every request signs in on the run.
 $api = ApiCall::open($isolated->db, (string) $app->get('secret'));
-// The run's payment and shipping methods, its own, in this process's copies of the method tables (OwnMethods), every
-// shop method unpublished there; its requests adopt the copies. Made before the first request, outside a transaction.
+// The run's payment and shipping methods, its own, in the run's method tables (OwnMethods), every shop method
+// unpublished there. Made before the first request, outside a transaction.
 [$ownPayment, $ownCarrier] = OwnMethods::engage(
     $db,
     payment: ['type' => 'standard', 'name' => $run . ' payment', 'params' => ['status_on_completed' => '', 'status_on_cancelled' => '', 'status_on_refunded' => '']],
     shipment: ['type' => 'standard', 'name' => $run . ' carrier', 'params' => []],
 );
 // The payment method is offered with the run's carrier alone, so its read carries a shipping method by its id ([SP2]).
-ProcessSeam::delete('alfa_payment_shipments', ['payment_id' => $ownPayment]);
-ProcessSeam::link('alfa_payment_shipments', ['payment_id' => $ownPayment, 'shipment_id' => $ownCarrier]);
+OwnRows::delete($db, 'alfa_payment_shipments', ['payment_id' => $ownPayment]);
+OwnRows::link($db, 'alfa_payment_shipments', ['payment_id' => $ownPayment, 'shipment_id' => $ownCarrier]);
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 $defaultTag = MultilingualHelper::getDefaultLanguageTag();
 
@@ -258,25 +255,19 @@ $languageTables = static function (string $table, string $key) use ($db): array 
 $fieldTexts = $languageTables('alfa_form_fields', 'id_formfield');
 $placeTexts = $languageTables('alfa_places', 'id_place');
 
-// The run's two order statuses (OwnStatuses), unpublished, no role, nothing e-mailed, named in every language, in this
-// process's copies of the status tables, made before the first request, outside a transaction: the first is the one
-// the requests write ([SP3], [SP23]), the run's order is placed in the second ([SP5]). What a request writes to the
-// status tables is read back from it and held here, so the suite and the next request read it.
+// The run's two order statuses (OwnStatuses), unpublished, no role, nothing e-mailed, named in every language, in the
+// run's status tables, made before the first request, outside a transaction: the first is the one the requests write
+// ([SP3], [SP23]), the run's order is placed in the second ([SP5]). What a request writes there, the suite and the next
+// request read as it is.
 $statusId = OwnStatuses::make($db, $run . ' status', ['bg_color' => '#123456', 'issues_doc_rules' => '[]', 'state' => 0]);
 $quietId = OwnStatuses::make($db, $run . ' quiet', ['bg_color' => '#654321', 'issues_doc_rules' => '[]', 'state' => 0]);
-$statusTables = ['alfa_orders_statuses', ...array_keys(ProcessSeam::languageTables($db, 'alfa_orders_statuses'))];
-ProcessSeam::readBack(...$statusTables);
 
 $logs = [];
 
-/** One request as a REST client sends it, its PHP problems kept, what it wrote to the status tables held. */
-$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs, $statusTables): array {
+/** One request as a REST client sends it, its PHP problems kept. */
+$ask = static function (string $method, string $route, ?array $body = null) use ($api, &$logs): array {
     $answer = $api->request($method, $route, $body, raw: true);
     $logs[] = $answer['log'];
-
-    foreach ($statusTables as $table) {
-        ProcessSeam::carry($answer['runner'], $table);
-    }
 
     return $answer;
 };
@@ -583,14 +574,14 @@ try {
         array_values(array_unique(array_map(static fn (array $row): string => (string) ($row['attributes']['state'] ?? ''), $activeRows))),
     ], [200, 200, true, $rows === [] ? [] : ['quantity', 'fulfilled_quantity', 'released_quantity', 'state', 'source_type', 'source_id', 'item_sku'], $activeRows === [] ? [] : ['active']]);
 
-    // [SP15] gap 42, a new web-cron address. The shop keeps only its key's hash, among the runner's own rows, which each
-    // request holds a copy of (ProcessSeam): the request answers what it kept there, and the shop's row, read on the
-    // census's connection, is never replaced.
-    $metaValue = static fn (string $name): ?string => ($value = $oracle->setQuery('SELECT value FROM ' . $oracle->quoteName($p . 'alfa_meta') . ' WHERE name = ' . $oracle->quote($name))->loadResult()) === null ? null : (string) $value;
-    $keptBy = static fn (array $answer, string $name): ?string => isset($answer['runner']['alfa_meta'][$name]['value']) ? (string) $answer['runner']['alfa_meta'][$name]['value'] : null;
+    // [SP15] gap 42, a new web-cron address. The shop keeps only its key's hash, among the runner's own rows: the
+    // request keeps it in the run's, read here after it, and the shop's row, read on the census's connection by the
+    // shop's prefix, is never replaced.
+    $metaValue = static fn (string $name): ?string => ($value = $oracle->setQuery('SELECT value FROM ' . $oracle->quoteName($sitePrefix . 'alfa_meta') . ' WHERE name = ' . $oracle->quote($name))->loadResult()) === null ? null : (string) $value;
+    $runMeta = static fn (string $name): ?string => ($value = $db->setQuery('SELECT value FROM ' . $db->quoteName('#__alfa_meta') . ' WHERE name = ' . $db->quote($name))->loadResult()) === null ? null : (string) $value;
     $keptHash = $metaValue(RunnerCronKey::META);
     $made = $ask('POST', 'v1/alfa/runner/cron-key');
-    $madeHash = $keptBy($made, RunnerCronKey::META);
+    $madeHash = $runMeta(RunnerCronKey::META);
 
     parse_str((string) parse_url((string) ($attributes($made)['address'] ?? ''), PHP_URL_QUERY), $cronQuery);
     $check('[SP15] ★ gap 42: a new web-cron address, answered once: the web-cron task with the key now kept (by its hash), and whether one was replaced', [
@@ -599,8 +590,8 @@ try {
     ], [200, 'com_alfa', 'runner.cron', true, $keptHash !== null, true]);
     $check('[SP15] the shop\'s own key is untouched', $metaValue(RunnerCronKey::META), $keptHash);
 
-    // [SP16] gap 44, the Tools page's Security buttons. Each keeps its result among the runner's own rows, in the
-    // request's own copy (ProcessSeam): the shop's results are never replaced, which matters for the download store's
+    // [SP16] gap 44, the Tools page's Security buttons. Each keeps its result among the runner's own rows, the run's:
+    // the shop's results are never replaced, which matters for the download store's
     // check, as it asks the web server from this run's own process, which may not reach the site as a browser does.
     $integrity = $ask('POST', 'v1/alfa/integrity/recheck');
     $verdict = $attributes($integrity);
@@ -631,19 +622,13 @@ try {
     $check('[SP16] a changed-only export is the archive or the page\'s refusal', \in_array($changedOnly['status'], [200, 409], true), true);
 
     // [SP17] gap 47, the bell: two notifications of the run's own, shown to every manager, one that can be dismissed
-    // and one that cannot. They are rows of this process's copy of the bells, handed down to every request (ProcessSeam);
-    // what a request writes to them is in its own copy, so it is held here (carry()) for the requests after it.
-    $notice = static fn (int $dismissible): int => ProcessSeam::insert('alfa_notifications', [
+    // and one that cannot. They are rows of the run's bells, which every request reads and writes as they are.
+    $notice = static fn (int $dismissible): int => OwnRows::insert($db, 'alfa_notifications', [
         'dedup_key' => 'sp-' . strtolower($run) . '-' . $dismissible, 'notify_group' => '', 'severity' => 'info', 'title' => $run . ' notice ' . $dismissible,
         'message' => $run . ' message', 'url' => 'index.php?option=com_alfa&view=dashboard', 'dismissible' => $dismissible, 'created' => gmdate('Y-m-d H:i:s'),
     ]);
     $dismissibleNotice = $notice(1);
     $lastingNotice = $notice(0);
-    $carried = static function (array $answer) use ($dismissibleNotice, $lastingNotice): array {
-        ProcessSeam::carry($answer['runner'], 'alfa_notifications', [$dismissibleNotice, $lastingNotice]);
-
-        return $answer;
-    };
     // The run's two, by id: both are made in the same second, so the bell's order (severity, then the newest) is not
     // what is judged here.
     $mine = static function (array $answer) use ($dismissibleNotice, $lastingNotice, $keyed): array {
@@ -660,9 +645,9 @@ try {
         [$dismissibleNotice, $run . ' notice 1', true, null], [$lastingNotice, $run . ' notice 0', false, null],
     ]]);
 
-    $readAnswer = $carried($ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/read'));
-    $refusedDismiss = $carried($ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss'));
-    $dismissed = $carried($ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss'));
+    $readAnswer = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/read');
+    $refusedDismiss = $ask('POST', 'v1/alfa/notifications/' . $lastingNotice . '/dismiss');
+    $dismissed = $ask('POST', 'v1/alfa/notifications/' . $dismissibleNotice . '/dismiss');
     $stateOf = static fn (int $id): array => (array) $db->setQuery("SELECT readed IS NOT NULL AS was_read, readed_by > 0 AS reader, dismissed IS NOT NULL AS gone FROM `{$p}alfa_notifications` WHERE id = {$id}")->loadAssoc();
     $check('[SP17] ★ Mark read records the reader; Dismiss sends one to the history; one that cannot be dismissed refused (409, its sentence), kept', [
         $readAnswer['status'], ($attributes($readAnswer)['read'] ?? null) !== null, $dismissed['status'], ($attributes($dismissed)['dismissed'] ?? null) !== null,
@@ -678,11 +663,9 @@ try {
         array_column($mine($active), 0), array_column($mine($history), 0), $badScope['status'], $noNotice['status'],
     ], [[$lastingNotice], [$dismissibleNotice, $lastingNotice], 400, 404]);
 
-    // [SP18] gap 48, the setup checklist. Its Check again queues its job in the request's own copy of the queue. A step
-    // ignored is shown again: each request keeps the list of ignored steps among the runner's own rows, in its own copy
-    // (ProcessSeam), so what the ignore kept is held here (carry()) for the request that shows the step again, and what
-    // that one kept after it; the shop's own list is never written. No fix is run: a fix makes site menu items and the
-    // like.
+    // [SP18] gap 48, the setup checklist. Its Check again queues its job in the run's queue. A step ignored is shown
+    // again: each request keeps the list of ignored steps among the run's runner rows, read here after the ignore; the
+    // shop's own list is never written. No fix is run: a fix makes site menu items and the like.
     $checklist = $ask('GET', 'v1/alfa/setup');
     $setup = $attributes($checklist);
     $steps = (array) ($setup['steps'] ?? []);
@@ -704,11 +687,10 @@ try {
 
     if ($ignorable !== null) {
         $ignoredAnswer = $ask('POST', 'v1/alfa/setup/ignore', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
-        ProcessSeam::carry($ignoredAnswer['runner'], 'alfa_meta', [SetupHelper::IGNORED_META]);
+        $ignoredKept = (string) $runMeta(SetupHelper::IGNORED_META);
         $shownAnswer = $ask('POST', 'v1/alfa/setup/show-again', ['owner' => $ignorable['owner'], 'check' => $ignorable['id']]);
-        ProcessSeam::carry($shownAnswer['runner'], 'alfa_meta', [SetupHelper::IGNORED_META]);
         $check('[SP18] ★ a step that is not done ignored, then shown again: each answers the checklist with the step so', [
-            $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, $keptBy($ignoredAnswer, SetupHelper::IGNORED_META) !== null,
+            $ignoredAnswer['status'], $stepOf($ignoredAnswer, $ignorable)['ignored'] ?? null, str_contains($ignoredKept, (string) $ignorable['id']),
             $shownAnswer['status'], $stepOf($shownAnswer, $ignorable)['ignored'] ?? null,
         ], [200, true, true, 200, false]);
     } else {
@@ -791,10 +773,9 @@ try {
     // [SP23] gap 56, a list's Check-in, on the run's own order status: locked as its form locks it (checked out by the
     // run's user), then released through the Order Statuses list's Check-in. Each refusal comes first and releases
     // nothing.
-    // The lock is read in this process's copy, where each request's write is held ($ask), and set there through the
-    // seam, so the requests started after it read it too.
+    // The lock is read and set in the run's status table, which every request reads as it is.
     $lockOf = static fn (): int => (int) $db->setQuery("SELECT COALESCE(checked_out, 0) FROM `{$p}alfa_orders_statuses` WHERE id = {$statusId}")->loadResult();
-    ProcessSeam::update('alfa_orders_statuses', ['checked_out' => (int) $api->userId, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
+    OwnRows::update($db, 'alfa_orders_statuses', ['checked_out' => (int) $api->userId, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
     $missingStatus = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_orders_statuses`")->loadResult();
     $checkinNotId = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId, 'x']]);
     $checkinNoRecord = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId, $missingStatus]]);
@@ -818,7 +799,7 @@ try {
     // A lock another user holds: released for the run's user, who may use Global Check-in, as Joomla releases an article.
     $otherUser = (int) $api->userId + 1000000;
     $apiUser = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById((int) $api->userId);
-    ProcessSeam::update('alfa_orders_statuses', ['checked_out' => $otherUser, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
+    OwnRows::update($db, 'alfa_orders_statuses', ['checked_out' => $otherUser, 'checked_out_time' => gmdate('Y-m-d H:i:s')], ['id' => $statusId]);
     $othersReleased = $ask('POST', 'v1/alfa/orderstatuses/checkin', ['cid' => [$statusId]]);
     $check('[SP23] ★ a lock another user holds is released for a user who may use Global Check-in (one checked in), as Joomla releases an article\'s', [
         $apiUser->authorise('core.manage', 'com_checkin'), $othersReleased['status'], $othersReleased['json']['meta']['checkin']['checked_in'] ?? null, $lockOf(),
@@ -952,18 +933,15 @@ $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $s
 BackgroundTables::say(judged: $counted, arm: 'SP9');
 $check('[SP9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 $check('[SP9] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
-$check('[SP9] the run\'s methods and statuses changed no row outside this process\'s copies', ProcessSeam::untouched(), []);
 
-// [SP23] System > Global Check-in over the Alfa tables: com_checkin's own model, on this process's copies of every Alfa
-// table it covers (ProcessSeam), so no lock of the shop's is set or released. Run last: the census has read the shop's
-// tables, and no request of the run reads these copies.
+// [SP23] System > Global Check-in over the Alfa tables: com_checkin's own model, on the run's own tables it covers, so
+// no lock of the shop's is set or released. Run last: the census has read the shop's tables.
 $globalCheckin = [];
 $listTables = [];
 $lockedRows = [];
 $listed = [];
 $stillLocked = [];
 $releasedCount = -1;
-$unheld = [];
 
 try {
     $lockTables = [];
@@ -989,13 +967,9 @@ try {
     }
 
     ksort($listTables);
-    // The tables are listed before any copy exists: a listing never shows a copy.
-    $bare = array_map(static fn (string $table): string => substr($table, \strlen($p)), $globalCheckin);
-    ProcessSeam::engage($db, ...$bare);
-    $unheld = array_values(array_filter($bare, static fn (string $table): bool => !ProcessSeam::holds($table)));
     $otherUser = (int) $api->userId + 1000000;
 
-    foreach ($unheld === [] ? $globalCheckin : [] as $table) {
+    foreach ($globalCheckin as $table) {
         $db->setQuery('UPDATE ' . $db->quoteName($table) . " SET checked_out = {$otherUser}, checked_out_time = UTC_TIMESTAMP() LIMIT 1")->execute();
 
         if ($db->getAffectedRows() > 0) {
@@ -1022,14 +996,13 @@ try {
         . \count($lockedRows) . ' with a row to lock; passed over (a column missing or named otherwise): '
         . ($passedOver === [] ? 'none' : implode('; ', array_map(static fn (string $table, array $columns): string => $table . ' (' . implode(', ', $columns) . ')', array_keys($passedOver), $passedOver))) . "\n";
 } catch (\Throwable $e) {
-    $check('[SP23] Global Check-in ran in this process\'s copies', $e::class . ': ' . $e->getMessage(), 'no Throwable');
+    $check('[SP23] Global Check-in ran on the run\'s tables', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }
 
-$check('[SP23] ★ Global Check-in covers Alfa Commerce: every Alfa table with checked_out and checked_out_time, a row of it locked by another user in this process\'s copy, is listed by com_checkin and released by it', [
-    $unheld, $lockedRows !== [], $listed === $lockedRows, $releasedCount >= \count($lockedRows), $stillLocked,
-], [[], true, true, true, []]);
+$check('[SP23] ★ Global Check-in covers Alfa Commerce: every Alfa table with checked_out and checked_out_time, a row of it locked by another user in the run\'s table, is listed by com_checkin and released by it', [
+    $lockedRows !== [], $listed === $lockedRows, $releasedCount >= \count($lockedRows), $stillLocked,
+], [true, true, true, []]);
 $check('[SP23] ★ every list with a Check-in is on a table Global Check-in covers', array_diff($listTables, $globalCheckin), []);
-$check('[SP23] no shop row changed: the locks were set and released in this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nsmall parity rest: {$pass} passed, {$fail} failed\n";
 
