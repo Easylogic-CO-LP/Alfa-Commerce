@@ -20,9 +20,10 @@
  *   [IR3] ★ the drop order: every table of the install SQL before each table it references, a made chain child first,
  *         a table that references itself no reason to wait, a ring last
  *   [IR4] ★ on a site's MySQL (the installed copy): a run of the cart and its coupons, a row in each, ended and one
- *         stopped by an error, leaves no table and no upload folder of its own; the run holds Joomla's tables, empty but
- *         the component's own row, whose settings name the run's upload folder alone (the media code takes it, and finds
- *         no file there no row names, never the shop's folder), and none of the component's tables it did not make
+ *         stopped by an error, leaves no table and no folder of its own; the run holds Joomla's tables, empty but the
+ *         component's own row, whose settings name the run's upload folder and download store alone (the media code and
+ *         the store take them, the store's guard files land there, and no file there is one no row names, never the
+ *         shop's folders), and none of the component's tables it did not make
  *
  * A run whose processes work together holds the shop's tables it needs under its prefix, as the shop has them, and its
  * workers boot on that prefix; in each of its processes a statement naming a table outside the prefix is refused.
@@ -31,8 +32,8 @@
  *         make, no row of its payment and shipping methods and no setting of a payment or shipping plugin comes from
  *         the shop, the rest of its configuration comes with the shop's rows, the template styles among them (a run
  *         renders with the site's default template), the shop's own as they were, the runner's slots with the
- *         gates shut, the shop's open, and an upload folder of the run's own (under the site's tmp), where no file of the
- *         shop's is taken for one no row names, gone with the run; a worker of the run holds a lock on the run's own order
+ *         gates shut, the shop's open, and an upload folder and a download store of the run's own (under the site's tmp),
+ *         where no file of the shop's is taken for one no row names and the store's guard files land, gone with the run; a worker of the run holds a lock on the run's own order
  *         while a second one queues behind it until the first commits; a statement naming the shop's orders, in the
  *         run's process and in a worker, is refused and counted for the run; a worker booted on the shop's tables (the
  *         run's entry taken from its environment) is refused before it runs anything; no table of the run is left
@@ -54,6 +55,11 @@
  *         the run's tables go by the same end)
  *
  * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
+ *   [IR14] ★ the run's files: a run in memory (as on a site, ITS FILES) has its own upload folder and download store
+ *         under the root it runs from, which the media code and the download store take (the store's guard files
+ *         there), before and after the suite sets Joomla's components (IsolatedRun::components()); components set
+ *         past it fall back to the root's images/commerce (why the rule is one place); the folders are gone once the run
+ *         ended; and no suite that starts a run sets Joomla's components but through IsolatedRun::components()
  *   [IR13] ★ a process of a run keeps its cache as the seam keeps a process's (ProcessSeam::ownCache()): caching off,
  *         the cache in a folder of its own in the system's temporary folder, gone when the process ends; its log lines
  *         go to the run's log folder, never the site's
@@ -61,7 +67,7 @@
  *         a currency, and the next request reads it; each answer states the run's prefix; the currency is in the run's
  *         table and not in the shop's, and the requests named no table outside the run
  *
- * memory, and its worker on a site; IR11 and IR13 run a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
+ * memory, and its worker on a site; IR11, IR13 and IR14 run a run in memory; IR4, IR5, IR8 and IR12 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -124,7 +130,7 @@ $installed = !is_dir($repository . '/administrator/src');
 // its end, as asked. What it holds is printed for the suite, which judges it.
 if (isset($options['child'])) {
     $child = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zir' . $options['child'], settings: []);
-    $child->componentTables(installSql: $installSql, tables: ['alfa_cart', 'alfa_cart_coupons']);
+    $child->componentTables(installSql: $installSql, tables: ['alfa_cart', 'alfa_cart_coupons', 'alfa_meta']);
     $child->siteTables();
     $cdb = $child->db;
     $cdb->setQuery("INSERT INTO `#__alfa_cart` (`id`, `id_user_info_delivery`, `id_user_info_invoice`, `id_currency`, `id_customer`, `added`, `updated`, `recognize_key`) VALUES (1, 0, 0, 0, 0, '2026-01-01 00:00:00', '2026-01-01 00:00:00', '" . str_repeat('a', 64) . "')")->execute();
@@ -138,8 +144,11 @@ if (isset($options['child'])) {
         'extensions' => \in_array($prefix . 'extensions', $tables, true) ? (int) $cdb->setQuery("SELECT COUNT(*) FROM `#__extensions` WHERE NOT ({$component})")->loadResult() : null,
         'component' => \in_array($prefix . 'extensions', $tables, true)
             ? json_decode((string) $cdb->setQuery("SELECT params FROM `#__extensions` WHERE {$component}")->loadResult(), true) : null,
-        'upload' => [$uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::mediaFolder($prefix), $uploadRoot !== '' && is_dir($uploadRoot),
+        'upload' => [$uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::folderOf($prefix), $uploadRoot !== '' && is_dir($uploadRoot),
             $installed ? \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles() : null],
+        'store' => (string) IsolatedRun::downloadStore(),
+        'stored' => $installed ? [\Alfa\Component\Alfa\Administrator\Service\Download\Storage::root() === IsolatedRun::downloadStore(),
+            is_file(IsolatedRun::downloadStore() . '/.htaccess')] : null,
         'items' => \in_array($prefix . 'alfa_items', $tables, true),
         'coupons' => (int) $cdb->setQuery('SELECT COUNT(*) FROM `#__alfa_cart_coupons`')->loadResult(),
     ]) . "\n";
@@ -189,6 +198,30 @@ if (isset($options['end'])) {
 
     pcntl_waitpid($forked, $status);
     echo json_encode(['log' => $log, 'forked' => $forked > 0 && pcntl_wifexited($status), 'after fork' => is_dir($log)]) . "\n";
+    exit(0);
+}
+
+// [IR14]'s run in memory, in a process of its own: where its media code and its download store work, before and after
+// the suite sets Joomla's components through the run, and once they are set past it.
+if (isset($options['files'])) {
+    $files = IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirfiles', settings: []);
+    $files->componentTables(installSql: $installSql, tables: ['alfa_meta']);
+    $root = rtrim(JPATH_ROOT, '/') . '/';
+    $read = static fn (): array => [
+        \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() === $root . IsolatedRun::uploadFolder(),
+        \Alfa\Component\Alfa\Administrator\Service\Download\Storage::root() === IsolatedRun::downloadStore(),
+    ];
+    $said = ['at start' => $read()];
+    IsolatedRun::components(['com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{"new_days":30}'])]);
+    $said['set'] = [...$read(), \Joomla\CMS\Component\ComponentHelper::getParams('com_alfa')->get('new_days')];
+    $said['guarded'] = array_map(static fn (string $guard): bool => is_file(IsolatedRun::downloadStore() . '/' . $guard), \Alfa\Component\Alfa\Administrator\Service\Download\Storage::GUARD_FILES);
+    $said['folders'] = [$root . IsolatedRun::uploadFolder(), (string) IsolatedRun::downloadStore()];
+    // Set past it, as a suite without the rule would: the component's settings name no folder of the run's.
+    (new ReflectionProperty(\Joomla\CMS\Component\ComponentHelper::class, 'components'))->setValue(null, [
+        'com_alfa' => new \Joomla\CMS\Component\ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}']),
+    ]);
+    $said['past it'] = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot() === $root . 'images/commerce';
+    echo json_encode($said, JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }
 
@@ -257,11 +290,13 @@ if ($lock) {
     $gates = 'name IN (' . implode(', ', array_map([$ldb, 'quote'], [\Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_PAGE,
         \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_ENDPOINT, \Alfa\Component\Alfa\Administrator\Service\Task\Runner::GATE_API])) . ')';
     $shut = " AND lease_until = '9999-12-31 23:59:59.999'";
-    // The run's upload folder: its own, under the site's tmp, where a clean of the files no row names finds none.
+    // The run's upload folder and download store: its own, under the site's tmp, where a clean of the untracked files
+    // finds none and the store's guard files land, though the run's runner rows recorded the shop's store.
     $uploadRoot = \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::getUploadRoot();
     $said['media'] = [
-        $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::mediaFolder($ldb->getPrefix()), is_dir($uploadRoot),
+        $uploadRoot === rtrim(JPATH_ROOT, '/') . '/' . IsolatedRun::folderOf($ldb->getPrefix()), is_dir($uploadRoot),
         \Alfa\Component\Alfa\Administrator\Helper\MediaHelper::findUntrackedFiles(),
+        \Alfa\Component\Alfa\Administrator\Service\Download\Storage::root() === IsolatedRun::downloadStore(), is_file(IsolatedRun::downloadStore() . '/.htaccess'),
     ];
     $said['gates'] = [
         (int) $ldb->setQuery("SELECT COUNT(*) FROM `#__alfa_task_slots` WHERE {$gates}")->loadResult() > 0,
@@ -493,17 +528,20 @@ if ($site === null || !$site->onSite) {
         $code = proc_close($process);
         $held = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
         $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($held['prefix'] ?? '') !== '' && str_starts_with($table, $held['prefix'])));
-        $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::mediaFolder((string) ($held['prefix'] ?? 'none_'))], 'is_dir')];
+        $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::folderOf((string) ($held['prefix'] ?? 'none_')), (string) ($held['store'] ?? '')], 'is_dir')];
         $ends[$how] = [$code === 0, $held['coupons'] ?? null, $held['extensions'] ?? 'absent', $held['items'] ?? null, $left,
-            $held['component'] ?? 'absent', $held['upload'] ?? 'absent', IsolatedRun::mediaFolder((string) ($held['prefix'] ?? 'none_'))];
+            $held['component'] ?? 'absent', $held['upload'] ?? 'absent', IsolatedRun::folderOf((string) ($held['prefix'] ?? 'none_')), (string) ($held['store'] ?? ''),
+            $held['stored'] ?? 'absent'];
 
         if (($held['prefix'] ?? '') === '') {
             echo '    the run of ' . $how . ' said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
         }
     }
 
-    $want = static fn (bool $ended): array => [$ended, 1, 0, false, [], ['media_save_location' => $ends[$ended ? 'ends' : 'dies'][7]], [true, true, []], $ends[$ended ? 'ends' : 'dies'][7]];
-    $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty but the component\'s own row, its settings the run\'s upload folder alone, which the media code takes, where no file is one no row names (never the shop\'s folder); no product table of the component it did not make, no table and no upload folder of the run left', $ends, [
+    $want = static fn (bool $ended): array => [$ended, 1, 0, false, [],
+        ['media_save_location' => $ends[$ended ? 'ends' : 'dies'][7], 'downloads_storage_path' => $ends[$ended ? 'ends' : 'dies'][8]], [true, true, []],
+        $ends[$ended ? 'ends' : 'dies'][7], $ends[$ended ? 'ends' : 'dies'][8], [true, true]];
+    $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty but the component\'s own row, its settings the run\'s upload folder and download store alone, which the media code and the store take (its guard files there), where no file is one no row names (never the shop\'s folders); no product table of the component it did not make, no table and no folder of the run left', $ends, [
         'ends' => $want(true),
         'dies' => $want(false),
     ]);
@@ -528,7 +566,7 @@ if ($site === null || !$site->onSite) {
     $saw = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: [];
     $left = array_values(array_filter($site->db->getTableList(), static fn (string $table): bool => ($saw['prefix'] ?? '') !== '' && str_starts_with($table, $saw['prefix'])));
     // The run's upload folder is gone with it.
-    $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::mediaFolder((string) ($saw['prefix'] ?? 'none_'))], 'is_dir')];
+    $left = [...$left, ...array_filter([$docroot . '/' . IsolatedRun::folderOf((string) ($saw['prefix'] ?? 'none_')), $docroot . '/' . IsolatedRun::folderOf((string) ($saw['prefix'] ?? 'none_'), 'downloads')], 'is_dir')];
 
     if (($saw['prefix'] ?? '') === '') {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 600) . "\n";
@@ -545,7 +583,7 @@ if ($site === null || !$site->onSite) {
             'plugin settings' => [true, 0],
             'configuration' => [true, true, true, true, true],
             'template' => [true, true, true],
-            'media' => [true, true, []],
+            'media' => [true, true, [], true, true],
             'gates' => [true, true, 0],
             'order' => true,
             'lock' => ['first' => 'held', 'second' => 'held', 'asked while held' => true, 'waited' => true],
@@ -695,6 +733,34 @@ $check('[IR13] ★ caching off, the cache in a folder of the process\'s own in t
     str_starts_with((string) ($own['cache'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/alfa-process-seam-cache-'), isset($own['cache']) && !file_exists((string) $own['cache']),
     str_contains(basename((string) ($own['log'] ?? '')), 'zirown'), str_starts_with((string) ($own['log'] ?? ''), rtrim(sys_get_temp_dir(), '/') . '/'),
 ], [0, 0, 'file', true, true, true, true, true]);
+
+// ── IR14 ────────────────────────────────────────────────────────────────────
+echo "IR14 a run's files are under folders of its own\n";
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'files=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+$errors = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$code = proc_close($process);
+$files = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$check('[IR14] ★ a run in memory: its upload folder and download store its own, taken by the media code and the store, before and after the suite sets Joomla\'s components through the run (its own settings kept), the store\'s guard files there; set past it, the root\'s images/commerce; both gone once the run ended', [
+    $code, $files['at start'] ?? $files, $files['set'] ?? null, \count(array_filter((array) ($files['guarded'] ?? []))) === \count((array) ($files['guarded'] ?? [1])) && ($files['guarded'] ?? []) !== [],
+    $files['past it'] ?? null, array_values(array_filter((array) ($files['folders'] ?? ['?']), 'file_exists')),
+], [0, [true, true], [true, true, 30], true, true, []]);
+// The suites that start a run, read in the repository or the installed copy: none sets Joomla's components but through
+// IsolatedRun::components().
+$past = [];
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\dirname(__DIR__), FilesystemIterator::SKIP_DOTS)) as $file) {
+    $text = str_ends_with($file->getFilename(), '-suite.php') ? (string) file_get_contents($file->getPathname()) : '';
+
+    if ($file->getPathname() !== __FILE__ && str_contains($text, 'IsolatedRun::start(') && preg_match("/ComponentHelper::class,\\s*'components'/", $text) === 1) {
+        $past[] = substr($file->getPathname(), \strlen(\dirname(__DIR__)) + 1);
+    }
+}
+
+sort($past);
+$check('[IR14] ★ no suite that starts a run sets Joomla\'s components but through IsolatedRun::components()', $past, []);
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
