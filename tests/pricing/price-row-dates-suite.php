@@ -97,7 +97,6 @@ use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
-use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
@@ -112,6 +111,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnCatalo
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Languages.php';
 CliSessionRow::watch();
 
 $container = Factory::getContainer();
@@ -252,9 +252,8 @@ $category = OwnCatalogue::category($db, name: 'PD category ' . strtoupper(bin2he
 
 foreach ($languages as $tag => $typed) {
     // A language the site has not installed: Joomla falls back to English, so its arms would read English's formats.
-    // Installed is Joomla's language pack, known by its metadata: the component's own files of a language make its
-    // folder (LanguageHelper::exists() reads only the folder), not the pack (build 86, the clean site).
-    if (!isset(LanguageHelper::getKnownLanguages(JPATH_ADMINISTRATOR)[$tag])) {
+    // Installed is Joomla's language pack (harness Languages), not its folder, which the component's own files make.
+    if (!Languages::packInstalled($tag)) {
         echo "\nas an operator in {$tag}\n";
         skip("[{$tag}] the administrator language {$tag} is not installed on this site: its arms are not run");
 
