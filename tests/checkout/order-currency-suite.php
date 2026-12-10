@@ -49,10 +49,9 @@
  * with one line on an item id no catalogue row holds. The orders, documents,
  * wallet, catalogue and currencies are this process's copies of their tables
  * (harness/HeldOrders.php, harness/OwnCurrencies.php) and go with the
- * connection; the customer's account is the one real row, made before the
- * process is sealed and removed after, and from the seal on a statement that
- * would write a table the process holds no copy of is refused and counted
- * ([OCZ]). An order is made malformed by a raw UPDATE of a fixture, never of a
+ * connection, the customer's account and the run's Super User among them
+ * (OwnShop, made after the seal); from the seal on a statement that would
+ * write a table the process holds no copy of is refused and counted ([OCZ]). An order is made malformed by a raw UPDATE of a fixture, never of a
  * shop order, with the value the schema still admits (0, or an id that names
  * no currency row). No shop document series is read or written, no email is
  * sent, no stock moves. The orders carry the fixture marker the gate's leak
@@ -241,10 +240,6 @@ $outcome = static function (\Closure $f) use ($short): array {
 
 echo "Every order names its currency, and nothing answers for one that does not\n", str_repeat('=', 74), "\n\n";
 
-// The staff verbs act as the run's own Super User, made before the first count and before this process holds a copy
-// of any table.
-$superId = OwnShop::superUser($db, 'order-currency');
-
 // ── census: every table of the site, on the second connection, which never counts this process's copies ─────────────
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 $before = $census();
@@ -259,13 +254,13 @@ $tag = strtolower($run);
 // What the run writes is this process's copies and goes with the connection. The teardown rolls back what a failure
 // left open, ends the seal, and removes the customer's account and the run's session row from the shop's tables.
 $owned = [
-    'orders' => [], 'currencies' => [], 'users' => [], 'series' => [], 'types' => [],
+    'orders' => [], 'currencies' => [], 'series' => [], 'types' => [],
     'items' => [], 'prices' => [], 'documents' => [],
 ];
 $seriesCodes = ['OCS' . $run, 'OCC' . $run];
 $torn = false;
 
-$teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transactionDepth): void {
+$teardown = static function () use ($since, &$db, &$p, &$torn, $transactionDepth): void {
     if ($torn) {
         return;
     }
@@ -288,13 +283,6 @@ $teardown = static function () use ($since, &$db, &$p, &$owned, &$torn, $transac
             echo '  teardown: ', $e->getMessage(), "\n";
         }
     };
-
-    // The disposable customer's account; its wallet rows are the copies'.
-    $users = array_values(array_unique(array_filter(array_map('intval', $owned['users']))));
-
-    if ($users !== []) {
-        $exec("DELETE FROM `{$p}users` WHERE id IN (" . implode(',', $users) . ')');
-    }
 
     // The run's own session row: a refused write queues its message, which
     // starts the command-line session and records it.
@@ -322,32 +310,14 @@ register_shutdown_function($teardown);
 HeldOrders::engage($db);
 ProcessSeam::engage($db, 'alfa_currencies');
 
-// A disposable customer with wallet money: its account is a real row, made before the seal; the money is put in once
-// the fixtures are made (below), in the copies.
-$member = 0;
-
-try {
-    $account = (object) [
-        'name'         => 'Order Currency ' . $run,
-        'username'     => 'alfa.ordercurrency.' . $tag,
-        'email'        => 'invfx-oc' . $tag . '-member@invalid',
-        'password'     => '',
-        'block'        => 0,
-        'sendEmail'    => 0,
-        'registerDate' => gmdate('Y-m-d H:i:s'),
-        'activation'   => '',
-        'params'       => '{}',
-        'authProvider' => '',
-    ];
-    $db->insertObject('#__users', $account, 'id');
-    $member = (int) $account->id;
-    $owned['users'][] = FixtureIds::id('users', $member);
-} catch (\Throwable $e) {
-    echo '  fixture: the customer was not made: ', $e->getMessage(), "\n";
-}
-
-// Every real row of the run's is made: from here the process writes only its copies.
+// From here the process writes only its copies.
 ProcessSeam::seal();
+
+// The staff verbs act as the run's own Super User, made after the seal, in this process's copies (OwnShop). A
+// disposable customer with wallet money, the run's own too, in the copies; the money is put in once the fixtures are
+// made (below).
+$superId = OwnShop::superUser($db, 'order-currency');
+$member = OwnShop::customer($db, 'order-currency');
 
 // ═══ [OC9] before the first fixture: the whole table ════════════════════════
 // As this process reads it, before this run has made an order of its own; after the last fixture it holds the run's
@@ -682,6 +652,10 @@ echo "\nThe one reader\n";
 
 /** A currency as [code, scale], or null. */
 $named = static fn ($currency): ?array => $currency instanceof Currency ? [$currency->getCode(), $currency->getDecimalPlaces()] : null;
+
+// The dangling reader's order, set in the block below: 0 while that block has not made it, so the arms that read it
+// are red.
+$dReader = 0;
 
 try {
     // The frozen scale is the order's, not the currency's as configured today.
@@ -1252,6 +1226,9 @@ try {
 // staff read carried the ledger's class name in front of it. The ledger's
 // refusal has two texts: reason(), the plain sentence a screen shows, and the
 // message, which adds the ledger's name for the log.
+// The member's wallet entries, read by the block below: -1 while that block has not set the reading up.
+$entries = static fn (): int => -1;
+
 try {
     $ofMember = ['id_user' => $member, 'customer_is_guest' => 0];
     $zWallet  = $malformed('wallet', 'zero', $ofMember);
@@ -1689,6 +1666,9 @@ final class OrderCurrencySuiteDocumentsController extends \Alfa\Component\Alfa\A
         return $this;
     }
 }
+
+// The sales documents' issue, set up by the block below: it throws while that block has not set it up.
+$issueSales = static fn (int $orderId): object => throw new \LogicException('the sales documents were not set up');
 
 try {
     $app->loadIdentity($super);
@@ -2257,7 +2237,7 @@ try {
                 str_contains($zRow, 'title="' . htmlspecialchars((string) ($english['COM_ALFA_ATTENTION_NO_CURRENCY'] ?? 'no such key'), ENT_QUOTES, 'UTF-8') . '"'),
                 str_contains($cRow, 'data-attention='),
             ],
-            'filter'  => [\in_array($zRead, $needsRepair, true), \in_array($dReader ?? 0, $needsRepair, true), \in_array($cRead, $needsRepair, true)],
+            'filter'  => [\in_array($zRead, $needsRepair, true), \in_array($dReader, $needsRepair, true), \in_array($cRead, $needsRepair, true)],
             'words'   => $english['COM_ALFA_ATTENTION_NO_CURRENCY'] ?? null,
         ],
         [
@@ -2273,11 +2253,12 @@ try {
 }
 
 // ── REST: one order, and the list ───────────────────────────────────────────
+$apiFactory = new \Joomla\CMS\MVC\Factory\ApiMVCFactory('Alfa\\Component\\Alfa');
+$apiFactory->setFormFactory($container->get(\Joomla\CMS\Form\FormFactoryInterface::class));
+$apiFactory->setDispatcher($container->get(\Joomla\Event\DispatcherInterface::class));
+$apiFactory->setDatabase($db);
+
 try {
-    $apiFactory = new \Joomla\CMS\MVC\Factory\ApiMVCFactory('Alfa\\Component\\Alfa');
-    $apiFactory->setFormFactory($container->get(\Joomla\CMS\Form\FormFactoryInterface::class));
-    $apiFactory->setDispatcher($container->get(\Joomla\Event\DispatcherInterface::class));
-    $apiFactory->setDatabase($db);
 
     /** GET v1/alfa/orders/:id as its controller drives it: the attributes of the JSON:API body. */
     $restOrder = static function (int $orderId) use ($apiFactory, $app): array {
@@ -2285,8 +2266,13 @@ try {
 
         try {
             $model = $apiFactory->createModel(name: 'Order', prefix: 'Api', config: ['ignore_request' => true]);
-            $model->setState('order.id', $orderId);
             $view = $apiFactory->createView(name: 'Orders', prefix: 'Api', type: 'jsonapi', config: ['contentType' => 'orders']);
+
+            if (!$model instanceof \Alfa\Component\Alfa\Api\Model\OrderModel || !$view instanceof \Joomla\CMS\MVC\View\JsonApiView) {
+                throw new \RuntimeException('the API has no order model or no JSON:API orders view');
+            }
+
+            $model->setState('order.id', $orderId);
             $view->setModel($model, true);
             $view->document = new \Joomla\CMS\Document\JsonapiDocument();
 
@@ -2337,6 +2323,11 @@ try {
         ]);
 
     $apiList = $apiFactory->createModel(name: 'Orders', prefix: 'Api', config: ['ignore_request' => true]);
+
+    if (!$apiList instanceof \Alfa\Component\Alfa\Api\Model\OrdersModel) {
+        throw new \RuntimeException('the API has no orders list model');
+    }
+
     $apiList->setState('filter.search', 'invfx-oc' . $tag . '-read');
     $apiList->setState('list.limit', 20);
     $apiList->setState('list.start', 0);
@@ -2373,7 +2364,7 @@ try {
         [
             'ledger'   => [($batch[$zRead][0]->amount ?? null) instanceof Money, is_numeric($batch[$zRead][0]->amount ?? null), ($batch[$cRead][0]->amount ?? null) instanceof Money],
             'facts'    => [\array_key_exists($zRead, $recon), \array_key_exists($cRead, $recon)],
-            'one'      => $outcome(static fn () => ReconciliationFacts::forOrder($zRead) !== null),
+            'one'      => $outcome(static fn () => ReconciliationFacts::forOrder($zRead)),
             'payments' => $outcome(static fn () => \count(PaymentLedger::getByOrder(orderId: $zRead))),
         ],
         [
@@ -2438,6 +2429,11 @@ try {
     $apiDocument = (static function () use ($apiFactory, $cDocument): array {
         try {
             $model = $apiFactory->createModel(name: 'Document', prefix: 'Api', config: ['ignore_request' => true]);
+
+            if (!$model instanceof \Alfa\Component\Alfa\Api\Model\DocumentModel) {
+                throw new \RuntimeException('the API has no document model');
+            }
+
             $model->setState('document.id', $cDocument);
             $item = $model->getItem($cDocument);
 
@@ -2508,7 +2504,7 @@ try {
 
     $check('[OC6] ★ the dashboard counts such an order and says so, and never values it in the shop\'s currency or counts it as an order in another one: one more order with no currency in the window\'s figures and on the trend card, one more in the "never paid" tile\'s note and none more among its other currencies, and that tile\'s money grew by the ordinary order\'s 100.00 alone',
         [
-            'window' => $nowFigures['window'] === null ? null : $nowFigures['window'] - (int) $wasFigures['window'],
+            'window' => $nowFigures['window'] - (int) $wasFigures['window'],
             'unpaid' => [
                 $nowFigures['unpaid'][0] - $wasFigures['unpaid'][0],
                 $nowFigures['unpaid'][1] === null ? null : $nowFigures['unpaid'][1] - (int) $wasFigures['unpaid'][1],
