@@ -36,14 +36,19 @@
  * already waiting on the lock, so the only check that can see it is the one
  * made under the lock.
  *
- * Every row it creates hangs off one disposable guest order or the product of
- * its own that order names (harness/OwnProduct.php, no stock), and is removed
- * on every exit path, including the order's inventory operations. Its payment
- * method is of its own (harness/OwnMethods.php): a Standard method that maps no
- * order status to a completed or a refunded payment; so is the quiet status its
- * order is placed in (harness/OwnStatuses.php); both in this process's copies,
- * which no shop row of is changed. [X1] counts every
- * table of the site on a connection of its own (harness/BackgroundTables.php).
+ * The suite runs whole on tables of its own (harness IsolatedRun, word zlvd):
+ * the shop's configuration and catalogue under the run's prefix with their
+ * rows, people's and orders' data and the shop's methods empty. Every row it
+ * creates is the run's: one guest order, the product of its own that order
+ * names (harness/OwnProduct.php, no stock), its payment method (a Standard
+ * method that maps no order status to a completed or a refunded payment,
+ * harness/OwnMethods.php) and the quiet status its order is placed in
+ * (harness/OwnStatuses.php). The plain connections that hold and probe the
+ * order's locks work on the run's tables, which they see as any connection
+ * does, and are handed no statement that names a table of the shop's. [X1]
+ * counts every table of the shop on a connection of its own under the site's
+ * prefix (harness/BackgroundTables.php), and no statement of the run may name
+ * one (IsolatedRun::refused()).
  *
  * Run against a real install, as the site user:
  *
@@ -85,20 +90,38 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
 
-// 2026-10-02 (HYGIENE-2 H8): the session this run starts leaves a row in the
-// session table, which no census counts. It is removed when the run ends.
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
-CliSessionRow::watch();
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
-require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
     ->alias('JSession', 'session.cli')
     ->alias(Session::class, 'session.cli')
     ->alias(SessionInterface::class, 'session.cli');
+
+// The run, before anything reads the database: the shop's configuration and catalogue under a prefix of its own with
+// their rows, people's and orders' data and the shop's methods empty, Joomla's other tables empty (harness
+// IsolatedRun). The shop's tables are read once more, on a connection of their own under the site's prefix, for [X1].
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zlvd', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
+/**
+ * Refuse a statement handed to a plain connection (a process of its own, the other connection) that names a table of
+ * the shop's: such a connection is under no guard of the run's, and works on the run's tables alone.
+ *
+ * @throws RuntimeException When one does.
+ */
+$runOnly = static function (string ...$statements) use ($sitePrefix): void {
+    foreach ($statements as $statement) {
+        if (preg_match('/(?<![\w$])' . preg_quote($sitePrefix, '/') . '[A-Za-z0-9_$]+/', $statement, $named) === 1) {
+            throw new RuntimeException('a plain connection was handed a statement that names a table of the shop\'s (' . $named[0] . ')');
+        }
+    }
+};
 
 $app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
 Factory::$application = $app;
@@ -119,8 +142,7 @@ $db = $container->get('DatabaseDriver');
 $p  = $db->getPrefix();
 
 // How deep in a transaction the connection is. Joomla keeps it protected; a
-// test may look. A run that dies inside a ledger write would otherwise have
-// its teardown rolled back with it when the process ends.
+// test may look ([X0]).
 $transactionDepth = (static function () use ($db): \Closure {
     $property = new \ReflectionProperty(\Joomla\Database\DatabaseDriver::class, 'transactionDepth');
 
@@ -189,23 +211,22 @@ $activityCount = static fn (int $orderId): int => (int) $db->setQuery(
     "SELECT COUNT(*) FROM `{$p}alfa_order_activity_log` WHERE id_order = " . $orderId,
 )->loadResult();
 
-// ── census: every table of the site, on a connection of the census's own ────
+// ── census: every table of the shop, on a connection of the census's own, under the site's prefix ────
 $oracle = BackgroundTables::second();
-$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
 $before = $census();
 
 // ── what the fixtures need ─────────────────────────────────────────────────
 $shopCurrency = Currency::getDefault();
-// The order's line is a product of the run's own (OwnProduct, made below once the teardown is registered), made
-// from nothing the shop holds. The order is a guest's, so no customer account of the shop is named.
+// The order's line is a product of the run's own (OwnProduct, made below), made from nothing the shop holds. The
+// order is a guest's, so no customer account is named.
 $itemId       = 0;
-// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in this process's copies of
-// the status tables, never the shop's.
+// The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), never the shop's.
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 $quietStatus = OwnStatuses::make($db, 'ledger-verdict-dedup quiet');
 
-// The run's own 'standard' method that maps NO order status to a completed or a refunded payment, in this process's
-// copies of the method tables (OwnMethods), before the first fixture: the unchanged ledger flips an original on the
+// The run's own 'standard' method that maps NO order status to a completed or a refunded payment (OwnMethods), before
+// the first fixture: the unchanged ledger flips an original on the
 // full-retry arm, and that flip must not move the fixture order. The shipping method engage() asks for is never used.
 [$methodId] = OwnMethods::engage(
     $db,
@@ -214,84 +235,6 @@ $quietStatus = OwnStatuses::make($db, 'ledger-verdict-dedup quiet');
 );
 
 $config = Factory::getApplication()->getConfig();
-
-// ── teardown, registered before the first fixture row ───────────────────────
-$torn         = false;
-$ownedOrders  = [];
-$userInfoMark = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_user_info`")->loadResult();
-
-$teardown = static function () use (&$db, &$p, &$ownedOrders, &$userInfoMark, &$torn, $transactionDepth): void {
-    if ($torn) {
-        return;
-    }
-
-    // A fatal inside a ledger write can leave its transaction open; a DELETE
-    // issued inside it would be rolled back with it at shutdown.
-    try {
-        for ($guard = 0; $guard < 8 && $transactionDepth() > 0; $guard++) {
-            echo '  teardown: a transaction was left open at depth ', $transactionDepth(), " — rolling it back\n";
-            $db->transactionRollback(true);
-        }
-    } catch (\Throwable $e) {
-        echo '  teardown: rollback — ', $e->getMessage(), "\n";
-    }
-
-    $orders = array_values(array_unique(array_filter(array_map('intval', $ownedOrders))));
-
-    if ($orders !== []) {
-        $list = implode(',', $orders);
-
-        // Read while the orders still exist: the address ids live on the order.
-        $addresses = [];
-
-        try {
-            $addresses = array_values(array_filter(array_map('intval', $db->setQuery(
-                "SELECT id_address_delivery FROM `{$p}alfa_orders` WHERE id IN ({$list})
-                 UNION
-                 SELECT id_address_invoice FROM `{$p}alfa_orders` WHERE id IN ({$list})",
-            )->loadColumn() ?: [])));
-        } catch (\Throwable $e) {
-            echo '  teardown: addresses — ', $e->getMessage(), "\n";
-        }
-
-        $statements = [];
-
-        foreach (['alfa_order_shipment_items', 'alfa_order_items', 'alfa_order_payments',
-            'alfa_order_shipments', 'alfa_order_activity_log', 'alfa_order_cart_rule'] as $table) {
-            $statements[] = "DELETE FROM `{$p}{$table}` WHERE id_order IN ({$list})";
-        }
-
-        $statements[] = "DELETE FROM `{$p}alfa_orders` WHERE id IN ({$list})";
-        $statements[] = "DELETE FROM `{$p}alfa_inventory_operations` WHERE source_type = 'order' AND source_id IN ({$list})";
-
-        // Only an address this run's order names AND that is newer than the
-        // mark: the checkout helper reuses a customer's existing address.
-        $addresses = array_values(array_filter($addresses, static fn (int $id): bool => $id > $userInfoMark));
-
-        if ($addresses !== []) {
-            $statements[] = "DELETE FROM `{$p}alfa_user_info` WHERE id IN (" . implode(',', $addresses) . ')';
-        }
-
-        foreach ($statements as $sql) {
-            try {
-                $db->setQuery($sql)->execute();
-            } catch (\Throwable $e) {
-                echo '  teardown: ', $e->getMessage(), "\n";
-            }
-        }
-    }
-
-    // The run's product, after the order that named it: its rows, its stock ledger and its location, by their ids.
-    try {
-        OwnProduct::cleanup(db: $db);
-    } catch (\Throwable $e) {
-        echo '  teardown: the run\'s product: ', $e->getMessage(), "\n";
-    }
-
-    $torn = true;
-};
-
-register_shutdown_function($teardown);
 
 // The product of the run's own that the fixture order names: it sells and moves no stock (no stock of its own).
 $itemId = OwnProduct::make(db: $db, tag: 'lvd' . bin2hex(random_bytes(4)));
@@ -304,7 +247,6 @@ if (!$fixturesReady) {
         'item' => $itemId, 'quiet_status' => $quietStatus, 'own_method' => $methodId,
     ]), "\n";
     echo "    want every value above to be positive\n";
-    $teardown();
 
     echo "\nledger-verdict-dedup: 0 passed, 1 failed\n";
 
@@ -334,7 +276,6 @@ $made = OrderCreator::create(draft: [
 ]);
 
 $orderId       = (int) $made->orderId;
-$ownedOrders[] = $orderId;
 $run           = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
 
 $paymentRow = static fn (float $amount, string $status, string $reference): int => (int) PaymentLedger::create([
@@ -490,7 +431,7 @@ CHILD;
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
-$whileOrderHeld = static function (\Closure $write) use ($probeCode, $config, $p, &$orderId, &$verdictId): array {
+$whileOrderHeld = static function (\Closure $write) use ($probeCode, $config, $p, $runOnly, &$orderId, &$verdictId): array {
     $line   = '';
     $rest   = '';
     $result = null;
@@ -498,8 +439,8 @@ $whileOrderHeld = static function (\Closure $write) use ($probeCode, $config, $p
 
     $lock = "SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE";
     $probe = "SELECT id FROM `{$p}alfa_order_payments` WHERE id = {$verdictId} FOR UPDATE NOWAIT";
-    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
-    ProcessSeam::plain('the process that holds the order', $probeCode, $lock, $probe);
+    // A plain connection is under no guard of the run's: it is handed the run's tables alone.
+    $runOnly($lock, $probe);
     $child = proc_open(
         [PHP_BINARY, '-r', $probeCode],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -619,39 +560,40 @@ $onActivityInsert = static function (\Closure $onInsert, \Closure $call) use ($d
     return ProcessSeam::monitored($db, $monitor, $call);
 };
 
-$depthAtActivity = [];
-$recordDepth     = static function () use (&$depthAtActivity, $transactionDepth): void {
-    $depthAtActivity[] = $transactionDepth();
+// The depths, kept in an object the monitor's closure appends to, read and emptied between the writes.
+$depthAtActivity = new \ArrayObject();
+$recordDepth     = static function () use ($depthAtActivity, $transactionDepth): void {
+    $depthAtActivity->append($transactionDepth());
 };
 
 $plainBare = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
     ->note('LG V9 plain bare ' . $run)
     ->save());
-$plainBareDepths = $depthAtActivity;
+$plainBareDepths = $depthAtActivity->getArrayCopy();
 
-$depthAtActivity = [];
+$depthAtActivity->exchangeArray([]);
 $plainSaved      = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
     ->note('LG V9 plain ' . $run)
     ->pluginData(['v9' => 'plain'])
     ->save());
-$plainDepths = $depthAtActivity;
+$plainDepths = $depthAtActivity->getArrayCopy();
 
-$depthAtActivity = [];
+$depthAtActivity->exchangeArray([]);
 $armedBare       = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
     ->expectStatus(PaymentLedger::STATUS_COMPLETED)
     ->note('LG V9 armed bare ' . $run)
     ->bookkeeping()
     ->save());
-$armedBareDepths = $depthAtActivity;
+$armedBareDepths = $depthAtActivity->getArrayCopy();
 
-$depthAtActivity = [];
+$depthAtActivity->exchangeArray([]);
 $armedSaved      = $onActivityInsert($recordDepth, static fn (): int|false => PaymentLedger::load($verdictId)
     ->expectStatus(PaymentLedger::STATUS_COMPLETED)
     ->note('LG V9 armed ' . $run)
     ->bookkeeping()
     ->pluginData(['v9' => 'armed'])
     ->save());
-$armedDepths = $depthAtActivity;
+$armedDepths = $depthAtActivity->getArrayCopy();
 
 $check(
     '[V9] non-vacuous: all four writes landed and each logged its change',
@@ -960,15 +902,15 @@ $refundInsert = static function (int $originalId, float $amount, string $referen
  *
  * @return array{line:string,rest:string,result:mixed,waited:float}
  */
-$whileAnotherBooks = static function (array $statements, \Closure $call) use ($childCode, $config, $p, &$orderId): array {
+$whileAnotherBooks = static function (array $statements, \Closure $call) use ($childCode, $config, $p, $runOnly, &$orderId): array {
     $line   = '';
     $rest   = '';
     $result = null;
     $waited = 0.0;
 
     $statements = array_merge(["SELECT id FROM `{$p}alfa_orders` WHERE id = {$orderId} FOR UPDATE"], $statements);
-    // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
-    ProcessSeam::plain('the process that holds the order', $childCode, ...$statements);
+    // A plain connection is under no guard of the run's: it is handed the run's tables alone.
+    $runOnly(...$statements);
     $child = proc_open(
         [PHP_BINARY, '-r', $childCode],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -1163,7 +1105,7 @@ $d13 = ProcessSeam::monitored($db, $monitor, static fn (): mixed => PaymentLedge
 $firstFlip = array_values(array_filter($seen, static fn (array $s): bool => $s[0] === 'flip'))[0] ?? null;
 $check(
     '[D13] (p262 r8d) seen from another connection: nothing of the call at the line of its row (one transaction), the row in the books and the payment still completed at the flip, and never a refunded payment with no row',
-    [$seen[0] ?? null, $firstFlip, array_values(array_filter($seen, static fn (array $s): bool => ($s[1] ?? '') === 'refunded' && ($s[2] ?? 1) === 0))],
+    [$seen[0] ?? null, $firstFlip, array_values(array_filter($seen, static fn (array $s): bool => $s[1] === 'refunded' && ($s[2] ?? 1) === 0))],
     [['line', 'completed', 0], ['flip', 'completed', 1], []],
 );
 $check('[D13] (p262) the full refund is booked and then the payment is flipped: two logged changes (the row, the flip)', [$d13['outcome'] ?? null, $activityCount($orderId) - $activityBefore], [PaymentLedger::OUTCOME_OK, 2]);
@@ -1412,7 +1354,7 @@ $bookedE = PaymentLedger::refundPayment($refundPay, $money(1.0), [
     'reason'         => 'LG D21 multibyte reference with a trailing space',
 ]);
 $foundE = $attempt(static fn (): array => [
-    (int) (PaymentLedger::findLinkedRow($refundPay, 'refund', $refE)?->id ?? 0),
+    (int) (PaymentLedger::findLinkedRow($refundPay, 'refund', $refE)->id ?? 0),
     PaymentLedger::findLinkedRow($refundPay, 'refund', rtrim($refE)),
     PaymentLedger::findLinkedRow($refundPay, 'refund', mb_strtoupper($refE)),
 ]);
@@ -1424,14 +1366,10 @@ $check('[D21] ★ (e) the key is byte-exact: a multibyte reference with a traili
 $check('[X0] the run left no transaction open', $transactionDepth(), 0);
 
 // ═══ [X1] nothing left behind ═══════════════════════════════════════════════
-$teardown();
-
-$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $p);
-$check('[X1] every table holds exactly the rows it held, and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
+$check('[X1] every table of the shop holds exactly the rows it held (' . \count($before) . ' read on a second connection under the site\'s prefix), and none was made' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 BackgroundTables::say(judged: $counted, arm: 'X1');
-$check('[X1] no shop row changed: the run\'s method and status were this process\'s copies alone', ProcessSeam::untouched(), []);
-$check('[X1] no task of the run\'s orders is left, in any state', OrderTasks::left(db: $oracle, orderIds: $ownedOrders), []);
-$check('[X1] every inventory table reads as it did before the run\'s product was made', OwnProduct::asFound(), []);
+$check('[X1] no statement of the run named a table outside its prefix: its order, its product, its method and its status were the run\'s', IsolatedRun::refused(), []);
 
 echo "\nledger-verdict-dedup: {$pass} passed, {$fail} failed\n";
 
