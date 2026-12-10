@@ -34,12 +34,13 @@
  *
  * Every arm runs in this process's copies of the runner's tables (harness ProcessSeam): the kept rows and marks whole,
  * the queue and the bells empty. A save, a run of the job, an ignored step and a notification reach the copies alone,
- * never the shop's rows, not even for a moment. SU3 to SU11 run inside one transaction, rolled back at the end, so a
- * notification written there waits in the connection's notice journal, which SU8 reads. A census of the rows the run
- * reaches is taken before and after on a second connection: the checklist's kept rows and marks, its list of ignored
- * steps, its jobs and its notification, counted by their names, since the runner writes the rest of those tables
- * meanwhile (harness BackgroundTables); and untouched() reads every real row of the tables held. An arm that throws is
- * a failure, and the census still runs.
+ * never the shop's rows, not even for a moment. The work is sealed (ProcessSeam::seal()): a statement that would reach a
+ * table no copy holds is refused before it runs, and untouched() names it. SU3 to SU11 run inside one transaction over
+ * the copies alone, so a notification written there waits in the connection's notice journal, which SU8 reads; its
+ * rollback takes nothing back from the shop. A census of the rows the run reaches is taken before and after on a
+ * second connection: the checklist's kept rows and marks, its list of ignored steps, its jobs and its notification,
+ * counted by their names, since the runner writes the rest of those tables meanwhile (harness BackgroundTables); and
+ * untouched() reads every real row of the tables held. An arm that throws is a failure, and the census still runs.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/setup-checklist-suite.php
  *
@@ -156,6 +157,7 @@ $census = static function () use ($oracle, $reached): array {
 $before = $census();
 // The runner's tables, this process's own from here: what the arms write never reaches the shop's.
 ProcessSeam::engage($db);
+ProcessSeam::seal();
 $staleName = SetupChecklistStore::key() . '.stale';
 $jobIds = static fn (): array => array_map('intval', $db->setQuery(
     "SELECT id FROM `{$p}alfa_tasks` WHERE type = 'job' AND owner = 'com_alfa' AND handler = " . $db->quote(SetupChecklistJob::NAME),
@@ -468,11 +470,12 @@ try {
     $check('the arms ran to their end', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no error');
 } finally {
     $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
-$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('no shop row was changed and nothing was written outside this process\'s copies: the runner\'s tables were the copies alone', ProcessSeam::untouched(), []);
 
 echo "\nsetup checklist: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
