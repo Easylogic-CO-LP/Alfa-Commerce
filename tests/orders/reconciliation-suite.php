@@ -26,8 +26,9 @@
  *
  * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
  * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken
- * away in the copy alone, and every job, kept row and bell the arms write is the copies'. Everything runs inside one
- * transaction that is rolled back; a census of the rows the run reaches is taken before and after on a second
+ * away in the copy alone, and every job, kept row and bell the arms write is the copies'. The process is sealed while
+ * the arms run, so a statement that would write a table it holds no copy of is refused and counted. Everything runs
+ * inside one transaction that is rolled back, over the copies; a census of the rows the run reaches is taken before and after on a second
  * connection: the check's kept rows and marks, its jobs and its bell, counted by their names, since the runner writes
  * the rest of those tables meanwhile (harness BackgroundTables); and no row of the shop's changed
  * (ProcessSeam::untouched()).
@@ -162,6 +163,7 @@ $listed = static function (array $filters) use ($mvc): array {
 
 // The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
 ProcessSeam::engage($db);
+ProcessSeam::seal();
 $db->transactionStart();
 
 try {
@@ -343,12 +345,13 @@ try {
     // and are gone with it. What is left to withdraw is only a delayed run owed by a committed write since the run
     // began, in the copy of the queue.
     DelayedRuns::withdraw(db: $db, since: $since, seam: true);
+    ProcessSeam::unseal();
 }
 
 echo "census\n";
 $check('every row the run reaches is as it was (second connection)', $census(), $before);
 $check('no delayed run of the shop\'s checks that the run\'s writes owed is left', DelayedRuns::left(db: $db, since: $since), []);
-$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('no shop row was changed, and nothing written outside this process\'s copies: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nreconciliation: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
