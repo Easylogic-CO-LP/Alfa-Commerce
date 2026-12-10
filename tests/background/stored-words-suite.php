@@ -18,16 +18,18 @@
  *   SW4  ★ the price check keeps rule ids, never names: the page names a rule finding's rule and the rules a finding
  *        lists in its reader's language, in their place among the details;
  *   SW5  ★ the Dashboard's best seller running low is kept named in every content language, read in the reader's: a
- *        product of the run's own, sold today and running low, inside the transaction that is rolled back;
+ *        product of the run's own, sold today and running low, in this process's copies;
  *   SW6  only the setup checklist's job loads the component's administrator language when it runs: its plugins' steps
  *        write their values then; no other stored job writes a word.
  *
- * Read only, but for one notice journaled inside a transaction that is rolled back and SW5's rows of the run's own
- * there. The runner's tables are this process's own copies (harness ProcessSeam): the facts told before are forgotten
- * and the notice is journaled there alone. A census of the touched tables is taken before and after on a second
- * connection, and so is every table's row count, but those the shop writes on its own meanwhile (harness
+ * Read only, but for one notice journaled inside a transaction that is rolled back (a notice raised inside one is
+ * journaled, which SW2 reads) and SW4's and SW5's rows of the run's own there. The runner's tables, the discounts, the
+ * catalogue and the orders are this process's own copies (harness ProcessSeam, HeldRules, HeldCatalogue), the process
+ * sealed around the work: the facts told before are forgotten and the notice is journaled there alone, and a statement
+ * that would write a table not held is refused and named. A census of the touched tables is taken before and after on
+ * a second connection, and so is every table's row count, but those the shop writes on its own meanwhile (harness
  * BackgroundTables): no table holds a row more or less, and no table of the run is left; and no row of the shop's
- * changed (ProcessSeam::untouched()).
+ * changed, nor was anything written outside this process's copies (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/background/stored-words-suite.php
  *
@@ -54,6 +56,8 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldCatalogue.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -175,8 +179,13 @@ $stockWords = static fn (Language $language, array $counts): string => implode('
 $counts = [InventoryIntegrityReader::CATEGORY_LEDGER_MISSING => 2, InventoryIntegrityReader::CATEGORY_PHYSICAL_MISMATCH => 1];
 $summary = ['sections' => array_map(static fn (int $count): array => ['count' => $count], $counts)];
 
-// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole.
-ProcessSeam::engage($db);
+// The runner's tables, this process's copies: the queue and the bells empty, its slots and kept rows whole; beside them
+// the discounts SW4 names a rule of, and the catalogue and the orders SW5 sells its product in. Sealed: a statement
+// that would write a table not held is refused and named. The transaction is the one SW2's notice is raised in.
+HeldRules::engage($db, 'discount');
+HeldCatalogue::engage($db);
+ProcessSeam::engage($db, 'alfa_orders', 'alfa_order_items');
+ProcessSeam::seal();
 $db->transactionStart();
 
 try {
@@ -259,7 +268,7 @@ try {
     $stackedRow = (new \ReflectionMethod($audit, 'stackedRows'))->invoke($audit, [(object) ['item_id' => 1, 'rule_ids' => '1,2', 'discount_percent' => '60.00']])[0] ?? [];
     $check('SW4 ★ the job keeps a rule finding\'s rule and a stacked finding\'s rules by id, no name', [\array_key_exists('name', (array) ($ruleRow['rule'] ?? [])), array_keys((array) ($stackedRow['detail'] ?? []))], [false, ['rule_ids', 'rule_count', 'discount_percent']]);
 
-    // A discount of the run's own, unpublished and named in the current language, inside the transaction.
+    // A discount of the run's own, unpublished and named in the current language, in the copies.
     $suffix = strtolower(str_replace('-', '_', MultilingualHelper::getCurrentLanguageTag()));
     $discount = (object) ['value' => 10, 'is_amount' => 0, 'behavior' => 0, 'apply_before_tax' => 1, 'state' => 0, 'created_by' => 0, 'modified' => gmdate('Y-m-d H:i:s'), 'modified_by' => 0];
     $db->insertObject('#__alfa_discounts', $discount, 'id');
@@ -278,7 +287,7 @@ try {
 
     // ── SW5 ───────────────────────────────────────────────────────────────────
     echo "SW5 the Dashboard's best seller\n";
-    // A product of the run's own, inside the transaction: published, tracking stock, 2 left under a mark of 5, named in
+    // A product of the run's own, in the copies: published, tracking stock, 2 left under a mark of 5, named in
     // every content language, and one line of an order of today in the shop's currency that earned more than any
     // product of the shop did.
     $now = gmdate('Y-m-d H:i:s');
@@ -329,6 +338,7 @@ try {
     $check('SW6 only the setup checklist\'s job loads it, for its plugins\' steps', $loads, ['Stored/StoredResultJob.php' => 0, 'Task/Job/PriceAuditJob.php' => 0, 'Task/Job/StockAuditJob.php' => 0, 'Task/Job/ReconciliationJob.php' => 0, 'Task/Job/DashboardFiguresJob.php' => 0, 'Task/Job/SetupChecklistJob.php' => 1]);
 } finally {
     $db->transactionRollback();
+    ProcessSeam::unseal();
 }
 
 echo "census\n";
@@ -336,7 +346,7 @@ $check('every table counted is as it was (second connection)', $census(), $befor
 $counted = BackgroundTables::judge(before: $shopBefore, after: $shopCensus(), prefix: $p);
 BackgroundTables::say(judged: $counted, arm: 'census');
 $check('every table holds exactly the rows it held (' . \count($shopBefore) . ' read on a second connection), and no table of this run is left' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-$check('no shop row was changed: the runner\'s tables were this process\'s copies alone', ProcessSeam::untouched(), []);
+$check('★ no shop row was changed, and nothing written outside this process\'s copies', ProcessSeam::untouched(), []);
 
 echo "\nstored words: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
