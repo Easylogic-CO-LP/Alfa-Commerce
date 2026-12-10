@@ -118,6 +118,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.p
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 $runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 
 // A CONCURRENT WRITER NEEDS ITS OWN CONNECTION. Writing through $db while
@@ -126,7 +127,8 @@ $runSuperUser = OwnShop::superUser($db, 'order-edit-atomicity');
 // webhook on a different connection does to an order, so it gets one. Section 6
 // withdraws a status of the run's own, a row of the run's status table: its
 // withdrawal runs on this connection, as the transition reads it.
-$other = (new \Joomla\Database\DatabaseFactory())->getDriver(
+// It comes in by the default seal's one way for a driver (DefaultSeal::watched()).
+$other = DefaultSeal::watched((new \Joomla\Database\DatabaseFactory())->getDriver(
     (string) $app->get('dbtype'),
     [
         'host' => (string) $app->get('host'),
@@ -135,7 +137,7 @@ $other = (new \Joomla\Database\DatabaseFactory())->getDriver(
         'database' => (string) $app->get('db'),
         'prefix' => (string) $app->get('dbprefix'),
     ],
-);
+));
 
 $pass = 0;
 $fail = 0;

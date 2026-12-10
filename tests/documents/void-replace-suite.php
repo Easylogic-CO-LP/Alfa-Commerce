@@ -7935,9 +7935,11 @@ try {
     $gPending = $refundRD($rdG['order'], 0.50, PaymentLedger::STATUS_PENDING, $rdG['note']);
     $voidCode = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own, judged by the site's prefix.
+require_once $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->set_charset('utf8mb4');
     $m->begin_transaction();
     $m->query('SELECT id FROM `' . $in['p'] . 'alfa_orders` WHERE id = ' . (int) $in['order'] . ' FOR UPDATE');
@@ -7964,6 +7966,7 @@ CHILD;
             fwrite($pipes[0], (string) json_encode([
                 'host' => (string) $app->get('host'), 'user' => (string) $app->get('user'), 'password' => (string) $app->get('password'),
                 'db' => (string) $app->get('db'), 'p' => $p, 'order' => $rdG['order'], 'document' => $rdG['note'],
+                'site' => $sitePrefix, 'seal' => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php',
             ]));
             fclose($pipes[0]);
             stream_set_timeout($pipes[1], 20);

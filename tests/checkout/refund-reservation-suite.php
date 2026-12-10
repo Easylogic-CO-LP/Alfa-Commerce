@@ -761,9 +761,11 @@ echo "\n[RS7] a start that waited for the order's lock is decided again under it
 
 $childCode = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own, judged by the site's prefix.
+require_once $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->set_charset('utf8mb4');
     $m->query('SET SESSION innodb_lock_wait_timeout = 20');
     $m->begin_transaction();
@@ -780,7 +782,7 @@ try {
 }
 CHILD;
 
-$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p): array {
+$whileAnotherBooks = static function (int $orderId, array $statements, \Closure $call) use ($childCode, $config, $p, $shopPrefix): array {
     $line = '';
     $rest = '';
     $result = null;
@@ -799,6 +801,8 @@ $whileAnotherBooks = static function (int $orderId, array $statements, \Closure 
         'user' => (string) $config->get('user'),
         'password' => (string) $config->get('password'),
         'db' => (string) $config->get('db'),
+        'site' => $shopPrefix,
+        'seal' => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php',
         'statements' => $statements,
     ]));
     fclose($pipes[0]);

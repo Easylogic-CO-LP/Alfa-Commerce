@@ -1135,9 +1135,11 @@ $pay5 = $payStub($order5, 'G5', 100.0);
 $r5 = $attempt(static fn () => $stub->reserve($pay5, $money('10.00')));
 $holder = <<<'CHILD'
 $in = json_decode(stream_get_contents(STDIN), true);
+// The default seal's one way in for a connection of PHP's own, judged by the site's prefix.
+require_once $in['seal'];
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 try {
-    $m = new mysqli($in['host'], $in['user'], $in['password'], $in['db']);
+    $m = DefaultSeal::mysqli(host: $in['host'], user: $in['user'], password: $in['password'], database: $in['db'], prefix: $in['site']);
     $m->begin_transaction();
     $m->query($in['lock']);
     echo "LOCKED\n";
@@ -1156,7 +1158,8 @@ if (\is_array($r5) && $r5['outcome'] === 'reserved') {
     // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
     ProcessSeam::plain('the process that holds the order', $holder, $lock);
     $child = proc_open([PHP_BINARY, '-r', $holder], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => $lock]));
+    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => $lock,
+        'site' => $shopPrefix, 'seal' => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php']));
     fclose($pipes[0]);
     $line = trim((string) fgets($pipes[1]));
     $wait = (string) $db->setQuery('SELECT @@SESSION.innodb_lock_wait_timeout')->loadResult();
@@ -1188,7 +1191,8 @@ if (\is_array($r5b) && $r5b['outcome'] === 'reserved') {
     // A plain connection holds no copy of the run's, so it may name no table the run holds (ProcessSeam::plain()).
     ProcessSeam::plain('the process that holds the order', $holder, $lock);
     $child = proc_open([PHP_BINARY, '-r', $holder], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => $lock]));
+    fwrite($pipes[0], (string) json_encode(['host' => (string) $config->get('host'), 'user' => (string) $config->get('user'), 'password' => (string) $config->get('password'), 'db' => (string) $config->get('db'), 'lock' => $lock,
+        'site' => $shopPrefix, 'seal' => JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php']));
     fclose($pipes[0]);
     $line = trim((string) fgets($pipes[1]));
     $wait = (string) $db->setQuery('SELECT @@SESSION.innodb_lock_wait_timeout')->loadResult();
