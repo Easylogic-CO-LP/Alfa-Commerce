@@ -502,7 +502,7 @@ if ($site === null || !$site->onSite) {
         }
     }
 
-    $want = static fn (bool $ended): array => [$ended, 1, 0, false, [], ['media_save_location' => $ends[$ended ? 'ends' : 'dies'][7] ?? ''], [true, true, []], $ends[$ended ? 'ends' : 'dies'][7] ?? ''];
+    $want = static fn (bool $ended): array => [$ended, 1, 0, false, [], ['media_save_location' => $ends[$ended ? 'ends' : 'dies'][7]], [true, true, []], $ends[$ended ? 'ends' : 'dies'][7]];
     $check('[IR4] ★ ended, and stopped by an error: the coupon held in the run, Joomla\'s extensions there empty but the component\'s own row, its settings the run\'s upload folder alone, which the media code takes, where no file is one no row names (never the shop\'s folder); no product table of the component it did not make, no table and no upload folder of the run left', $ends, [
         'ends' => $want(true),
         'dies' => $want(false),
