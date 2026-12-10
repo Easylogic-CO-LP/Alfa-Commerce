@@ -4,12 +4,12 @@
  * A MAKER OF THE RUN'S USERS AND GROUPS NEVER WRITES THE SHOP'S OWN TABLES.
  *
  * OwnShop's makers (superUser(), customer(), account(), group()) write on a run of the suite's own tables (harness
- * IsolatedRun), in this process's copies while it is sealed (harness ProcessSeam::sealed()), or on a site laid fresh
- * for the run (harness DisposableSite). Anywhere else they refuse before they write, naming the suite (OwnShop,
- * WHERE ITS ROWS ARE), so a suite that makes a user where no grep looks still leaves no row in the shop's tables.
+ * IsolatedRun) or in this process's copies while it is sealed (harness ProcessSeam::sealed()). Anywhere else, a site
+ * laid fresh for the run too, they refuse before they write, naming the suite (OwnShop, WHERE ITS ROWS ARE), so a
+ * suite that makes a user where no grep looks still leaves no row in any site's tables.
  *
- *   [OR1] ★ with no run, no copy and a site that is not laid fresh, every maker refuses, the refusal naming the suite
- *         and the shop's own tables
+ *   [OR1] ★ with no run and no seal every maker refuses, the refusal naming the suite and the shop's own tables; a site
+ *         laid fresh for the run is no third place (OwnShop reads no DisposableSite)
  *   [OR2] ★ a refused maker sends no statement at all
  *   [OR3] ★ (site only) holding copies but not sealed, a maker still refuses; under the seal the Super User, a group
  *         and an account in it are made in this process's copies, numbered from the run's range; the shop's users,
@@ -137,12 +137,14 @@ $refusal = static function (callable $make) use ($suite): string {
             ? 'refused, naming the suite' : \get_class($e) . ': ' . $e->getMessage();
     }
 };
-$check('[OR1] ★ with no run, no copy and a site not laid fresh, every maker refuses, naming the suite and the shop\'s own tables', [
+$check('[OR1] ★ with no run and no seal, every maker refuses, naming the suite and the shop\'s own tables', [
     $refusal(static fn () => OwnShop::superUser($stand, 'own-shop-rows')),
     $refusal(static fn () => OwnShop::customer($stand, 'own-shop-rows')),
     $refusal(static fn () => OwnShop::account($stand, 'own-shop-rows', [2])),
     $refusal(static fn () => OwnShop::group($stand, 'own-shop-rows')),
 ], array_fill(0, 4, 'refused, naming the suite'));
+$check('[OR1] ★ a site laid fresh for the run is no third place: OwnShop reads no DisposableSite, so none of its rows is real',
+    str_contains((string) file_get_contents($harness . '/OwnShop.php'), 'DisposableSite'), false);
 $check('[OR2] ★ a refused maker sends no statement at all', $stand->sent, []);
 
 if (!$onSite) {

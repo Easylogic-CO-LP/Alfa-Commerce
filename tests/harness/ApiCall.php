@@ -5,11 +5,10 @@
  * exactly as api/index.php runs it (the router, the token login, the component, Joomla's JSON:API error handlers), and
  * its answer: the status, the headers, the body and every PHP warning, notice or error the request raised.
  *
- * The identity is a Joomla API token of a Super User of the run's own (OwnShop::superUser()), made by open() with the
- * token and removed with it by close() (never printed; on a run of its own tables the run's drop removes them); no person's account or token of the shop is read. A suite that
- * counts the rows of every table opens and closes it on the same side of its counts. The request itself runs in
- * harness/ApiCallWorker.php, started from the site root with proc_open(); its PHP log goes to a file of its own, read
- * and removed after the request.
+ * The identity isa Joomla API token of a Super User of the run's own (OwnShop::superUser()), made by open() with the
+ * token (never printed), rows of the run's tables or of this process's copies, which go with them; no person's
+ * account or token of the shop is read. The request itself runs in harness/ApiCallWorker.php, started from the site
+ * root with proc_open(); its PHP log goes to a file of its own, read and removed after the request.
  *
  *   $api = ApiCall::open($db, $app->get('secret'));
  *   $answer = $api->request('GET', 'v1/alfa/taxes/12');      // ['status', 'headers', 'body', 'json', 'log', 'runner', 'isolated']
@@ -18,7 +17,6 @@
  * and its own rows, and every table the suite named with ProcessSeam::readBack()), which the request's process holds
  * copies of when the suite holds the seam (ProcessSeam::runnerWrites()): the suite never reads them otherwise, and holds
  * what the next request must begin from with ProcessSeam::carry().
- *   $api->close();
  *
  * A request whose process did not complete it is never read as an answer: one that ended without its answer, threw
  * before its application answered, ended on a fatal error, or never ran its application throws a RuntimeException
@@ -59,18 +57,14 @@ final class ApiCall
     public const MARK = "\n@@ALFA-API-CALL@@";
 
     /**
-     * @param DatabaseInterface $db The site's database.
      * @param int $userId The run's own Super User the requests run as.
      * @param string $token The API token (never printed).
-     * @param bool $open Whether the user and its token are still there (close() removes them).
      *
      * @since  2.2.1
      */
     private function __construct(
-        private readonly DatabaseInterface $db,
         public readonly int $userId,
         private readonly string $token,
-        private bool $open = true,
     ) {
     }
 
@@ -108,22 +102,7 @@ final class ApiCall
         }
         $token = base64_encode('sha256:' . $userId . ':' . hash_hmac('sha256', base64_decode($seed), $secret));
 
-        return new self(db: $db, userId: $userId, token: $token);
-    }
-
-    /**
-     * Remove the run's Super User and its token; on a run of its own tables (OwnShop::onRun()) nothing: the run's drop
-     * takes them with its tables, the one end there is.
-     *
-     * @since  2.2.1
-     */
-    public function close(): void
-    {
-        if ($this->open && !OwnShop::onRun()) {
-            OwnShop::remove(db: $this->db, userId: $this->userId);
-        }
-
-        $this->open = false;
+        return new self(userId: $userId, token: $token);
     }
 
     /**

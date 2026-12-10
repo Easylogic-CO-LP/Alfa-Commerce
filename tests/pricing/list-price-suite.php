@@ -186,7 +186,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "The products list shows what a visitor pays, and its price window changes the prices\n", str_repeat('=', 70), "\n";
 
-/** Every table's row count, on the second connection, without the rows of the run's own users (BackgroundTables::rows()). */
+/** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
 // The language tables the saves write, before this process's copies of them are made: made here when the installation
@@ -764,10 +764,8 @@ try {
 }
 
 // [LU2] [LU3] The account search, by name, username or e-mail, a page at most, nothing for a term shorter than two
-// letters: over this process's copy of the accounts, with the run's page and one more of accounts made in it alone. The
-// run's Super User, a row of the shop's, is removed first (OwnShop), as the copy would keep it from its removal.
+// letters: over this process's copy of the accounts, with the run's page and one more of accounts made in it alone.
 $searched = ['error' => 'not run'];
-OwnShop::remove(db: $db, userId: $super);
 
 try {
     ProcessSeam::engage($db, 'users');
