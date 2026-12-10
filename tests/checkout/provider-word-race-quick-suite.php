@@ -64,6 +64,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
 // The run's tables, before anything reads the database: every process of the run is on them from here on.
 $isolatedRun = IsolatedRun::start(docroot: JPATH_BASE, installed: true, word: 'zpwq', settings: []);
 $isolatedRun->heldOrders();
@@ -279,6 +280,17 @@ $censusBefore = $census();
 // Fixtures.
 $run = bin2hex(random_bytes(3));
 $shopCurrency = Currency::getDefault();
+// The run owes no e-mail: mail is off on a run (MailOff), and an e-mail the shop owes with mail off is a failed task by
+// its own design (staff resend it once mail is on). A dispute's staff e-mail goes to the store's address (Options,
+// Store e-mail), and with none set the shop owes none (OrderDisputeEmail): the run's settings of the component name no
+// store address, in the run's extensions table, which every process of the run reads. With the shop's address the
+// staff e-mail of every dispute the rounds record failed so (build 90).
+$runOptions = json_decode((string) $db->setQuery("SELECT params FROM `{$p}extensions` WHERE type = 'component' AND element = 'com_alfa'")->loadResult(), true);
+OwnRows::update($db, 'extensions', ['params' => (string) json_encode(['store_email' => ''] + (\is_array($runOptions) ? $runOptions : []), JSON_UNESCAPED_SLASHES)], [
+    'type' => 'component', 'element' => 'com_alfa',
+]);
+// Joomla's components read again, from the run's table.
+Components::set([]);
 // The status the run's orders are placed in: a quiet one of the run's own (OwnStatuses), in the run's status tables.
 $quietStatus = OwnStatuses::make($db, 'provider-word-race-quick quiet');
 // The run's own Standard method that maps no order status, in the run's method tables (OwnMethods),

@@ -74,8 +74,9 @@ final class OrderTasks
     }
 
     /**
-     * The tasks of the orders whose work did not finish, one line each as left() says them: pending, running or failed,
-     * by their state. On a run the queue keeps every task as history (the header), so a task that ran is none of them.
+     * The tasks of the orders whose work did not finish, one line each as left() says them, with the task's last error
+     * after a colon where it has one: pending, running or failed, by their state. On a run the queue keeps every task
+     * as history (the header), so a task that ran is none of them.
      *
      * @param DatabaseInterface $db The connection.
      * @param list<int> $orderIds The run's orders.
@@ -90,27 +91,31 @@ final class OrderTasks
             return [];
         }
 
-        return self::lines(db: $db, list: $list, states: [Tasks::STATE_PENDING, Tasks::STATE_RUNNING, Tasks::STATE_FAILED]);
+        return self::lines(db: $db, list: $list, states: [Tasks::STATE_PENDING, Tasks::STATE_RUNNING, Tasks::STATE_FAILED], errors: true);
     }
 
     /**
-     * The orders' tasks, in the states given (every state when none), one line each: "#id handler state, order #n".
+     * The orders' tasks, in the states given (every state when none), one line each: "#id handler state, order #n",
+     * and ": " with the task's last error (its first 200 characters) when asked and it has one.
      *
      * @param DatabaseInterface $db The connection.
      * @param string $list The orders, as list() makes them, not empty.
      * @param list<string> $states The states asked; none for every one.
+     * @param bool $errors Whether a line says the task's last error.
      *
      * @return list<string>
      */
-    private static function lines(DatabaseInterface $db, string $list, array $states): array
+    private static function lines(DatabaseInterface $db, string $list, array $states, bool $errors = false): array
     {
         $inStates = $states === [] ? '' : ' AND state IN (' . implode(', ', array_map(static fn (string $state): string => $db->quote($state), $states)) . ')';
         $rows = $db->setQuery(
-            'SELECT id, handler, state, subject_id FROM ' . $db->quoteName('#__alfa_tasks') . " WHERE subject_type = 'order' AND subject_id IN (" . $list . ')' . $inStates . ' ORDER BY id',
+            'SELECT id, handler, state, subject_id' . ($errors ? ', last_error' : '') . ' FROM ' . $db->quoteName('#__alfa_tasks')
+            . " WHERE subject_type = 'order' AND subject_id IN (" . $list . ')' . $inStates . ' ORDER BY id',
         )->loadAssocList() ?: [];
 
         return array_values(array_map(
-            static fn (array $row): string => '#' . $row['id'] . ' ' . $row['handler'] . ' ' . $row['state'] . ', order #' . $row['subject_id'],
+            static fn (array $row): string => '#' . $row['id'] . ' ' . $row['handler'] . ' ' . $row['state'] . ', order #' . $row['subject_id']
+                . (trim((string) ($row['last_error'] ?? '')) !== '' ? ': ' . mb_substr(trim((string) $row['last_error']), 0, 200) : ''),
             $rows,
         ));
     }

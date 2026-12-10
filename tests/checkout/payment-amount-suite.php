@@ -252,7 +252,7 @@ $memberId = OwnShop::account($db, 'payment-amount member', array_values(array_un
  * @param bool     $credit  Ask to spend the customer's credit.
  */
 $place = static function (array $lines, ?int $place, string $coupon = '', int $user = 0, bool $credit = false, ?int $wantShipment = null, ?CartSubject $subject = null) use (
-    $db, $p, $app, $currency, $details, &$created
+    $db, $p, $app, $currency, $details, $runStatus, &$created
 ): array {
     $row = (object) [
         'id_payment' => 0, 'id_shipment' => 0,
@@ -298,11 +298,15 @@ $place = static function (array $lines, ?int $place, string $coupon = '', int $u
         $subject === null ? new User($user) : null,
         $subject,
     );
+    // The order lands in the run's quiet status, which tells nobody: mail is off on a run (MailOff), and an e-mail the
+    // shop owes with mail off is a failed task by its own design (staff resend it once mail is on). In the shop's
+    // initial status the placement's e-mail to the customer failed so for every order (build 90).
     $ok = $placement->place(new PlacementCommand(
         delivery: $details + ($place !== null ? ['country' => $place] : []),
         paymentMethodId: $payment,
         shipmentMethodId: $shipment,
         useCredit: $credit,
+        initialStatusId: $runStatus,
     ));
 
     $orderId = (int) ($placement->getOrder()->id ?? 0);
