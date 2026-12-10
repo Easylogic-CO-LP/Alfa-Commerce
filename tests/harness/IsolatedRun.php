@@ -32,6 +32,10 @@
  * anything reads the database (adopt()), and states the prefix it is on with its ready line (adoption()); SuiteWorker
  * refuses a worker that booted on the shop's tables (adopted()), so nothing it would run reaches them.
  *
+ * ITS MAIL. No process of a run reaches the mailer, whatever its fixtures look like: start() and adopt() engage MailOff
+ * (harness/MailOff.php), whose stand-in refuses every message as Joomla does with mail off, and every refusal of every
+ * process of the run is kept in the run's log folder, read with MailOff::refused().
+ *
  * THE GUARD. In every process of a run on a site, a statement that names a table outside the run's prefix is refused
  * before it runs, and counted for the whole run (refused()). The run's driver says every statement through guard(), so
  * no monitor a suite sets takes its place. Only the run's own statements that lay its tables from the shop's, and drop
@@ -71,6 +75,8 @@ PHP_SAPI === 'cli' or exit;
 // Joomla's own framework.php defines JDEBUG from the site's configuration; a run reaches Joomla through bootstrap.php
 // alone, which does not, and Joomla's database service reads it when it connects to MySQL. A run's debug is off.
 \defined('JDEBUG') || \define('JDEBUG', false);
+
+require_once __DIR__ . '/MailOff.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Factory;
@@ -187,6 +193,9 @@ final class IsolatedRun
         'extensions' => ['params' => ["`type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments')", '{}']],
     ];
 
+    /** The file in the run's log folder that keeps every message refused in any process of the run (MailOff). */
+    public const MAIL = 'mail';
+
     /** A table of a run, by its prefix: the run's word, six hex digits, _. */
     private const RUN_TABLE = '/^z[a-z]{2,10}[0-9a-f]{6}_/';
 
@@ -266,10 +275,14 @@ final class IsolatedRun
 
         $container = Factory::getContainer();
         $config = $container->get('config');
+        $log = self::logFolder($word);
 
-        foreach (['log_path' => self::logFolder($word)] + $settings as $name => $value) {
+        foreach (['log_path' => $log] + $settings as $name => $value) {
             $config->set($name, $value);
         }
+
+        // No process of the run reaches the mailer: every message is refused and kept in the run's log folder.
+        MailOff::engage(record: $log . '/' . self::MAIL);
 
         return $onSite ? self::onSite($container, $word) : self::inMemory($container);
     }
@@ -607,6 +620,7 @@ final class IsolatedRun
         }
 
         $config->set('log_path', (string) $stated['log']);
+        MailOff::engage(record: (string) $stated['log'] . '/' . self::MAIL);
         $db = self::driver($container, (string) $stated['prefix']);
         self::$run = ['prefix' => (string) $stated['prefix'], 'site' => (string) $stated['site'], 'log' => (string) $stated['log']];
         self::outsideOf($db);

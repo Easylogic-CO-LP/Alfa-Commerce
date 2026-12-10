@@ -23,6 +23,8 @@
  *             {phase: held} once it holds it
  *   count     table: the rows of a table named in full, its prefix with it (isolated-run-suite [IR5]: the shop's own,
  *             which the guard of the run this process is on refuses)
+ *   mail      subject: a message to test@easylogic.gr through the container's mailer, as the product sends one
+ *             (isolated-run-suite [IR5]: the run's processes reach no mailer): answers its outcome, sent or why not
  *   notices   keys, prefixes: each key's notification, and each one whose key begins with a prefix
  *             (NotificationHelper::keys()), as it stands in this process's copies of the bells and the queue
  *             (JournalNotices::row(), null for none), which the suite never reads: answers {rows: {key: row|null}}
@@ -258,6 +260,19 @@ while (($line = fgets(STDIN)) !== false) {
             case 'count':
                 $out['id'] = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName((string) $in['table']))->loadResult();
                 $out['outcome'] = 'counted';
+
+                break;
+
+            case 'mail':
+                try {
+                    $mailer = Factory::getContainer()->get(\Joomla\CMS\Mail\MailerFactoryInterface::class)->createMailer();
+                    $mailer->addRecipient('test@easylogic.gr');
+                    $mailer->setSubject((string) $in['subject']);
+                    $mailer->setBody('isolated run');
+                    $out['outcome'] = $mailer->Send() === false ? 'not sent' : 'sent';
+                } catch (\Joomla\CMS\Mail\Exception\MailDisabledException) {
+                    $out['outcome'] = 'refused';
+                }
 
                 break;
 

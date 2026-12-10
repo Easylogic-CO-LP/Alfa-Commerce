@@ -41,9 +41,12 @@
  *   [IR9] ★ every table that holds people's or orders' data is laid empty, and so are the shop's methods with their
  *         scopes; the configuration the product reads comes with the shop's rows, the payment and shipping plugins'
  *         settings blank
+ *   [IR10] ★ no process of a run reaches the mailer: a message the run's process sends through the container's mailer
+ *         (in a run in memory, and on a site) and one a worker of the run sends (on a site, in [IR5]'s run) are each
+ *         refused as Joomla refuses with mail off, and MailOff names both, from the run's log folder
  *
- * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR4, IR5 and IR8
- * run only on a site (SKIP elsewhere).
+ * IR1 to IR3, IR6, IR7 and IR9 read the package's install SQL and the harness, no database is reached; IR10 runs a run in
+ * memory, and its worker on a site; IR4, IR5 and IR8 run only on a site (SKIP elsewhere).
  *
  *   php tests/setup/isolated-run-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/isolated-run-suite.php
@@ -127,6 +130,25 @@ if (isset($options['child'])) {
     exit(0);
 }
 
+// [IR10]'s run in memory, in a process of its own: a message sent through the container's mailer, as the product sends
+// one, and what MailOff kept of it.
+if (isset($options['mail'])) {
+    IsolatedRun::start(docroot: $docroot, installed: false, word: 'zirmail', settings: []);
+    $mailer = Factory::getContainer()->get(\Joomla\CMS\Mail\MailerFactoryInterface::class)->createMailer();
+
+    try {
+        $mailer->addRecipient('test@easylogic.gr');
+        $mailer->setSubject('IR10 the run\'s process');
+        $mailer->setBody('isolated run');
+        $outcome = $mailer->Send() === false ? 'not sent' : 'sent';
+    } catch (\Joomla\CMS\Mail\Exception\MailDisabledException) {
+        $outcome = 'refused';
+    }
+
+    echo json_encode(['mailer' => $mailer::class, 'outcome' => $outcome, 'kept' => MailOff::refused()], JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
+}
+
 // [IR8]'s runs, in processes of their own: one that is killed while its tables stand, and the next run of its word.
 if (isset($options['plant'])) {
     $planted = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'zirsweep', settings: []);
@@ -184,6 +206,9 @@ if ($lock) {
         $second->read();
         $first->send(['op' => 'count', 'table' => $site . 'alfa_orders']);
         $counted = $first->read();
+        // [IR10]: a message from a worker of the run.
+        $first->send(['op' => 'mail', 'subject' => 'IR10 a worker of the run']);
+        $workerMail = $first->read();
         $first->stop();
         $second->stop();
         $said['lock'] = [
@@ -193,6 +218,7 @@ if ($lock) {
             'waited' => $heldAt - (float) ($queued['t0'] ?? $heldAt) >= 1.0,
         ];
         $said['worker statement'] = str_contains((string) ($counted['error'] ?? ''), 'isolated run refused') ? 'refused' : ($counted['outcome'] ?? '?');
+        $said['worker mail'] = $workerMail['outcome'] ?? ($workerMail['error'] ?? '?');
     } catch (RuntimeException $e) {
         $said['lock'] = 'the workers did not start: ' . $e->getMessage();
     }
@@ -218,6 +244,19 @@ if ($lock) {
     }
 
     $said['refused'] = \count(IsolatedRun::refused());
+
+    // [IR10]: a message from the run's own process, then what MailOff kept of the run's two.
+    try {
+        $mailer = Factory::getContainer()->get(\Joomla\CMS\Mail\MailerFactoryInterface::class)->createMailer();
+        $mailer->addRecipient('test@easylogic.gr');
+        $mailer->setSubject('IR10 the run\'s process');
+        $mailer->setBody('isolated run');
+        $said['process mail'] = $mailer->Send() === false ? 'not sent' : 'sent';
+    } catch (\Joomla\CMS\Mail\Exception\MailDisabledException) {
+        $said['process mail'] = 'refused';
+    }
+
+    $said['mail kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), MailOff::refused());
     // The run's orders after the arm: its own one alone.
     $said['orders'] = $rowsOf('alfa_orders');
     echo json_encode($said, JSON_UNESCAPED_SLASHES) . "\n";
@@ -351,6 +390,8 @@ if ($site === null || !$site->onSite) {
 
 // ── IR5 ─────────────────────────────────────────────────────────────────────
 echo "IR5 two processes of a run on one order's lock, and the guard\n";
+// What [IR5]'s run saw of its mail, judged by [IR10].
+$mailSaw = [];
 
 if ($site === null || !$site->onSite) {
     echo "  SKIP [IR5] the run's processes on MySQL need a site: run the installed copy\n";
@@ -369,6 +410,8 @@ if ($site === null || !$site->onSite) {
     }
 
     unset($saw['prefix']);
+    $mailSaw = ['worker' => $saw['worker mail'] ?? null, 'process' => $saw['process mail'] ?? null, 'kept' => $saw['mail kept'] ?? null];
+    unset($saw['worker mail'], $saw['process mail'], $saw['mail kept']);
     $check('[IR5] ★ no table of people\'s or orders\' data held a row the run did not make, no row of the run\'s payment and shipping methods and no setting of a payment or shipping plugin came from the shop, the rest of the configuration came with the shop\'s rows; the second worker queued behind the first one\'s lock on the run\'s order; the shop\'s orders named in the run\'s process and in a worker refused, both counted; a worker on the shop\'s tables refused; no table of the run left',
         [$code, $saw, $left],
         [0, [
@@ -457,6 +500,30 @@ $check('[IR9] ★ no table of people\'s or orders\' data, of the methods or of t
 ], [[], [], [false, false, false, false],
     "`extension_id`, `folder`, CASE WHEN `type` = 'plugin' AND `folder` IN ('alfa-payments', 'alfa-shipments') THEN '{}' ELSE `params` END",
     '`id`, `params`']);
+
+// ── IR10 ────────────────────────────────────────────────────────────────────
+echo "IR10 no process of a run reaches the mailer\n";
+$process = proc_open([PHP_BINARY, __FILE__, 'joomla=' . $docroot, 'mail=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $docroot);
+$said = (string) stream_get_contents($pipes[1]);
+$errors = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$code = proc_close($process);
+$inMemory = json_decode(trim(strtok($said, "\n") ?: ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+$inMemory['kept'] = array_map(static fn (string $line): string => (string) preg_replace('/, in .*$/', '', $line), (array) ($inMemory['kept'] ?? []));
+$check('[IR10] ★ in a run in memory, a message sent through the container\'s mailer is refused by MailOff\'s stand-in as Joomla refuses with mail off, and MailOff names it',
+    [$code, $inMemory],
+    [0, ['mailer' => 'MailOffMail', 'outcome' => 'refused', 'kept' => ['a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients']]]);
+
+if ($site === null || !$site->onSite) {
+    echo "  SKIP [IR10] a worker's message needs a site: run the installed copy\n";
+} else {
+    $check('[IR10] ★ on a site, in [IR5]\'s run: a worker\'s message and the run\'s process\'s are each refused, and MailOff names both, from the run\'s log folder', $mailSaw, [
+        'worker' => 'refused',
+        'process' => 'refused',
+        'kept' => ['a message refused, mail being off: \'IR10 a worker of the run\' to 1 recipients', 'a message refused, mail being off: \'IR10 the run\'s process\' to 1 recipients'],
+    ]);
+}
 
 echo "\nisolated run: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
