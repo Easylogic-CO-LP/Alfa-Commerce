@@ -21,7 +21,8 @@
  *         drawing the same block.
  *   [SF5] the page sections' stylesheet names what the sections hold now, and its minified copy carries no comment.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
- *         writes on its own meanwhile (harness BackgroundTables).
+ *         writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed
+ *         (ProcessSeam::untouched()).
  *
  * A later page's one call to a search engine is proven by tests/search/later-page-engine-suite.php; the discount filter's
  * module side, which needs no database, by tests/modules/filters-suite.php, arm [FS9]; Only featured in the catalogue
@@ -29,7 +30,10 @@
  *
  * Fixtures: a category of this run's own with three categories inside it (and one more inside the first), three
  * manufacturers, three products and two discount rules, written by SQL inside one transaction that is rolled back. The
- * operator is a Super User of the run's own; the facet is read as a guest, whose prices the price index holds.
+ * discount tables are this process's own copies (harness HeldRules, ProcessSeam), with the price contexts and the index
+ * the shop derives from them: the run's rules are written there, and the rule of the shop's the facet reads is taken
+ * out of the filters and put back in its copy alone. The operator is a Super User of the run's own; the facet is read
+ * as a guest, whose prices the price index holds.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/listing/storefront-suite.php
  *
@@ -69,6 +73,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 CliSessionRow::watch();
 
@@ -230,6 +235,8 @@ $discountFilterBefore = $options->get('discount_filter');
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = gmdate('Y-m-d H:i:s');
 $result = ['error' => 'not run'];
+// The rules, this process's copies: the run's are written there, and a rule of the shop's is changed there alone.
+HeldRules::engage($db, 'discount');
 $db->transactionStart();
 
 try {
@@ -368,17 +375,18 @@ try {
         $options->set('discount_filter', 1);
 
         // The facet, read as a guest whose prices the index holds: a rule that prices products of the shop now is
-        // listed; taken out of the shop's filters it is not, and put back it is again. The facet keeps its answers for a
-        // request by the statement it ran, so each later read narrows by a price bound every priced product passes.
+        // listed; taken out of the shop's filters it is not, and put back it is again, in this process's copy alone.
+        // The facet keeps its answers for a request by the statement it ran, so each later read narrows by a price
+        // bound every priced product passes.
         $app->loadIdentity(new User(0));
         $live = $listing([])->getAvailableDiscounts();
         $filter['facet'] = null;
 
         if ($live !== []) {
             $rule = (int) array_key_first($live);
-            $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_discounts') . ' SET filterable = 0 WHERE id = ' . $rule)->execute();
+            ProcessSeam::update('alfa_discounts', ['filterable' => 0], ['id' => $rule]);
             $listedOut = array_key_exists($rule, $listing(['filter.price_min' => '0'])->getAvailableDiscounts());
-            $db->setQuery('UPDATE ' . $db->quoteName('#__alfa_discounts') . ' SET filterable = 1 WHERE id = ' . $rule)->execute();
+            ProcessSeam::update('alfa_discounts', ['filterable' => 1], ['id' => $rule]);
             $listedBack = array_key_exists($rule, $listing(['filter.price_max' => '999999999'])->getAvailableDiscounts());
             $filter['facet'] = [$listedOut, $listedBack];
         }
@@ -619,6 +627,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no shop row was changed: the rules, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nstorefront: {$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);
