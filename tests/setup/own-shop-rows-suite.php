@@ -157,6 +157,12 @@ if (!$onSite) {
 require_once $harness . '/ProcessSeam.php';
 require_once $harness . '/BackgroundTables.php';
 $container = Factory::getContainer();
+// The command line's session, as every suite that makes Joomla's application boots it (build 87: the application asked
+// for a session the container did not have).
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(\Joomla\CMS\Session\Session::class, 'session.cli')
+    ->alias(\Joomla\Session\SessionInterface::class, 'session.cli');
 $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
 Factory::$application = $app;
 $db = $container->get('DatabaseDriver');
