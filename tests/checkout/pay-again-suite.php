@@ -367,6 +367,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
@@ -571,7 +572,8 @@ try {
         $options = json_decode($shopOptions) ?: new stdClass();
         $options->catalogue_only = $online ? 0 : 1;
         $db->setQuery("UPDATE `{$p}extensions` SET params = " . $db->quote((string) json_encode($options)) . " WHERE type = 'component' AND element = 'com_alfa'")->execute();
-        (new ReflectionProperty(ComponentHelper::class, 'components'))->setValue(null, []);
+        // This process's components, as a suite of a run sets them: the component's settings with the run's folders.
+        IsolatedRun::components(['com_alfa' => new ComponentRecord(['id' => (int) ComponentHelper::getComponent('com_alfa')->id, 'option' => 'com_alfa', 'enabled' => 1, 'params' => (string) json_encode($options)])]);
     };
     $sellOnline(true);
     pa_stubs();
