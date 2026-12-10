@@ -25,12 +25,12 @@
  *        meta.reconciliation says where the check stands and when it finished; without either filter it says nothing.
  *
  * The runner's tables are this process's own copies (harness ProcessSeam): the queue and the bells start empty, its
- * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken
- * away in the copy alone, and every job, kept row and bell the arms write is the copies'. The process is sealed while
- * the arms run, so a statement that would write a table it holds no copy of is refused and counted. Everything runs
- * inside one transaction that is rolled back, over the copies; a census of the rows the run reaches is taken before and after on a second
- * connection: the check's kept rows and marks, its jobs and its bell, counted by their names, since the runner writes
- * the rest of those tables meanwhile (harness BackgroundTables); and no row of the shop's changed
+ * slots and its own rows (the kept result and marks) are held whole. The shop's kept result of the check is taken away
+ * in the copy alone, and every job, kept row and bell the arms write is the copies'. The process is sealed while the
+ * arms run, so a statement that would write a table it holds no copy of is refused and counted. Everything runs inside
+ * one transaction that is rolled back, over the copies; a census of the rows the run reaches is taken before and after
+ * on a second connection: the check's kept rows and marks, its jobs and its bell, counted by their names, since the
+ * runner writes the rest of those tables meanwhile (harness BackgroundTables); and no row of the shop's changed
  * (ProcessSeam::untouched()).
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/reconciliation-suite.php
