@@ -54,10 +54,14 @@
  *         value with seconds, T and Z is stored unchanged, an offset is that moment, text without an offset is read
  *         in the API user's zone, as before; the item screen's own form keeps the operator's language order.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
- *         but those the shop writes on its own meanwhile (harness BackgroundTables).
+ *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed
+ *         (ProcessSeam::untouched()).
  *
  * Fixtures: one unpublished product of this run's own per language, written inside a transaction that is rolled
- * back. It reads one category of the shop and writes nothing that survives the run. The Greek arms need the el-GR
+ * back. It reads one category of the shop and writes nothing that survives the run. The PF arms price by a tax of the
+ * run's own alone: the tax tables are this process's copies from there (harness HeldRules, ProcessSeam), with the price
+ * contexts and the index the shop derives from them, and the shop's own taxes are switched off in the copy; no tax of
+ * the shop's is written. The Greek arms need the el-GR
  * administrator language installed; without it they fail and say so.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/pricing/price-row-dates-suite.php
@@ -100,6 +104,7 @@ use Joomla\Session\SessionInterface;
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CliSessionRow.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/HeldRules.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
 CliSessionRow::watch();
@@ -471,6 +476,10 @@ check('[PF2] ★ a variant\'s row taking more than 100% off, more than the lowes
 check('[PF2] with no lowest price known, no amount is judged', ItemModel::priceRefusals(rows: [$adjust('-', '120')]), []);
 
 $floor = ['error' => 'not run'];
+// The product's tax, known: the tax tables this process's copies, the shop's own taxes switched off there, and the
+// run's 24% naming the product saved in them.
+HeldRules::engage($db, 'tax');
+HeldRules::quiet('tax');
 $db->transactionStart();
 
 try {
@@ -486,8 +495,6 @@ try {
     $db->setQuery("INSERT INTO `{$p}alfa_item_combinations` (item_id, signature, sku, state) VALUES ({$itemId}, " . $db->quote('pf-' . $run) . ', ' . $db->quote('PF-' . $run) . ', 1)')->execute();
     $combinationId = (int) $db->insertid();
 
-    // The product's tax, known: the shop's own taxes off inside the transaction, and the run's 24% naming the product.
-    $db->setQuery("UPDATE `{$p}alfa_taxes` SET state = 0 WHERE state = 1")->execute();
     $names = [];
 
     foreach ($db->setQuery("SELECT lang_code FROM `{$p}languages` WHERE published = 1")->loadColumn() ?: ['en-GB'] as $tag) {
@@ -503,7 +510,7 @@ try {
     }
 
     PriceDataLoader::forgetLoaded();
-    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . ' alfa_taxes=' . (int) $taxModel->getState('tax.id') . " (inside the rolled-back transaction)\n";
+    echo 'fixture ids: alfa_items=' . $itemId . ' alfa_item_combinations=' . $combinationId . ' alfa_taxes=' . (int) $taxModel->getState('tax.id') . " (inside the rolled-back transaction; the tax in this process's copy)\n";
 
     $label = (string) ((new \ReflectionMethod(ItemFieldsAdminHelper::class, 'combinationLabels'))->invoke(null, $itemId)[$combinationId] ?? ('#' . $combinationId));
     $cell = static fn (string $mode, string $operation, string $value, string $target = 'start', ?array $productRows = null): array => ItemFieldsAdminHelper::combinationSaveRefusals(
@@ -661,6 +668,7 @@ if ($busy !== '') {
 }
 
 check('[T1] every table holds exactly the rows it held (' . \count($before) . ' read on a second connection)', $moved, []);
+check('[T1] no shop row was changed: the taxes, the price contexts and the index were this process\'s copies alone', ProcessSeam::untouched(), []);
 
 echo "\nprice row dates: {$pass} passed, {$fail} failed\n";
 
