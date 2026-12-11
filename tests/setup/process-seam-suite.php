@@ -147,6 +147,12 @@
  *          mid-work (SIGKILL, as a suite ends its worker) leaves no folder, as it made none; a process whose sealed
  *          statement is refused, and which ends on that refusal (exit 255), leaves none of its own (builds 88 and 89: a
  *          refund worker that adopted the copies made a pair of its own, left behind when its suite killed it)
+ *   [PS26] ★ every plugin of Joomla's own (ExtensionHelper's list) whose code acts on a record's save, change of state or
+ *          delete is one the seam accounts for: what it writes (the action log, the custom fields' values) is held with
+ *          every first copy, empty, what it reads under a write's locks (the custom fields) whole; every other one never
+ *          acts on the component's records, with why (tags, versions and workflows: no table or service of the
+ *          component is taggable, versioned or under a workflow). Builds 92 and 94: PS6's REST delete answered 409, then
+ *          500, its log line and its fields' values refused
  *   [PS25] ★ a sealed process whose session starts inside an operation under a monitor of the suite's own
  *          (monitored()): the session's row is written in the process's own copy of #__session, the operation runs,
  *          the shop's #__session holds none of it, and untouched() counts nothing (build 92: places-reads, the default
@@ -1064,17 +1070,70 @@ foreach ($derivation['reads'] as $read) {
     }
 }
 
-// Held with every first copy: the runner's tables, Joomla's action log, Joomla's extensions (their payment and shipping
-// plugins' settings blank) and Joomla's first-use registries; the extensions are read by the alignment, so what it
-// writes comes too.
-$always = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...ProcessSeam::LOGGED_EMPTY, ...array_keys(ProcessSeam::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$derivation['writes']];
+// Held with every first copy: the runner's tables, what Joomla's own plugins write and read on a record's save, change of
+// state or delete (PS26), Joomla's extensions (their payment and shipping plugins' settings blank) and Joomla's
+// first-use registries; the extensions are read by the alignment, so what it writes comes too.
+$always = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...ProcessSeam::EVENTS_EMPTY, ...ProcessSeam::EVENTS_WHOLE, ...array_keys(ProcessSeam::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$derivation['writes']];
 $plain = ProcessSeam::copies(['alfa_orders', '#__alfa_orders']);
 sort($plain);
 $want = [...$always, 'alfa_orders'];
 sort($want);
 $check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
-$check('[PS4] a table it does not read brings nothing more than every copy holds (the runner\'s tables, Joomla\'s action log, Joomla\'s extensions and what the alignment writes from them, Joomla\'s first-use registries) and the one named, once', $plain, $want);
-$check('[PS4] ★ Joomla\'s action log is held with every first copy, empty: a request\'s logged line is the run\'s (build 92, PS6: refused, the REST delete answered 409)', [\in_array('action_logs', ProcessSeam::copies([]), true), ProcessSeam::LOGGED_EMPTY], [true, ['action_logs']]);
+$check('[PS4] a table it does not read brings nothing more than every copy holds (the runner\'s tables, what Joomla\'s own plugins write and read on a record\'s save or delete, Joomla\'s extensions and what the alignment writes from them, Joomla\'s first-use registries) and the one named, once', $plain, $want);
+
+// ── PS26 ────────────────────────────────────────────────────────────────────
+echo "PS26 what Joomla's own plugins write on a record's save, change of state or delete\n";
+// Every plugin of Joomla's own (ExtensionHelper's list of its extensions) in the site's plugins folder whose code acts
+// on a record's save, change of state or delete, and why the seam lets it run in its copies.
+$acting = [
+    'actionlog/joomla' => 'writes the action log: held empty (EVENTS_EMPTY)',
+    'system/fields' => 'writes the custom fields\' values, removes a deleted record\'s by its context\'s fields: the values held empty, the fields whole',
+    'behaviour/taggable' => 'acts on a table that implements TaggableTableInterface alone: no table of the component does',
+    'behaviour/versionable' => 'acts on a table that implements VersionableTableInterface alone: no table of the component does',
+    'content/finder' => 'hands the event to Smart Search\'s adapters, those of Joomla\'s own components',
+    'content/joomla' => 'acts on categories, workflows and the front end\'s article form; its change of state reads the content history and writes no row the component\'s records name',
+    'system/schemaorg' => 'acts on the contexts it supports alone, Joomla\'s own components\'',
+    'workflow/featuring' => 'acts on a component with workflows alone: the component has none',
+    'workflow/publishing' => 'acts on a component with workflows alone: the component has none',
+    'fields/sql' => 'a field type: reads its query, writes nothing',
+    'media-action/resize' => 'resizes an uploaded image file: writes no table',
+];
+$events = '/\bon(?:Content(?:Before|After)(?:Save|Delete)|ContentChangeState|Table(?:Before|After)(?:Store|Delete))\b/';
+$found = [];
+
+foreach (glob(JPATH_ROOT . '/plugins/*/*', GLOB_ONLYDIR) ?: [] as $folder) {
+    [$group, $element] = [basename(\dirname($folder)), basename($folder)];
+
+    if (!\Joomla\CMS\Extension\ExtensionHelper::checkIfCoreExtension('plugin', $element, 0, $group)) {
+        continue;
+    }
+
+    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->getExtension() === 'php' && preg_match($events, (string) file_get_contents($file->getPathname())) === 1) {
+            $found[] = $group . '/' . $element;
+
+            break;
+        }
+    }
+}
+
+sort($found);
+$listed = array_keys($acting);
+sort($listed);
+$source = is_dir($repository . '/administrator/src') ? $repository . '/administrator/src' : JPATH_ADMINISTRATOR . '/components/com_alfa/src';
+$taggable = [];
+
+foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS)) as $file) {
+    if ($file->getExtension() === 'php' && preg_match('/\b(?:TaggableTableInterface|VersionableTableInterface|WorkflowServiceInterface)\b/', (string) file_get_contents($file->getPathname())) === 1) {
+        $taggable[] = substr($file->getPathname(), \strlen($source) + 1);
+    }
+}
+
+$check('[PS26] ★ every plugin of Joomla\'s own that acts on a record\'s save, change of state or delete is one the seam accounts for (' . \count($found) . ' found): it writes what every first copy holds, or it never acts on the component\'s records, with why', [$found, $listed], [$listed, $found]);
+$check('[PS26] ★ what they write is held with every first copy, empty, and what they read under a write\'s locks whole: the action log and the custom fields\' values, the custom fields (builds 92 and 94, PS6: the REST delete answered 409, then 500)', [
+    array_values(array_intersect(['action_logs', 'fields_values', 'fields'], ProcessSeam::copies([]))), ProcessSeam::EVENTS_EMPTY, ProcessSeam::EVENTS_WHOLE,
+], [['action_logs', 'fields_values', 'fields'], ['action_logs', 'fields_values'], ['fields']]);
+$check('[PS26] no table or service of the component is taggable, versioned or under a workflow, so the tags, the versions and the workflows never act on its records', $taggable, []);
 
 // ── PS10 ────────────────────────────────────────────────────────────────────
 echo "PS10 the product's connections of its own\n";

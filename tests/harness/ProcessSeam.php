@@ -130,9 +130,10 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
- * Joomla's action log is held with the first copy too, empty (LOGGED_EMPTY):
- * an administrator's change or a REST request of the run logs its line there
- * through Joomla's own plugins, and the line is the run's.
+ * What Joomla's own plugins write on a record's save, change of state or
+ * delete is held with the first copy too: its action log and its custom
+ * fields' values empty (EVENTS_EMPTY), the custom fields they are read by
+ * whole (EVENTS_WHOLE); what a request of the run writes there is the run's.
  * Joomla's extensions are held with the first copy too, whole but for the
  * settings of the payment and shipping plugins, which the copy takes blank
  * (BLANKED, the one list of it, which IsolatedRun's tables take blank too):
@@ -315,12 +316,20 @@ final class ProcessSeam
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
 
     /**
-     * Joomla's action log, held with the first copy and empty, as the runner's queue is: an administrator's change or a
-     * REST request of the run (a delete, a sign-in) logs a line there through Joomla's own action log plugins, a line
-     * that is the run's (build 92, PS6: a REST request of the seam logged its delete, the default seal refused the line,
-     * and the request answered 409). The shop's lines are never read.
+     * What Joomla's own plugins write when a record of the component is saved, changes state or is deleted, held with
+     * the first copy and empty, as the runner's queue is: the action log (actionlog/joomla: an administrator's change, a
+     * REST request's delete or sign-in) and the custom fields' values (system/fields: a save writes them, a delete
+     * removes the record's). What a request of the run writes there is the run's, in its copies, neither refused nor
+     * in the shop's (builds 92 and 94, PS6: the default seal refused the log line, then the values' removal, and the
+     * REST delete answered 409, then 500). The shop's rows are never read. process-seam PS26 reads Joomla's plugins.
      */
-    public const LOGGED_EMPTY = ['action_logs'];
+    public const EVENTS_EMPTY = ['action_logs', 'fields_values'];
+
+    /**
+     * What those plugins read under a write's locks, held with the first copy and whole: the custom fields, by which
+     * system/fields removes a deleted record's values (DELETE ... WHERE field_id IN (SELECT id FROM fields ...)).
+     */
+    public const EVENTS_WHOLE = ['fields'];
 
     /**
      * What a copy of a table takes blank, by table and column, held with the first copy (the header): the rows it applies
@@ -630,7 +639,7 @@ final class ProcessSeam
     public static function copies(array $tables): array
     {
         $all = array_values(array_unique(array_map(self::name(...), [
-            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...self::LOGGED_EMPTY, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
+            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...self::EVENTS_EMPTY, ...self::EVENTS_WHOLE, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
         ])));
 
         do {
@@ -1924,7 +1933,7 @@ final class ProcessSeam
         // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header). The one statement
         // of the seam's that reads a table it does not hold yet, outside any transaction (engage() and a reconnection),
         // so its shared locks last the statement: the seal lets it through.
-        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::LOGGED_EMPTY], true)) {
+        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::EVENTS_EMPTY], true)) {
             self::$copying = true;
 
             try {
@@ -2011,7 +2020,7 @@ final class ProcessSeam
      */
     private static function rangeOnly(string $table, string $prefix): bool
     {
-        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, [...self::RUNNER_EMPTY, ...self::LOGGED_EMPTY], true);
+        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, [...self::RUNNER_EMPTY, ...self::EVENTS_EMPTY], true);
     }
 
     /**
