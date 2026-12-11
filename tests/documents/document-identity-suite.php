@@ -113,7 +113,7 @@ $container->alias('session', 'session.cli')
 // The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
 // shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
 // Joomla's other tables empty. The configuration names the run's prefix from here.
-$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zdocidentity', settings: []);
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zdocident', settings: []);
 $isolated->heldOrders();
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
