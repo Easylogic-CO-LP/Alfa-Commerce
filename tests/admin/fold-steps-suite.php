@@ -31,8 +31,9 @@
  * Folds that do not animate are left out of FS2 and named here: the setup dashboard's card (data-state, shown or
  * hidden at once) and the variants' filters (hidden at once) have no steps to jump between. Every other fold is
  * measured, and a fold that jumps for any reason is red: a task's history, whose lines set the list's column while
- * they showed, keeps its column's width now (alfa-task-history). The markup drawn with every branch once can put a fold in another box than its file does where a branch closes a box another opens
- * (the audits' sections): a rule a fold's jump depends on names the fold's own class.
+ * they showed, keeps its column's width now (alfa-task-history). The markup drawn with every branch once can put a
+ * fold in another box than its file does where a branch closes a box another opens (the audits' sections): a rule a
+ * fold's jump depends on names the fold's own class.
  *
  * Reads files only, then writes one page and a browser profile in a folder of the system's temporary folder, which it
  * removes. The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, FS1, FS3 and the
