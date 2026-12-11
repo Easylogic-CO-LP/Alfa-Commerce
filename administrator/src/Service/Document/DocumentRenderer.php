@@ -40,7 +40,7 @@ final class DocumentRenderer
     /**
      * Language-constant prefix for shipped position defaults:
      * COM_ALFA_DOCUMENT_DEFAULT_<POSITION> (the email-composer naming
-     * convention, documented in the Templating tab's help note).
+     * convention, documented in the manual's page on documents).
      */
     private const DEFAULT_KEY_PREFIX = 'COM_ALFA_DOCUMENT_DEFAULT_';
 

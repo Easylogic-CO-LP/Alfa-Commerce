@@ -19,16 +19,24 @@ $snapshot = !empty($displayData) ? $displayData : $this->snapshot;
 $payments = $snapshot->offers->payments;
 $shipmentChosen = $snapshot->offers->selectedShipmentId > 0;
 
-// Nothing offered: with a shipping method chosen, none is allowed with it;
-// with one offered and none chosen yet, only payment methods tied to a
-// shipping method exist and the choice comes first. With none offered
-// because a carrier waits for a fact, the list names the same fact;
-// with none offered at all, nothing can pay.
+// Nothing offered. The shipping method is the reason only when a payment
+// method would be offered without it: with one chosen, none is allowed with
+// it; with one offered and none chosen yet, only payment methods tied to a
+// shipping method exist and the choice comes first; with none offered
+// because a carrier waits for a fact, the list names the same fact.
+// Otherwise the list asks for the delivery country when its methods are
+// limited to places and no address is given yet (the shipping list's own
+// rule, CartMethods::needs()); else the products, the customer or the
+// destination leave nothing, said plainly, and the sentences below name the
+// products when they are the reason.
+$byShipping = $snapshot->offers->paymentsIgnoringShipping !== [];
 $emptyKey = match (true) {
-    $shipmentChosen                       => 'COM_ALFA_CART_NO_PAYMENT_FOR_SHIPMENT',
-    $snapshot->offers->shipments !== []   => 'COM_ALFA_CART_PAYMENT_CHOOSE_SHIPMENT_FIRST',
-    $snapshot->offers->needsKey() !== ''  => $snapshot->offers->needsKey(),
-    default                               => 'COM_ALFA_CART_NO_PAYMENT_AVAILABLE',
+    !$byShipping && $snapshot->offers->needsKey('payment') !== '' => $snapshot->offers->needsKey('payment'),
+    !$byShipping                                   => 'COM_ALFA_CART_NO_PAYMENT_AVAILABLE',
+    $shipmentChosen                                => 'COM_ALFA_CART_NO_PAYMENT_FOR_SHIPMENT',
+    $snapshot->offers->shipments !== []            => 'COM_ALFA_CART_PAYMENT_CHOOSE_SHIPMENT_FIRST',
+    $snapshot->offers->needsKey('shipment') !== '' => $snapshot->offers->needsKey('shipment'),
+    default                                        => 'COM_ALFA_CART_NO_PAYMENT_AVAILABLE',
 };
 ?>
 

@@ -303,35 +303,43 @@ final class CartMethods
     }
 
     /**
-     * What the checkout has not given yet that a withheld carrier needs, in the order a shopper fills them:
-     * 'country' and 'postcode'. The delivery country is also named when the place scopes alone keep carriers off a cart
-     * with no destination, and the shop has a field the shopper can fill. Read by the lists only when nothing is left to
-     * choose; empty when nothing is waiting for the shopper.
+     * What the checkout has not given yet that a list of a kind waits for, in the order a shopper fills them:
+     * 'country' and 'postcode'. One rule for both kinds: the delivery country is named when the cart has no destination
+     * yet, the shop has a field the shopper can fill, and a method of the kind that the cart's products and customer
+     * allow is limited to places, which keep it off until the country is given. A shipping list also names what a
+     * withheld carrier's own answer asks for (the country, the postcode). Read by the lists only when nothing is left
+     * to choose; empty when nothing is waiting for the shopper, and for the shipping list of a cart that ships nothing.
+     *
+     * @param MethodKind $kind The kind of method.
      *
      * @return list<string> The facts, 'country' before 'postcode'.
      *
      * @since  2.3.0
      */
-    public function shipmentNeeds(): array
+    public function needs(MethodKind $kind): array
     {
-        if (($this->isVirtual)()) {
+        if ($kind === MethodKind::Shipment && ($this->isVirtual)()) {
             return [];
         }
 
-        $this->shipments();
         $needs = [];
         $state = FieldsHelper::deliveryPlaceFieldState();
         $countryAskable = $state === FieldsHelper::DESTINATION_CONFIGURED || $state === FieldsHelper::DESTINATION_INFERRED;
 
-        foreach ($this->withheld as $answer) {
-            if ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_PLACE && $countryAskable) {
-                $needs['country'] = true;
-            } elseif ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_POSTCODE) {
-                $needs['postcode'] = true;
+        // A carrier is asked before it is offered, so a carrier's own answer can wait for a fact too.
+        if ($kind === MethodKind::Shipment) {
+            $this->shipments();
+
+            foreach ($this->withheld as $answer) {
+                if ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_PLACE && $countryAskable) {
+                    $needs['country'] = true;
+                } elseif ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_POSTCODE) {
+                    $needs['postcode'] = true;
+                }
             }
         }
 
-        if ($countryAskable && ($this->deliveryPlaces)() === [] && $this->restrictsByPlace('shipment')) {
+        if ($countryAskable && ($this->deliveryPlaces)() === [] && $this->restrictsByPlace($kind->value)) {
             $needs['country'] = true;
         }
 
@@ -476,21 +484,66 @@ final class CartMethods
     }
 
     /**
-     * @return bool Whether anything could pay for this cart at all.
+     * Whether this cart names a payment method at all: the checkout shows its payment section, and its requirement is
+     * not NotApplicable ({@see self::applies()}).
+     *
      * @since  2.0.0
      */
     public function hasPaymentCandidates(): bool
     {
-        return $this->candidates('payment') !== [];
+        return $this->applies(MethodKind::Payment);
     }
 
     /**
-     * @return bool Whether anything could ship it.
+     * Whether this cart names a shipping method at all: the checkout shows its shipping section, and its requirement
+     * is not NotApplicable ({@see self::applies()}).
+     *
      * @since  2.0.0
      */
     public function hasShipmentCandidates(): bool
     {
-        return !($this->isVirtual)() && $this->candidates('shipment') !== [];
+        return $this->applies(MethodKind::Shipment);
+    }
+
+    /**
+     * Whether a method of a kind applies to this cart at all, the one question behind both requirements and both
+     * sections: a shipping method when the cart holds goods that ship, a payment method when the shop publishes one.
+     *
+     * ASKED OF NOTHING NARROWER. Not the lines (their own lists, their categories, their manufacturers), not the
+     * customer's groups, not the destination, the carrier or the operator policy: a cart that all of those leave
+     * without a method still needs one, and is refused with the reason (MethodRequirement::Unavailable), its section
+     * showing why. Asking it of the narrowed list is what placed an order with no payment method when the products'
+     * own lists shared none, or when every method served other categories or other groups.
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @since  2.3.0
+     */
+    private function applies(MethodKind $kind): bool
+    {
+        return $kind === MethodKind::Shipment
+            ? !($this->isVirtual)()
+            : $this->published($kind->value) !== [];
+    }
+
+    /**
+     * Why the cart is offered no method of a kind, as far as its products are the reason, in the words its empty list
+     * shows: the products whose own lists of the kind share no method ({@see self::notSharedNotice()}) when they are
+     * the reason, else each method the products keep off ({@see self::refusals()}). Empty when the products keep off
+     * nothing that would be offered: the destination, the customer's groups, the methods' manufacturers or the
+     * carriers' own answers leave nothing.
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public function unavailableReasons(MethodKind $kind): array
+    {
+        $notShared = $this->notSharedNotice($kind);
+
+        return $notShared !== '' ? [$notShared] : array_values($this->refusals($kind));
     }
 
     /**
@@ -502,15 +555,16 @@ final class CartMethods
      * question from the second is what let a physical cart place with no
      * carrier the moment its last eligible one went away.
      *
-     * So virtuality decides applicability, and the OFFERED list (the same one
-     * the checkout showed, narrowed by destination and line scope) decides
-     * whether anything can serve it. No second engine is asked.
+     * So virtuality decides applicability ({@see self::applies()}), and the
+     * OFFERED list (the same one the checkout showed, narrowed by destination
+     * and line scope) decides whether anything can serve it. No second engine
+     * is asked.
      *
      * @since  2.0.0
      */
     public function shipmentRequirement(): MethodRequirement
     {
-        if (($this->isVirtual)()) {
+        if (!$this->applies(MethodKind::Shipment)) {
             return MethodRequirement::NotApplicable;
         }
 
@@ -525,19 +579,19 @@ final class CartMethods
      * PAYMENT HAS NO CART-SIDE EXEMPTION. Nothing about the goods, the total or
      * the customer's credit makes it optional: a zero-total order still names a
      * method, and credit is spent after the order is committed. The one shop
-     * that requires none is the shop that offers none, which is the
-     * unnarrowed candidate question, asked without the destination, the carrier
-     * or the operator policy, and stated as such in the back office ("No
-     * payment method is set up").
+     * that requires none is the shop that publishes none ({@see self::applies()}),
+     * stated as such in the back office ("No payment method is set up").
      *
-     * Everything narrower than that (no gateway for the chosen carrier, none
-     * an operator may use) is UNAVAILABLE, and unavailable is a refusal.
+     * Everything narrower than that (the products' own lists, their categories
+     * or manufacturers, the customer's groups, the destination, no gateway for
+     * the chosen carrier, none an operator may use) is UNAVAILABLE, and
+     * unavailable is a refusal.
      *
      * @since  2.0.0
      */
     public function paymentRequirement(): MethodRequirement
     {
-        if ($this->candidates('payment') === []) {
+        if (!$this->applies(MethodKind::Payment)) {
             return MethodRequirement::NotApplicable;
         }
 
@@ -583,7 +637,7 @@ final class CartMethods
 
         if ($state === FieldsHelper::DESTINATION_CONFIGURED || $state === FieldsHelper::DESTINATION_INFERRED) {
             // The storefront's list says what it needs itself, and only when nothing is left to choose:
-            // shipmentNeeds(). The operator is told here; a distinct admin key, since the builder loads the site
+            // needs(). The operator is told here; a distinct admin key, since the builder loads the site
             // catalogue after the admin one and a shared key would come back in the shopper's words.
             return ($this->isOperatorPlacement)() ? Text::_('COM_ALFA_CART_CHECKOUT_DESTINATION_NEEDED') : '';
         }
@@ -671,9 +725,9 @@ final class CartMethods
     }
 
     /**
-     * Every method of a kind the cart's lines allow, before place or shipping
-     * narrowing: the list a name can still be read from once a method has
-     * stopped being offered.
+     * Every method of a kind the cart's lines and customer allow, before place
+     * or shipping narrowing: whether a place scope is what keeps a method off
+     * ({@see self::restrictsByPlace()}).
      *
      * @param string $kind 'payment' or 'shipment'.
      *
@@ -699,8 +753,9 @@ final class CartMethods
     }
 
     /**
-     * A method's name for a message, or its id when even the candidates have
-     * forgotten it.
+     * A method's name for a message, read from every published method of the kind ({@see self::published()}), which
+     * nothing about the cart narrows: a method its lines' own lists, its categories or its customer leave out is named
+     * when it is dropped. Its id only when it is not published at all.
      *
      * @param string $kind 'payment' or 'shipment'.
      * @param int $id The method id.
@@ -709,7 +764,7 @@ final class CartMethods
      */
     public function name(string $kind, int $id): string
     {
-        return (string) ($this->candidates($kind)[$id]->name ?? ('#' . $id));
+        return (string) ($this->published($kind)[$id]->name ?? ('#' . $id));
     }
 
     /**
@@ -793,9 +848,8 @@ final class CartMethods
     /**
      * Drop the offered sets, so the next ask reads them again.
      *
-     * The candidate lists are NOT dropped: they are the unnarrowed answer to a
-     * question the place and the carrier do not change, and a name still has to
-     * be readable for a method that has just stopped being offered.
+     * The candidate lists are NOT dropped: they are the answer to a question
+     * the place and the carrier do not change.
      *
      * @since  2.0.0
      */

@@ -16,9 +16,9 @@
  *   [F3] ★ on a manufacturer, a category and a discount rule of the run's own, in this process's own copies of their
  *        tables: a description or a badge changed leaves the facts equal (no rebuild); a name, an alias, a state, a
  *        value or a scope row changed makes them differ (a rebuild).
- *   [F4] the manufacturer, category and discount rule saves rebuild only when the facts differ (or the category owes
- *        its products their new days); a new record is rebuilt as before. The lists' quick renames of a manufacturer
- *        or a category rebuild only when the name changed.
+ *   [F4] the manufacturer, category and discount rule saves rebuild only when the facts differ; a new record is rebuilt
+ *        as before, and the category's save calls the rebuild in that one place alone. The lists' quick renames of a
+ *        manufacturer or a category rebuild only when the name changed.
  *   [T1] every table holds exactly the rows it held, read on a second connection, but those the shop writes on its own
  *        meanwhile (harness BackgroundTables), and no table of the run is left; no row of the shop's changed, and F3
  *        reached no table this process holds no copy of (ProcessSeam::untouched()).
@@ -193,7 +193,12 @@ $discountSave = $source('DiscountModel.php');
 $check('[F4] the manufacturer save reads the facts before it writes', str_contains($manufacturerSave, "\$factsBefore = \$isNew ? null : CatalogueFacts::linked(db: \$this->getDatabase(), table: '#__alfa_manufacturers', languageKey: 'id_manufacturer', id: (int) \$pk); if (!parent::save(\$data))"), true);
 $check('[F4] and rebuilds only when they differ', str_contains($manufacturerSave, "if (\$factsBefore === null || \$factsBefore !== CatalogueFacts::linked(db: \$this->getDatabase(), table: '#__alfa_manufacturers', languageKey: 'id_manufacturer', id: (int) \$currentId)) { \$this->resyncLinkedItems(\$currentId); }"), true);
 $check('[F4] the category save reads the facts before it writes', str_contains($categorySave, "\$factsBefore = \$isNew ? null : CatalogueFacts::linked(db: \$this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: \$pk); if (!parent::save(\$data))"), true);
-$check('[F4] and rebuilds only when they differ or it owes the new days', str_contains($categorySave, "\$assignedNow = \$factsBefore === null || \$newDaysOwed || \$factsBefore !== CatalogueFacts::linked(db: \$this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: \$currentId) ? \$this->resyncAssignedItems(\$currentId) : true;"), true);
+// The category's save, from its declaration to the next method's: the rebuild is called once, under the condition.
+$categorySaveBody = (string) strstr((string) strstr($categorySave, 'public function save($data)'), 'private function resyncAssignedItems(', true);
+$check('[F4] and rebuilds only when they differ, its one call of the rebuild, so a save that rebuilt every time goes red', [
+    str_contains($categorySaveBody, "if (\$factsBefore === null || \$factsBefore !== CatalogueFacts::linked(db: \$this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: \$currentId)) { \$this->resyncAssignedItems(\$currentId); }"),
+    substr_count($categorySaveBody, '$this->resyncAssignedItems('),
+], [true, 1]);
 $check('[F4] the rule save reads the facts before it writes', str_contains($discountSave, "\$factsBefore = (int) (\$data['id'] ?? 0) > 0 ? CatalogueFacts::discount(db: \$this->getDatabase(), id: (int) \$data['id']) : null;"), true);
 $check('[F4] and works no price out again when they are equal', str_contains($discountSave, "if (\$factsBefore !== null && \$factsBefore === CatalogueFacts::discount(db: \$this->getDatabase(), id: (int) \$currentId)) { \$this->sayScopeClash(data: \$data); return true; } // Step 3"), true);
 
