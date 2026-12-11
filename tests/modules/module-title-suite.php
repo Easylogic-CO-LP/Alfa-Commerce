@@ -19,10 +19,15 @@
  *         Joomla's title; the field puts another field's value in its placeholder, as it is written, where it is told
  *         to (hint_from), ahead of its own hint.
  *   [MT2] the strings: the field's label and description are in every language file the module ships.
- *   [MT3] the dispatcher reads the title in dispatch(), before the module is drawn.
- *   [MT4] the reading, as each dispatcher has it, run on its own: the page's language's title; Joomla's title where
- *         that language is empty, where the module was saved before the field existed and where the value is no map;
- *         spaces around a title are not kept.
+ *   [MT3] the dispatcher reads the title in dispatch(), before the module is drawn, through Alfa's one reader of a
+ *         text kept per language that falls back to another value (MultilingualHelper::textOrFallback()).
+ *   [MT4] that reader, run on the stand-ins: with two content languages the page's language's title; Joomla's title
+ *         where that language is empty, where the module was saved before the field existed and where the value is no
+ *         map; spaces around a title are not kept; with one content language Joomla's title, whatever is saved.
+ *   [MT6] ★ the owner's decision 9 of 11 Dec, one rule: a field that falls back to another value (hint_from, the
+ *         module's Title per language falls back to Joomla's title) is not shown on a site of one content language: each
+ *         module's field draws no label and no box, only hidden inputs that carry what it holds, every language's (a
+ *         language not published now included), so a save keeps it; with two languages it is shown.
  *   [MT5] a tab's label, read by each module that has tabs through Alfa's reader, the module keeping no reader of its
  *         own; that reader, run on the stand-ins with English the site's default language: the page's language's
  *         label; where that language is empty the default language's, else another language's; nothing where no
@@ -63,6 +68,27 @@ namespace Joomla\CMS\Language {
         public static function _(string $key): string
         {
             return '[' . $key . ']';
+        }
+    }
+
+    /** The site's published content languages, as the case sets them: two (English and Greek) by default. */
+    final class LanguageHelper
+    {
+        /** @var list<string> */
+        public static array $published = ['en-GB', 'el-GR'];
+
+        /**
+         * @return array<string, object>
+         */
+        public static function getLanguages(string $key = 'default'): array
+        {
+            $languages = [];
+
+            foreach (self::$published as $tag) {
+                $languages[$tag] = (object) ['lang_code' => $tag, 'sef' => substr($tag, 0, 2), 'image' => '', 'title_native' => $tag];
+            }
+
+            return $languages;
         }
     }
 }
@@ -180,6 +206,18 @@ namespace {
         echo "  FAIL $label\n    got  " . json_encode($got, JSON_UNESCAPED_UNICODE) . "\n    want " . json_encode($want, JSON_UNESCAPED_UNICODE) . "\n";
     }
 
+    /**
+     * The checks passed and failed so far.
+     *
+     * @return array{0: int, 1: int}
+     */
+    function tally(): array
+    {
+        global $pass, $fail;
+
+        return [(int) $pass, (int) $fail];
+    }
+
     function is_true(string $label, bool $condition): void
     {
         is_same($label, $condition, true);
@@ -229,8 +267,6 @@ namespace {
         [true, true, false],
     );
 
-    $index = 0;
-
     foreach ($folders as $folder) {
         $name = basename($folder);
         $manifest = simplexml_load_file($folder . '/' . $name . '.xml');
@@ -272,51 +308,41 @@ namespace {
         // [MT3] The dispatcher.
         $dispatcher = (string) file_get_contents($folder . '/src/Dispatcher/Dispatcher.php');
         $method = strpos($dispatcher, 'public function dispatch(');
-        $read = strpos($dispatcher, "get('title_i18n', [])");
+        $read = strpos($dispatcher, "\$this->module->title = MultilingualHelper::textOrFallback(map: (new Registry(\$this->module->params))->get('title_i18n'), fallback: (string) \$this->module->title);");
         $draw = strpos($dispatcher, 'parent::dispatch();');
         is_true(
-            "[MT3] {$name}: the title is read once, in dispatch(), before the module is drawn",
+            "[MT3] {$name}: the title is read once, in dispatch(), before the module is drawn, through Alfa's one reader",
             $method !== false && $read !== false && $draw !== false && $method < $read && $read < $draw
                 && substr_count($dispatcher, 'title_i18n') === 1
                 && !str_contains(substr($dispatcher, $method + 10, $read - $method - 10), 'function '),
         );
 
-        // [MT4] The reading, as this dispatcher has it, run on its own.
-        if (!preg_match('/\n(        \$titles = .*?\n        \}\n)/s', $dispatcher, $found)) {
-            is_true("[MT4] {$name}: the dispatcher's reading was found", false);
+        // [MT6] The field on a site of one content language, and of two.
+        (new ReflectionProperty(MultilingualHelper::class, 'defaultLanguage'))->setValue(null, ['configured' => 'en_gb', 'used' => 'en_gb', 'valid' => true, 'read' => true, 'published' => true]);
+        $saved = ['en_gb' => 'Shop & "more"', 'el_gr' => 'Κατάστημα', 'de_de' => 'Laden'];
+        $setUp = static function (array $published) use ($first, $saved): \Alfa\Component\Alfa\Administrator\Field\MultilingualTextField {
+            \Joomla\CMS\Language\LanguageHelper::$published = $published;
+            $instance = new \Alfa\Component\Alfa\Administrator\Field\MultilingualTextField();
+            $instance->setup($first, json_encode($saved), 'params');
 
-            continue;
-        }
-
-        $probe = 'Probe' . ++$index;
-        eval(
-            'namespace ModuleTitleProbes; use Joomla\\Registry\\Registry; final class ' . $probe
-            . ' { public function __construct(public object $module, public object $app) {}'
-            // The dispatcher's application, as its own code names it: $this->app, or a local $app it took from it.
-            . ' public function run(): void { $app = $this->app; $params = new Registry($this->module->params); ' . $found[1] . ' } }'
-        );
-        $probe = 'ModuleTitleProbes\\' . $probe;
-        $titled = static function (string $tag, array|string $params) use ($probe): string {
-            $module = (object) ['title' => 'Joomla title', 'params' => \is_string($params) ? $params : json_encode($params)];
-            (new $probe($module, new StandInApplication($tag)))->run();
-
-            return $module->title;
+            return $instance;
         };
-        $map = ['title_i18n' => ['en_gb' => 'Shop', 'el_gr' => 'Κατάστημα']];
-        is_same("[MT4] {$name}: the page's language's title", [$titled('el-GR', $map), $titled('en-GB', $map)], ['Κατάστημα', 'Shop']);
+        $single = $setUp(['en-GB']);
+        $carried = (string) (new ReflectionMethod($single, 'getInput'))->invoke($single);
+        preg_match_all('/<input type="hidden" name="([^"]*)" value="([^"]*)" \/>/', $carried, $inputs, PREG_SET_ORDER);
         is_same(
-            "[MT4] {$name}: Joomla's title where that language is empty, where the module was saved before the field and where the value is no map",
+            "[MT6] ★ {$name}: on a site of one content language its Title per language is not shown: no label and no box, only hidden inputs carrying every language's title, so a save keeps them",
             [
-                $titled('el-GR', ['title_i18n' => ['en_gb' => 'Shop', 'el_gr' => '  ']]),
-                $titled('el-GR', ['title_i18n' => ['en_gb' => 'Shop']]),
-                $titled('el-GR', ['layout' => '_:default']),
-                $titled('el-GR', ''),
-                $titled('el-GR', ['title_i18n' => 'Shop']),
-                $titled('el-GR', ['title_i18n' => ['el_gr' => ['Shop']]]),
+                (bool) (new ReflectionProperty($single, 'hidden'))->getValue($single),
+                (string) $single->renderField() === $carried,
+                str_contains($carried, 'type="text"'),
+                array_map(static fn (array $input): array => [substr($input[1], -7), html_entity_decode($input[2], ENT_COMPAT, 'UTF-8')], $inputs),
             ],
-            array_fill(0, 6, 'Joomla title'),
+            [true, true, false, [['[en_gb]', 'Shop & "more"'], ['[el_gr]', 'Κατάστημα'], ['[de_de]', 'Laden']]],
         );
-        is_same("[MT4] {$name}: spaces around a title are not kept", $titled('el-GR', ['title_i18n' => ['el_gr' => '  Κατάστημα ']]), 'Κατάστημα');
+        $double = $setUp(['en-GB', 'el-GR']);
+        is_same("[MT6] ★ {$name}: with two content languages it is shown", (bool) (new ReflectionProperty($double, 'hidden'))->getValue($double), false);
+        \Joomla\CMS\Language\LanguageHelper::$published = ['en-GB', 'el-GR'];
 
         // [MT5] A tab's label, where the module has tabs.
         $tabForm = $folder . '/forms/tab.xml';
@@ -347,6 +373,34 @@ namespace {
         is_same("[MT5] {$name}: one helper reads the tabs' labels, through Alfa's reader of a text kept per language", \count($readers), 1);
         is_same("[MT5] {$name}: the module keeps no reader of its own", $ownReaders, []);
     }
+
+    // [MT4] The one reader of the modules' titles, run on the stand-ins of the page's language.
+    $titled = static function (string $tag, mixed $saved, array $published = ['en-GB', 'el-GR']): string {
+        Factory::$language = $tag;
+        \Joomla\CMS\Language\LanguageHelper::$published = $published;
+        $params = new \Joomla\Registry\Registry(\is_string($saved) ? $saved : json_encode($saved));
+
+        return MultilingualHelper::textOrFallback(map: $params->get('title_i18n'), fallback: 'Joomla title');
+    };
+    $map = ['title_i18n' => ['en_gb' => 'Shop', 'el_gr' => 'Κατάστημα']];
+    is_same('[MT4] with two content languages, the page\'s language\'s title', [$titled('el-GR', $map), $titled('en-GB', $map)], ['Κατάστημα', 'Shop']);
+    is_same(
+        '[MT4] Joomla\'s title where that language is empty, where the module was saved before the field and where the value is no map',
+        [
+            $titled('el-GR', ['title_i18n' => ['en_gb' => 'Shop', 'el_gr' => '  ']]),
+            $titled('el-GR', ['title_i18n' => ['en_gb' => 'Shop']]),
+            $titled('el-GR', ['layout' => '_:default']),
+            $titled('el-GR', ''),
+            $titled('el-GR', ['title_i18n' => 'Shop']),
+            $titled('el-GR', ['title_i18n' => ['el_gr' => ['Shop']]]),
+        ],
+        array_fill(0, 6, 'Joomla title'),
+    );
+    is_same('[MT4] spaces around a title are not kept', $titled('el-GR', ['title_i18n' => ['el_gr' => '  Κατάστημα ']]), 'Κατάστημα');
+    is_same('[MT4] ★ with one content language, Joomla\'s title, whatever is saved; saved titles are read again with a second language', [
+        $titled('en-GB', $map, ['en-GB']), $titled('el-GR', $map, ['el-GR']), $titled('el-GR', $map),
+    ], ['Joomla title', 'Joomla title', 'Κατάστημα']);
+    \Joomla\CMS\Language\LanguageHelper::$published = ['en-GB', 'el-GR'];
 
     // [MT5] The reader the tabs' labels go through, run on the stand-ins of the page's language, with English the
     // site's default language (the language the helper would read from the site's configuration).
@@ -385,7 +439,9 @@ namespace {
 
     is_true('[MT1] the modules were read', \count($folders) > 0);
 
-    echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+    // The counts as the checks left them (read through a function: is_same() writes them).
+    [$passed, $failed] = tally();
+    echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
-    exit($fail ? 1 : 0);
+    exit($failed > 0 ? 1 : 0);
 }

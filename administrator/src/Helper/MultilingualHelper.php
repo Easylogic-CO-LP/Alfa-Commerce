@@ -2499,6 +2499,50 @@ class MultilingualHelper
     }
 
     /**
+     * Whether the site publishes one content language at most (Joomla's published content languages,
+     * LanguageHelper::getLanguages()). A text kept per language that falls back to another value is then not shown and
+     * not read ({@see self::textOrFallback()}, MultilingualTextField's hint_from).
+     *
+     * @api READ ONLY: whether the site has one content language at most.
+     *
+     * @since  2.3.0
+     */
+    public static function singleContentLanguage(): bool
+    {
+        return \count(LanguageHelper::getLanguages('lang_code')) < 2;
+    }
+
+    /**
+     * The text of a field kept per language that falls back to another value (a MultilingualText field with
+     * hint_from: a module's Title per language falls back to the module's own title): the page language's text, where
+     * the site publishes more than one content language and that text is not empty, its spaces around it not kept;
+     * else the value it falls back to. On a site of one content language the field is not shown and its saved texts
+     * are not read: they are kept, and read again once a second language is published.
+     *
+     *   two languages, {"en_gb": "Shop", "el_gr": "Κατάστημα"}, a Greek page  -> Κατάστημα
+     *   two languages, {"el_gr": ""}, a Greek page                           -> the fallback
+     *   one language, {"en_gb": "Shop"}                                      -> the fallback
+     *
+     * @api READ ONLY: the page language's text of a {language: text} map with a fallback.
+     *
+     * @param mixed $map The {language: text} map, as the settings hold it: an array, an object or a JSON string.
+     * @param string $fallback The value it falls back to.
+     *
+     * @since  2.3.0
+     */
+    public static function textOrFallback(mixed $map, string $fallback): string
+    {
+        if (self::singleContentLanguage()) {
+            return $fallback;
+        }
+
+        $map = is_string($map) ? json_decode($map, true) : $map;
+        $text = ((array) ($map ?? []))[self::getCurrentLanguageTag()] ?? '';
+
+        return is_string($text) && trim($text) !== '' ? trim($text) : $fallback;
+    }
+
+    /**
      * Resolve a {lang: text} map to one string in the target language, falling
      * back to the default language then the first non-empty entry. The shared
      * reader for frozen multilingual snapshots (order item-fields) and

@@ -55,7 +55,8 @@
  *          inside the transaction of the work that moves the stock.
  *   [DC12] ★ Storage::root(), PageCache::excludeResponse() and CatalogueRevision::current() are public and static; the
  *          site items model gives getFacetKey(), getFacetStamp(), FACET_STATES and getAvailableDiscounts(). The entry
- *          on MultilingualText's hint_from is proven by modules/module-title-suite.php [MT1].
+ *          on MultilingualText's hint_from is proven by modules/module-title-suite.php [MT1], the field not shown
+ *          on a site of one content language and MultilingualHelper::textOrFallback() by its [MT6] and [MT4].
  *   [DC13] ★ (changelog: an event addressed to one plugin alone; no onAlfaProductAfterSave in the Sync plugin) there is
  *          no TargetedHandlersInterface, getTargetedHandlers() or TARGETED_EVENTS in the component or its bundled
  *          plugins; TransactionState::driver() takes a DatabaseInterface and answers a DatabaseDriver; System - Alfa
