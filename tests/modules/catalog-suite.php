@@ -142,6 +142,15 @@ namespace {
     (new ReflectionProperty(\Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper::class, 'defaultLanguage'))->setValue(null, ['configured' => 'en_gb', 'used' => 'en_gb', 'valid' => true, 'read' => true, 'published' => true]);
 
     /**
+     * The module's own folder, as found above (CATALOG_MODULE): the stand-ins and the later blocks read it here, where
+     * the constant is known to be defined.
+     */
+    function catalog_module(): string
+    {
+        return CATALOG_MODULE;
+    }
+
+    /**
      * A file or folder of the module wherever it lives. In the repository everything is beside the module. On a
      * site the installer puts the module's language files in the site's language folder and its media in the
      * site's media folder, and the rest stays in the module's own folder.
@@ -746,7 +755,7 @@ namespace Joomla\CMS\Helper {
     {
         public static function getLayoutPath(string $module, string $layout = 'default'): string
         {
-            return CATALOG_MODULE . '/tmpl/' . $layout . '.php';
+            return \catalog_module() . '/tmpl/' . $layout . '.php';
         }
 
         /** The module cache, never storing: it records the id asked for and calls back. */
@@ -822,34 +831,34 @@ namespace {
     use Alfa\Module\AlfaCatalog\Site\Provider\Providers;
     use Joomla\Registry\Registry;
 
-    $pass = 0;
-    $fail = 0;
+    /** The arms passed and failed: every arm adds to them, and the run's last line reads them. */
+    final class Tally
+    {
+        public static int $pass = 0;
+        public static int $fail = 0;
+    }
 
     function is_true(string $what, bool $got): void
     {
-        global $pass, $fail;
-
         if ($got) {
-            $pass++;
+            Tally::$pass++;
 
             return;
         }
 
-        $fail++;
+        Tally::$fail++;
         echo "  FAIL  {$what}\n";
     }
 
     function is_same(string $what, mixed $got, mixed $want): void
     {
-        global $pass, $fail;
-
         if ($got === $want) {
-            $pass++;
+            Tally::$pass++;
 
             return;
         }
 
-        $fail++;
+        Tally::$fail++;
         echo "  FAIL  {$what}\n        got  " . json_encode($got) . "\n        want " . json_encode($want) . "\n";
     }
 
@@ -1043,7 +1052,7 @@ namespace {
     is_same('[CT4] one tab per category the visitor may see, then the plain rows', array_column($tabs, 'key'), ['tab-0-c1', 'tab-0-c2', 'tab-1', 'tab-2']);
     is_same('[CT4] a category\'s tab is a listing of it', [$tabs[0]['query']['context'], $tabs[1]['query']['context']], [1, 2]);
     is_same('[CT4] a plain tab of two categories is named after both', $tabs[2]['label'], 'Boots, Backpacks');
-    is_same('[CT4] a row with nothing chosen stays one tab, named after its source', $tabs[3]['label'], 'Items');
+    is_same('[CT4] a row with nothing chosen stays one tab, named after its source', $tabs[3]['label'], 'Products');
     is_same('[CT4] the categories of every row in one read', Shop::$reads, ['Categories' => 1]);
 
     Shop::$manufacturers += array_combine(range(200, 229), array_map(static fn (int $n): array => ['name' => 'Maker ' . $n, 'visible' => true, 'logo' => true], range(200, 229)));
@@ -1363,7 +1372,7 @@ namespace {
         ['kind' => 'products', 'featured' => 1, 'source' => 'on_sale', 'show_link' => 1],
         ['kind' => 'products', 'featured' => 1, 'categories' => [6], 'show_link' => 1],
     ));
-    is_same('[CT12] a featured tab of the whole catalogue is named Featured; one of a source, or of categories, as before', array_column($tabs, 'label'), ['Featured', 'Items', 'On sale', 'Boots']);
+    is_same('[CT12] a featured tab of the whole catalogue is named Featured; one of a source, or of categories, as before', array_column($tabs, 'label'), ['Featured', 'Products', 'On sale', 'Boots']);
     is_same('[CT12] its View all link keeps to the featured products, the plain tab\'s does not', [
         str_contains($tabs[0]['link'], '&filter[featured]=1'),
         str_contains($tabs[1]['link'], 'featured'),
@@ -1445,9 +1454,9 @@ namespace {
 
     // The module's own folder, then what the installer keeps elsewhere on a site: each file under the name it has
     // in the repository.
-    $places = [CATALOG_MODULE => ''];
+    $places = [catalog_module() => ''];
 
-    if (catalog_path('media') !== CATALOG_MODULE . '/media') {
+    if (catalog_path('media') !== catalog_module() . '/media') {
         $places[catalog_path('media')] = 'media/';
     }
 
@@ -1511,7 +1520,7 @@ namespace {
 
     is_same('[CT9] every registered file and its gzip exist', $missing, []);
 
-    echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+    echo (Tally::$fail ? '  ' . Tally::$fail . ' FAILED, ' : '  ') . Tally::$pass . '/' . (Tally::$pass + Tally::$fail) . " passed\n";
 
-    exit($fail ? 1 : 0);
+    exit(Tally::$fail ? 1 : 0);
 }
