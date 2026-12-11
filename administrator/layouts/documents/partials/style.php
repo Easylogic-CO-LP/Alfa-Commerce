@@ -21,9 +21,10 @@
  *             - rendering data comes exclusively from the frozen
  *             document entity.
  *
- * Always check the PDF button after design changes. The admin-facing
- * walkthrough (overrides, custom layouts, positions, naming constants)
- * lives in the series Templating tab's help note.
+ * Always check the PDF button after design changes. The walkthrough
+ * (overrides, custom layouts, positions, sections, naming constants) is
+ * in the manual's page on documents; the series Templating tab's note
+ * says what a layout, a position and a section are and points there.
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>

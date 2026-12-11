@@ -132,6 +132,12 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 
 echo "A product stays new for its own time\n", str_repeat('=', 70), "\n";
 
+/**
+ * The entries of a map named, in the order named, an absent one as null: what an arm reads and what it wants are built
+ * in the same order, so they compare on their values (the arms compare with ===, which weighs a map's order).
+ */
+$pick = static fn (array $from, array $keys): array => array_combine($keys, array_map(static fn (string $key): mixed => $from[$key] ?? null, $keys));
+
 /** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);
 
@@ -588,13 +594,13 @@ try {
 
         return [$model->save($valid) ? 'saved' : 'refused', (string) $model->getError()];
     };
-    /** Whether the New label is on each product named, read anew from its row. */
-    $newOf = static function (array $tags) use ($products, $asItem, $now): array {
+    /** Whether the New label is on each product named, read anew from its row, in the order named. */
+    $newOf = static function (array $tags) use ($products, $asItem, $now, $pick): array {
         Labels::forget();
 
         return array_map(
             static fn (int $id): bool => \in_array(Labels::KEY_NEW, array_map(static fn (Label $label): string => $label->key, Labels::of($asItem($id), true, $now)), true),
-            array_intersect_key($products, array_flip($tags)),
+            $pick($products, $tags),
         );
     };
     $followed = [];
@@ -635,12 +641,12 @@ if (isset($result['error'])) {
     echo "\nthe categories give no days\n";
     $check('[NU3] ★ the category form offers no days: its state field read, no new_days field', $result['categoryFields'], ['state' => true, 'new_days' => false]);
     $check('[NU3] ★ a product is new as the shop\'s 30 days and its date make it, whatever its categories: one level down and in two categories sixty days old, not new; two levels down and at the top made today, new',
-        array_intersect_key($result['labelled'], array_flip(['apple', 'both', 'cases', 'parts', 'clothes'])),
+        $pick($result['labelled'], ['apple', 'both', 'cases', 'parts', 'clothes']),
         ['apple' => false, 'both' => false, 'cases' => true, 'parts' => true, 'clothes' => true]);
 
     echo "\nwhat a save writes\n";
     $check('[NU4] ★ New until is stored in UTC from the operator\'s time zone, as a publish date is, an empty one as NULL',
-        array_intersect_key($result['written']['until'], array_flip(['apple', 'own-soon', 'never'])), ['apple' => null, 'own-soon' => $result['ownSoon'][1], 'never' => $result['ownSoon'][1]]);
+        $pick($result['written']['until'], ['apple', 'own-soon', 'never']), ['apple' => null, 'own-soon' => $result['ownSoon'][1], 'never' => $result['ownSoon'][1]]);
     $check('[NU4] ★ the item form offers New until as a date in UTC beside the New choice, shown while it is As the shop',
         [\array_slice($result['forms']['apple'], 0, 3), \array_slice($result['fieldsetOrder'], array_search('new_label', $result['fieldsetOrder'], true) ?: 0, 2)],
         [['calendar', 'new_label!:0,1', 'user_utc'], ['new_label', 'new_until']]);
@@ -708,7 +714,7 @@ if (isset($result['error'])) {
     $check('[NU6] ★ Apple moved to the top saves, and its products stay as the shop\'s days make them: sixty days old not new, made today new',
         $result['followed']['apple to the top'], [['saved', ''], ['apple' => false, 'cases' => true, 'both' => false]]);
     $check('[NU6] ★ Clothes saved with 90 days posted saves, and no field takes the days: its product made sixty days ago stays not new',
-        $result['followed']['clothes with days posted'], [['saved', ''], ['both' => false, 'clothes' => true]]);
+        $result['followed']['clothes with days posted'], [['saved', ''], ['clothes' => true, 'both' => false]]);
 
     echo "\nthe REST API\n";
     $check('[NU9] ★ the item reads New until in UTC, null for none; a write of null empties a stored date',

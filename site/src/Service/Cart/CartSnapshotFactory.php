@@ -145,7 +145,10 @@ final class CartSnapshotFactory
             ],
             paymentViews: $paymentViews,
             shipmentViews: $shipmentViews,
-            shipmentNeeds: $methods->shipmentNeeds(),
+            needs: [
+                MethodKind::Shipment->value => $methods->needs(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->needs(MethodKind::Payment),
+            ],
             paymentFees: $fees,
             refusals: [
                 MethodKind::Shipment->value => $methods->refusals(MethodKind::Shipment),

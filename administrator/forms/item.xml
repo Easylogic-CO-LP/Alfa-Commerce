@@ -63,7 +63,7 @@
                variant_description="COM_ALFA_COMBINATION_DESC_STOCK_ACTION"
                multiple="false"
                default="-1">
-            <option value="-1">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_CONFIGURATION</option>
+            <option value="-1">JGLOBAL_USE_GLOBAL</option>
             <option value="0">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_NO_ACTION</option>
             <option value="1">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_NOTIFY</option>
             <option value="2">COM_ALFA_FORM_LBL_ITEM_STOCK_ACTION_HIDE_OUT_OF_STOCK</option>

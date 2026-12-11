@@ -68,11 +68,12 @@ final class HeldCatalogue
 
     /**
      * What a save writes or locks beside the catalogue, without the prefix: Joomla's action log, the SKU index and the
-     * shipping methods a product names.
+     * methods of both kinds a product names, its shipping and its payment methods (ItemMethods reads them under a
+     * shared lock, each kind in its own table).
      *
      * @var list<string>
      */
-    public const BESIDE = ['action_logs', 'alfa_skus', 'alfa_shipments'];
+    public const BESIDE = ['action_logs', 'alfa_skus', 'alfa_shipments', 'alfa_payments'];
 
     /** The plugin groups whose enabled plugins' tables are held: Alfa's own group and every group beginning alfa-. */
     public const PLUGIN_GROUPS = '/^alfa(-[a-z0-9]+)*$/';

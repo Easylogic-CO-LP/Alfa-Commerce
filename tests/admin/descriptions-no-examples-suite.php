@@ -31,7 +31,9 @@
  *         plugins): an administrator's screen loads the administrator's file, and the copy only replaced its words.
  *   [DN7] ★ every key of the component's three files has a reader: a file of the package names it (its code, forms,
  *         layouts and scripts, the tests and the language files aside), or builds it from a name it holds (a plural
- *         of a key it names, a key it names with an ending it names, a beginning it names ending in an underscore),
+ *         of a key it names, a key it names with an ending it names, a beginning it names ending in an underscore, a
+ *         key it writes once for both kinds of method, {KIND} or {KINDS}, as MethodKind::textKey() fills it in for
+ *         each kind, the payment and the shipping methods, and for no other),
  *         or Joomla builds it (a list controller's text prefix with _N_ITEMS_, the Options' title), or a notification
  *         an earlier release wrote still carries it (the four chargeback keys: the bell says a row by its stored key).
  *         The administrator's file and the sys file hold no key that only the storefront's own files read (its
@@ -60,6 +62,8 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 
 require_once JPATH_BASE . '/includes/defines.php';
 require_once __DIR__ . '/../harness/InstallCompare.php';
+
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 
 $pass = 0;
 $fail = 0;
@@ -261,6 +265,9 @@ $storefrontOnly = [];
 $beginnings = [];
 $endings = [];
 $textPrefixes = ['COM_ALFA' => true];
+// The kinds of method a key written once for both is filled in for ({KIND}, {KINDS}): the component's own enum, so the
+// built keys are exactly those MethodKind::textKey() makes, for the payment and the shipping methods.
+require_once $admin . '/src/Service/Catalog/MethodKind.php';
 $storefrontFile = '#^' . preg_quote($site, '#') . '/(src/(Dispatcher|Controller|View)/|src/Service/Router\.php$|tmpl/.*\.php$)#';
 $menuFile = '#^' . preg_quote($site, '#') . '/tmpl/[^/]+/[^/]+\.xml$#';
 
@@ -269,6 +276,22 @@ foreach (array_unique($packageFiles) as $path) {
     preg_match_all('/[A-Z][A-Z0-9_]*[A-Z0-9]/', $text, $names);
     $fromStorefront = preg_match($storefrontFile, $path) === 1;
     $fromMenu = preg_match($menuFile, $path) === 1;
+
+    // A key written once for both kinds of method is a name of each kind it is filled in for; one that ends in an
+    // underscore is a beginning of each.
+    preg_match_all('/[\'"`](COM_ALFA_[A-Z0-9_]*\{KINDS?\}[A-Z0-9_{}]*)[\'"`]/', $text, $perKind);
+
+    foreach (array_unique($perKind[1]) as $pattern) {
+        foreach (MethodKind::cases() as $kind) {
+            $built = $kind->textKey($pattern);
+
+            if (str_ends_with($built, '_')) {
+                $beginnings[$built] = true;
+            } else {
+                $names[0][] = $built;
+            }
+        }
+    }
 
     foreach (array_unique($names[0]) as $name) {
         if (!$fromMenu) {
@@ -343,6 +366,13 @@ $read = static function (string $key, array $named) use (&$read, $beginnings, $t
 };
 
 $check('[DN7] the package\'s files are read', [\count($packageFiles) > 1000, \count($named) > 5000], [true, true]);
+// The keys written once for both kinds of method are read for those two kinds exactly: a third kind's is read by
+// nothing, so a key no reader builds still fails.
+$check('[DN7] a key written for both kinds of method is read as the payment and the shipping methods\' key, never a third kind\'s', [
+    $read('COM_ALFA_PAYMENT_DELETE_CONFIRM_1', $named), $read('COM_ALFA_SHIPMENT_DELETE_CONFIRM_1', $named),
+    $read('COM_ALFA_PAYMENT_STATE_CONFIRM_TRASH', $named), $read('COM_ALFA_COUPON_DELETE_CONFIRM_1', $named),
+    $read('COM_ALFA_API_ITEM_PAYMENTS_LIST', $named), $read('COM_ALFA_API_ITEM_COUPONS_LIST', $named),
+], [true, true, true, false, true, false]);
 $check('[DN7] ★ every key of the administrator\'s file, the sys file and the storefront\'s has a reader, a menu item\'s XML none of the storefront\'s', [
     'administrator' => array_values(array_filter(array_keys($adminWords), static fn (string $key): bool => !$read($key, $named))),
     'sys' => array_values(array_filter(array_keys($sysWords), static fn (string $key): bool => !$read($key, $named))),

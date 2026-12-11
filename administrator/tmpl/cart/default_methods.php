@@ -21,12 +21,13 @@
  * they mean different things:
  *
  *   NOT APPLICABLE: the dimension is not part of this checkout at all. Nothing
- *   in this cart needs carrying, or the shop takes no payment for it. Placement
- *   asks for no method, and refuses one if it is offered anyway.
+ *   in this cart needs carrying, or the shop publishes no payment method.
+ *   Placement asks for no method, and refuses one if it is offered anyway.
  *
- *   NONE ELIGIBLE: the dimension applies but nothing serves this cart, usually
- *   its destination. That is a real problem the operator must see, because
- *   placement will refuse it; it is never papered over with the published list.
+ *   NONE ELIGIBLE: the dimension applies but nothing serves this cart: its
+ *   destination, its products' own lists or categories, the customer's groups.
+ *   That is a real problem the operator must see, because placement will refuse
+ *   it; it is never papered over with the published list.
  *
  *   OFFERED: the methods the engine offers an operator placement, each with
  *   whatever its own plugin contributed. They are the storefront's lists with
@@ -108,8 +109,9 @@ $section = function (
                       // such method can qualify. That is the engine's own
                       // narrowing (CartMethods::payments() evaluates the
                       // shipment dimension), so the reason is read off the same
-                      // projection rather than guessed at. ?>
-                <?php if ($kind === 'payment' && $offers->selectedShipmentId === 0 && $offers->shipments !== []) : ?>
+                      // projection rather than guessed at: only when a method
+                      // would be offered without the carrier is it the reason. ?>
+                <?php if ($kind === 'payment' && $offers->selectedShipmentId === 0 && $offers->shipments !== [] && $offers->paymentsIgnoringShipping !== []) : ?>
                     <div class="alert alert-info mb-0"><?php echo Text::_('COM_ALFA_CART_BUILDER_PAYMENT_NEEDS_SHIPMENT'); ?></div>
                 <?php else : ?>
                     <div class="alert alert-danger mb-0"><?php echo Text::_($noneEligible); ?></div>

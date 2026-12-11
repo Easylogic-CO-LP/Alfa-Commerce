@@ -208,7 +208,9 @@ $payer = static function (string $label, int $state) use ($db, $p, $run, $namesO
     }
 
     foreach ($namesOf('payment') as $table) {
-        $db->insertObject($table, (object) ['id_payment' => $id, 'name' => $run . ' payment ' . $label]);
+        // insertObject() takes its row by reference: a variable, never an expression.
+        $name = (object) ['id_payment' => $id, 'name' => $run . ' payment ' . $label];
+        $db->insertObject($table, $name);
     }
 
     return $id;

@@ -24,11 +24,26 @@
  *         product that ships nothing has no use for.
  *   [PL6] ★ unpublishing the only method of a product is warned of before it is made: nothing changes until it is
  *         confirmed, with the count; the Products list's filter lists exactly that product; confirmed, it is done and
- *         changes no list. The method's form says it under its status before the save.
+ *         changes no list, and the product cannot be bought: its cart must name a payment method and none serves it
+ *         (Unavailable), the checkout says why under its payment section, naming the product, and placement's payment
+ *         check refuses it. The method's form says it under its status before the save.
  *   [PL7] ★ the method's delete: refused when a list names it alone, whatever is confirmed; waiting for its
  *         confirmation when a list names it beside another; confirmed, deleted, its row leaves the list and the product
  *         keeps its other method.
  *   [PL8] ★ the deletes of a product and of a variant take their rows of both kinds with them.
+ *   [PL9] ★ PL3's cart as the storefront reads it, for a guest: it must name a payment method and none serves it
+ *         (Unavailable, never NotApplicable); the checkout shows its payment section, the plain sentence first and then
+ *         the products' sentence naming both, nothing about the shipping method; placement's payment check refuses it
+ *         with no method named, naming the products.
+ *   [PL10] ★ a shop whose published payment methods all serve other categories: the same, the checkout naming the
+ *          method and the product it cannot pay for, and placement's refusal too.
+ *   [PL11] ★ a shop whose published payment methods are all only for a customer group the guest is not in: the same,
+ *          with the plain sentences, for no product is the reason.
+ *   [PL12] ★ a payment method chosen before the cart came to hold a product not paid with it is dropped, and the
+ *          notice names it, not its number.
+ *   [PL13] ★ a guest's first look, no address given yet, in a shop whose payment methods and shipping methods are all
+ *          limited to a place: both lists ask for the delivery country, by the one rule (CartMethods::needs()), and
+ *          neither says that no method is available.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
@@ -36,9 +51,15 @@
  * Fixtures: the methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a
  * shipping method of the kit's own (OwnMethods); published payment methods of this run's own, admitted to everyone (the
  * 0 row of each scope); published, priced products in no category that do not track stock, a product with three variant
- * rows and carts of this run's own, all written in this process's copies, the work sealed (InventoryFixtures,
- * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. The carts are opened
- * as an operator placement. Nothing survives the run and no shop stock is read or moved.
+ * rows and carts of this run's own; for PL10 and PL11 the payment methods taken out of the published state in the
+ * copies, a category of this run's, a payment method serving it alone and then one only for the Registered group; for
+ * PL13 the shipping methods taken out of the published state too, and a payment and a shipping method limited to the
+ * shop's first place; the methods published again after; all written in this process's copies, the work sealed
+ * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
+ * The carts of PL1 to PL5 are opened as an operator placement; those of PL6 and PL9 to PL13 as a guest's storefront
+ * visit, settled as the cart page settles them, with the checkout form drawn by its own templates and placement's own
+ * payment check asked where an arm reads them (harness CheckoutPage); nothing is placed. Nothing survives the run and
+ * no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-payments-suite.php
  *
@@ -61,6 +82,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -82,6 +104,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Inventory
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CheckoutPage.php';
 
 $container = Factory::getContainer();
 $container->alias('session', 'session.cli')
@@ -262,6 +285,56 @@ try {
     ItemMethods::replace(db: $db, kind: MethodKind::Payment, itemId: $virtual, combinationId: 0, methodIds: [$b]);
     $check('[PL5] ★ a virtual product paid with B only: its cart is offered B and not A', $mine($paymentsOf([[$virtual, null]])['offered']), [$b]);
 
+    // [PL9] A guest's storefront visit (harness CheckoutPage): the cart settled as the cart page settles it, its
+    // checkout form drawn with the payment list, and placement's own payment check with no method named.
+    $guest = new User(0);
+    $bought = static function (array $units) use ($cartOf, $guest): array {
+        [$opened, $snapshot] = CheckoutPage::settle($cartOf($units), $guest);
+
+        return [
+            'requirement' => $snapshot->offers->paymentRequirement->value,
+            'section' => $snapshot->offers->hasPayments,
+            'page' => CheckoutPage::form($snapshot, [MethodKind::Payment]),
+            'notShared' => $snapshot->offers->notSharedFor('payment'),
+            'placement' => CheckoutPage::check($opened, MethodKind::Payment, 0, $guest),
+        ];
+    };
+    /** Whether the page says a sentence under the empty payment list, as the list writes it. */
+    $says = static fn (string $page, string $class, string $sentence): bool => $sentence !== ''
+        && str_contains($page, '<p class="' . $class . '">' . htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8') . '</p>');
+    /** The payment section on the page: its heading and its list. */
+    $section = static fn (string $page): bool => str_contains($page, '<h4 id="cart-payment-heading">' . Text::_('COM_ALFA_FORM_PAYMENT') . '</h4>')
+        && str_contains($page, 'data-cart-payments');
+    /** The sentences that blame the shipping method. */
+    $blamesShipping = static fn (string $page): bool => str_contains($page, Text::_('COM_ALFA_CART_NO_PAYMENT_FOR_SHIPMENT'))
+        || str_contains($page, Text::_('COM_ALFA_CART_PAYMENT_CHOOSE_SHIPMENT_FIRST'));
+    $disjoint = $bought([[$onlyA, null], [$onlyB, null]]);
+    $check('[PL9] ★ two products sharing no payment method: the cart must name one and none serves it (Unavailable), so its section is on the page',
+        [$disjoint['requirement'], $disjoint['section']], ['unavailable', true]);
+    $check('[PL9] ★ the checkout shows its payment section: the plain sentence, then the products\' sentence naming both, nothing about the shipping method', [
+        $section($disjoint['page']),
+        $says($disjoint['page'], 'cart-methods-empty', Text::_('COM_ALFA_CART_NO_PAYMENT_AVAILABLE')),
+        $says($disjoint['page'], 'cart-methods-empty', $disjoint['notShared']),
+        str_contains($disjoint['notShared'], $nameOf($onlyA)) && str_contains($disjoint['notShared'], $nameOf($onlyB)),
+        $blamesShipping($disjoint['page']),
+    ], [true, true, true, true, false]);
+    $check('[PL9] ★ placement\'s payment check refuses it with no method named, naming the products, not the shipping method', $disjoint['placement'], [
+        'passed' => false,
+        'failures' => [['code' => 'COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', 'params' => ['reasons' => $disjoint['notShared']]]],
+        'told' => [Text::sprintf('COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', $disjoint['notShared'])],
+    ]);
+
+    // [PL12] The guest chose A, then the cart holds only a product paid with B.
+    $dropping = $cartOf([[$onlyB, null]]);
+    $db->setQuery("UPDATE `{$p}alfa_cart` SET id_payment = {$a} WHERE id = {$dropping}")->execute();
+    [, $dropped] = CheckoutPage::settle($dropping, $guest);
+    $droppedNotices = $dropped->offers->notices('payment');
+    $check('[PL12] ★ the chosen method the product is not paid with is dropped, and the notice names it, not its number', [
+        $dropped->offers->selectedPaymentId === $a,
+        \in_array(Text::sprintf('COM_ALFA_CART_PAYMENT_NO_LONGER_AVAILABLE', 'ALFA PL method A ' . $run), $droppedNotices, true),
+        array_values(array_filter($droppedNotices, static fn (string $notice): bool => str_contains($notice, '#' . $a))),
+    ], [false, true, []]);
+
     // The state changes and the deletes below go through the payment method's model, as its list, its form and its
     // REST resource send them.
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
@@ -318,8 +391,21 @@ try {
         $confirmed = $setState([$a], 0, true);
         $check('[PL6] ★ confirmed, it is done and no list changes', [$confirmed['done'], $stateOf($a), $listOf($onlyA)], [true, 0, [$a]]);
         $check('[PL6] the Products list of A\'s products with no published method lists them', $listed([$a], ItemMethods::LIST_NONE), $leaving);
+        $forgetMethodSet();
+        $stranded = $bought([[$onlyA, null]]);
+        $check('[PL6] ★ and the product cannot be bought: its cart must name a payment method and none serves it, the checkout says why under its payment section, naming the product, and placement\'s payment check refuses it', [
+            $stranded['requirement'], $stranded['section'], $section($stranded['page']),
+            $says($stranded['page'], 'cart-methods-empty', Text::_('COM_ALFA_CART_NO_PAYMENT_AVAILABLE')),
+            $says($stranded['page'], 'cart-methods-empty', $stranded['notShared']), str_contains($stranded['notShared'], $nameOf($onlyA)),
+            $stranded['placement'],
+        ], ['unavailable', true, true, true, true, true, [
+            'passed' => false,
+            'failures' => [['code' => 'COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', 'params' => ['reasons' => $stranded['notShared']]]],
+            'told' => [Text::sprintf('COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', $stranded['notShared'])],
+        ]]);
         $republished = $setState([$a], 1, false);
         $check('[PL6] published again at once: no confirmation asked', [$republished['done'], $stateOf($a)], [true, 1]);
+        $forgetMethodSet();
 
         // [PL7]
         $delete = static function (array $ids, bool $confirmed) use ($app, $factory): array {
@@ -368,6 +454,84 @@ try {
         $pks = [$gone];
         $deleted = (bool) $deleteModel->delete($pks);
         $check('[PL8] ★ a product\'s delete takes its rows of both kinds, its variants\' included', [$deleted, (string) $deleteModel->getError(), $rowsOf($gone, 'alfa_items_payments'), $rowsOf($gone, 'alfa_items_shipments')], [true, '', [], []]);
+
+        // [PL10] [PL11] [PL13] A shop whose published payment methods all leave the cart out for its category, then
+        // for the guest's groups, then until the guest gives the delivery country: the run's published methods are
+        // taken out of the published state in the copies (for PL13 the shipping methods too), and methods of the run's
+        // own are published for each arm; all as they were after.
+        $published = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_payments` WHERE state = 1")->loadColumn() ?: []);
+        $carriers = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_shipments` WHERE state = 1")->loadColumn() ?: []);
+        $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE state = 1")->execute();
+
+        try {
+            $plain = $product();
+            $elsewhereName = 'ALFA PL method elsewhere ' . $run;
+            $elsewhere = OwnMethods::payment(['type' => 'standard', 'name' => $elsewhereName, 'params' => [], 'categories' => [$fx->category(state: 1)]]);
+            $forgetMethodSet();
+            $byCategory = $bought([[$plain, null]]);
+            $refused = Text::sprintf('COM_ALFA_CART_PAYMENT_CATEGORY_REFUSED', $elsewhereName, $nameOf($plain));
+            $check('[PL10] ★ every published payment method serving another category: the cart must name one and none serves it, its section is on the page with the plain sentence and the method\'s refusal naming the product, nothing about the shipping method', [
+                $byCategory['requirement'], $byCategory['section'], $section($byCategory['page']),
+                $says($byCategory['page'], 'cart-methods-empty', Text::_('COM_ALFA_CART_NO_PAYMENT_AVAILABLE')),
+                $says($byCategory['page'], 'cart-methods-refused', $refused), $blamesShipping($byCategory['page']),
+            ], ['unavailable', true, true, true, true, false]);
+            $check('[PL10] ★ placement\'s payment check refuses it, naming the method and the product', $byCategory['placement'], [
+                'passed' => false,
+                'failures' => [['code' => 'COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', 'params' => ['reasons' => $refused]]],
+                'told' => [Text::sprintf('COM_ALFA_ORDER_NO_PAYMENT_FOR_PRODUCTS', $refused)],
+            ]);
+
+            $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE id = {$elsewhere}")->execute();
+            OwnMethods::payment(['type' => 'standard', 'name' => 'ALFA PL method members ' . $run, 'params' => [], 'usergroups' => [OwnShop::registeredGroup()]]);
+            $forgetMethodSet();
+            $byGroup = $bought([[$plain, null]]);
+            $check('[PL11] ★ every published payment method only for a group the guest is not in: the cart must name one and none serves it, its section is on the page with the plain sentence and no product named', [
+                $byGroup['requirement'], $byGroup['section'], $section($byGroup['page']),
+                $says($byGroup['page'], 'cart-methods-empty', Text::_('COM_ALFA_CART_NO_PAYMENT_AVAILABLE')),
+                $byGroup['notShared'], str_contains($byGroup['page'], 'cart-methods-refused'), $blamesShipping($byGroup['page']),
+            ], ['unavailable', true, true, true, '', false, false]);
+            $check('[PL11] ★ placement\'s payment check refuses it with the plain sentence', $byGroup['placement'], [
+                'passed' => false,
+                'failures' => [['code' => 'COM_ALFA_ORDER_NO_PAYMENT_AVAILABLE', 'params' => []]],
+                'told' => [Text::_('COM_ALFA_ORDER_NO_PAYMENT_AVAILABLE')],
+            ]);
+
+            // [PL13] Every payment method and every carrier limited to the shop's first place; the guest has given no
+            // address yet.
+            $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE state = 1")->execute();
+            $db->setQuery("UPDATE `{$p}alfa_shipments` SET state = 0 WHERE state = 1")->execute();
+            $place = (int) $db->setQuery("SELECT id FROM `{$p}alfa_places` ORDER BY id LIMIT 1")->loadResult();
+            OwnMethods::payment(['type' => 'standard', 'name' => 'ALFA PL method placed ' . $run, 'params' => [], 'places' => [$place]]);
+            OwnMethods::shipment(['type' => 'standard', 'name' => 'ALFA PL carrier placed ' . $run, 'params' => [], 'places' => [$place]]);
+            $forgetMethodSet();
+            [, $firstLook] = CheckoutPage::settle($cartOf([[$plain, null]]), $guest);
+            $firstPage = CheckoutPage::form($firstLook, [MethodKind::Shipment, MethodKind::Payment]);
+            $check('fixture: the shop\'s checkout can ask the delivery country, the shop has a place, and the guest\'s cart has no destination yet', [
+                \in_array(FieldsHelper::deliveryPlaceFieldState(), [FieldsHelper::DESTINATION_CONFIGURED, FieldsHelper::DESTINATION_INFERRED], true),
+                $place > 0, $firstLook->placeId,
+            ], [true, true, null]);
+            $check('[PL13] ★ methods limited to places and no address yet: the cart must name a payment method and none serves it yet, its section on the page', [
+                $firstLook->offers->paymentRequirement->value, $firstLook->offers->hasPayments, $section($firstPage),
+            ], ['unavailable', true, true]);
+            $check('[PL13] ★ the payment list asks for the delivery country, as the shipping list does, and neither says that no method is available', [
+                $says($firstPage, 'cart-methods-empty', Text::_('COM_ALFA_CART_PAYMENT_NEEDS_COUNTRY')),
+                $says($firstPage, 'cart-methods-empty', Text::_('COM_ALFA_CART_SHIPMENT_NEEDS_COUNTRY')),
+                str_contains($firstPage, Text::_('COM_ALFA_CART_NO_PAYMENT_AVAILABLE')),
+                str_contains($firstPage, Text::_('COM_ALFA_CART_NO_SHIPMENT_AVAILABLE')),
+                $blamesShipping($firstPage),
+            ], [true, true, false, false, false]);
+        } finally {
+            $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE state = 1")->execute();
+            $db->setQuery("UPDATE `{$p}alfa_shipments` SET state = 0 WHERE state = 1")->execute();
+
+            foreach (['alfa_payments' => $published, 'alfa_shipments' => $carriers] as $table => $ids) {
+                if ($ids !== []) {
+                    $db->setQuery("UPDATE `{$p}{$table}` SET state = 1 WHERE id IN (" . implode(',', $ids) . ')')->execute();
+                }
+            }
+
+            $forgetMethodSet();
+        }
     } finally {
         $app->getMessageQueue(true);
         $app->loadIdentity(new User(0));

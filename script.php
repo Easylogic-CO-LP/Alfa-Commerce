@@ -3982,6 +3982,35 @@ class com_alfaInstallerScript extends InstallerScript
             // Files only earlier builds of 2.3.0 installed. The filters module's group picker of its Per group list:
             // each group's number is in its box on the sections composer's row (decision 7 of 11 Dec).
             'modules/mod_alfa_filters/src/Field/FilterGroupField.php' => ['a86fa16649665a954e16396d80b5c679e0d067c985a411e566282ec608578f81'],
+            // The shipping lists' reader and their confirmation layouts: one base serves the shipping and the payment
+            // lists (ItemMethods, MethodKind), with the layouts methods/delete_confirm.php and
+            // methods/unpublish_confirm.php (decision 1a of 11 Dec). Every copy the history of 2.3.0 holds, oldest
+            // first, so a build site is cleaned whichever build it took (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/src/Service/Catalog/ItemShipments.php' => [
+                '45ea4a1007c259b99c5ee689b51c52a29b4119a1be79dda6a6598ffb64a6fb77',
+                '8077bf85540145ccf5efdb8ac35220997f1146efb8424e348d525fb7e5bcd484',
+                'd62df8e48b998d3f76d98fcd6e7ca3fea6b42f5d563a1efc626da086a446147d',
+                '03fe967989f4e34b9844633e862090b433fcd9806331f2a2178007ace3bfdec8',
+                '1caceddc41f386c31b31b11e56d3dd9fd090e3d7a3e127f0591fbc22ba95de2a',
+                '9a32c2e3b76d6480a53f35c76c13db07857d8d9d031bea56cd8677df202630c9',
+                '957ad3485c5eabfecac2f09f925345589210f2e8d69433460727bfead92d6b51',
+                '907a3e31b479c533c22f6695fa04175534de6a3b6bbcdda9e107de8fd9eef40c',
+                '2a4838a870a2e36883567f70603f1ec93270aae5574d6e600650b979332d7edd',
+                '6a2c94b7659d3ac44094a9a92fc2da23bdaf8b480570bcb6b495832e381177e0',
+                '625f5a33ef85127ae0ff72f4cebc7a064414b12e2a463b750b132ed4b20a8efc',
+                'fe9febd3d2fcca80c227be2aac9b9c282873fe003c926caf3cae0c7980d655f3',
+                '4a728db88ab170e23f0625b613c678dd958153037261aa63b34954386b3d59cf',
+            ],
+            'administrator/components/com_alfa/layouts/shipments/delete_confirm.php' => ['9e4de7cf2806bf8f0e8f8d54a399bc3b09b0d2731783cf21f78cc93fe9657925'],
+            'administrator/components/com_alfa/layouts/shipments/unpublish_confirm.php' => ['5cecce362c260164b190562590de745555d50970576215f58780d66452eb94ed'],
+            // A category's New days and their projection: a product's New until, else the shop's days, decide it now
+            // (decision 3 of 11 Dec). Every copy the history of 2.3.0 holds, oldest first
+            // (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/src/Service/Catalog/CategoryNewDays.php' => [
+                '6060b236f0c7f088ee830cea0ff9c90dc675a837a3fb32b9fc0a0aae072f190d',
+                'a475e5f89fde016cf33ece514719e73acfd86b60706b0e5eb1d89798f6402087',
+            ],
+            'administrator/components/com_alfa/src/Service/Projection/CategoryNewDaysProjection.php' => ['b858a3dcaf51e69aac79fdd9c102ebcd3e68dac961640576c2bbb8888d71617e'],
             // The code field of a page section and of a product's own section: the section's note says its code
             // (RecordnoteField).
             'administrator/components/com_alfa/src/Field/SectioncodeField.php' => [

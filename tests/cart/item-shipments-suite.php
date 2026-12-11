@@ -42,7 +42,7 @@
  *         how many products the change would leave with no published method, with the link to them; a method no list
  *         needs has no such note. Its save is refused when the form did not show the warning (the products came to
  *         name the method since), and done when it did, saying nothing after; the count it left is kept for the REST
- *         answer (tests/api/shipment-unpublish-rest-suite.php drives the REST side).
+ *         answer (tests/api/method-lists-rest-suite.php drives the REST side, for both kinds).
  *   [IS16] ★ a parcel added to an order after its placement is judged by the lists as the cart was: each line's
  *         list is its variant's own, else its product's (ItemMethods::ofOrderLines()); a parcel by a method a line's
  *         list leaves out is refused, naming the method and the line, and nothing is written; a line whose list takes
@@ -51,20 +51,27 @@
  *         operator's parcel is: lines a list leaves out, or in a category the method does not deliver, are refused
  *         with the sentence an operator's parcel is refused with, naming the method and the line, and the parcel keeps
  *         what it held; lines whose lists and categories take the method are given to it.
+ *   [IS18] ★ IS3's cart as the storefront reads it, for a guest: it must name a carrier and none serves it
+ *          (Unavailable); the checkout shows its shipping section with the plain sentence, then the products' sentence
+ *          naming both; placement's shipping check refuses it with no carrier named, naming the products, not the
+ *          delivery address.
+ *   [IS19] ★ a carrier chosen before the cart came to hold a product not shipped with it is dropped, and the notice
+ *          names it, not its number.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
  *
  * Fixtures: the methods' tables in this process's copies, the shop's methods unpublished there, with a payment and a
- * shipping method of the kit's own that no arm names (OwnMethods); two published carriers of this run's own,
- * admitted to everyone (the 0 row of each scope), three published, priced products in no category that do not track
- * stock, one product with three variant rows, two carts of this run's own and, for [IS17], a category of this run, a
- * carrier that does not deliver it and a product in it, all written in this process's copies, the work sealed
- * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
- * Nothing survives the run and no shop stock is read or moved. The first two carriers are made before the first
- * question about methods: the method set is read once per process. The carts are opened as an operator placement,
- * which keeps the scoped list without asking the carriers for a price (the lists are the question here, not a
- * quote).
+ * shipping method of the kit's own that no arm names (OwnMethods); two published carriers of this run's own, admitted
+ * to everyone (the 0 row of each scope), three published, priced products in no category that do not track stock, one
+ * product with three variant rows, two carts of this run's own and, for [IS17], a category of this run, a carrier that
+ * does not deliver it and a product in it, all written in this process's copies, the work sealed (InventoryFixtures,
+ * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. Nothing survives the
+ * run and no shop stock is read or moved. The first two carriers are made before the first question about methods: the
+ * method set is read once per process. The carts are opened as an operator placement, which keeps the scoped list
+ * without asking the carriers for a price (the lists are the question here, not a quote); IS18's and IS19's as a
+ * guest's storefront visit, settled as the cart page settles it, with the checkout form drawn by its own templates and
+ * placement's own shipping check asked where an arm reads them (harness CheckoutPage); nothing is placed.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-shipments-suite.php
  *
@@ -98,6 +105,9 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
+use Alfa\Component\Alfa\Api\Controller\ConfirmsMethodLists;
+use Alfa\Component\Alfa\Api\Controller\PaymentmethodsController;
+use Alfa\Component\Alfa\Api\Controller\ShipmentmethodsController;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -113,6 +123,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Inventory
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CheckoutPage.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
@@ -272,6 +283,36 @@ try {
     $check('[IS3] ★ B\'s refusal names the product that ships with A only', str_contains((string) ($three['refusals'][$b] ?? ''), $nameOf($onlyA)), true);
     $check('[IS3] ★ the empty list\'s sentence names both products',
         $three['notice'] !== '' && str_contains($three['notice'], $nameOf($onlyA)) && str_contains($three['notice'], $nameOf($onlyB)), true);
+
+    // [IS18] The same two products as a guest's storefront visit (harness CheckoutPage).
+    $guest = new User(0);
+    [$disjointCart, $disjoint] = CheckoutPage::settle($cartOf([$onlyA, $onlyB]), $guest);
+    $disjointPage = CheckoutPage::form($disjoint, [MethodKind::Shipment]);
+    $notShared = $disjoint->offers->notSharedFor('shipment');
+    $check('[IS18] ★ two products sharing no carrier: the cart must name one and none serves it (Unavailable), so its shipping section is on the page',
+        [$disjoint->offers->shipmentRequirement->value, $disjoint->offers->hasShipments], ['unavailable', true]);
+    $check('[IS18] ★ the checkout shows its shipping section: the plain sentence, then the products\' sentence naming both', [
+        str_contains($disjointPage, '<h4 id="cart-shipment-heading">' . Text::_('COM_ALFA_FORM_SHIPMENT') . '</h4>') && str_contains($disjointPage, 'data-cart-shipments'),
+        str_contains($disjointPage, '<p class="cart-methods-empty">' . Text::_('COM_ALFA_CART_NO_SHIPMENT_AVAILABLE') . '</p>'),
+        $notShared !== '' && str_contains($disjointPage, '<p class="cart-methods-empty">' . htmlspecialchars($notShared, ENT_QUOTES, 'UTF-8') . '</p>'),
+        str_contains($notShared, $nameOf($onlyA)) && str_contains($notShared, $nameOf($onlyB)),
+    ], [true, true, true, true]);
+    $check('[IS18] ★ placement\'s shipping check refuses it with no carrier named, naming the products, not the delivery address', CheckoutPage::check($disjointCart, MethodKind::Shipment, 0, $guest), [
+        'passed' => false,
+        'failures' => [['code' => 'COM_ALFA_ORDER_NO_SHIPMENT_FOR_PRODUCTS', 'params' => ['reasons' => $notShared]]],
+        'told' => [Text::sprintf('COM_ALFA_ORDER_NO_SHIPMENT_FOR_PRODUCTS', $notShared)],
+    ]);
+
+    // [IS19] The guest chose carrier A, then the cart holds only a product shipped with B.
+    $dropping = $cartOf([$onlyB]);
+    $db->setQuery("UPDATE `{$p}alfa_cart` SET id_shipment = {$a} WHERE id = {$dropping}")->execute();
+    [, $dropped] = CheckoutPage::settle($dropping, $guest);
+    $droppedNotices = $dropped->offers->notices('shipment');
+    $check('[IS19] ★ the chosen carrier the product is not shipped with is dropped, and the notice names it, not its number', [
+        $dropped->offers->selectedShipmentId === $a,
+        \in_array(Text::sprintf('COM_ALFA_CART_SHIPMENT_NO_LONGER_AVAILABLE', 'ALFA IS carrier A ' . $run), $droppedNotices, true),
+        array_values(array_filter($droppedNotices, static fn (string $notice): bool => str_contains($notice, '#' . $a))),
+    ], [false, true, []]);
 
     // [IS4] the reader, on rows of a product with variants
     $variants = $product();
@@ -562,8 +603,13 @@ try {
         $check('[IS12] ★ and asks for force on a method a product allows beside another', [$restAsk['done'], $restAsk['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint]);
         $restForced = $delete([$j], true, 'Shipmentmethod', 'Api');
         $check('[IS12] ★ forced, it is deleted and the product keeps the other', [$restForced['done'], $exists($j), $listOf($both)], [true, false, [$e]]);
-        $apiController = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/ShipmentmethodsController.php');
-        $check('[IS12] the REST controller hands the model force as the confirmation', str_contains($apiController, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"), true);
+        // Both kinds' REST controllers take the confirmation through one trait (ConfirmsMethodLists), which hands the
+        // model force as the confirmation.
+        $confirms = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/ConfirmsMethodLists.php');
+        $check('[IS12] the REST controllers of both kinds use the one trait, which hands the model force as the confirmation', [
+            array_map(static fn (string $controller): bool => \in_array(ConfirmsMethodLists::class, class_uses($controller), true), [ShipmentmethodsController::class, PaymentmethodsController::class]),
+            str_contains($confirms, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"),
+        ], [[true, true], true]);
         $guards = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/HasApiGuards.php');
         $check('[IS12] and a refused delete is answered 409 with the sentence', str_contains($guards, 'throw new Save($refusal->plain, 409);'), true);
 

@@ -66,6 +66,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CustomerDetailsValidator;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementEventContext;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
@@ -2353,9 +2354,33 @@ class OrderPlacement
     }
 
     /**
+     * Refuse a cart that must name a method of a kind and is offered none, with the reason: when its products keep
+     * the methods off, the sentences its empty list shows, naming the products (CartMethods::unavailableReasons());
+     * else the kind's own sentence, for the destination, the customer's groups or the carriers' own conditions.
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @since  2.3.0
+     */
+    private function refuseUnavailable(MethodKind $kind): void
+    {
+        $reasons = implode(' ', $this->cart->unavailableReasons($kind));
+
+        if ($reasons === '') {
+            $this->fail($kind->textKey('COM_ALFA_ORDER_NO_{KIND}_AVAILABLE'), [], '', null, 'error');
+
+            return;
+        }
+
+        $key = $kind->textKey('COM_ALFA_ORDER_NO_{KIND}_FOR_PRODUCTS');
+        $this->fail($key, ['reasons' => $reasons], '', Text::sprintf($key, $reasons), 'error');
+    }
+
+    /**
      * Validate the submitted payment method against those offered to this
-     * submission, reporting the reason on failure. A store that offers this
-     * cart no payment method at all requires none.
+     * submission, reporting the reason on failure. A store that publishes no
+     * payment method at all requires none; one whose methods all leave this
+     * cart out refuses it, with the reason.
      *
      * @param int|null $id The submitted payment method id.
      *
@@ -2383,7 +2408,12 @@ class OrderPlacement
         }
 
         if ($requirement === MethodRequirement::Unavailable) {
-            $this->fail('COM_ALFA_ORDER_NO_PAYMENT_FOR_SHIPMENT', [], '', null, 'error');
+            // The chosen shipping method is the reason only when a payment method would be offered without it.
+            if ($this->cart->paymentMethodsIgnoringShipping() !== []) {
+                $this->fail('COM_ALFA_ORDER_NO_PAYMENT_FOR_SHIPMENT', [], '', null, 'error');
+            } else {
+                $this->refuseUnavailable(MethodKind::Payment);
+            }
 
             return false;
         }
@@ -2451,7 +2481,7 @@ class OrderPlacement
             // Goods that ship, and nothing serves them. Refused whether or not
             // a carrier was named: this is the silence the old guard waved
             // through.
-            $this->fail('COM_ALFA_ORDER_NO_SHIPMENT_AVAILABLE', [], '', null, 'error');
+            $this->refuseUnavailable(MethodKind::Shipment);
 
             return false;
         }
