@@ -116,6 +116,7 @@ final class ApiCall
      * @param string $path The route below api/index.php, with its query string: v1/alfa/taxes/12.
      * @param array|null $body The JSON body, or null for none.
      * @param bool $raw Send the body exactly as given.
+     * @param array<string, string> $headers Request headers besides the token (Idempotency-Key), by name.
      *
      * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>|null>>, isolated: string|null, messages: list<string>, refused: list<string>}
      *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside), and
@@ -127,7 +128,7 @@ final class ApiCall
      *
      * @since  2.2.1
      */
-    public function request(string $method, string $path, ?array $body = null, bool $raw = false): array
+    public function request(string $method, string $path, ?array $body = null, bool $raw = false, array $headers = []): array
     {
         if ($body !== null && !$raw) {
             $body = self::withTranslationsObject(body: $body);
@@ -139,6 +140,7 @@ final class ApiCall
             'ALFA_API_CALL_PATH' => ltrim($path, '/'),
             'ALFA_API_CALL_BODY' => $body === null ? '' : json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'ALFA_API_CALL_TOKEN' => $this->token,
+            'ALFA_API_CALL_HEADERS' => $headers === [] ? '' : json_encode($headers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
         $command = [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=' . $log,
             '-d', 'error_reporting=-1', '-d', 'memory_limit=512M', __DIR__ . '/ApiCallWorker.php'];

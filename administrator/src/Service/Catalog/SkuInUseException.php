@@ -23,7 +23,7 @@ use RuntimeException;
 final class SkuInUseException extends RuntimeException
 {
     /**
-     * @param Refusal $refusal The refusal, sku_in_use, 409.
+     * @param Refusal $refusal The refusal: taken, 422 at /sku.
      *
      * @since  2.3.0
      */

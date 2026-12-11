@@ -230,7 +230,7 @@ class WebhookModel extends AlfaAdminModel
         try {
             OutboundAddressGuard::vet(url: (string) ($data['url'] ?? ''));
         } catch (OutboundAddressRefused $e) {
-            $this->setError(RefusedException::invalid(code: 'address_refused', sentence: Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL', Text::_($e->reason)), pointer: '/url'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_WEBHOOK_ERROR_URL', Text::_($e->reason)), pointer: '/url'));
 
             return false;
         }

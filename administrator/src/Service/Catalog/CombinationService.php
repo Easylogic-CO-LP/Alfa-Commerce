@@ -711,7 +711,8 @@ final class CombinationService
     }
 
     /**
-     * A failure of the write as its refusal: the window's sentence, 409.
+     * A failure of the write as its refusal: a SKU another unit holds its own (422 at /sku), any other the window's
+     * sentence, 409.
      *
      * @since  2.3.0
      */

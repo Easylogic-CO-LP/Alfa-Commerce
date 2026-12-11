@@ -71,9 +71,10 @@ class InventoryadjustmentsController extends ApiController
      * Apply an adjustment: {"reason": "Stock take", "lines": [{"sku": "SMX-WHT-256", "location_id": 1, "set": "7"},
      * {"item_id": 42, "combination_id": 301, "delta": "-2"}]} with an Idempotency-Key header. Every line is applied in
      * one transaction or none: 200 with each line's figure before and after, the change and its operation; a refusal
-     * answers 409 or 422 with the line's JSON pointer, nothing changed. The same request again with the same key
-     * answers the first one's lines with meta.replayed and applies nothing. The body is read from the request's JSON
-     * alone, never from data a query string can set.
+     * answers with the line's JSON pointer, nothing changed: 422 at the field it concerns (a SKU that names no unit the
+     * line can take, /lines/0/sku), 409 at the line when the stock's own state stands in the way. The same request
+     * again with the same key answers the first one's lines with meta.replayed and applies nothing. The body is read
+     * from the request's JSON alone, never from data a query string can set.
      *
      * The route's task is edit, so the permission it asks is the section's edit permission on every guard.
      *

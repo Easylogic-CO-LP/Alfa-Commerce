@@ -224,8 +224,8 @@ class OrderstatusesController extends ApiController
      * Send test, by the code it runs (EmailService::sendTestForStatus()): the status's e-mail for that order, its
      * customer's (the default) or its staff's, in that content language (the request's by default), sent to that one
      * address with [TEST] before its subject, whatever the status's own switches say. Answers what was sent and
-     * meta.message, the screen's sentence. Refused at its pointer: an address that is not one, an order that is not one,
-     * a recipient or a language the shop does not have (422); the recipient's e-mail with no parts (409). With the site's
+     * meta.message, the screen's sentence. Refused at its pointer (422): an address that is not one, an order that is
+     * not one, a recipient or a language the shop does not have, a recipient whose e-mail has no parts. With the site's
      * mail off the message is composed and the mailer refuses it: 409 mail_off, Joomla's sentence.
      *
      * @return static
