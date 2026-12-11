@@ -51,6 +51,11 @@ require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/DefaultSeal.php';
 
+// The default seal on Joomla's driver from its first statement: no class Joomla's own loaders do not know comes before
+// this suite's first statement, so SuiteStart would attach it late (build 92: "seal began late after 2 statements").
+\Joomla\CMS\Factory::getContainer();
+DefaultSeal::begin();
+
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseFactory;
 use Joomla\Database\DatabaseInterface;
