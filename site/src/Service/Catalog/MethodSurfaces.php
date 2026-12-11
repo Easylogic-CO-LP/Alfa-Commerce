@@ -54,8 +54,8 @@ final class MethodSurfaces
      * method the item holds the slots as a read-only map (SurfaceMap), so the next plugin, which holds the item, reads
      * what the others contributed and cannot change it.
      *
-     * @param object $item The product as its page read it: payment_methods and shipment_methods, the methods that apply
-     *                     to it and to the visitor.
+     * @param object $item The product as its page holds it: payment_methods and shipment_methods, its methods of each
+     *                     kind (the page's view keeps the block's in them).
      * @param array<string, list<array<string, mixed>>> $slots The page's slots so far.
      * @param array<string, array<int, object>> $images By kind, each method's image by its id; none for a method
      *                                                  without one.

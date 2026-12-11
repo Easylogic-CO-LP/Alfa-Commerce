@@ -34,6 +34,11 @@
  *         prints its image, its title and its description; the codes print it ({apayment 2} through the row,
  *         show=content alone), and so does the checkout's choice of methods; every one of these prints it through
  *         ProductMethods::descriptionHtml(), escaped, its line breaks kept, nothing for a method without one.
+ *   [MS9] ★ the item's lists of methods hold the block's, as before 2.3.0 (the ruling on F4 of the display's review):
+ *         the product model judges every method that applies, keyed by number (ProductMethods::judge()); the page keeps
+ *         the block's in $item->payment_methods, still keyed by number, before any plugin is asked; a code that names
+ *         a switched-off method by its number finds it, with its image, through ProductMethods::of(), which reads what
+ *         the model judged and never the item's lists; a product the model did not read has no methods there.
  *
  * Joomla's libraries with no database: the methods, the images and the plugins are stand-ins given to the one call; the
  * events, the places and the descriptors are the component's own.
@@ -79,6 +84,8 @@ require JPATH_LIBRARIES . '/bootstrap.php';
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent as PaymentsItemViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Service\Catalog\MethodSurfaces;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 
@@ -295,7 +302,7 @@ $check('[MS6] the product view asks a method\'s plugin through draws()', [str_co
 // ── MS7 ─────────────────────────────────────────────────────────────────────
 echo "MS7 the switch governs the block alone\n";
 $applying = [$method(1, 'card'), $method(2, 'bank', false), $method(3, 'cod')];
-$ids = static fn (array $methods): array => array_map(static fn (object $m): int => (int) $m->id, $methods);
+$ids = static fn (array $methods): array => array_values(array_map(static fn (object $m): int => (int) $m->id, $methods));
 $check('[MS7] ★ the block keeps to the methods set to show on the product page', $ids(ProductMethods::inBlock($applying)), [1, 3]);
 $check('[MS7] ★ a code: by its number the method whatever its switch, a number that applies to none nothing; without a number the block\'s on a product page, every one in a text of no product', [
     $ids(ProductMethods::forCode(methods: $applying, id: 2, onProductPage: true)),
@@ -308,10 +315,11 @@ $switched = MethodSurfaces::collect(item: $product($applying, []), slots: [], im
 $check('[MS7] ★ a switched-off method gets no row in the block and its plugin is not asked', [$slot($switched['slots'], ItemSurface::PaymentMethods), $asked], [['row:1', 'row:3'], ['alfa-payments/card#1', 'alfa-payments/cod#3']]);
 $variables = (string) file_get_contents($siteRoot . '/src/Service/Content/TextVariables.php');
 $productMethods = (string) file_get_contents($siteRoot . '/src/Service/Catalog/ProductMethods.php');
-$check('[MS7] the text codes choose through forCode(); ProductMethods::of() gives a product page every method that applies, with no switch of its own', [
+$check('[MS7] the text codes choose through forCode(); ProductMethods::of() gives a product page every method that applies as the model judged them, with no switch of its own', [
     str_contains($variables, 'ProductMethods::forCode(methods: $methods, id: $token->id, onProductPage: $page !== null)'),
-    str_contains($productMethods, '$methods = array_values(array_filter((array) ($item->{$kind . \'_methods\'} ?? []), static fn (mixed $method): bool => \\is_object($method)));'),
-], [true, true]);
+    str_contains($productMethods, 'return self::withImages(kind: $kind, methods: array_values($judged[$kind] ?? []));'),
+    str_contains($productMethods, '$item->{$kind . \'_methods\'}'),
+], [true, true, false]);
 
 // ── MS8 ─────────────────────────────────────────────────────────────────────
 echo "MS8 the description goes where the title goes\n";
@@ -340,6 +348,46 @@ $check('[MS8] core\'s row prints the method\'s image, its title and its descript
     str_contains($row, "htmlspecialchars(\$title, ENT_QUOTES, 'UTF-8')"),
     str_contains($row, '<p class="method-item-description"><?php echo $description; ?></p>'),
 ], [true, true, true]);
+
+// ── MS9 ─────────────────────────────────────────────────────────────────────
+echo "MS9 the item's lists hold the block's methods, the codes every method that applies\n";
+// The request's published payment methods, as AlfaHelper's own cache holds them, open to every product and visitor:
+// card and cod set to show on the product page, bank switched off. Bank's picture, as MediaHelper's memo of the request
+// holds it.
+$published = static fn (int $id, string $type, bool $shown): object => (object) [
+    'id' => $id, 'type' => $type, 'name' => 'Method ' . $id, 'description' => '', 'show_on_product' => (int) $shown,
+    'manufacturers' => '0', 'categories' => '0', 'excluded_categories' => '', 'usergroups' => '0', 'users' => '0',
+    'places' => '0', 'shipments' => '0',
+];
+(new ReflectionProperty(AlfaHelper::class, 'loaded'))->setValue(null, [
+    'payment' => [1 => $published(1, 'card', true), 2 => $published(2, 'bank', false), 3 => $published(3, 'cod', true)],
+]);
+// The block's two alone too, so a reading of the block in place of what applies fails here, not at the database.
+(new ReflectionProperty(MediaHelper::class, 'mediaRead'))->setValue(null, ['payment|1,2,3|0|0' => [2 => [(object) ['path' => 'bank.webp']]], 'payment|1,3|0|0' => []]);
+ProductMethods::forget();
+$page = (object) ['id' => 7, 'categories' => [], 'manufacturers' => []];
+$judged = ProductMethods::judge(item: $page, kind: 'payment', groups: [1], userId: 0);
+// What the product model and then the page's view do with the lists.
+$page->payment_methods = $judged;
+$page->payment_methods = ProductMethods::inBlock($page->payment_methods);
+$read = ProductMethods::of(kind: 'payment', item: $page);
+$check('[MS9] ★ the model judges every method that applies, keyed by number; the page keeps the block\'s in its list, keyed by number', [
+    array_keys($judged), array_keys($page->payment_methods),
+], [[1, 2, 3], [1, 3]]);
+$check('[MS9] ★ a code that names the switched-off method finds it, with its image, in what the model judged; the block\'s code keeps to the list\'s', [
+    $ids($read),
+    $ids(ProductMethods::forCode(methods: $read, id: 2, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $read, id: 0, onProductPage: true)),
+    $read[1]->image->path ?? null,
+], [[1, 2, 3], [2], [1, 3], 'bank.webp']);
+$check('[MS9] a product the model did not read has no methods there, whatever its lists hold', ProductMethods::of(kind: 'payment', item: (object) ['id' => 8, 'payment_methods' => $judged]), []);
+$model = (string) file_get_contents($siteRoot . '/src/Model/ItemModel.php');
+$narrows = strpos($view, '$this->item->{$kind . \'_methods\'} = ProductMethods::inBlock(');
+$check('[MS9] the model judges the lists; the view keeps the block\'s in them before the plugins are asked', [
+    str_contains($model, '$data->{$kind . \'_methods\'} = ProductMethods::judge(item: $data, kind: $kind, groups: $customerGroups, userId: (int) $user->id);'),
+    $narrows !== false && $narrows < (int) strpos($view, 'MethodSurfaces::collect('),
+], [true, true]);
+ProductMethods::forget();
 
 echo "\nmethod surfaces: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

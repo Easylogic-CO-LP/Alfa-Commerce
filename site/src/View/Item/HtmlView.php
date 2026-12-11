@@ -223,10 +223,16 @@ class HtmlView extends BaseHtmlView
         // $item->surfaces container as the item fields: one source-agnostic render model, insertion order preserved,
         // handed to the item as a read-only map after each method. The images of a block's methods are read in one call
         // per kind.
+        //
+        // The item's lists of methods hold the block's, as they did before 2.3.0: those the shop set to show on the
+        // product page by their own switch, keyed by number, for a template that lists them itself. The model read
+        // every method that applies (ProductMethods::judge()); a code of the page's texts chooses among those
+        // (ProductMethods::of()), never from these lists.
         $images = [];
 
         foreach (['payment', 'shipment'] as $kind) {
-            $images[$kind] = $this->methodImages(kind: $kind, methods: ProductMethods::inBlock((array) ($this->item->{$kind . '_methods'} ?? [])));
+            $this->item->{$kind . '_methods'} = ProductMethods::inBlock((array) ($this->item->{$kind . '_methods'} ?? []));
+            $images[$kind] = $this->methodImages(kind: $kind, methods: $this->item->{$kind . '_methods'});
         }
 
         $methods = MethodSurfaces::collect(
