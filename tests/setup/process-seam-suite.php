@@ -153,6 +153,10 @@
  *          acts on the component's records, with why (tags, versions and workflows: no table or service of the
  *          component is taggable, versioned or under a workflow). Builds 92 and 94: PS6's REST delete answered 409, then
  *          500, its log line and its fields' values refused
+ *   [PS27] ★ what the product's own delete of a record writes beyond the families the kits hold is held with the
+ *          record's table (DELETES), read from the delete's code: a currency's delete repoints the carts off it, a
+ *          product's delete removes the carts' lines of it (build 95, PS6: the repoint refused in the REST delete,
+ *          turned into a warning, the delete answered 204)
  *   [PS25] ★ a sealed process whose session starts inside an operation under a monitor of the suite's own
  *          (monitored()): the session's row is written in the process's own copy of #__session, the operation runs,
  *          the shop's #__session holds none of it, and untouched() counts nothing (build 92: places-reads, the default
@@ -1135,6 +1139,55 @@ $check('[PS26] ★ what they write is held with every first copy, empty, and wha
 ], [['action_logs', 'fields_values', 'fields'], ['action_logs', 'fields_values'], ['fields']]);
 $check('[PS26] no table or service of the component is taggable, versioned or under a workflow, so the tags, the versions and the workflows never act on its records', $taggable, []);
 
+// ── PS27 ────────────────────────────────────────────────────────────────────
+echo "PS27 what the product's own delete of a record writes beside its tables\n";
+// Each delete's own step beyond the record's tables, read for the tables it names: the method the model's delete calls
+// and the repository's method it reaches, with the methods of that class each calls in turn. Every record a seam suite
+// deletes was traced so (the hand-back of build 95); these two write beyond the families the kits hold.
+$method = static function (string $file, string $name): string {
+    $code = (string) file_get_contents($file);
+    $at = strpos($code, 'function ' . $name . '(');
+
+    return $at === false ? '' : substr($code, $at, (int) strpos($code, "\n    }\n", $at) - $at);
+};
+$reach = static function (string $file, string $name) use (&$reach, $method): array {
+    $code = $method($file, $name);
+    $tables = preg_match_all('/#__([a-z_]+)/', $code, $found) > 0 ? $found[1] : [];
+
+    foreach (preg_match_all('/\$this->([a-zA-Z]+)\(/', $code, $calls) > 0 ? array_unique($calls[1]) : [] as $call) {
+        $tables = [...$tables, ...($call === $name ? [] : $reach($file, $call))];
+    }
+
+    $tables = array_values(array_unique($tables));
+    sort($tables);
+
+    return $tables;
+};
+$deletes = [
+    'alfa_currencies' => [[$source . '/Model/CurrencyModel.php', 'repointCartsToDefaultCurrency', 'repointCurrency('], [$source . '/Service/Cart/CartRepository.php', 'repointCurrency', '']],
+    'alfa_items' => [[$source . '/Model/ItemModel.php', 'delete', 'removeLinesForItems('], [$source . '/Service/Cart/CartRepository.php', 'removeLinesForItems', '']],
+];
+$read = [];
+
+foreach ($deletes as $table => [[$modelFile, $modelMethod, $calls], [$serviceFile, $serviceMethod]]) {
+    $read[$table] = [str_contains($method($modelFile, $modelMethod), $calls), $reach($serviceFile, $serviceMethod)];
+}
+
+$named = array_map(static function (array $written): array {
+    $tables = array_keys($written);
+    sort($tables);
+
+    return [true, $tables];
+}, ProcessSeam::DELETES);
+$check('[PS27] ★ what a currency\'s and a product\'s delete write beyond their families (the carts\' repoint, the carts\' lines of a deleted product) is what DELETES names, read from the delete\'s code (build 95, PS6: the carts\' repoint refused in the REST delete)', $read, $named);
+$unheld = [];
+
+foreach (ProcessSeam::DELETES as $table => $written) {
+    $unheld[$table] = array_values(array_diff(array_keys($written), ProcessSeam::copies([$table])));
+}
+
+$check('[PS27] ★ holding the record\'s table holds what its delete writes beside it', $unheld, array_map(static fn (): array => [], ProcessSeam::DELETES));
+
 // ── PS10 ────────────────────────────────────────────────────────────────────
 echo "PS10 the product's connections of its own\n";
 
@@ -1485,10 +1538,13 @@ if (!$installed) {
         $goneRows = (array) ($deleted['runner'][$currencies] ?? []);
         $reportedGone = \array_key_exists((string) $currency, $goneRows) && $goneRows[(string) $currency] === null;
         ProcessSeam::carry($deleted['runner'], $currencies);
-        $check('[PS6] ★ moved to the trash and deleted over REST, it is said gone in the answer, gone from the suite\'s copy, and the next request does not find it', [
+        // What a request told its user beside a message (a warning, an error), and what the default seal refused in it.
+        $told = static fn (array $answer): array => array_values(array_filter($answer['messages'], static fn (string $line): bool => !str_starts_with($line, 'message: ')));
+        $check('[PS6] ★ moved to the trash and deleted over REST, it is said gone in the answer, gone from the suite\'s copy, and the next request does not find it; neither request told a warning or had a statement refused (build 95: the delete\'s repoint of the carts refused, a warning, and 204 all the same)', [
             $trashed['status'], $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/currencies/' . $currency)['status'],
             [...$unnamed['log'], ...$published['log'], ...$readAgain['log'], ...$trashed['log'], ...$deleted['log']],
-        ], [200, 204, true, null, 404, []]);
+            [...$told($trashed), ...$told($deleted)], [...$trashed['refused'], ...$deleted['refused']],
+        ], [200, 204, true, null, 404, [], [], []]);
         $check('[PS6] the shop\'s currencies hold nothing of the run\'s, and no shop row changed', [
             (int) $census->setQuery("SELECT COUNT(*) FROM `{$p}{$currencies}` WHERE id = {$currency} OR code = " . $census->quote($code))->loadResult(),
             ProcessSeam::untouched(),

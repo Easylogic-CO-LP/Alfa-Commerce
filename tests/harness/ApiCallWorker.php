@@ -108,6 +108,12 @@ register_shutdown_function(static function (): void {
         'thrown' => $GLOBALS['alfaApiCall']['thrown'],
         'fatal' => $fatal,
         'caught' => $GLOBALS['alfaApiCall']['caught'],
+        // What the default seal refused in this request, caught or not, and what the application told its user.
+        'refused' => class_exists('DefaultSeal', false) ? DefaultSeal::refusals() : [],
+        'messages' => $app instanceof \Joomla\CMS\Application\CMSApplication ? array_map(
+            static fn (array $message): string => (string) ($message['type'] ?? 'message') . ': ' . strip_tags((string) ($message['message'] ?? '')),
+            $app->getMessageQueue(),
+        ) : [],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
 });
 
@@ -117,7 +123,8 @@ if (file_exists($root . '/api/defines.php')) {
 }
 
 require_once $root . '/api/includes/defines.php';
-require_once JPATH_BASE . '/includes/framework.php';
+// The API's framework, where api/includes/defines.php puts JPATH_BASE: the site's api folder.
+require_once $root . '/api/includes/framework.php';
 
 // The site's address, before anything reads the base address: the API's base is then /api, as on a web server.
 \Joomla\CMS\Factory::getContainer()->get('config')->set('live_site', 'http://' . $_SERVER['HTTP_HOST']);

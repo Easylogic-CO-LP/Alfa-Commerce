@@ -344,6 +344,23 @@ final class ProcessSeam
     ];
 
     /**
+     * What the product's delete of a record writes beside the record's own tables, by the table the record is in: a
+     * process that holds that table holds these too, whole (copies()), so the delete runs in its copies (build 95, PS6:
+     * a currency's delete over REST repointed the carts off it, a table the request held no copy of, and the default
+     * seal refused it). process-seam PS27 reads the delete's code. Each with where the product writes it.
+     *
+     * @var array<string, array<string, string>>
+     */
+    public const DELETES = [
+        'alfa_currencies' => ['alfa_cart' => 'CurrencyModel::repointCartsToDefaultCurrency(), CartRepository::repointCurrency(): the carts moved off a deleted currency onto the default one'],
+        'alfa_items' => [
+            'alfa_cart' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): the carts whose lines went, touched',
+            'alfa_cart_items' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): the carts\' lines of a deleted product',
+            'alfa_cart_item_fields' => 'ItemModel::delete(), CartRepository::removeLinesForItems(): those lines\' fields',
+        ],
+    ];
+
+    /**
      * What the product derives from tables a process may hold (the header): per derivation, the tables it reads and
      * the tables it writes from what it read. A process holding a copy of a table a derivation reads holds every table
      * it writes too, whole (copies()). tests/setup/process-seam-suite.php reads the derivation's code and fails when
@@ -645,6 +662,12 @@ final class ProcessSeam
         do {
             $held = \count($all);
 
+            foreach (self::DELETES as $table => $written) {
+                if (\in_array($table, $all, true)) {
+                    $all = array_values(array_unique([...$all, ...array_keys($written)]));
+                }
+            }
+
             foreach (self::DERIVATIONS as $derivation) {
                 if (array_intersect($derivation['reads'], $all) !== []) {
                     $all = array_values(array_unique([...$all, ...$derivation['writes']]));
@@ -910,6 +933,28 @@ final class ProcessSeam
         sort($tables);
 
         return ['base' => self::$base, 'tables' => $tables];
+    }
+
+    /**
+     * In the suite: what the default seal refused in a process it started (DefaultSeal::refusals(), as the process said
+     * it in its answer), counted by untouched() as this process's own refusals are, whether or not the process caught
+     * them (build 95: a currency's delete over REST, its carts' repoint refused, answered 204 with a warning). Does
+     * nothing when this process holds no copy.
+     *
+     * @param string       $process The process, as the count names it ('the request DELETE v1/alfa/currencies/7').
+     * @param list<string> $lines   What it refused, each as its statement threw it.
+     *
+     * @since  2.3.0
+     */
+    public static function refusedIn(string $process, array $lines): void
+    {
+        if (self::$db === null) {
+            return;
+        }
+
+        foreach ($lines as $line) {
+            self::$refused[] = $process . ': ' . $line;
+        }
     }
 
     /**

@@ -117,7 +117,7 @@ final class ApiCall
      * @param array|null $body The JSON body, or null for none.
      * @param bool $raw Send the body exactly as given.
      *
-     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>|null>>, isolated: string|null}
+     * @return array{status: int, headers: array<string, string>, body: string, json: mixed, log: string[], runner: array<string, array<string, array<string, mixed>|null>>, isolated: string|null, messages: list<string>, refused: list<string>}
      *               The log holds the PHP warnings, notices and errors the request raised (deprecations aside), and
      *               each Throwable Joomla's exception handler caught when the answer is 500 or above; isolated is the
      *               prefix of the run the request was on, null when none.
@@ -188,6 +188,9 @@ final class ApiCall
 
         if (class_exists('ProcessSeam', false)) {
             ProcessSeam::adopted(stated: $meta['seam'] ?? null, process: 'the request ' . strtoupper($method) . ' ' . ltrim($path, '/'));
+            // What the default seal refused in the request, counted as the seam counts its own refusals (untouched()):
+            // a statement the product caught and turned into a warning is a refusal all the same (build 95).
+            ProcessSeam::refusedIn(process: 'the request ' . strtoupper($method) . ' ' . ltrim($path, '/'), lines: array_map('strval', (array) ($meta['refused'] ?? [])));
         }
 
         // A suite on a run of its own tables: the request was on the run's too (IsolatedRun::adoption()), or it is refused.
@@ -214,6 +217,9 @@ final class ApiCall
             'log' => array_map(static fn (string $line): string => preg_replace('/^\[[^\]]*\] /', '', $line), $problems),
             'runner' => (array) ($meta['runner'] ?? []),
             'isolated' => isset($meta['isolated']) ? (string) $meta['isolated'] : null,
+            // What the request's application told its user (type: words), and what the default seal refused in it.
+            'messages' => array_map('strval', (array) ($meta['messages'] ?? [])),
+            'refused' => array_map('strval', (array) ($meta['refused'] ?? [])),
         ];
     }
 
