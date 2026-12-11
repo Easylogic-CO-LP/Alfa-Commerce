@@ -29,10 +29,11 @@
  *         the panel, and under it below xl. Measured in headless Chrome too: beside at 1400px, under at 1100px
  *
  * Folds that do not animate are left out of FS2 and named here: the setup dashboard's card (data-state, shown or
- * hidden at once) and the variants' filters (hidden at once) have no steps to jump between. A fold that jumps for
- * another reason than a margin is on the list OTHER_JUMPS, said at each run as a skip, never a pass. The markup drawn
- * with every branch once can put a fold in another box than its file does where a branch closes a box another opens
- * (the audits' sections): a rule a fold's jump depends on names the fold's own class.
+ * hidden at once) and the variants' filters (hidden at once) have no steps to jump between. Every other fold is
+ * measured, and a fold that jumps for any reason is red: a task's history, whose lines set the list's column while
+ * they showed, keeps its column's width now (alfa-task-history). The markup drawn with every branch once can put a
+ * fold in another box than its file does where a branch closes a box another opens (the audits' sections): a rule a
+ * fold's jump depends on names the fold's own class.
  *
  * Reads files only, then writes one page and a browser profile in a folder of the system's temporary folder, which it
  * removes. The measurements run where Chrome is (tests/harness/HeadlessChrome.php); where it is not, FS1, FS3 and the
@@ -113,19 +114,8 @@ const FOLDS = [
     'modules/mod_easy_articles/layouts/field/cardlook.php' => ['the card look editor\'s fold and its groups', 2],
 ];
 
-/**
- * Folds that jump for another reason than a margin, left as they are and said at each run, by file: why. When one no
- * longer jumps, the suite says so, to take it off.
- *
- * @var array<string, string>
- */
-const OTHER_JUMPS = [
-    'administrator/tmpl/tasks/default_work.php' => 'the list\'s column is as wide as the history\'s lines while they show: when the fold\'s last step hides them, the column narrows and the rows move',
-];
-
 $pass = 0;
 $fail = 0;
-$skipped = 0;
 $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
@@ -136,11 +126,6 @@ $check = static function (string $label, mixed $got, mixed $want) use (&$pass, &
 
     $fail++;
     echo "  FAIL  {$label}\n        got  " . json_encode($got, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n        want " . json_encode($want, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
-};
-/** A fold on the list of other jumps that still jumps, said with its reason: never a pass. */
-$skip = static function (string $label, string $reason) use (&$skipped): void {
-    $skipped++;
-    echo "  skip  {$label}: {$reason}\n";
 };
 
 echo "Folds open and close without a jump\n" . str_repeat('=', 70) . "\n";
@@ -474,13 +459,7 @@ if ($chrome === '') {
 
         $label = '[FS2] ★ ' . $file . ': ' . $what . ', ' . \count($entries) . ' measured';
 
-        if (isset(OTHER_JUMPS[$file]) && $jumps !== [] && \count($entries) === $count) {
-            $skip($label, 'jumps for another reason, left as it is: ' . OTHER_JUMPS[$file] . ' (' . implode('; ', $jumps) . ')');
-
-            continue;
-        }
-
-        $check($label . (isset(OTHER_JUMPS[$file]) ? ' (on the list of other jumps: take it off)' : ''), $jumps === [] && \count($entries) === $count && !isset(OTHER_JUMPS[$file]) ? 'no jump' : $jumps, 'no jump');
+        $check($label, $jumps === [] && \count($entries) === $count ? 'no jump' : $jumps, 'no jump');
     }
 }
 
@@ -505,5 +484,5 @@ if ($chrome === '') {
     $check('[FS4] ★ at 1100px it is under the editor, on the screen and in a row', json_decode($inChrome($placed, 'placed', 1100), true), ['under', 'under']);
 }
 
-echo "\nFolds without a jump: {$pass} passed, {$fail} failed" . ($skipped > 0 ? ", {$skipped} skipped" : '') . "\n";
+echo "\nFolds without a jump: {$pass} passed, {$fail} failed\n";
 exit(HeadlessChrome::exitCode(fail: $fail, unmeasured: $unmeasured));
