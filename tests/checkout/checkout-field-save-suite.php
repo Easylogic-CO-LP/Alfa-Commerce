@@ -42,7 +42,8 @@
  * SchemaChange::LOCK_WAIT seconds.
  *
  * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun), started before anything reads the
- * database: every table of the site under the run's prefix, the configuration with the shop's rows, the rest empty.
+ * database: every table of the site under the run's prefix, the component's and Joomla's configuration with the shop's
+ * rows (IsolatedRun::heldOrders()), the rest empty.
  * The run's fields are saved as the edit screen saves them, in the run's table of checkout fields, so no checkout of
  * the shop ever shows them; the stand-in is one of the run's tables, and the connection of its own a schema change
  * runs on (SchemaChange) takes the run's prefix from the configuration the run sets. A statement that names a table
@@ -98,6 +99,10 @@ $container->alias('session', 'session.cli')
 
 // The run, before anything reads the database (the header, THE RUN).
 $isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zfieldsave', settings: []);
+// The component's tables and Joomla's configuration with the shop's rows (the assets' root among them, which names the
+// group a Super User of the run's own is made in: build 90, "OwnShop: the site's root grants core.admin to no group"
+// with siteTables() alone, which lays them empty), then Joomla's other tables.
+$isolated->heldOrders();
 $isolated->siteTables();
 $sitePrefix = (string) IsolatedRun::site();
 

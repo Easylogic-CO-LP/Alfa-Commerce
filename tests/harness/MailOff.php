@@ -92,7 +92,9 @@ final class MailOff
         $container = Factory::getContainer();
         $container->get('config')->set('mailonline', false);
 
-        if (Factory::$application !== null) {
+        // An application of its own configuration is told as well; a suite's stand-in application, which keeps no
+        // configuration (no set()), has nothing to tell (build 90: language-tag's stopped here).
+        if (Factory::$application !== null && method_exists(Factory::$application, 'set')) {
             Factory::$application->set('mailonline', false);
         }
 
