@@ -37,11 +37,14 @@
  *   [UR5] ★ the list's Unpublish over REST (POST .../state) asks the confirmation the list asks: unpublishing the only
  *         method of a product answers 409 with the list's sentence and the way to confirm, nothing changed; sent again
  *         with force=1 it is made; Publish of both needs none
- *   [UR6] ★ a DELETE of a method a product's list names beside another answers 409 with the sentence, the count and
- *         the way to confirm, nothing deleted; sent again with force=1 it answers 204, the method is gone and the
- *         product keeps its other method
- *   [UR7] ★ a DELETE of the only method of a product answers 409 with the count, with force=1 as without it; the
- *         method and the list stay
+ *   [UR6] ★ a method a product's list names beside another, moved to the trash first by the list's Trash (POST
+ *         .../state, -2: a DELETE takes a method from the trash only, as the refusal says, HasApiGuards::
+ *         refuseUntrashed()), which asks nothing while the product keeps its other method published: its DELETE
+ *         answers 409 with the sentence, the count and the way to confirm, nothing deleted; sent again with force=1 it
+ *         answers 204, the method is gone and the product keeps its other method
+ *   [UR7] ★ the only method of a product, moved to the trash with force=1 (the product is left with no published
+ *         method, so the Trash is confirmed as UR5's Unpublish): its DELETE answers 409 with the count, with force=1 as
+ *         without it; the method and the list stay
  *   [UR4] every table of the shop's holds exactly the rows it held, read on a connection of the census's own under
  *         the shop's prefix, no table was made there, and the media folders hold the files they held; no statement of
  *         the run, in any of its processes, named a table outside its prefix (IsolatedRun::refused())
@@ -261,7 +264,12 @@ foreach ([MethodKind::Shipment, MethodKind::Payment] as $kind) {
         $both = $send('POST', $kind, '/state', ['cid' => [$only, $free], 'state' => 1]);
         $check("[UR5] {$named}: the list's Publish of both asks no confirmation: 200, both published", [$both['status'], $both['error'], $both['changed'], $stateOf($kind, $only), $stateOf($kind, $free), $both['log']], [200, '', [$only, $free], 1, 1, []]);
 
-        // [UR6]
+        // [UR6] A DELETE takes a method from the trash only: it goes there first by the list's Trash, as the refusal
+        // says. The product keeps its other method published, so the Trash asks nothing.
+        $trashed = $send('POST', $kind, '/state', ['cid' => [$beside], 'state' => -2]);
+        $check("[UR6] {$named}: the list's Trash of a method a list names beside another is made at once: 200, the method in the trash", [
+            $trashed['status'], $trashed['error'], $trashed['changed'], $stateOf($kind, $beside), $listOf($kind, $bothItem), $trashed['log'],
+        ], [200, '', [$beside], -2, [$beside, $other], []]);
         $waiting = $send('DELETE', $kind, '/' . $beside);
         $check("[UR6] ★ {$named}: a DELETE of a method a list names beside another: 409, the sentence with the count and force=1 to confirm, nothing deleted", [
             $waiting['status'], $waiting['error'], $exists($kind, $beside), $listOf($kind, $bothItem), $waiting['log'],
@@ -271,7 +279,12 @@ foreach ([MethodKind::Shipment, MethodKind::Payment] as $kind) {
             $deleted['status'], $deleted['error'], $exists($kind, $beside), $listOf($kind, $bothItem), $deleted['log'],
         ], [204, '', false, [$other], []]);
 
-        // [UR7]
+        // [UR7] The only method of a product goes to the trash too: the product is left with no published method, so
+        // the Trash is confirmed, as UR5's Unpublish.
+        $trashedOnly = $send('POST', $kind, '/state?force=1', ['cid' => [$only], 'state' => -2]);
+        $check("[UR7] {$named}: the list's Trash of the only method of a product, confirmed: 200, the method in the trash, the list unchanged", [
+            $trashedOnly['status'], $trashedOnly['error'], $trashedOnly['changed'], $stateOf($kind, $only), $listOf($kind, $onlyItem), $trashedOnly['log'],
+        ], [200, '', [$only], -2, [$only], []]);
         $refusedOnly = $send('DELETE', $kind, '/' . $only . '?force=1');
         $check("[UR7] ★ {$named}: a DELETE of the only method of a product is refused with force=1 as without it: 409 with the count; the method and the list stay", [
             $refusedOnly['status'], $refusedOnly['error'], $exists($kind, $only), $listOf($kind, $onlyItem), $refusedOnly['log'],

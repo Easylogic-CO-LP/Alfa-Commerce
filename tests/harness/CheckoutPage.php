@@ -13,10 +13,10 @@
  * page does (CheckoutCart, CartSnapshotFactory). form() draws site/tmpl/cart/default_cart_form.php for that reading,
  * with the method lists of the kinds asked drawn by their own templates (default_select_payment.php,
  * default_select_shipment.php) and no other part of the page's own (the saved addresses' picker); the checkout's fields
- * are an empty form, as they are not the question. check() asks placement's own check of a kind
- * (OrderPlacement::checkPaymentMethod() or checkShipmentMethod()) on that cart, for a storefront visitor, and gives
- * whether it lets the order through, the failures it records and what the visitor is shown. Nothing is placed; the
- * settle writes what it always writes on the cart's own row (a chosen method it drops or takes).
+ * are a form with no field, its XML an empty <form/>, as they are not the question. check() asks placement's own check
+ * of a kind (OrderPlacement::checkPaymentMethod() or checkShipmentMethod()) on that cart, for a storefront visitor, and
+ * gives whether it lets the order through, the failures it records and what the visitor is shown. Nothing is placed;
+ * the settle writes what it always writes on the cart's own row (a chosen method it drops or takes).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -97,7 +97,9 @@ final class CheckoutPage
              */
             public function __construct(private object $document, public CartSnapshot $snapshot, private array $lists)
             {
+                // A form with no field: the page reads its fieldsets, which a Form without XML refuses to look for.
                 $this->form = new Form('cart');
+                $this->form->load('<form/>');
             }
 
             public function getDocument(): object
