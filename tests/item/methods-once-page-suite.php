@@ -31,12 +31,13 @@
  * Fixtures: a published category, published products of it that do not track stock, priced, their texts in every
  * content language, the product's own sections (ItemSections), a payment and a shipping method of this run, both set
  * to show on the product page and admitted to everyone (OwnMethods: the shop's methods unpublished in the copies, the
- * kit's own two not on the page), all written in this process's copies, the work sealed (InventoryFixtures,
- * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. The page draws with a
- * child template of the run's own (SiteTemplate::child()) that holds the component's own product page and methods
- * layouts, so no override of the site's template changes what is counted; its style is the default in this process's
- * copy of the template styles alone, and it is removed when the process ends. Nothing survives the run and no shop
- * stock is read or moved.
+ * kit's own two not on the page), no page section (the copies of the page sections emptied of the shop's, so none of
+ * its sections can print a block on the page), all written in this process's copies, the work sealed
+ * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
+ * The page draws with a child template of the run's own (SiteTemplate::child()) that holds the component's own product
+ * page and methods layouts, so no override of the site's template changes what is counted; its style is the default
+ * in this process's copy of the template styles alone, and it is removed when the process ends. Nothing survives the
+ * run and no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/methods-once-page-suite.php
  *
@@ -187,6 +188,24 @@ $fx->begin();
 try {
     $factory = $app->bootComponent('com_alfa')->getMVCFactory();
     $tags = MultilingualHelper::getLanguageTags();
+
+    // The page sections the page reads are the suite's alone: the copies of the page sections hold none of the shop's,
+    // and the suite makes none (a product's own sections are its own, ItemSections). A section of the shop's that
+    // prints {ashipping} on every product stood in for the buy box's block on the demo (build 99).
+    $shopSections = \count(PageSectionRecords::published(db: $db));
+
+    foreach ([PageSectionRecords::TABLE, PageSectionRecords::CATEGORIES, PageSectionRecords::EXCLUDED] as $table) {
+        $db->setQuery('DELETE FROM ' . $db->quoteName($table))->execute();
+    }
+
+    foreach ($tags as $tag) {
+        if (MultilingualHelper::hasLanguageTable(tableName: PageSectionRecords::TABLE, langTag: $tag)) {
+            $db->setQuery('DELETE FROM ' . $db->quoteName(PageSectionRecords::TABLE . '_' . MultilingualHelper::normaliseTag(tag: $tag)))->execute();
+        }
+    }
+
+    PageSectionRecords::forget();
+    $check('fixture: no page section of the shop\'s can stand on the page, whatever the shop holds (' . $shopSections . ' published there): the page reads none', PageSectionRecords::published(db: $db), []);
 
     // The page draws with the component's own product page and methods layouts, whatever the site's template overrides:
     // a child template of the run's own holding them (harness SiteTemplate), pinned on the application.
