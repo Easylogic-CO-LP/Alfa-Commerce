@@ -36,9 +36,8 @@
  * naming the same name reaches the shop's table.
  *
  * What it does not see: a connection the product's own code opens (SchemaChange, which runs on a run's prefix in the
- * suites that reach it), the statements of a driver whose monitor a suite replaced for a while
- * (ProcessSeam::monitored(), unsealed), and the statements Joomla's driver ran before the watch came (said first,
- * LATE).
+ * suites that reach it), the statements of a driver whose monitor a suite replaced itself (ProcessSeam::monitored()
+ * keeps the seal's step), and the statements Joomla's driver ran before the watch came (said first, LATE).
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>

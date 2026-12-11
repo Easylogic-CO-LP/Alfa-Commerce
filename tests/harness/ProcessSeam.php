@@ -1199,6 +1199,10 @@ final class ProcessSeam
      * Run one operation under a monitor of the suite's own (a statement made to fail, the statements recorded), in the
      * place of the monitor the driver holds, and hand that one back however the operation ends: the seam's watch over
      * this process's statements, where the seam holds copies (the header). A null monitor runs the operation as it is.
+     * The default seal's step comes first all the while (DefaultSeal::statement()), and the seam's seal next while
+     * sealed: no statement of the operation goes unjudged, and the session's copy is made when the operation's first
+     * statement names #__session (build 92: places-reads' session started inside an operation the suite watched, no
+     * copy was made, and the seam's seal refused the session's row).
      *
      * @template T
      *
@@ -1217,12 +1221,14 @@ final class ProcessSeam
         }
 
         $found = $db->getMonitor();
-        // While sealed, the seal still sees each statement, before the suite's monitor does.
-        $db->setMonitor(!self::$sealed ? $monitor : new class ($monitor) implements QueryMonitorInterface {
+        // The default seal first, then the seam's seal while sealed, before the suite's monitor sees each statement.
+        $db->setMonitor(new class ($monitor, $db, self::$sealed) implements QueryMonitorInterface {
             /**
-             * @param QueryMonitorInterface $suite The suite's monitor.
+             * @param QueryMonitorInterface $suite  The suite's monitor.
+             * @param DatabaseDriver        $db     The driver, as the default seal knows it.
+             * @param bool                  $sealed Whether the seam's seal judges the operation's statements.
              */
-            public function __construct(private readonly QueryMonitorInterface $suite)
+            public function __construct(private readonly QueryMonitorInterface $suite, private readonly DatabaseDriver $db, private readonly bool $sealed)
             {
             }
 
@@ -1232,7 +1238,12 @@ final class ProcessSeam
              */
             public function startQuery(string $sql, ?array $boundParams = null): void
             {
-                ProcessSeam::guard($sql);
+                DefaultSeal::statement(connection: $this->db, sql: $sql);
+
+                if ($this->sealed) {
+                    ProcessSeam::guard($sql);
+                }
+
                 $this->suite->startQuery($sql, $boundParams);
             }
 

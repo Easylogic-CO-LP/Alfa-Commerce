@@ -147,8 +147,12 @@
  *          mid-work (SIGKILL, as a suite ends its worker) leaves no folder, as it made none; a process whose sealed
  *          statement is refused, and which ends on that refusal (exit 255), leaves none of its own (builds 88 and 89: a
  *          refund worker that adopted the copies made a pair of its own, left behind when its suite killed it)
+ *   [PS25] ★ a sealed process whose session starts inside an operation under a monitor of the suite's own
+ *          (monitored()): the session's row is written in the process's own copy of #__session, the operation runs,
+ *          the shop's #__session holds none of it, and untouched() counts nothing (build 92: places-reads, the default
+ *          seal's step not taken inside the operation, no copy made, the seam's seal refused the row)
  *
- * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20, PS21, PS23 and PS24 run only on a site (the installed copy), where the seam has
+ * PS1, PS2, PS5, PS6, PS7, PS8, PS9, PS14, PS15, PS16, PS17, PS18, PS19, PS20, PS21, PS23, PS24 and PS25 run only on a site (the installed copy), where the seam has
  * MySQL; SKIP in the repository.
  *
  *   php tests/setup/process-seam-suite.php joomla=<docroot>     (from the repository)
@@ -499,6 +503,47 @@ if (($options['child'] ?? '') === 'serial') {
     }
 
     $said['held when numbered'] = $looking->held;
+    ProcessSeam::unseal();
+    ob_start();
+    $said['counted'] = ProcessSeam::untouched();
+    ob_end_clean();
+    echo json_encode($said, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// [PS25]'s process: sealed, nothing has started its session; an operation under a monitor of its own (monitored()) asks
+// for the session first. It answers what the operation did, its session's id and what untouched() counted.
+if (($options['child'] ?? '') === 'monitoredsession') {
+    ProcessSeam::engage($db);
+    ProcessSeam::seal();
+    $quietly = new class () implements QueryMonitorInterface {
+        /**
+         * @param string     $sql         The statement.
+         * @param array|null $boundParams Its bound values.
+         */
+        public function startQuery(string $sql, ?array $boundParams = null): void
+        {
+        }
+
+        /**
+         * The statement ran.
+         */
+        public function stopQuery(): void
+        {
+        }
+    };
+
+    try {
+        $said = ['work' => ProcessSeam::monitored($db, $quietly, static function () use ($app): string {
+            $app->setUserState('com_alfa.ps25', 'monitored');
+
+            return (string) $app->getUserState('com_alfa.ps25');
+        })];
+    } catch (\RuntimeException $e) {
+        $said = ['work' => 'refused: ' . mb_substr($e->getMessage(), 0, 160)];
+    }
+
+    $said['id'] = $app->getSession()->isStarted() ? (string) $app->getSession()->getId() : '';
     ProcessSeam::unseal();
     ob_start();
     $said['counted'] = ProcessSeam::untouched();
@@ -1099,12 +1144,31 @@ $withoutFinally = static function (DatabaseDriver $db, QueryMonitorInterface $mo
 
     return $done;
 };
-$standIn = new \Joomla\Database\Sqlite\SqliteDriver(['database' => ':memory:']);
+$standIn = new \Joomla\Database\Sqlite\SqliteDriver(['driver' => 'sqlite', 'database' => ':memory:']);
 $watch = $quiet();
-$theirs = $quiet();
-$during = null;
-$fails = static function () use ($standIn, &$during): never {
-    $during = $standIn->getMonitor();
+/** The suite's own monitor: the statements it saw. */
+$theirs = new class () implements QueryMonitorInterface {
+    /** @var list<string> */
+    public array $seen = [];
+
+    /**
+     * @param string     $sql         The statement.
+     * @param array|null $boundParams Its bound values.
+     */
+    public function startQuery(string $sql, ?array $boundParams = null): void
+    {
+        $this->seen[] = $sql;
+    }
+
+    /**
+     * The statement ran.
+     */
+    public function stopQuery(): void
+    {
+    }
+};
+$fails = static function () use ($standIn): never {
+    $standIn->setQuery('SELECT 7')->execute();
 
     throw new \RuntimeException('the operation failed');
 };
@@ -1121,7 +1185,7 @@ $after = static function (callable $call) use ($standIn, $watch): array {
     return [$said, $standIn->getMonitor() === $watch];
 };
 $kept = $after(static fn (): mixed => ProcessSeam::monitored($standIn, $theirs, $fails));
-$ranUnder = $during === $theirs;
+$ranUnder = $theirs->seen === ['SELECT 7'];
 $check('[PS11] ★ an operation that throws under the suite\'s monitor: it ran under that monitor, what it threw is thrown on, and the watch is back; the same call without its finally loses the watch; no monitor runs the operation as it is', [
     $kept, $ranUnder, $after(static fn (): mixed => $withoutFinally($standIn, $theirs, $fails)), $after(static fn (): int => ProcessSeam::monitored($standIn, null, static fn (): int => 7)),
 ], [['the operation failed', true], true, ['the operation failed', false], ['returned', true]]);
@@ -1205,6 +1269,7 @@ if (!$installed) {
     echo "  SKIP [PS21] the copies' folders and a sealed image's save need a site: run the installed copy\n";
     echo "  SKIP [PS23] a sealed process's hold of a table that numbers its rows needs a site: run the installed copy\n";
     echo "  SKIP [PS24] the copies' folders on the site's tmp need a site: run the installed copy\n";
+    echo "  SKIP [PS25] a sealed process's session needs a site: run the installed copy\n";
 } else {
     $p = $db->getPrefix();
     $census = BackgroundTables::second();
@@ -1566,6 +1631,21 @@ if (!$installed) {
         $code, $refused['made'] ?? $refused, ($refused['own'] ?? '') !== '' && !is_dir(JPATH_ROOT . '/tmp/' . $refused['own']),
         !is_dir(JPATH_ROOT . '/tmp/' . str_replace('_media', '_downloads', (string) ($refused['own'] ?? ''))),
     ], [255, true, true, true]);
+
+    // [PS25] In a process of its own, whose session nothing started before the operation.
+    echo "PS25 a session started inside an operation the suite watches\n";
+    $process = proc_open([PHP_BINARY, __FILE__, 'child=monitoredsession'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, getcwd());
+    $said = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => str_starts_with($line, '{')));
+    $watched = json_decode((string) ($lines[0] ?? ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $check('[PS25] ★ sealed, the session started inside an operation under the suite\'s monitor: the operation runs, the shop\'s #__session holds no row of the session, and nothing is counted', [
+        $watched['work'] ?? $watched, $watched['counted'] ?? null,
+        ($watched['id'] ?? '') !== '' ? (int) $census->setQuery('SELECT COUNT(*) FROM ' . $census->quoteName($p . 'session') . ' WHERE session_id = ' . $census->quote((string) $watched['id']))->loadResult() : 'no session',
+    ], ['monitored', [], 0]);
 
     // [PS16] In a process of its own, so the folder it keeps its cache in is removed when it ends.
     echo "PS16 a sealed process keeps its cache in a folder of its own\n";
