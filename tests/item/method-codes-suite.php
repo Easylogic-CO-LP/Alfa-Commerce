@@ -70,8 +70,10 @@ namespace {
     \Alfa\Component\Alfa\Site\Helper\Layout::$root = $siteRoot . '/layouts';
 
     // The request's language, which the codes load their words into: Joomla's site application, made without its
-    // request, holding one (no file of it is here; a code's words are not read).
+    // request, holding one (no file of it is here; a code's words are not read), and a configuration of its own, as a
+    // suite's application has one: the runner's MailOff tells it mail is off (build 98).
     $application = (new \ReflectionClass(\Joomla\CMS\Application\SiteApplication::class))->newInstanceWithoutConstructor();
+    (new \ReflectionProperty(\Joomla\Application\AbstractApplication::class, 'config'))->setValue($application, new \Joomla\Registry\Registry());
     (new \ReflectionProperty(\Joomla\CMS\Application\CMSApplication::class, 'language'))->setValue($application, new \Joomla\CMS\Language\Language('en-GB'));
     \Joomla\CMS\Factory::$application = $application;
 

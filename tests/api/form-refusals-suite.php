@@ -83,6 +83,7 @@ use Alfa\Component\Alfa\Administrator\Table\CartruleTable;
 use Alfa\Component\Alfa\Administrator\Table\CurrencyTable;
 use Alfa\Component\Alfa\Administrator\Table\DiscountTable;
 use Alfa\Component\Alfa\Administrator\Table\PlaceTable;
+use Joomla\Application\AbstractApplication;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
@@ -92,11 +93,14 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\CMS\User\User;
 use Joomla\Event\Dispatcher;
+use Joomla\Registry\Registry;
 
 // The language the sentences are said in (no file of it is here: a sentence is its key, with what it names), and the
-// visitor the form's fields are made for: Joomla's site application, made without its request, holding a guest.
+// visitor the form's fields are made for: Joomla's site application, made without its request, holding a guest and a
+// configuration of its own, as a suite's application has one: the runner's MailOff tells it mail is off (build 98).
 Factory::$language = new Language('en-GB');
 $application = (new \ReflectionClass(SiteApplication::class))->newInstanceWithoutConstructor();
+(new \ReflectionProperty(AbstractApplication::class, 'config'))->setValue($application, new Registry());
 (new \ReflectionProperty(CMSApplication::class, 'language'))->setValue($application, Factory::$language);
 $application->loadIdentity(new User());
 Factory::$application = $application;
