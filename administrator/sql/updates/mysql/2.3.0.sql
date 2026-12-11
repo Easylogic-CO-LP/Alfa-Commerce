@@ -571,11 +571,11 @@ ALTER TABLE `#__alfa_item_labels` ADD COLUMN `list_slot` varchar(50) DEFAULT NUL
 ALTER TABLE `#__alfa_item_labels` ADD COLUMN `item_slot` varchar(50) DEFAULT NULL COMMENT 'The place of the product page this product shows the label at: image, title, buy-form, short-description, full-description, near-add-to-cart or specifications; NULL = the label''s own place' AFTER `list_slot` /** CAN FAIL **/;
 
 ALTER TABLE `#__alfa_items` ADD COLUMN `label_settings` text DEFAULT NULL COMMENT 'JSON: the product''s own labels (own: a list, each with its name by language, colours, class, where it shows, its corner and its period) and the corner of the automatic New label on it (new: corner); NULL = no own label and the New label in its own corner' AFTER `discount_rules` /** CAN FAIL **/;
-ALTER TABLE `#__alfa_items` ADD COLUMN `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the days of its categories or of the Options), 1 = always, 0 = never' AFTER `label_settings` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD COLUMN `new_label` tinyint(1) DEFAULT NULL COMMENT 'The automatic New label on this product: NULL = as the shop (while the product is new: until new_until, else for the shop''s days, Options), 1 = always, 0 = never' AFTER `label_settings` /** CAN FAIL **/;
 
 -- How long a product counts as new: a date of its own (new_until), else the shop's days. Every product an update
 -- finds has none: the shop's days, as before.
-ALTER TABLE `#__alfa_items` ADD COLUMN `new_until` datetime DEFAULT NULL COMMENT 'UTC: the product counts as new until this moment, whatever the days of its categories and of the shop, while its New label is as the shop; NULL = for the days' AFTER `new_label` /** CAN FAIL **/;
+ALTER TABLE `#__alfa_items` ADD COLUMN `new_until` datetime DEFAULT NULL COMMENT 'UTC: the product counts as new until this moment, whatever the shop''s days, while its New label is as the shop; NULL = for the shop''s days (Options)' AFTER `new_label` /** CAN FAIL **/;
 
 ALTER TABLE `#__alfa_discounts` ADD COLUMN `tag_corner` varchar(12) NOT NULL DEFAULT 'top-left' COMMENT 'The corner of the image the badge sits in when its position is the image: top-left, top-right, bottom-left or bottom-right' AFTER `tag_class` /** CAN FAIL **/;
 
