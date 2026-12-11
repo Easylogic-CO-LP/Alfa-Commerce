@@ -1637,7 +1637,7 @@ $check('[SV10] the old defaults are the manifest\'s no more: each of those setti
     $installerScript->getConstant('OLD_DEFAULTS'),
     $manifestDefaults,
 ], [['mod_alfa_filters' => $oldDefaults], array_fill_keys(array_keys($oldDefaults), '')]);
-$check('[SV10] the update runs it, with the step that drops the old cache settings', preg_match('/\$this->uncacheModules\(\$parent\);\s*\$this->dropOldDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
+$check('[SV10] the update runs it, with the step that drops the settings that go (the old cache settings among them)', preg_match('/\$this->retireSettings\(\$parent\);\s*\$this->dropOldDefaults\(\);/', (string) file_get_contents($component . '/script.php')), 1);
 
 // SV11
 echo "SV11 the filters' Secondary text: each of its places takes its colour, those are all the places that do, and its help names none\n";

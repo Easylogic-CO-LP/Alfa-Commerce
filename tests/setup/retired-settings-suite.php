@@ -1,14 +1,29 @@
 <?php
 
 /**
- * WHETHER JOOMLA CACHES A MODULE OF THE PACKAGE IS DECIDED BY WHAT THE RELEASE DECLARES, NEVER BY A VALUE STORED BEFORE.
+ * A SETTING THAT GOES IS DROPPED WHERE THE RELEASE NO LONGER DECLARES IT: THE OPTIONS, THE MENU ITEMS, THE MODULES.
+ *
+ * The update drops each setting of script.php's RETIRED_SETTINGS from every row of its place where the release no
+ * longer declares it (script.php retireSettings()): the component's Options against config.xml, the product and
+ * product list menu items against their view's default.xml, the modules of the package against their manifests. A key
+ * still declared stays, so a setting goes in the release that takes its field away and never before.
+ *
+ *   [RT1] ★ the Options lose a retired key their config.xml no longer declares and keep one it still declares and every
+ *         other setting; the product and the product list menu items likewise, each against its own view's file; a
+ *         menu item of another view, or of another component, is not read or written; the log names the place and
+ *         how many, never a value
+ *   [RT2] the places' lists: what goes from the Options (the methods on the product page, the image fetch's time and
+ *         largest size), from the menus (the methods), from the modules (Joomla's cache settings, the filters' options
+ *         per group); and run again, nothing is written
+ *
+ * The modules' cache settings, the first of them:
  *
  * Joomla reads "cache", "cache_time" and "cachemode" from a module's own parameters where it draws the module, and
  * "owncache" and "cache_time" where a module caches through ModuleHelper::moduleCache(), whatever the module's form
  * shows. The filters and the search modules declared Joomla's cache setting until 2.3.0 (Use Global by default): with
  * the site's cache on, Joomla kept one copy of each and showed it on every page. Their manifests declare none now, and
  * the update drops from every module of the package each cache setting its manifest in the release no longer declares
- * (script.php uncacheModules()).
+ * (script.php retireSettings()).
  *
  *   [MC1] ★ a filters module saved by 2.2.x loses cache and cache_time, a search module also cachemode; every other
  *         setting is kept; the maintenance log names the module and how many, never a value
@@ -24,8 +39,8 @@
  * modules folder laid as the package lays them (build 73 gave the step the component's folder, where no module is, and
  * the step found nothing to drop).
  *
- *   php tests/setup/module-cache-settings-suite.php joomla=<docroot>     (from the repository)
- *   cd <docroot> && php administrator/components/com_alfa/tests/setup/module-cache-settings-suite.php
+ *   php tests/setup/retired-settings-suite.php joomla=<docroot>     (from the repository)
+ *   cd <docroot> && php administrator/components/com_alfa/tests/setup/retired-settings-suite.php
  *
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
@@ -55,6 +70,7 @@ if (!is_file($docroot . '/administrator/includes/defines.php') || !is_file($repo
 require $docroot . '/administrator/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 require_once $repository . '/script.php';
+require_once __DIR__ . '/../harness/ProcessEnd.php';
 
 // The package's modules: the repository's own, or on a site the installed release's.
 $moduleRoot = is_dir($repository . '/administrator/src') ? $repository : JPATH_SITE;
@@ -203,7 +219,7 @@ $uncache = static function (Modules $db) use ($script, $parent, $log): array {
     $installer = $script->newInstanceWithoutConstructor();
     $db->ran = [];
     $log->lines = [];
-    $script->getMethod('uncacheModules')->invoke($installer, $parent);
+    $script->getMethod('retireSettings')->invoke($installer, $parent);
 
     return ['rows' => $db->rows, 'ran' => $db->ran, 'log' => $log->lines];
 };
@@ -218,7 +234,7 @@ $cachedByJoomla = static function (string $json): bool {
     return $registry->get('cache', 0) == 1 && $mode !== 'id' && $mode !== 'safeuri';
 };
 
-echo "Whether Joomla caches a module of the package is what the release declares\n" . str_repeat('=', 70) . "\n";
+echo "A setting that goes is dropped where the release no longer declares it\n" . str_repeat('=', 70) . "\n";
 
 $saved = [
     1 => ['module' => 'mod_alfa_filters', 'params' => '{"dynamic_filtering":"1","animation":"fromLeft","cache":"1","cache_time":"900","layout":"_:default"}'],
@@ -239,7 +255,7 @@ $logged = $run['log'];
 sort($logged);
 $check('[MC1] ★ the maintenance log names each module and how many of it, never a value',
     $logged,
-    ['Update to 2.3.0: the cache settings mod_alfa_filters no longer declares were dropped from 1 of its modules.', 'Update to 2.3.0: the cache settings mod_alfa_search no longer declares were dropped from 1 of its modules.']);
+    ['Update to 2.3.0: the settings the modules mod_alfa_filters no longer declare were dropped from 1 of them.', 'Update to 2.3.0: the settings the modules mod_alfa_search no longer declare were dropped from 1 of them.']);
 
 echo "MC2 Joomla's renderer\n";
 $check('[MC2] ★ before the step Joomla caches both with the site\'s cache on; after it, neither',
@@ -273,5 +289,152 @@ $store = (string) file_get_contents($moduleRoot . '/modules/mod_alfa_filters/src
 $group = preg_match("/public const GROUP = '([^']+)';/", $store, $m) === 1 ? $m[1] : '';
 $check('[MC6] the update cleans the group of the facet counts, mod_alfa_filters, once', [$group, \in_array($group, $script->getConstant('UPDATE_CACHE_GROUPS'), true)], ['mod_alfa_filters', true]);
 
-echo "\nmodule cache settings: {$pass} passed, {$fail} failed\n";
+// ── RT1 ─────────────────────────────────────────────────────────────────────
+echo "RT1 the Options and the menu items\n";
+
+/** The Options and the menu items in memory: by id, the table, what names the row, and its settings. */
+final class Places extends MysqliDriver
+{
+    /** @var list<string> */
+    public array $ran = [];
+
+    /**
+     * @param array<int, array{table: string, names: string, params: string}> $rows
+     */
+    public function __construct(public array $rows)
+    {
+        parent::__construct(['prefix' => 'jos_']);
+    }
+
+    public function connect()
+    {
+    }
+
+    public function setQuery($query, $offset = 0, $limit = 0)
+    {
+        $this->sql = $query;
+
+        return $this;
+    }
+
+    public function escape($text, $extra = false)
+    {
+        return addslashes((string) $text);
+    }
+
+    public function loadObjectList($key = '', $class = \stdClass::class)
+    {
+        $sql = $this->replacePrefix((string) $this->sql);
+        $this->ran[] = $sql;
+        $out = [];
+
+        foreach ($this->rows as $id => $row) {
+            $named = match ($row['table']) {
+                'extensions' => str_contains($sql, 'FROM `jos_extensions`') && str_contains($sql, "`element` = '{$row['names']}'"),
+                // The menu item's link, as the step asks for it: the view's own, or with more after it.
+                'menu' => str_contains($sql, 'FROM `jos_menu`') && (str_contains($sql, "`link` = '{$row['names']}'")
+                    || preg_match("/`link` LIKE '([^']+)&%'/", $sql, $like) === 1 && str_starts_with($row['names'], $like[1] . '&')),
+                default => false,
+            };
+
+            if ($named) {
+                $out[] = (object) ['id' => $id, 'params' => $row['params']];
+            }
+        }
+
+        return $out;
+    }
+
+    public function execute()
+    {
+        $sql = $this->replacePrefix((string) $this->sql);
+        $this->ran[] = $sql;
+
+        if (preg_match("/^UPDATE `jos_(extensions|menu)`\\s+SET `params` = '((?:[^'\\\\]|\\\\.)*)'\\s+WHERE `(?:extension_id|id)` = (\\d+)$/s", $sql, $m) === 1) {
+            $this->rows[(int) $m[3]]['params'] = stripslashes($m[2]);
+        }
+
+        return true;
+    }
+}
+
+// A release of its own, in a folder of its own: its Options declare the image fetch's time alone, its product view
+// declares none of the retired keys, its product list view still declares the methods; no module.
+$release = sys_get_temp_dir() . '/alfa-retired-settings-' . bin2hex(random_bytes(3));
+ProcessEnd::folder($release);
+
+foreach ([
+    'administrator/config.xml' => '<config><fieldset name="media"><field name="media_fetch_timeout" type="number"/><field name="kept" type="text"/></fieldset></config>',
+    'site/tmpl/item/default.xml' => '<metadata><fields name="params"><fieldset name="basic"><field name="show_title" type="radio"/></fieldset></fields></metadata>',
+    'site/tmpl/items/default.xml' => '<metadata><fields name="params"><fieldset name="basic"><field name="item_methods" type="list"/></fieldset></fields></metadata>',
+] as $path => $xml) {
+    @mkdir(\dirname($release . '/' . $path), 0700, true);
+    file_put_contents($release . '/' . $path, $xml);
+}
+
+$ownRelease = new class ($release) {
+    public function __construct(private string $root)
+    {
+    }
+
+    public function getManifest(): \SimpleXMLElement
+    {
+        return new \SimpleXMLElement('<extension><modules/></extension>');
+    }
+
+    public function getParent(): object
+    {
+        return new class ($this->root) {
+            public function __construct(private string $root)
+            {
+            }
+
+            public function getPath(string $name): string
+            {
+                return $name === 'source' ? $this->root : '';
+            }
+        };
+    }
+};
+$stored = [
+    10 => ['table' => 'extensions', 'names' => 'com_alfa', 'params' => '{"item_methods":"1","media_fetch_timeout":"20","media_fetch_max_size":"8","kept":"yes"}'],
+    11 => ['table' => 'menu', 'names' => 'index.php?option=com_alfa&view=item&id=5', 'params' => '{"item_methods":"0","show_title":"1"}'],
+    12 => ['table' => 'menu', 'names' => 'index.php?option=com_alfa&view=items', 'params' => '{"item_methods":"1","layout":"grid"}'],
+    13 => ['table' => 'menu', 'names' => 'index.php?option=com_alfa&view=itemsx', 'params' => '{"item_methods":"1"}'],
+    14 => ['table' => 'menu', 'names' => 'index.php?option=com_content&view=item', 'params' => '{"item_methods":"1"}'],
+];
+$retire = static function (Places $db) use ($script, $ownRelease, $log): array {
+    $container = new \Joomla\DI\Container();
+    $container->share('DatabaseDriver', $db);
+    Factory::$container = $container;
+    $db->ran = [];
+    $log->lines = [];
+    $script->getMethod('retireSettings')->invoke($script->newInstanceWithoutConstructor(), $ownRelease);
+
+    return ['rows' => $db->rows, 'ran' => $db->ran, 'log' => $log->lines];
+};
+$retired = $retire(new Places($stored));
+$settings = static fn (array $run, int $id): array => json_decode($run['rows'][$id]['params'], true) ?? [];
+$check('[RT1] ★ the Options lose the methods and the largest image fetched, which their config.xml no longer declares, and keep the fetch\'s time, which it still declares, and every other setting', $settings($retired, 10), ['media_fetch_timeout' => '20', 'kept' => 'yes']);
+$check('[RT1] ★ a product menu item loses the methods its view no longer declares; a product list one keeps them, its view still declares them; another view\'s, another component\'s, not written', [
+    $settings($retired, 11), $settings($retired, 12), $retired['rows'][13]['params'], $retired['rows'][14]['params'],
+], [['show_title' => '1'], ['item_methods' => '1', 'layout' => 'grid'], $stored[13]['params'], $stored[14]['params']]);
+$rtLogged = $retired['log'];
+sort($rtLogged);
+$check('[RT1] the maintenance log names the place and how many, never a value', $rtLogged, [
+    'Update to 2.3.0: the settings the Options of com_alfa no longer declare were dropped from 1 of them.',
+    'Update to 2.3.0: the settings the item menu items of com_alfa no longer declare were dropped from 1 of them.',
+]);
+
+// ── RT2 ─────────────────────────────────────────────────────────────────────
+echo "RT2 the places' lists\n";
+$check('[RT2] what goes from the Options, the menus and the modules', $script->getConstant('RETIRED_SETTINGS'), [
+    'options' => ['item_methods', 'media_fetch_timeout', 'media_fetch_max_size'],
+    'menus' => ['item_methods'],
+    'modules' => ['cache', 'cache_time', 'cachemode', 'owncache', 'group_lengths'],
+]);
+$retiredAgain = $retire(new Places($retired['rows']));
+$check('[RT2] run again: nothing written, nothing logged', [array_values(array_filter($retiredAgain['ran'], static fn (string $sql): bool => str_starts_with($sql, 'UPDATE'))), $retiredAgain['log']], [[], []]);
+
+echo "\nretired settings: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
