@@ -2234,15 +2234,16 @@
         }
     });
 
-    // The variant's shipping list in the Studio: the methods select shows while the chosen methods are the choice.
+    // The variant's shipping and payment lists in the Studio: each methods select shows while the chosen methods are
+    // its choice.
     document.addEventListener('change', (event) => {
-        const scope = event.target.closest('[data-studio-shipping-scope]');
+        const scope = event.target.closest('[data-studio-methods-scope]');
 
         if (!scope) {
             return;
         }
 
-        const only = scope.closest('[data-studio-shipping]')?.querySelector('[data-studio-shipping-only]');
+        const only = scope.closest('[data-studio-methods]')?.querySelector('[data-studio-methods-only]');
 
         if (only) {
             only.hidden = scope.value !== 'only';

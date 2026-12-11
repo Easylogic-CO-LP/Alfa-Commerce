@@ -14,7 +14,8 @@ namespace Alfa\Component\Alfa\Api\Model;
 use Alfa\Component\Alfa\Administrator\Helper\FieldParams;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -84,18 +85,21 @@ class ItemModel extends AdminItemModel implements AnswersItem
 
             $item->field_required = (object) $item->field_required;
 
-            // The shipping list of each combination, as its window shows it: shipments_scope inherit (as the product),
-            // all or only, and shipments, null as the product's (the item's shipments), [] every method, else the
-            // method ids it ships with only. Written on the combination's own route, as the window writes it.
-            $scope = ItemShipments::forItems($this->getDatabase(), [(int) $item->id])[(int) $item->id] ?? null;
+            // The shipping and payment lists of each combination, as its window shows them: shipments_scope and
+            // payments_scope inherit (as the product), all or only, and shipments and payments, null as the product's
+            // (the item's own), [] every method, else the method ids it is shipped or paid with only. Written on the
+            // combination's own route, as the window writes them.
+            foreach (MethodKind::cases() as $kind) {
+                $scope = ItemMethods::forItems($this->getDatabase(), $kind, [(int) $item->id])[(int) $item->id] ?? null;
 
-            foreach ($item->combinations as &$combination) {
-                $combinationId = (int) ($combination['id'] ?? 0);
-                $combination['shipments_scope'] = ItemShipments::combinationChoice($scope->combinations[$combinationId] ?? null);
-                $combination['shipments'] = isset($scope->combinations[$combinationId]) ? ItemShipments::allowed($scope, $combinationId) : null;
+                foreach ($item->combinations as &$combination) {
+                    $combinationId = (int) ($combination['id'] ?? 0);
+                    $combination[$kind->scopeName()] = ItemMethods::combinationChoice($scope->combinations[$combinationId] ?? null);
+                    $combination[$kind->listName()] = isset($scope->combinations[$combinationId]) ? ItemMethods::allowed($scope, $combinationId) : null;
+                }
+
+                unset($combination);
             }
-
-            unset($combination);
 
             // The state of the product's own prices, which a write of its prices sends back to be refused when they
             // changed since.

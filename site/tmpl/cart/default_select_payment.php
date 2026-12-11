@@ -39,6 +39,10 @@ $emptyKey = match (true) {
 
 	<?php if ($payments === []) : ?>
         <p class="cart-methods-empty"><?php echo Text::_($emptyKey); ?></p>
+		<?php // The products whose own payment lists leave no method for this cart, when they are the reason. ?>
+		<?php if ($snapshot->offers->notSharedFor('payment') !== '') : ?>
+        <p class="cart-methods-empty"><?php echo htmlspecialchars($snapshot->offers->notSharedFor('payment'), ENT_QUOTES, 'UTF-8'); ?></p>
+		<?php endif; ?>
 	<?php endif; ?>
 
 	<?php
@@ -77,5 +81,10 @@ $emptyKey = match (true) {
 
         </div>
 	<?php endforeach ?>
+
+	<?php // The methods the cart's goods keep off the list, and the products they cannot pay for. ?>
+	<?php foreach ($snapshot->offers->refusalsFor('payment') as $refusal) : ?>
+        <p class="cart-methods-refused"><?php echo htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'); ?></p>
+	<?php endforeach; ?>
 
 </div>

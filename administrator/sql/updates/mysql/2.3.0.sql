@@ -452,7 +452,7 @@ ALTER TABLE `#__alfa_task_slots` MODIFY `name` varchar(32) NOT NULL COMMENT 'hea
 
 -- Shipping methods per product and per variant
 
--- The shipping methods a product, or one of its combinations, is shipped with (ItemShipments, the one reader).
+-- The shipping methods a product, or one of its combinations, is shipped with (ItemMethods, the one reader).
 -- A product with no row ships with every method; one with rows ships with those only. A combination with no row
 -- ships as its product does; its wildcard row (shipment 0) means every method, whatever the product says; its
 -- method rows mean those only. A cart is offered the methods every line allows. The item delete removes the rows
@@ -466,6 +466,21 @@ CREATE TABLE IF NOT EXISTS `#__alfa_items_shipments` (
   PRIMARY KEY (`item_id`, `combination_id`, `shipment_id`),
   KEY `idx_shipment_id` (`shipment_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The shipping methods a product or one of its combinations ships with only; no row = every method (a combination: as its product)';
+
+-- The payment methods a product, or one of its combinations, is paid with (ItemMethods, the one reader of both
+-- kinds): the shipping lists' rows and meanings. A product with no row is paid with every method; one with rows with
+-- those only. A combination with no row is paid as its product is; its wildcard row (payment 0) means every method,
+-- whatever the product says; its method rows mean those only. A cart is offered the methods every line allows. The
+-- item delete removes the rows of a deleted product and the combination delete those of a deleted combination. The
+-- install SQL creates the same table; this runs again harmlessly over it.
+
+CREATE TABLE IF NOT EXISTS `#__alfa_items_payments` (
+  `item_id` int(11) UNSIGNED NOT NULL COMMENT 'The product',
+  `combination_id` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'The product''s combination the row is for; 0 for the product itself',
+  `payment_id` int(11) UNSIGNED NOT NULL COMMENT 'A payment method the unit is paid with; 0 on a combination row: every method, whatever the product says',
+  PRIMARY KEY (`item_id`, `combination_id`, `payment_id`),
+  KEY `idx_payment_id` (`payment_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='The payment methods a product or one of its combinations is paid with only; no row = every method (a combination: as its product)';
 
 -- A discount rule's products
 

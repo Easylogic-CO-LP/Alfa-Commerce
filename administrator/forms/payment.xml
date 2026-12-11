@@ -199,6 +199,13 @@
                 <option value="-2">JTRASHED</option>
             </field>
 
+            <!-- The products this published method would leave with no published payment method if it is taken out
+                 of the published state, said before the save: shown while another status is chosen. The model writes
+                 it, or takes it off the form when there are none (HasProductMethodListsTrait::placeUnpublishWarning()),
+                 and the hidden field posts back that it was shown. -->
+            <field name="unpublish_warning" type="note" class="alert alert-warning" showon="state!:1"/>
+            <field name="unpublish_warned" type="hidden" default="0" filter="integer"/>
+
             <field
                     name="created_by"
                     type="user"

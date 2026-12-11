@@ -16,7 +16,8 @@ use Alfa\Component\Alfa\Administrator\Event\Catalog\RelatedLinksChangedEvent;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
@@ -3035,8 +3036,8 @@ class ItemFieldsAdminHelper
                     );
                     $db->execute();
 
-                    // Their own shipping lists go with them.
-                    ItemShipments::forgetCombinations(db: $db, combinationIds: $hardDeletedIds);
+                    // Their own shipping and payment lists go with them.
+                    ItemMethods::forgetCombinations(db: $db, combinationIds: $hardDeletedIds);
                 }
 
                 if ($archivedIds !== []) {
@@ -5599,25 +5600,32 @@ class ItemFieldsAdminHelper
 
             self::saveCombinationTranslations(combinationId: $combinationId, row: $row);
 
-            // The variant's own shipping list, when the window posted the choice: as the product (no row), every
-            // method (the wildcard row) or the chosen methods. A write that does not post it leaves the list as it is.
-            if (\array_key_exists('shipments_scope', $row)) {
-                $shipmentsRefusal = ItemShipments::choiceRefusal(
-                    db: $db,
-                    choice: (string) $row['shipments_scope'],
-                    ids: $row['shipments'] ?? [],
-                    held: ItemShipments::forItems($db, [$itemId])[$itemId]->combinations[$combinationId] ?? [],
-                );
-
-                if ($shipmentsRefusal !== null) {
-                    throw new RuntimeException($shipmentsRefusal);
+            // The variant's own shipping and payment lists, each when the window posted its choice: as the product
+            // (no row), every method (the wildcard row) or the chosen methods. A write that does not post a kind's
+            // choice leaves its list as it is.
+            foreach (MethodKind::cases() as $kind) {
+                if (!\array_key_exists($kind->scopeName(), $row)) {
+                    continue;
                 }
 
-                ItemShipments::replace(
+                $methodsRefusal = ItemMethods::choiceRefusal(
+                    db: $db,
+                    kind: $kind,
+                    choice: (string) $row[$kind->scopeName()],
+                    ids: $row[$kind->listName()] ?? [],
+                    held: ItemMethods::forItems($db, $kind, [$itemId])[$itemId]->combinations[$combinationId] ?? [],
+                );
+
+                if ($methodsRefusal !== null) {
+                    throw new RuntimeException($methodsRefusal);
+                }
+
+                ItemMethods::replace(
                     db:            $db,
+                    kind:          $kind,
                     itemId:        $itemId,
                     combinationId: $combinationId,
-                    shipmentIds:   ItemShipments::posted(choice: (string) $row['shipments_scope'], ids: $row['shipments'] ?? [], combination: true),
+                    methodIds:     ItemMethods::posted(kind: $kind, choice: (string) $row[$kind->scopeName()], ids: $row[$kind->listName()] ?? [], combination: true),
                 );
             }
 

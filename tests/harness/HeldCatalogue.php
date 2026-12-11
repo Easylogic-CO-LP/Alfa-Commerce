@@ -13,16 +13,15 @@
  * the site lists, by family (FAMILIES): the products and every table named after them (their names in each language,
  * prices, links, variants, options, field values, labels, sections, downloads, the price index), the categories, the
  * manufacturers and the labels with theirs, the media, the page sections with their languages and the categories they
- * show in, the shop's search tables, and the inventory's tables, which a
- * product's stock figures and the switch of its stock tracking write; beside them (BESIDE) Joomla's action log, which a
- * model's save writes, the SKU index (alfa_skus), which a product's or a variant's SKU writes (SkuIndex::keep()), and
- * the shipping methods, which a product that names some reads under a shared lock (ItemShipments); and the tables of
- * the plugins of Alfa's groups that are enabled (PLUGIN_GROUPS), which a save reaches through the plugins' events. A
- * plugin's tables are read from the site's listing by the name Joomla gives the plugin, plg_<group>_<element> with the
- * group's hyphens as underscores: a table of that name or beginning with it and an underscore (plugin()). No plugin is
- * named here. A suite whose
- * product names methods of the run's own makes them with OwnMethods, which holds their names and scopes too, before
- * the seal and in either order with this kit. Holding the prices holds what the shop derives from them too
+ * show in, the shop's search tables, and the inventory's tables, which a product's stock figures and the switch of its
+ * stock tracking write; beside them (BESIDE) Joomla's action log, which a model's save writes, the SKU index
+ * (alfa_skus), which a product's or a variant's SKU writes (SkuIndex::keep()), and the shipping and payment methods,
+ * which a product that names some reads under a shared lock (ItemMethods); and the tables of the plugins of Alfa's
+ * groups that are enabled (PLUGIN_GROUPS), which a save reaches through the plugins' events. A plugin's tables are read
+ * from the site's listing by the name Joomla gives the plugin, plg_<group>_<element> with the group's hyphens as
+ * underscores: a table of that name or beginning with it and an underscore (plugin()). No plugin is named here. A suite
+ * whose product names methods of the run's own makes them with OwnMethods, which holds their names and scopes too,
+ * before the seal and in either order with this kit. Holding the prices holds what the shop derives from them too
  * (ProcessSeam::DERIVATIONS): the group sets, the price contexts and the index, whole. The product's own queries read
  * and write the copies, every other process reads the shop's tables, which are never written. A suite seals its work
  * after it (ProcessSeam::seal()), so a table a save reaches that the kit does not hold is refused and named the first

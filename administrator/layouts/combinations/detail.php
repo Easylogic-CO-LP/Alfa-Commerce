@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Field\AlfapricesField;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\HTML\HTMLHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\BackorderPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
@@ -28,9 +29,9 @@ use Joomla\CMS\Language\Text;
  * @var array $displayData
  *   - object $combination Combination row (+price_rows, media_ids, translations, value labels)
  *   - array  $descriptors Override descriptors (ItemFieldsAdminHelper::getCombinationOverrideDescriptors)
- *   - array|null $shipping The variant's shipping list: choice (inherit, all, only), ids, and the methods it may
- *                          name by the one rule of the record pickers (id => {name}, marked); null when the window
- *                          does not offer it
+ *   - array  $methods     The variant's shipping and payment lists, by kind (shipment, payment): each its choice
+ *                         (inherit, all, only), ids, and the methods it may name by the one rule of the record
+ *                         pickers (id => {name}, marked); a kind absent when the window does not offer it
  *   - array  $languages   Content languages [{tag,key,title}]
  *   - object $escaper     View for ->escape()
  */
@@ -41,7 +42,7 @@ $view = $displayData['escaper'];
 
 $combinationId = (int) $combination->id;
 $base = 'jform[combinations][' . $combinationId . ']';
-$shipping = $displayData['shipping'] ?? null;
+$methodLists = (array) ($displayData['methods'] ?? []);
 
 // Parent item values shown as placeholders (a blank combination field inherits
 // the item); falls back to the given text when the item has no value.
@@ -469,33 +470,38 @@ try {
                             </div>
                         <?php endif; ?>
 
-                        <?php // The variant's shipping list: as the product's, every method, or the chosen methods only
-                              // (ItemShipments). Absent for a virtual product, as the dimensions are. The methods
+                        <?php // The variant's shipping and payment lists: as the product's, every method, or the chosen methods
+                              // only (ItemMethods), one block per kind. No shipping list for a virtual product, as no
+                              // dimensions; a virtual product is paid for, so its payment list shows. The methods
                               // select shows while the chosen methods are the choice (combinations.js). ?>
-                        <?php if (\is_array($shipping) && empty($item->is_virtual)) : ?>
-                            <div class="studio-grid mt-2" data-studio-shipping>
+                        <?php foreach (MethodKind::cases() as $kind) : ?>
+                            <?php $methodList = $methodLists[$kind->value] ?? null; ?>
+                            <?php if (!\is_array($methodList) || ($kind === MethodKind::Shipment && !empty($item->is_virtual))) : ?>
+                                <?php continue; ?>
+                            <?php endif; ?>
+                            <div class="studio-grid mt-2" data-studio-methods="<?php echo $kind->value; ?>">
                                 <div>
-                                    <label class="form-label small mb-0 text-muted" for="studio-shipments-scope-<?php echo $combinationId; ?>"
-                                           title="<?php echo $view->escape(Text::_('COM_ALFA_FORM_DESC_ITEM_SHIPMENTS')); ?>"><?php echo Text::_('COM_ALFA_FORM_LBL_ITEM_SHIPMENTS'); ?></label>
-                                    <select class="form-select form-select-sm" id="studio-shipments-scope-<?php echo $combinationId; ?>"
-                                            name="<?php echo $base; ?>[shipments_scope]" data-studio-shipping-scope>
-                                        <?php foreach (['inherit' => 'COM_ALFA_COMBINATION_SHIPMENTS_AS_PRODUCT', 'all' => 'COM_ALFA_ITEM_SHIPMENTS_ALL', 'only' => 'COM_ALFA_ITEM_SHIPMENTS_ONLY'] as $choice => $key) : ?>
-                                            <option value="<?php echo $choice; ?>"<?php echo $shipping['choice'] === $choice ? ' selected' : ''; ?>><?php echo Text::_($key); ?></option>
+                                    <label class="form-label small mb-0 text-muted" for="studio-<?php echo $kind->scopeName(); ?>-<?php echo $combinationId; ?>"
+                                           title="<?php echo $view->escape(Text::_($kind->textKey('COM_ALFA_FORM_DESC_ITEM_{KINDS}'))); ?>"><?php echo Text::_($kind->textKey('COM_ALFA_FORM_LBL_ITEM_{KINDS}')); ?></label>
+                                    <select class="form-select form-select-sm" id="studio-<?php echo $kind->scopeName(); ?>-<?php echo $combinationId; ?>"
+                                            name="<?php echo $base; ?>[<?php echo $kind->scopeName(); ?>]" data-studio-methods-scope>
+                                        <?php foreach (['inherit' => 'COM_ALFA_COMBINATION_{KINDS}_AS_PRODUCT', 'all' => 'COM_ALFA_ITEM_{KINDS}_ALL', 'only' => 'COM_ALFA_ITEM_{KINDS}_ONLY'] as $choice => $key) : ?>
+                                            <option value="<?php echo $choice; ?>"<?php echo $methodList['choice'] === $choice ? ' selected' : ''; ?>><?php echo Text::_($kind->textKey($key)); ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div data-studio-shipping-only<?php echo $shipping['choice'] === 'only' ? '' : ' hidden'; ?>>
-                                    <label class="form-label small mb-0 text-muted" for="studio-shipments-<?php echo $combinationId; ?>"
-                                           title="<?php echo $view->escape(Text::_('COM_ALFA_FORM_DESC_ITEM_SHIPMENTS_ONLY')); ?>"><?php echo Text::_('COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY'); ?></label>
-                                    <select class="form-select form-select-sm" id="studio-shipments-<?php echo $combinationId; ?>"
-                                            name="<?php echo $base; ?>[shipments][]" multiple size="<?php echo min(6, max(2, \count($shipping['methods']))); ?>">
-                                        <?php foreach ($shipping['methods'] as $method) : ?>
-                                            <option value="<?php echo (int) $method->id; ?>"<?php echo \in_array((int) $method->id, $shipping['ids'], true) ? ' selected' : ''; ?>><?php echo $view->escape((string) ($method->name ?? $method->id)); ?></option>
+                                <div data-studio-methods-only<?php echo $methodList['choice'] === 'only' ? '' : ' hidden'; ?>>
+                                    <label class="form-label small mb-0 text-muted" for="studio-<?php echo $kind->listName(); ?>-<?php echo $combinationId; ?>"
+                                           title="<?php echo $view->escape(Text::_($kind->textKey('COM_ALFA_FORM_DESC_ITEM_{KINDS}_ONLY'))); ?>"><?php echo Text::_($kind->textKey('COM_ALFA_FORM_LBL_ITEM_{KINDS}_ONLY')); ?></label>
+                                    <select class="form-select form-select-sm" id="studio-<?php echo $kind->listName(); ?>-<?php echo $combinationId; ?>"
+                                            name="<?php echo $base; ?>[<?php echo $kind->listName(); ?>][]" multiple size="<?php echo min(6, max(2, \count($methodList['methods']))); ?>">
+                                        <?php foreach ($methodList['methods'] as $method) : ?>
+                                            <option value="<?php echo (int) $method->id; ?>"<?php echo \in_array((int) $method->id, $methodList['ids'], true) ? ' selected' : ''; ?>><?php echo $view->escape((string) ($method->name ?? $method->id)); ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
                             </div>
-                        <?php endif; ?>
+                        <?php endforeach; ?>
 
                         <?php if ($stockMessageFields) : ?>
                             <div class="form-vertical mt-2">

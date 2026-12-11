@@ -729,7 +729,7 @@ final class SectionTrial
      * @param string $kind payment or shipment.
      * @param array{id: int, name: string, published: bool, available: bool, show_on_product: bool} $method The method.
      * @param object|null $loaded The method as the storefront loads it (published, plugin on); null when it does not.
-     * @param array{categories: int[], manufacturers: int[], shipments: int[]} $line The product as one line.
+     * @param array{categories: int[], manufacturers: int[], shipments: int[], payments: int[]} $line The product.
      * @param User $visitor The visitor.
      * @param list<int> $groups The visitor's user groups.
      * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
@@ -758,7 +758,7 @@ final class SectionTrial
             $codes = AlfaHelper::methodRefusals(method: $loaded, baseTable: $kind, lines: [$line], usergroups: $groups, userId: (int) $visitor->id);
 
             foreach ($codes as $code) {
-                $reasons[] = self::refusalText(db: $db, code: $code, method: $loaded, line: $line, language: $language);
+                $reasons[] = self::refusalText(db: $db, kind: $kind, code: $code, method: $loaded, line: $line, language: $language);
             }
         }
 
@@ -769,14 +769,15 @@ final class SectionTrial
      * One reason of the judge of the method lists in words, with what the method names.
      *
      * @param DatabaseInterface $db The database.
+     * @param string $kind 'payment' or 'shipment': a product's own list of that kind is the one that leaves it out.
      * @param string $code The reason ({@see AlfaHelper}::REFUSED_*).
      * @param object $method The method as the storefront loads it.
-     * @param array{categories: int[], manufacturers: int[], shipments: int[]} $line The product as one line.
+     * @param array{categories: int[], manufacturers: int[], shipments: int[], payments: int[]} $line The product.
      * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
      *
      * @since  2.3.0
      */
-    private static function refusalText(DatabaseInterface $db, string $code, object $method, array $line, string $language): string
+    private static function refusalText(DatabaseInterface $db, string $kind, string $code, object $method, array $line, string $language): string
     {
         $ids = static fn (mixed $list): array => array_values(array_filter(array_map('intval', explode(',', (string) $list)), static fn (int $id): bool => $id > 0));
 
@@ -804,7 +805,7 @@ final class SectionTrial
                 return Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_USERS', self::list(self::names(db: $db, table: '#__users', key: 'id', column: 'name', ids: $users), $users));
 
             case AlfaHelper::REFUSED_ITEM:
-                return Text::_('COM_ALFA_PAGESECTION_TRIAL_METHOD_ITEM');
+                return Text::_($kind === 'payment' ? 'COM_ALFA_PAGESECTION_TRIAL_PAYMENT_ITEM' : 'COM_ALFA_PAGESECTION_TRIAL_METHOD_ITEM');
 
             default:
                 return Text::_('COM_ALFA_PAGESECTION_TRIAL_METHOD_NOT_OFFERED');

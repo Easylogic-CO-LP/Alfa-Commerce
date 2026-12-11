@@ -37,10 +37,11 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemOptionService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteResult;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
@@ -1373,9 +1374,12 @@ class ItemModel extends AlfaAdminModel
             $item->allowedUsers = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_items_users', 'item_id', 'user_id');
             $item->allowedUserGroups = AlfaHelper::getAssocsFromDb($item->id, '#__alfa_items_usergroups', 'item_id', 'usergroup_id');
 
-            // The shipping methods the product ships with ([] for every method), and the choice its form shows.
-            $item->shipments = ItemShipments::forItems($this->getDatabase(), [(int) $item->id])[(int) $item->id]->item ?? [];
-            $item->shipments_scope = ItemShipments::productChoice($item->shipments);
+            // The shipping and payment methods the product is shipped and paid with ([] for every method), and the
+            // choice its form shows for each.
+            foreach (MethodKind::cases() as $kind) {
+                $item->{$kind->listName()} = ItemMethods::forItems($this->getDatabase(), $kind, [(int) $item->id])[(int) $item->id]->item ?? [];
+                $item->{$kind->scopeName()} = ItemMethods::productChoice($item->{$kind->listName()});
+            }
 
             // The related products, in their order, as the Related tab's rows.
             $item->related = RelatedItems::rows(db: $this->getDatabase(), itemId: (int) $item->id);
@@ -1835,21 +1839,24 @@ class ItemModel extends AlfaAdminModel
             return false;
         }
 
-        // THE SHIPPING LIST, judged before the transaction (ItemShipments): "only these" with no method chosen is
-        // refused, never stored as every method, and so is a method the form does not offer.
-        $shipmentsRefusal = \array_key_exists('shipments_scope', $data)
-            ? ItemShipments::choiceRefusal(
-                db: $this->alfaDriver(),
-                choice: (string) $data['shipments_scope'],
-                ids: $data['shipments'] ?? [],
-                held: $pk > 0 ? (ItemShipments::forItems($this->alfaDriver(), [$pk])[$pk]->item ?? []) : [],
-            )
-            : null;
+        // THE SHIPPING AND PAYMENT LISTS, judged before the transaction (ItemMethods): "only these" with no method
+        // chosen is refused, never stored as every method, and so is a method the form does not offer.
+        foreach (MethodKind::cases() as $kind) {
+            $methodsRefusal = \array_key_exists($kind->scopeName(), $data)
+                ? ItemMethods::choiceRefusal(
+                    db: $this->alfaDriver(),
+                    kind: $kind,
+                    choice: (string) $data[$kind->scopeName()],
+                    ids: $data[$kind->listName()] ?? [],
+                    held: $pk > 0 ? (ItemMethods::forItems($this->alfaDriver(), $kind, [$pk])[$pk]->item ?? []) : [],
+                )
+                : null;
 
-        if ($shipmentsRefusal !== null) {
-            $this->setError($shipmentsRefusal);
+            if ($methodsRefusal !== null) {
+                $this->setError($methodsRefusal);
 
-            return false;
+                return false;
+            }
         }
 
         // THE LABELS, judged before the transaction (ItemLabels): the labels the product ticks with their corners and
@@ -2271,15 +2278,18 @@ class ItemModel extends AlfaAdminModel
             AlfaHelper::setAssocsToDb($currentId, $data['allowedUsers'] ?? [], '#__alfa_items_users', 'item_id', 'user_id');
             AlfaHelper::setAssocsToDb($currentId, $data['allowedUserGroups'] ?? [], '#__alfa_items_usergroups', 'item_id', 'usergroup_id');
 
-            // The shipping methods the product ships with: every method (no row) or the chosen ones. A write that
-            // does not post the choice leaves the list as it is.
-            if (\array_key_exists('shipments_scope', $data)) {
-                ItemShipments::replace(
-                    db:            $db,
-                    itemId:        (int) $currentId,
-                    combinationId: 0,
-                    shipmentIds:   ItemShipments::posted(choice: (string) $data['shipments_scope'], ids: $data['shipments'] ?? [], combination: false),
-                );
+            // The shipping and payment methods the product is shipped and paid with: every method (no row) or the
+            // chosen ones. A write that does not post a kind's choice leaves its list as it is.
+            foreach (MethodKind::cases() as $kind) {
+                if (\array_key_exists($kind->scopeName(), $data)) {
+                    ItemMethods::replace(
+                        db:            $db,
+                        kind:          $kind,
+                        itemId:        (int) $currentId,
+                        combinationId: 0,
+                        methodIds:     ItemMethods::posted(kind: $kind, choice: (string) $data[$kind->scopeName()], ids: $data[$kind->listName()] ?? [], combination: false),
+                    );
+                }
             }
 
             // The related products, in the posted order: each written only while its product (and its combination)
@@ -4857,7 +4867,6 @@ class ItemModel extends AlfaAdminModel
                 '#__alfa_items_manufacturers' => 'item_id',
                 '#__alfa_items_usergroups' => 'item_id',
                 '#__alfa_items_users' => 'item_id',
-                '#__alfa_items_shipments' => 'item_id',
                 '#__alfa_discount_items' => 'item_id',
                 '#__alfa_discount_excluded_items' => 'item_id',
                 '#__alfa_tax_items' => 'item_id',
@@ -4869,6 +4878,9 @@ class ItemModel extends AlfaAdminModel
                         ->whereIn($db->quoteName($column), $pks),
                 )->execute();
             }
+
+            // The products' own shipping and payment lists, their variants' included.
+            ItemMethods::deleteFor(db: $db, itemIds: $pks);
 
             // The related products, on both sides: the links the deleted products hold and the links other
             // products hold to them. One statement of its own: the list above maps each table to one column.

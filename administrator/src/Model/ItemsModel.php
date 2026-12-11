@@ -18,7 +18,8 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
@@ -550,18 +551,21 @@ class ItemsModel extends AlfaListModel
             );
         }
 
-        // The products limited to shipping methods (a shipping method's delete and unpublish link here): a list that
-        // names some of the chosen methods, one that names them alone, or one with no published method on it. The
-        // condition is the one the shipping method's own counts are made of.
-        $shipmentList = ItemShipments::productSql(
-            db:          $db,
-            itemId:      $db->quoteName('a.id'),
-            shipmentIds: (array) $this->getState('filter.shipment'),
-            list:        (string) $this->getState('filter.shipment_list', ItemShipments::LIST_ANY),
-        );
+        // The products limited to shipping methods, and to payment methods (a method's delete and unpublish link
+        // here): a list that names some of the chosen methods, one that names them alone, or one with no published
+        // method on it. The condition is the one the method's own counts are made of.
+        foreach (MethodKind::cases() as $kind) {
+            $methodList = ItemMethods::productSql(
+                db:        $db,
+                kind:      $kind,
+                itemId:    $db->quoteName('a.id'),
+                methodIds: (array) $this->getState('filter.' . $kind->value),
+                list:      (string) $this->getState('filter.' . $kind->value . '_list', ItemMethods::LIST_ANY),
+            );
 
-        if ($shipmentList !== null) {
-            $query->where($shipmentList);
+            if ($methodList !== null) {
+                $query->where($methodList);
+            }
         }
 
         // The products one discount rule reaches today (the rule form's Reach list, and this screen's own filter), by

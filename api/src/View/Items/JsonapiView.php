@@ -91,6 +91,8 @@ class JsonApiView extends ApiItemView
         'own_labels',
         'shipments_scope',
         'shipments',
+        'payments_scope',
+        'payments',
         // Who may see and buy it (user ids, Joomla user group ids; none for everyone its categories allow), its own page
         // sections (each with its page_section_id and, for one of its own, its placement), its layouts and its low stock notice and stock messages, as its
         // form writes them.
@@ -285,11 +287,13 @@ class JsonApiView extends ApiItemView
             ], array_filter($item->own_labels, static fn (mixed $own): bool => \is_array($own))));
         }
 
-        // The shipping methods the product ships with, by id, [] for every method, beside shipments_scope (all or
-        // only), the item form's choice: the shape a write sends. Each combination carries its own (null: as the
-        // product's).
-        if (isset($item->shipments) && \is_array($item->shipments)) {
-            $item->shipments = array_values(array_map('intval', $item->shipments));
+        // The shipping and payment methods the product is shipped and paid with, by id, [] for every method, beside
+        // shipments_scope and payments_scope (all or only), the item form's choices: the shape a write sends. Each
+        // combination carries its own (null: as the product's).
+        foreach (['shipments', 'payments'] as $list) {
+            if (isset($item->$list) && \is_array($item->$list)) {
+                $item->$list = array_values(array_map('intval', $item->$list));
+            }
         }
 
         // Who may see and buy it, by id; its layouts as an object of the form's names ('' for the menu's or the shop's).

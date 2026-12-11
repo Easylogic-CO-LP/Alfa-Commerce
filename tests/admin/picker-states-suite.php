@@ -595,7 +595,7 @@ try {
         false, $named('COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY', $marked('Old courier', 'ARCHIVED')), [],
     ]);
     try {
-        \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments::posted(choice: 'only', ids: [], combination: false);
+        \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods::posted(kind: \Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind::Shipment, choice: 'only', ids: [], combination: false);
         $thrown = '';
     } catch (\RuntimeException $e) {
         $thrown = $e->getMessage();

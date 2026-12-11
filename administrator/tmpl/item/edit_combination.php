@@ -90,7 +90,7 @@ $galleryForm->bind([
         'escaper' => $this,
         'item' => $this->item,
         'galleryForm' => $galleryForm,
-        'shipping' => $this->studioShipments ?? null,
+        'methods' => $this->studioMethods,
     ]); ?>
 
     <input type="hidden" name="task" value="">
