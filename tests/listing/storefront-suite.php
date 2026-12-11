@@ -567,8 +567,8 @@ $itemView = text_of($site . '/src/View/Item/HtmlView.php');
 $itemPage = text_of($site . '/tmpl/item/default.php');
 $check('[SF4] ★ the view reads no choice; the buy box draws each kind\'s block, by each method\'s own switch, unless a page section of {apayment} or {ashipping} holds it; the variable draws the same block', [
     str_contains($itemView, 'item_methods') || str_contains($itemView, 'methodsShown') || str_contains($itemPage, 'methodsShown'),
-    str_contains($itemPage, '<?php if (!PageSections::holds($this->item, TextTokens::PAYMENT)): ?>'),
-    str_contains($itemPage, '<?php if (!PageSections::holds($this->item, TextTokens::SHIPPING)): ?>'),
+    str_contains($itemPage, '<?php echo PageSections::boxPlace(TextTokens::PAYMENT); ?>'),
+    str_contains($itemPage, '<?php echo PageSections::boxPlace(TextTokens::SHIPPING); ?>'),
     substr_count(text_of($site . '/src/Service/Content/TextVariables.php'), "Layout::render('item.methods', ["),
 ], [false, true, true, 1]);
 $adminKeys = keys_of(first_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini', $admin . '/language/en-GB/com_alfa.ini'));

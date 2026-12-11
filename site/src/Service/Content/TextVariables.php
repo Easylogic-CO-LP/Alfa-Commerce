@@ -306,12 +306,16 @@ final class TextVariables
 
         // The whole block on a product's page is the buy box's own, the parts the methods' plugins add included, and it
         // is drawn once on a page: where it was drawn already, this code prints nothing (PageSections::drawsBlock()).
+        // It is signed, so the page knows a text it printed holds it and the buy box takes nothing
+        // (PageSections::settle()).
         if ($page !== null && $token->id === 0 && $token->show() === '') {
             $box = Layout::render('item.methods', ['item' => $page, 'kind' => $kind, 'heading' => false]);
 
             if ($box === '') {
                 return '';
             }
+
+            $box = PageSections::signed(item: $page, variable: $token->name, block: $box);
         } else {
             $box = '';
         }

@@ -25,10 +25,12 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
+use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PageProduct;
@@ -203,11 +205,14 @@ class HtmlView extends BaseHtmlView
         }
 
         // THE PAGE SECTIONS under the two columns: how they are drawn, one of three presentations of the same
-        // collection, through the page's chain. Not on the buy-form reload: like the related products, they sit
-        // after the product's container, which is all a variant change replaces.
+        // collection, through the page's chain. On the buy-form reload they sit after the product's container, which is
+        // all a variant change replaces, so they are drawn only when a text of theirs may hold a methods block: the
+        // reload then prints what the page printed, and places the buy box's blocks as the page did
+        // (PageSections::settle()).
         $sectionsMode = $this->chosen(key: 'sections', param: 'item_sections');
 
-        if (RequestScalar::cmd($input, 'tmpl', '') !== '') {
+        if (RequestScalar::cmd($input, 'tmpl', '') !== ''
+            && !PageSections::holds($this->item, TextTokens::PAYMENT) && !PageSections::holds($this->item, TextTokens::SHIPPING)) {
             $this->sectionsMode = '';
         } elseif (\in_array($sectionsMode, ['stacked', 'tabs', 'accordion'], true)) {
             $this->sectionsMode = $sectionsMode;
@@ -271,7 +276,27 @@ class HtmlView extends BaseHtmlView
         // the page's meta description was taken from the text as written, above.
         $this->item->short_desc = ContentPrepare::text((string) ($this->item->short_desc ?? ''));
 
-        parent::display($tpl);
+        // THE BUY BOX'S METHODS BLOCKS are placed once the page is drawn: each where the buy box marks its place,
+        // unless a text the page printed drew it (PageSections::settle()). So a block is drawn exactly once on a page,
+        // whatever an override prints of the texts and whichever plugins draw their codes.
+        ob_start();
+
+        try {
+            parent::display($tpl);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        $item = $this->item;
+        echo PageSections::settle(
+            output: $output,
+            item:   $item,
+            block:  static fn (string $variable): string => Layout::render('item.methods', [
+                'item'    => $item,
+                'kind'    => $variable === TextTokens::SHIPPING ? 'shipment' : 'payment',
+                'heading' => true,
+            ]),
+        );
     }
 
     /**
