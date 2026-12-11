@@ -30,6 +30,10 @@
  *         number shows it whatever its switch, while it applies; a number no method that applies has shows nothing;
  *         in a text of no product every method that applies shows; a switched-off method gets no row in the block
  *         and its plugin is not asked; the text codes and ProductMethods::of() read it so.
+ *   [MS8] ★ a method's description goes where its title goes on the storefront (the ruling R4): core's row of a block
+ *         prints its image, its title and its description; the codes print it ({apayment 2} through the row,
+ *         show=content alone), and so does the checkout's choice of methods; every one of these prints it through
+ *         ProductMethods::descriptionHtml(), escaped, its line breaks kept, nothing for a method without one.
  *
  * Joomla's libraries with no database: the methods, the images and the plugins are stand-ins given to the one call; the
  * events, the places and the descriptors are the component's own.
@@ -308,6 +312,34 @@ $check('[MS7] the text codes choose through forCode(); ProductMethods::of() give
     str_contains($variables, 'ProductMethods::forCode(methods: $methods, id: $token->id, onProductPage: $page !== null)'),
     str_contains($productMethods, '$methods = array_values(array_filter((array) ($item->{$kind . \'_methods\'} ?? []), static fn (mixed $method): bool => \\is_object($method)));'),
 ], [true, true]);
+
+// ── MS8 ─────────────────────────────────────────────────────────────────────
+echo "MS8 the description goes where the title goes\n";
+$check('[MS8] ★ the description as every place prints it: escaped, its line breaks kept, its spaces around it dropped; nothing for none', [
+    ProductMethods::descriptionHtml((object) ['description' => "  Pay on delivery.\nCash & <b>card</b>.  "]),
+    ProductMethods::descriptionHtml((object) ['description' => '   ']),
+    ProductMethods::descriptionHtml((object) []),
+], ["Pay on delivery.<br />\nCash &amp; &lt;b&gt;card&lt;/b&gt;.", '', '']);
+$printers = [
+    'core\'s row' => $siteRoot . '/layouts/methods/item.php',
+    'the codes' => $siteRoot . '/layouts/tokens/methods.php',
+    'the checkout\'s payments' => $siteRoot . '/tmpl/cart/default_select_payment.php',
+    'the checkout\'s shipping' => $siteRoot . '/tmpl/cart/default_select_shipment.php',
+];
+$printing = [];
+
+foreach ($printers as $where => $file) {
+    $text = (string) file_get_contents($file);
+    $printing[$where] = [str_contains($text, 'ProductMethods::descriptionHtml('), str_contains($text, 'htmlspecialchars($description') || str_contains($text, '->description, ENT_QUOTES')];
+}
+
+$check('[MS8] ★ core\'s row, the codes and the checkout\'s choice each print the description through that one call, none on its own', $printing, array_fill_keys(array_keys($printers), [true, false]));
+$row = (string) file_get_contents($printers['core\'s row']);
+$check('[MS8] core\'s row prints the method\'s image, its title and its description', [
+    str_contains($row, "Layout::render('methods.image', ['image' => \$displayData['image'] ?? null])"),
+    str_contains($row, "htmlspecialchars(\$title, ENT_QUOTES, 'UTF-8')"),
+    str_contains($row, '<p class="method-item-description"><?php echo $description; ?></p>'),
+], [true, true, true]);
 
 echo "\nmethod surfaces: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

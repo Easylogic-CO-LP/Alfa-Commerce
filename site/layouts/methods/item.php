@@ -17,6 +17,7 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 
 $method = $displayData['method'] ?? null;
 
@@ -25,11 +26,12 @@ if (!\is_object($method)) {
 }
 
 $title = (string) ($method->name ?? '');
-$description = trim((string) ($method->description ?? ''));
+// The description as every place prints it beside the title: escaped, its line breaks kept.
+$description = ProductMethods::descriptionHtml($method);
 ?>
 <div class="method-item">
     <span class="method-item-title"><?php echo Layout::render('methods.image', ['image' => $displayData['image'] ?? null]); ?><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></span>
     <?php if ($description !== '') : ?>
-    <p class="method-item-description"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></p>
+    <p class="method-item-description"><?php echo $description; ?></p>
     <?php endif; ?>
 </div>

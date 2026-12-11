@@ -88,6 +88,25 @@ final class ProductMethods
     }
 
     /**
+     * The description the shop wrote for a method, as every place of the storefront prints it beside the method's
+     * title (core's row of a block, the codes {apayment 2} and show=content, the checkout's choice of methods):
+     * escaped, its spaces around it dropped, its line breaks kept; '' for a method without one (the owner's decision 1,
+     * e: the description goes wherever the title goes, ruling R4).
+     *
+     *   "Pay on delivery.\nCash or card." -> Pay on delivery.<br />\nCash or card.
+     *
+     * @param object $method The method (description).
+     *
+     * @since  2.3.0
+     */
+    public static function descriptionHtml(object $method): string
+    {
+        $description = trim((string) ($method->description ?? ''));
+
+        return $description === '' ? '' : nl2br(htmlspecialchars($description, ENT_QUOTES, 'UTF-8'));
+    }
+
+    /**
      * The methods a code of a text shows, of those that apply ({@see self::of()}): the one it names by its number,
      * whatever its own switch for the product page; without a number, on a product's page the block's
      * ({@see self::inBlock()}), in a text of no product every one. A number no method that applies has shows nothing.
