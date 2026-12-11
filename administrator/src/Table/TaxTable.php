@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
@@ -60,7 +61,7 @@ class TaxTable extends Table
         }
 
         if (!PublishPeriod::endsAfterStart(start: $this->publish_up ?? null, end: $this->publish_down ?? null)) {
-            $this->setError(Text::_('COM_ALFA_TAX_PERIOD_END_BEFORE_START'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_TAX_PERIOD_END_BEFORE_START'), pointer: '/publish_down'));
 
             return false;
         }

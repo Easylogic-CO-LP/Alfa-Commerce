@@ -236,22 +236,17 @@ class DiscountModel extends AlfaAdminModel
         );
 
         if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
-
-            return false;
+            return $this->refuseField(pointer: '/categories', sentence: $categoryRefusal);
         }
 
         // A variant named under Products or Except: products must be a current variant of its product. Refused before
-        // anything is written.
-        $strangers = DiscountUnits::strangers(
-            db: $this->getDatabase(),
-            units: array_merge(DiscountUnits::parse(value: $data['items'] ?? []), DiscountUnits::parse(value: $data['excluded_items'] ?? [])),
-        );
+        // anything is written, at the first list that names one.
+        foreach (['items', 'excluded_items'] as $list) {
+            $strangers = DiscountUnits::strangers(db: $this->getDatabase(), units: DiscountUnits::parse(value: $data[$list] ?? []));
 
-        if ($strangers !== []) {
-            $this->setError(Text::sprintf('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT', implode(', ', DiscountUnits::names(db: $this->getDatabase(), units: $strangers))));
-
-            return false;
+            if ($strangers !== []) {
+                return $this->refuseField(pointer: '/' . $list, sentence: Text::sprintf('COM_ALFA_DISCOUNT_UNIT_NOT_VARIANT', implode(', ', DiscountUnits::names(db: $this->getDatabase(), units: $strangers))));
+            }
         }
 
         // Alfa's before-save is asked before the transaction: no plugin code runs under it.

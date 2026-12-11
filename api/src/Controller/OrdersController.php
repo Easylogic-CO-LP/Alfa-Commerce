@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderExternalReferenceTakenException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -456,11 +457,11 @@ class OrdersController extends ApiController
     }
 
     /**
-     * Answer 400 naming the section when the body sends the delivery or the invoice details as anything but an object
-     * of field name to value: null or a string would otherwise be read as no details at all. A section left out keeps
-     * the order's details; {} changes nothing.
+     * Answer 422 at the section when the body sends the delivery or the invoice details as anything but an object of
+     * field name to value: null or a string would otherwise be read as no details at all. A section left out keeps the
+     * order's details; {} changes nothing.
      *
-     * @throws Save When a section is sent in another shape (400).
+     * @throws RefusedException When a section is sent in another shape (422).
      *
      * @since  2.3.0
      */
@@ -470,18 +471,18 @@ class OrdersController extends ApiController
 
         foreach ([FieldsHelper::FIELDS_KEY, FieldsHelper::BILLING_FIELDS_KEY] as $section) {
             if (\array_key_exists($section, $body) && !\is_array($body[$section])) {
-                throw new Save($section . ': send an object of field name to value, {"city": "Larisa"}, or leave it out to keep'
-                    . ' the details as they are. Nothing was saved.', 400);
+                throw RefusedException::invalid(code: 'invalid', sentence: $section . ': send an object of field name to value, {"city": "Larisa"}, or'
+                    . ' leave it out to keep the details as they are. Nothing was saved.', pointer: '/' . $section);
             }
         }
     }
 
     /**
-     * Answer 400 naming invoice_differs when the body sends invoice details (alfa_form_fields_billing) without it.
+     * Answer 422 at invoice_differs when the body sends invoice details (alfa_form_fields_billing) without it.
      * The invoice details are written only by the choice invoice_differs states; details sent without it were
      * dropped without a word, so a client was not told that its invoice details were not saved.
      *
-     * @throws Save When the body sends the invoice details without invoice_differs (400).
+     * @throws RefusedException When the body sends the invoice details without invoice_differs (422).
      *
      * @since  2.3.0
      */
@@ -490,19 +491,19 @@ class OrdersController extends ApiController
         $body = $this->requestBody();
 
         if (($body[FieldsHelper::BILLING_FIELDS_KEY] ?? null) !== null && !\array_key_exists('invoice_differs', $body)) {
-            throw new Save('invoice_differs: send invoice_differs with alfa_form_fields_billing (1 for invoice details of their own,'
-                . ' 0 to invoice to the delivery details). Nothing was saved.', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'invoice_differs: send invoice_differs with alfa_form_fields_billing (1 for invoice'
+                . ' details of their own, 0 to invoice to the delivery details). Nothing was saved.', pointer: '/invoice_differs');
         }
     }
 
     /**
-     * Answer 400 naming alfa_form_fields_billing when a PATCH states invoice_differs 1 without the invoice details and
+     * Answer 422 at alfa_form_fields_billing when a PATCH states invoice_differs 1 without the invoice details and
      * the order has no invoice details of its own. With its own invoice details the order keeps them whole, as a
      * section a PATCH does not send keeps its stored value; without them there is nothing to keep and nothing to write.
      *
      * @param int $orderId The order.
      *
-     * @throws Save When the order has no invoice details of its own to keep (400).
+     * @throws RefusedException When the order has no invoice details of its own to keep (422).
      *
      * @since  2.3.0
      */
@@ -525,8 +526,8 @@ class OrdersController extends ApiController
 
         // An id that names no order is core's to answer (404).
         if ($exists && $this->invoiceAddressId($orderId) === null) {
-            throw new Save('alfa_form_fields_billing: send the invoice details with invoice_differs 1; this order has no invoice'
-                . ' details of its own to keep. Nothing was saved.', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'alfa_form_fields_billing: send the invoice details with invoice_differs 1; this'
+                . ' order has no invoice details of its own to keep. Nothing was saved.', pointer: '/alfa_form_fields_billing');
         }
     }
 

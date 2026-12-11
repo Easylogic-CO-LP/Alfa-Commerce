@@ -17,6 +17,15 @@
  *         removed after the save) and answers a refusal by the form's rules with the refusals of FormRefusals, a
  *         disabled field the form throws too; a refusal the form's rules do not explain keeps core's answer; the
  *         controller answers the refusals with its one answer, and the product's graph refusal is one of them.
+ *   [FR3] ★ a refusal leads its sentence with its place once: not again when the sentence already names it first.
+ *   [FR4] ★ a line's pricing states the field it refuses (LinePricing), so an order line's write answers at it.
+ *   [FR5] ★ every field refusal of every layer states its field, so the answer is 422 at it whichever made it: the
+ *         API's own checks, a model's validate() and save(), a table's check() (carried into the model's errors by
+ *         AlfaAdminModel), the shared save asking the model's stated refusal first on the validate path; and every 400
+ *         the API still answers is a query parameter's (a malformed request keeps its status).
+ *   [FR6] ★ a table's check states the field it refuses, run on the table without its database: a currency's code and
+ *         its decimal places, a discount's value, a cart rule's action_value, a place's two-letter code; each 422 at
+ *         the field the form and the API name it by.
  *
  * The REST answers themselves (status, pointer, nothing saved) on a few resources are proven by
  * tests/api/rest-creates-suite.php [RC2] and [RC5], and on an order's delivery details by
@@ -47,6 +56,7 @@ $docroot = rtrim((string) ($options['joomla'] ?? getcwd()), '/');
 $component = \dirname(__DIR__, 2);
 $installed = !is_dir($component . '/administrator/src');
 $adminRoot = $installed ? $component : $component . '/administrator';
+$siteRoot = $installed ? $docroot . '/components/com_alfa' : $component . '/site';
 $apiRoot = $installed ? $docroot . '/api/components/com_alfa' : $component . '/api';
 
 if (!is_file($docroot . '/libraries/bootstrap.php') || !is_file($adminRoot . '/src/Service/FormRefusals.php')) {
@@ -60,16 +70,24 @@ define('JPATH_BASE', $docroot);
 require $docroot . '/includes/defines.php';
 require JPATH_LIBRARIES . '/bootstrap.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Administrator', $adminRoot . '/src');
+\JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteRoot . '/src');
 
 use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Table\CartruleTable;
+use Alfa\Component\Alfa\Administrator\Table\CurrencyTable;
+use Alfa\Component\Alfa\Administrator\Table\DiscountTable;
+use Alfa\Component\Alfa\Administrator\Table\PlaceTable;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Table\Table;
 use Joomla\CMS\User\User;
+use Joomla\Event\Dispatcher;
 
 // The language the sentences are said in (no file of it is here: a sentence is its key, with what it names), and the
 // visitor the form's fields are made for: Joomla's site application, made without its request, holding a guest.
@@ -157,13 +175,142 @@ $check('[FR2] ★ the shared save watches the model\'s validation, last of all, 
     str_contains($guards, "} finally { \$dispatcher->removeListener('onContentBeforeValidateData', \$watch); \$this->alfaModelsOfSave = null; }"),
 ], [true, true]);
 $check('[FR2] ★ a refusal by the form\'s rules is answered with FormRefusals\' refusals, a disabled field the form throws too; one they do not explain keeps core\'s answer', [
-    str_contains($guards, "} catch (InvalidParameterException \$invalid) { \$refusals = \$validated !== null ? FormRefusals::of(form: \$validated['form'], data: \$validated['data']) : []; throw \$refusals !== [] ? new RefusalsException(refusals: \$refusals) : \$invalid;"),
+    str_contains($guards, "\$refusals = \$validated !== null ? FormRefusals::of(form: \$validated['form'], data: \$validated['data']) : []; throw \$refusals !== [] ? new RefusalsException(refusals: \$refusals) : \$invalid;"),
     str_contains($guards, "if (\\in_array(\$failed->getMessage(), array_map(static fn (Refusal \$refusal): string => \$refusal->sentence, \$refusals), true)) { throw new RefusalsException(refusals: \$refusals); } throw \$failed;"),
 ], [true, true]);
 $check('[FR2] ★ the controller answers the refusals with its one answer, and the product\'s graph refusal is one of them', [
     str_contains($guards, '} catch (RefusalsException $e) { return $this->refuse(refusals: $e->refusals); }'),
     str_contains($graph, 'final class ItemGraphRefusedException extends RefusalsException'),
 ], [true, true]);
+
+// ── FR3 ─────────────────────────────────────────────────────────────────────
+echo "FR3 a sentence led by its place once\n";
+$check('[FR3] ★ a sentence that names its place first is not led again; one that does not is led by it, a list\'s row as [n]', [
+    (new Refusal(code: 'invalid', sentence: 'quantity must be a whole number of 1 or more', pointer: '/quantity'))->placed(),
+    (new Refusal(code: 'invalid', sentence: 'note: send text, or leave it out.', pointer: '/note'))->placed(),
+    (new Refusal(code: 'invalid', sentence: 'Field required: Value', pointer: '/value'))->placed(),
+    (new Refusal(code: 'invalid', sentence: 'Too long.', pointer: '/media/0/alt'))->placed(),
+    (new Refusal(code: 'invalid', sentence: 'quantityless words', pointer: '/quantity'))->placed(),
+], ['quantity must be a whole number of 1 or more', 'note: send text, or leave it out.', 'value: Field required: Value', 'media[0].alt: Too long.', 'quantity: quantityless words']);
+
+// ── FR4 ─────────────────────────────────────────────────────────────────────
+echo "FR4 a line's pricing states its field\n";
+$pricing = static function (array $payload): array {
+    try {
+        \Alfa\Component\Alfa\Administrator\Service\Order\LinePricing::fromPayload(payload: $payload);
+    } catch (\Alfa\Component\Alfa\Administrator\Service\RefusedException $e) {
+        return [$e->refusal->pointer, $e->refusal->status];
+    }
+
+    return ['read', 0];
+};
+$check('[FR4] ★ each refusal of a line\'s pricing at its field, 422', [
+    $pricing(['manual_discount_percent' => 150]),
+    $pricing(['manual_discount_scope' => 'sideways']),
+    $pricing(['unit_price_tax_incl' => '9.00']),
+    $pricing(['discount_percent' => '10']),
+], [['/manual_discount_percent', 422], ['/manual_discount_scope', 422], ['/unit_price_tax_incl', 422], ['/discount_percent', 422]]);
+
+// ── FR5 ─────────────────────────────────────────────────────────────────────
+echo "FR5 every layer states its field\n";
+$source = static fn (string $file): string => (string) preg_replace('/\s+/', ' ', (string) @file_get_contents($file));
+$stated = [
+    // The API's own checks.
+    'api: a document\'s void reason' => [$apiRoot . '/src/Controller/DocumentsController.php', ["sentence: 'reason is required to void a document', pointer: '/reason'", "sentence: 'reason must be 500 characters or fewer', pointer: '/reason'"]],
+    'api: a media row\'s description' => [$apiRoot . '/src/Controller/HasApiGuards.php', ["pointer: \$at . '/alt'"]],
+    'api: an order operation\'s fields' => [$apiRoot . '/src/Controller/OrderopsController.php', ["pointer: '/quantity'", "pointer: '/amount'", "pointer: '/id_shipment_method'", "pointer: '/id_order_status'", "pointer: '/shipping_tax_rate'", "pointer: '/id_item'", "pointer: '/' . \$field", "pointer: '/id_payment_method'"]],
+    'api: an order\'s details sections' => [$apiRoot . '/src/Controller/OrdersController.php', ["pointer: '/' . \$section", "pointer: '/invoice_differs'", "pointer: '/alfa_form_fields_billing'"]],
+    'api: a product copy\'s form' => [$apiRoot . '/src/Controller/ItemsController.php', ['$refusals = FormRefusals::of(form: $form, data: $data);']],
+    // A model's validate().
+    'validate: an order\'s currency' => [$adminRoot . '/src/Model/OrderModel.php', ["return \$this->refuseField(pointer: '/id_currency'"]],
+    // A model's save().
+    'save: a currency' => [$adminRoot . '/src/Model/CurrencyModel.php', ["refuseField(pointer: '/format_pattern'", "refuseField(pointer: '/decimal_place'", "refuseField(pointer: '/state'"]],
+    'save: a category' => [$adminRoot . '/src/Model/CategoryModel.php', ["refuseField(pointer: '/parent_id'", "refuseField(pointer: '/media'", "refuseField(pointer: \$aliasClashes['at']"]],
+    'save: a manufacturer' => [$adminRoot . '/src/Model/ManufacturerModel.php', ["refuseField(pointer: \$aliasClashes['at']", "refuseField(pointer: '/media'"]],
+    'save: a cart rule' => [$adminRoot . '/src/Model/CartruleModel.php', ["refuseField(pointer: '/groups'", "refuseField(pointer: '/min_amount'", "refuseField(pointer: '/groups/' . (\$position - 1)"]],
+    'save: a discount' => [$adminRoot . '/src/Model/DiscountModel.php', ["refuseField(pointer: '/categories'", "refuseField(pointer: '/' . \$list"]],
+    'save: a document type' => [$adminRoot . '/src/Model/DocumenttypeModel.php', ["refuseField(pointer: '/corrects'"]],
+    'save: a checkout field' => [$adminRoot . '/src/Model/FormfieldModel.php', ["refuseField(pointer: '/field_name'", "refuseField(pointer: '/value'"]],
+    'save: a product field' => [$adminRoot . '/src/Model/ItemfieldModel.php', ["refuseField(pointer: '/categories'", "refuseField(pointer: '/values'"]],
+    'save: a location' => [$adminRoot . '/src/Model/LocationModel.php', ["refuseField(pointer: '/is_default'", "refuseField(pointer: '/state'"]],
+    'save: a page section' => [$adminRoot . '/src/Model/PagesectionModel.php', ["refuseField(pointer: '/translations/' . MultilingualHelper::normaliseTag(tag: \$code) . '/title'", "refuseField(pointer: '/' . \$field"]],
+    'save: a payment method' => [$adminRoot . '/src/Model/PaymentModel.php', ["refuseField(pointer: '/' . \$field", "refuseField(pointer: '/categories'", "refuseField(pointer: '/media'"]],
+    'save: a shipping method' => [$adminRoot . '/src/Model/ShipmentModel.php', ["refuseField(pointer: '/' . \$field", "refuseField(pointer: '/media'"]],
+    'save: a method\'s plugin' => [$adminRoot . '/src/Model/Traits/LocksMethodTypeTrait.php', ["refuseField(pointer: '/type'"]],
+    'save: a series' => [$adminRoot . '/src/Model/SeriesModel.php', ["refuseField(pointer: '/year_scoped'"]],
+    'save: a tax' => [$adminRoot . '/src/Model/TaxModel.php', ["refuseField(pointer: '/categories'"]],
+    'save: a webhook' => [$adminRoot . '/src/Model/WebhookModel.php', ["refuseField(pointer: '/topics'"]],
+    'save: a product' => [$adminRoot . '/src/Model/ItemModel.php', ["pointer: '/categories'", "pointer: '/manufacturers'", "pointer: '/sections'", "pointer: '/labels'", "pointer: '/own_labels'", "pointer: '/media'", "pointer: '/prices'", "pointer: '/state'", "pointer: \$aliasClashes['at']", "pointer: \$ruleAt ?? '/quantity_min'"]],
+    // A table's check(), carried into the model's errors.
+    'check: a currency' => [$adminRoot . '/src/Table/CurrencyTable.php', ["pointer: '/code'", "pointer: '/decimal_place'"]],
+    'check: a discount' => [$adminRoot . '/src/Table/DiscountTable.php', ["pointer: '/value'", "pointer: '/publish_down'", "pointer: '/new_products'", "pointer: '/new_days'"]],
+    'check: a cart rule' => [$adminRoot . '/src/Table/CartruleTable.php', ["pointer: '/action_value'"]],
+    'check: a page section' => [$adminRoot . '/src/Table/PagesectionTable.php', ["pointer: '/section_key'", "pointer: '/placement'", "pointer: '/access'", "pointer: '/publish_down'"]],
+    'check: a label, a tax' => [$adminRoot . '/src/Table/LabelTable.php', ["pointer: '/publish_down'"]],
+    'check: a place' => [$adminRoot . '/src/Table/PlaceTable.php', ["'/code2' : '/code3'", "pointer: '/subdivision_code'"]],
+    'check: a method\'s or a field\'s plugin' => [$adminRoot . '/src/Table/PaymentTable.php', ["pointer: '/type'"]],
+    'the carry and the validate path' => [$adminRoot . '/src/Model/AlfaAdminModel.php', ['$tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);', 'if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) { $this->setError($tableRefusal); }']],
+];
+foreach ($stated as $path => [$file, $needles]) {
+    $text = $source($file);
+    $check('[FR5] ★ ' . $path . ': each refusal states its field', array_values(array_filter($needles, static fn (string $needle): bool => !str_contains($text, $needle))), []);
+}
+$check('[FR5] ★ on the validate path the shared save answers the refusal a model stated first, then the form\'s rules', str_contains($guards, '} catch (InvalidParameterException $invalid) { // A refusal the model stated at a field during its validate() (the order\'s currency), else the form\'s. $stated = $this->refusalOfSave(); if ($stated !== null) { throw $stated; }'), true);
+$left = [];
+
+foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($apiRoot . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
+    if ($file->getExtension() !== 'php') {
+        continue;
+    }
+
+    preg_match_all('/new Save\(\s*(\'[^\']*|\(\$recipient[^\']*\'[^\']*)[^;]*?,\s*400(?:,\s*\$e)?\)/', $source($file->getPathname()), $found);
+
+    foreach ($found[1] as $opening) {
+        if (preg_match('/^(\'(filter|page|list)\[|\(\$recipient)/', $opening) !== 1) {
+            $left[] = basename($file->getPathname()) . ': ' . substr($opening, 0, 60);
+        }
+    }
+}
+
+$check('[FR5] ★ every 400 the API still answers is a query parameter\'s', $left, []);
+
+// ── FR6 ─────────────────────────────────────────────────────────────────────
+echo "FR6 a table's check states its field\n";
+/**
+ * A table's check() on a row of the suite's own, the table made without its database (no column is read from it):
+ * whether it passed, and the field and status its refusal states.
+ *
+ * @param class-string<Table> $class The table.
+ * @param array<string, mixed> $row The row's values.
+ */
+$tableCheck = static function (string $class, array $row): array {
+    $table = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+    $table->setDispatcher(new Dispatcher());
+
+    foreach ($row as $column => $value) {
+        $table->{$column} = $value;
+    }
+
+    $checked = $table->check();
+    $error = $table->getError(null, false);
+
+    return $error instanceof RefusedException ? [$checked, $error->refusal->pointer, $error->refusal->status] : [$checked, get_debug_type($error), 0];
+};
+$check('[FR6] ★ a table\'s check states the field it refuses, 422 at the name the form and the API use', [
+    'a currency code of four letters' => $tableCheck(CurrencyTable::class, ['code' => 'QQQQ', 'decimal_place' => 2]),
+    'a currency of 12 decimal places' => $tableCheck(CurrencyTable::class, ['code' => 'EUR', 'decimal_place' => 12]),
+    'a discount below zero' => $tableCheck(DiscountTable::class, ['value' => -1]),
+    'a cart rule below zero' => $tableCheck(CartruleTable::class, ['discount_class' => 'cart', 'discount_base' => 'cart', 'action' => 'percent', 'action_value' => -1]),
+    'a cart rule over 100 percent' => $tableCheck(CartruleTable::class, ['discount_class' => 'cart', 'discount_base' => 'cart', 'action' => 'percent', 'action_value' => 101]),
+    'a place\'s two-letter code of one' => $tableCheck(PlaceTable::class, ['code2' => 'g', 'code3' => 'GRC']),
+], [
+    'a currency code of four letters' => [false, '/code', 422],
+    'a currency of 12 decimal places' => [false, '/decimal_place', 422],
+    'a discount below zero' => [false, '/value', 422],
+    'a cart rule below zero' => [false, '/action_value', 422],
+    'a cart rule over 100 percent' => [false, '/action_value', 422],
+    'a place\'s two-letter code of one' => [false, '/code2', 422],
+]);
 
 echo "\nform refusals: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

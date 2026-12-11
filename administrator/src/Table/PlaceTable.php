@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
@@ -74,13 +75,13 @@ class PlaceTable extends Table
             $this->code3 = strtoupper(trim((string) ($this->code3 ?? '')));
 
             if (preg_match('/^[A-Z]{2}$/', $this->code2) !== 1 || preg_match('/^[A-Z]{3}$/', $this->code3) !== 1) {
-                $this->setError(Text::_('COM_ALFA_PLACE_COUNTRY_CODES_REQUIRED'));
+                $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_PLACE_COUNTRY_CODES_REQUIRED'), pointer: preg_match('/^[A-Z]{2}$/', (string) $this->code2) !== 1 ? '/code2' : '/code3'));
 
                 return false;
             }
 
             if ($subdivision !== '') {
-                $this->setError(Text::_('COM_ALFA_PLACE_SUBDIVISION_CODE_COUNTRY'));
+                $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_PLACE_SUBDIVISION_CODE_COUNTRY'), pointer: '/subdivision_code'));
 
                 return false;
             }
@@ -99,7 +100,7 @@ class PlaceTable extends Table
         }
 
         if (preg_match('/^[A-Z]{2}-[A-Z0-9]{1,3}$/', $subdivision) !== 1) {
-            $this->setError(Text::sprintf('COM_ALFA_PLACE_SUBDIVISION_CODE_INVALID', $subdivision));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_PLACE_SUBDIVISION_CODE_INVALID', $subdivision), pointer: '/subdivision_code'));
 
             return false;
         }
@@ -109,7 +110,7 @@ class PlaceTable extends Table
         $country = PlaceTree::countryOf(placeId: $parent)['code2'] ?? '';
 
         if ($country !== '' && !str_starts_with($subdivision, $country . '-')) {
-            $this->setError(Text::sprintf('COM_ALFA_PLACE_SUBDIVISION_CODE_OTHER_COUNTRY', $subdivision, $country));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_PLACE_SUBDIVISION_CODE_OTHER_COUNTRY', $subdivision, $country), pointer: '/subdivision_code'));
 
             return false;
         }

@@ -77,8 +77,8 @@ final class Refusal
 
     /**
      * The sentence led by its place in the request, as an API answer reads it: "lines[1]: ...". The place leads once: a
-     * sentence written to be read on its own already leads with it ("note: send text, or leave it out."), and is not
-     * led again.
+     * sentence written to be read on its own already leads with it ("note: send text, or leave it out.", "quantity
+     * must be a whole number of 1 or more"), and is not led again.
      *
      * @since  2.3.0
      */
@@ -97,6 +97,6 @@ final class Refusal
 
         $lead = $place . ': ';
 
-        return str_starts_with($this->sentence, $lead) ? $this->sentence : $lead . $this->sentence;
+        return str_starts_with($this->sentence, $lead) || str_starts_with($this->sentence, $place . ' ') ? $this->sentence : $lead . $this->sentence;
     }
 }

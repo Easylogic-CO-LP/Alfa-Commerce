@@ -174,9 +174,8 @@ class PagesectionModel extends AlfaAdminModel
         // titled with its own name.
         if (trim(strip_tags($title)) === '' && !SectionVariables::namesItself(body: $body)) {
             $code = MultilingualHelper::getDefaultLanguageCode();
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_NEEDS_TITLE', (string) (LanguageHelper::getLanguages('lang_code')[$code]->title ?? $code)));
 
-            return false;
+            return $this->refuseField(pointer: '/translations/' . MultilingualHelper::normaliseTag(tag: $code) . '/title', sentence: Text::sprintf('COM_ALFA_ERROR_PAGESECTION_NEEDS_TITLE', (string) (LanguageHelper::getLanguages('lang_code')[$code]->title ?? $code)));
         }
 
         // The key: a label of the section the shop may change at any time (a link and a template name the section by
@@ -198,9 +197,7 @@ class PagesectionModel extends AlfaAdminModel
             );
 
             if ($categoryRefusal !== null) {
-                $this->setError($categoryRefusal);
-
-                return false;
+                return $this->refuseField(pointer: '/' . $field, sentence: $categoryRefusal);
             }
         }
 

@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionPlacement;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseDriver;
@@ -68,13 +69,13 @@ class PagesectionTable extends Table
         $key = PageSectionRecords::key((string) ($this->section_key ?? ''));
 
         if ($key === '') {
-            $this->setError(Text::_('COM_ALFA_ERROR_PAGESECTION_KEY_EMPTY'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_PAGESECTION_KEY_EMPTY'), pointer: '/section_key'));
 
             return false;
         }
 
         if (PageSectionRecords::freeKey(db: $this->getDatabase(), key: $key, id: (int) ($this->id ?? 0)) !== $key) {
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_KEY_TAKEN', $key));
+            $this->setError(RefusedException::invalid(code: 'taken', sentence: Text::sprintf('COM_ALFA_ERROR_PAGESECTION_KEY_TAKEN', $key), pointer: '/section_key'));
 
             return false;
         }
@@ -84,7 +85,7 @@ class PagesectionTable extends Table
         $placement = PageSectionPlacement::tryOf(isset($this->placement) ? (string) $this->placement : null);
 
         if ($placement === null) {
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_PLACEMENT_UNKNOWN', (string) $this->placement));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_ERROR_PAGESECTION_PLACEMENT_UNKNOWN', (string) $this->placement), pointer: '/placement'));
 
             return false;
         }
@@ -94,13 +95,13 @@ class PagesectionTable extends Table
         $this->with_subcategories = (int) !empty($this->with_subcategories ?? 1);
 
         if (!$this->viewLevel((int) $this->access)) {
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_PAGESECTION_ACCESS_UNKNOWN', (string) $this->access));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_ERROR_PAGESECTION_ACCESS_UNKNOWN', (string) $this->access), pointer: '/access'));
 
             return false;
         }
 
         if (!PublishPeriod::endsAfterStart(start: $this->publish_up ?? null, end: $this->publish_down ?? null)) {
-            $this->setError(Text::_('COM_ALFA_ERROR_PAGESECTION_PERIOD_END_BEFORE_START'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_PAGESECTION_PERIOD_END_BEFORE_START'), pointer: '/publish_down'));
 
             return false;
         }

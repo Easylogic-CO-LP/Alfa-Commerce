@@ -238,9 +238,7 @@ class WebhookModel extends AlfaAdminModel
         $topics = OutboundTopics::parse(topics: (array) ($data['topics'] ?? []));
 
         if ($topics === []) {
-            $this->setError(Text::_('COM_ALFA_WEBHOOK_ERROR_TOPICS'));
-
-            return false;
+            return $this->refuseField(pointer: '/topics', sentence: Text::_('COM_ALFA_WEBHOOK_ERROR_TOPICS'));
         }
 
         $user = $this->getCurrentUser();

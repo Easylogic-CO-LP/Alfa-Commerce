@@ -748,7 +748,9 @@ class MultilingualHelper
      * @param string[] $aliasUniqueScope Main-table columns scoping uniqueness ([] = global).
      * @param string $mainPrimaryColumn Main-table PK.
      *
-     * @return array{refuse: string[], warn: string[]} The messages, translated.
+     * @return array{refuse: string[], warn: string[], at: string} The messages, translated, and the JSON pointer of the
+     *                                                                first clash refused in a write's body
+     *                                                                (/translations/en_gb/alias; '' for none).
      *
      * @since  2.1.1
      */
@@ -761,7 +763,7 @@ class MultilingualHelper
         array $aliasUniqueScope = [],
         string $mainPrimaryColumn = 'id',
     ): array {
-        $result = ['refuse' => [], 'warn' => []];
+        $result = ['refuse' => [], 'warn' => [], 'at' => ''];
         // [refuse|warn][other record][alias] => the languages, so one message names each clash once.
         $clashes = ['refuse' => [], 'warn' => []];
 
@@ -894,6 +896,10 @@ class MultilingualHelper
                 foreach ($holders as $otherId) {
                     $kept = \in_array($otherId, $before, true);
                     $clashes[$kept ? 'warn' : 'refuse'][$otherId][$effective][] = self::languageLabel(langCode: $code);
+
+                    if (!$kept && $result['at'] === '') {
+                        $result['at'] = '/translations/' . $code . '/' . $field;
+                    }
                 }
             }
         }

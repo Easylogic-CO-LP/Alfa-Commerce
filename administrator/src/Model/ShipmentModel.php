@@ -282,22 +282,17 @@ class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
 
         // A NEW category must be available (not archived or trashed, not inside an archived or trashed category);
         // one the record already holds is kept. Refused before anything is written.
-        $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
-            recordId:     (int) ($data['id'] ?? 0),
-            posted:       (array) ($data['categories'] ?? []),
-            table:        '#__alfa_shipment_categories',
-            recordColumn: 'shipment_id',
-        ) ?? RecordPickerPolicy::categoryRefusalForSave(
-            recordId:     (int) ($data['id'] ?? 0),
-            posted:       (array) ($data['excluded_categories'] ?? []),
-            table:        '#__alfa_shipment_excluded_categories',
-            recordColumn: 'shipment_id',
-        );
+        foreach (['categories' => '#__alfa_shipment_categories', 'excluded_categories' => '#__alfa_shipment_excluded_categories'] as $field => $table) {
+            $categoryRefusal = RecordPickerPolicy::categoryRefusalForSave(
+                recordId:     (int) ($data['id'] ?? 0),
+                posted:       (array) ($data[$field] ?? []),
+                table:        $table,
+                recordColumn: 'shipment_id',
+            );
 
-        if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
-
-            return false;
+            if ($categoryRefusal !== null) {
+                return $this->refuseField(pointer: '/' . $field, sentence: $categoryRefusal);
+            }
         }
 
         // The method's image, as a manufacturer's: the uploads fetched apart from the form's data, and a
@@ -307,9 +302,7 @@ class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            $this->setError(implode(' ', $thumbnailRefusals));
-
-            return false;
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals));
         }
 
         // Alfa's before-save is asked before the transaction. Joomla's onContentBeforeSave runs

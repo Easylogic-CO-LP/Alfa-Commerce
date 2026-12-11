@@ -38,6 +38,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
 use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
@@ -324,7 +325,7 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * A line quantity from the body, or a 400 naming it.
+     * A line quantity from the body, or a refusal at it (422).
      *
      * The writer's own rule ({@see AdminOrderModel::positiveQuantity()}): a
      * whole number of 1 or more. 0, -5, "abc", true, 2.9 and "2.9" are
@@ -334,7 +335,7 @@ class OrderopsController extends OrdersController
      * @param mixed $value The body's quantity.
      *
      *
-     * @throws Save 400 when the value is not a quantity.
+     * @throws RefusedException 422 at /quantity when the value is not a quantity.
      *
      * @since   2.0.0
      */
@@ -343,7 +344,7 @@ class OrderopsController extends OrdersController
         $quantity = AdminOrderModel::positiveQuantity($value);
 
         if ($quantity === null) {
-            throw new Save('quantity must be a whole number of 1 or more', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'quantity must be a whole number of 1 or more', pointer: '/quantity');
         }
 
         return $quantity;
@@ -351,23 +352,19 @@ class OrderopsController extends OrdersController
 
     /**
      * The pricing instructions of a line body, validated before anything is written: the line's own reader
-     * ({@see LinePricing::fromPayload()}), its refusal answered 400 with the sentence that names the field.
+     * ({@see LinePricing::fromPayload()}), its refusal answered 422 at the field it names.
      *
      * @param array $body The decoded request body.
      *
      * @return array{price: CustomPriceCommand, manualDiscountPercent: ?float, manualDiscountScope: ?ManualDiscountScope}
      *
-     * @throws Save 400 on an input that is not a usable instruction.
+     * @throws RefusedException 422 on an input that is not a usable instruction.
      *
      * @since   2.0.0
      */
     private function linePricing(array $body): array
     {
-        try {
-            return LinePricing::fromPayload(payload: $body);
-        } catch (InvalidArgumentException $e) {
-            throw new Save(ErrorText::of($e), 400);
-        }
+        return LinePricing::fromPayload(payload: $body);
     }
 
     /**
@@ -412,14 +409,14 @@ class OrderopsController extends OrdersController
         $body = $this->body();
 
         if (!isset($body['amount'])) {
-            throw new Save('amount is required and must be greater than zero', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'amount is required and must be greater than zero', pointer: '/amount');
         }
 
         // The order's Money on the text's own digits: the ledger writes them.
         $amount = $this->exactAmount(value: $body['amount'], field: 'amount', currency: OrderCurrency::of(orderId: $orderId));
 
         if (!$amount->isPositive()) {
-            throw new Save('amount is required and must be greater than zero', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'amount is required and must be greater than zero', pointer: '/amount');
         }
 
         $data = [
@@ -493,7 +490,7 @@ class OrderopsController extends OrdersController
 
         // A parcel is on a shipping method, as the order screen's parcel form requires.
         if ((int) ($body['id_shipment_method'] ?? 0) <= 0) {
-            throw new Save('id_shipment_method is required', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'id_shipment_method is required', pointer: '/id_shipment_method');
         }
 
         $data = [
@@ -675,7 +672,7 @@ class OrderopsController extends OrdersController
         foreach (['transaction_id', 'note'] as $key) {
             if (\array_key_exists($key, $body)) {
                 if ($body[$key] !== null && !\is_string($body[$key])) {
-                    throw new Save($key . ' must be text. Nothing was saved.', 422);
+                    throw RefusedException::invalid(code: 'invalid', sentence: $key . ' must be text. Nothing was saved.', pointer: '/' . $key);
                 }
 
                 $data[$key] = (string) $body[$key];
@@ -755,7 +752,7 @@ class OrderopsController extends OrdersController
         )->loadResult() > 0;
 
         if (!$found) {
-            throw new Save('id_payment_method must be the id of a payment method of the shop. Nothing was saved.', 422);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'id_payment_method must be the id of a payment method of the shop. Nothing was saved.', pointer: '/id_payment_method');
         }
 
         return $id;
@@ -790,8 +787,8 @@ class OrderopsController extends OrdersController
      * {amount?, reason?, id_document?}
      *
      * Omitting the amount (or sending null) refunds the whole remaining
-     * refundable amount of that payment. Sending 0 is a 400: a zero refund
-     * does not exist, and a zero never means "everything".
+     * refundable amount of that payment. Sending 0 is a 422 at the amount: a
+     * zero refund does not exist, and a zero never means "everything".
      *
      * RECORDS money only; it calls no gateway. Move the money at the provider
      * first, then post it here. While a provider has reported a refund on this
@@ -968,7 +965,7 @@ class OrderopsController extends OrdersController
         $toStatusId = (int) ($body['id_order_status'] ?? 0);
 
         if ($toStatusId <= 0) {
-            throw new Save('id_order_status is required', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'id_order_status is required', pointer: '/id_order_status');
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -993,7 +990,7 @@ class OrderopsController extends OrdersController
         // dangling FK, reads as stock_operation 0, emails nothing and issues
         // nothing: a silent half-transition that looks like a success.
         if (OrderStatusHelper::getById($toStatusId) === null) {
-            throw new Save('Unknown id_order_status ' . $toStatusId, 422);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'id_order_status names no order status: ' . $toStatusId, pointer: '/id_order_status');
         }
 
         $fromStatusId = (int) $current->id_order_status;
@@ -2450,14 +2447,15 @@ class OrderopsController extends OrdersController
      * amount" and "not an amount": '', 'abc', true and 0 all became 0.0, and a
      * zero used to mean "refund everything remaining". Everything that is
      * PRESENT must therefore be a real, positive figure the order's currency can
-     * express, or a 400; the ledger's own 422s are about refundability, not
-     * about the caller's syntax. It is read by {@see self::exactAmount()}.
+     * express, or a 422 at the amount; the ledger's own 422s are about
+     * refundability, not about the caller's syntax. It is read by
+     * {@see self::exactAmount()}.
      *
      * @param mixed $value The body's 'amount', already known to be non-null.
      * @param Money $remainder The refundable remainder; its currency decides the scale.
      *
      *
-     * @throws Save 400 when the value is not an amount this order can return.
+     * @throws RefusedException 422 at /amount when the value is not an amount this order can return.
      *
      * @since  2.0.0
      */
@@ -2466,7 +2464,7 @@ class OrderopsController extends OrdersController
         $amount = $this->exactAmount(value: $value, field: 'amount', currency: $remainder->getCurrency());
 
         if (!$amount->isPositive()) {
-            throw new Save('amount must be greater than zero; omit it to refund the remainder', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'amount must be greater than zero; omit it to refund the remainder', pointer: '/amount');
         }
 
         return $amount;
@@ -2482,7 +2480,7 @@ class OrderopsController extends OrdersController
      *
      * @return string The rate's decimal text.
      *
-     * @throws Save 400 when the value is not such a percentage.
+     * @throws RefusedException 422 at /shipping_tax_rate when the value is not such a percentage.
      *
      * @since  2.0.0
      */
@@ -2491,7 +2489,7 @@ class OrderopsController extends OrdersController
         try {
             return OrderCreateParts::rate(value: $value, field: 'shipping_tax_rate');
         } catch (InvalidArgumentException $e) {
-            throw new Save(ErrorText::of($e), 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: ErrorText::of($e), pointer: '/shipping_tax_rate');
         }
     }
 
@@ -2503,7 +2501,8 @@ class OrderopsController extends OrdersController
      * @param Currency $currency The order's currency at its frozen scale.
      *
      *
-     * @throws Save 400 when the value is not an amount of this order's money, or is below zero.
+     * @throws RefusedException 422 at the field when the value is not an amount of this order's money, or is below
+     *                          zero.
      *
      * @since   2.0.0
      */
@@ -2512,7 +2511,7 @@ class OrderopsController extends OrdersController
         $cost = $this->exactAmount(value: $value, field: $field, currency: $currency);
 
         if ($cost->isNegative()) {
-            throw new Save($field . ' must be zero or more', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: $field . ' must be zero or more', pointer: '/' . $field);
         }
 
         return $cost;
@@ -2538,7 +2537,7 @@ class OrderopsController extends OrdersController
      * @param Currency $currency The order's currency at its frozen scale.
      *
      *
-     * @throws Save 400 when the value is not an amount of this order's money.
+     * @throws RefusedException 422 at the field when the value is not an amount of this order's money.
      *
      * @since   2.0.0
      */
@@ -2547,7 +2546,7 @@ class OrderopsController extends OrdersController
         try {
             return OrderCreateParts::amount(value: $value, field: $field, currency: $currency);
         } catch (InvalidArgumentException $e) {
-            throw new Save(ErrorText::of($e), 400, $e);
+            throw RefusedException::invalid(code: 'invalid', sentence: ErrorText::of($e), pointer: '/' . $field);
         }
     }
 
@@ -2601,8 +2600,8 @@ class OrderopsController extends OrdersController
      * popup's Preview shows it before Save (OrderModel::previewOrderItemLine()). The body is the add's
      * ({@see self::addLine()}); nothing is written. Answers the order's id, columns (the columns the save would write:
      * money and units as their exact texts, a rate or a percentage as its decimal text) and display (the figures the
-     * line would show, formatted in the order's currency). Refused as the add refuses: a field that is not one 400 or
-     * 422 at its pointer, a line the order model refuses 409 with its sentence.
+     * line would show, formatted in the order's currency). Refused as the add refuses: a field that is not one 422 at
+     * its pointer, a line the order model refuses 409 with its sentence.
      *
      * @return static
      *
@@ -2650,18 +2649,18 @@ class OrderopsController extends OrdersController
      *
      * @return array{id: int, id_order: int, id_item: int, quantity: int, id_combination: int}
      *
-     * @throws Save 400 when id_item or quantity is missing, or the quantity is not one.
+     * @throws RefusedException 422 at /id_item or /quantity when either is missing, or the quantity is not one.
      *
      * @since  2.3.0
      */
     private function newLineData(int $orderId, array $body): array
     {
         if ((int) ($body['id_item'] ?? 0) <= 0) {
-            throw new Save('id_item is required', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'id_item is required', pointer: '/id_item');
         }
 
         if (!\array_key_exists('quantity', $body)) {
-            throw new Save('quantity is required: a whole number of 1 or more', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'quantity is required: a whole number of 1 or more', pointer: '/quantity');
         }
 
         return [
@@ -2683,7 +2682,8 @@ class OrderopsController extends OrdersController
      *
      * @return array{id: int, id_order: int, id_item: int, quantity: int}
      *
-     * @throws Save 409 for another product, 400 for a quantity that is not one.
+     * @throws Save 409 for another product.
+     * @throws RefusedException 422 at /quantity for a quantity that is not one.
      *
      * @since  2.3.0
      */

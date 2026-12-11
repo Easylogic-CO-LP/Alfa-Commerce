@@ -135,9 +135,7 @@ class CartruleModel extends AlfaAdminModel
         );
 
         if ($categoryRefused !== []) {
-            $this->setError(RecordPickerPolicy::categoryRefusal(refused: $categoryRefused));
-
-            return false;
+            return $this->refuseField(pointer: '/groups', sentence: RecordPickerPolicy::categoryRefusal(refused: $categoryRefused));
         }
 
         // The form filter drops the per-language keys (name_en_gb, ...) because
@@ -239,9 +237,7 @@ class CartruleModel extends AlfaAdminModel
         $scale = $currency->getDecimalPlaces();
         $digits = (string) PHP_INT_MAX;
         $most = $scale === 0 ? $digits : substr($digits, 0, -$scale) . '.' . substr($digits, -$scale);
-        $this->setError(Text::sprintf('COM_ALFA_CARTRULE_ERR_MIN_AMOUNT_UNHOLDABLE', $most, $currency->getName(), $scale));
-
-        return false;
+        return $this->refuseField(pointer: '/min_amount', sentence: Text::sprintf('COM_ALFA_CARTRULE_ERR_MIN_AMOUNT_UNHOLDABLE', $most, $currency->getName(), $scale));
     }
 
     /**
@@ -277,9 +273,7 @@ class CartruleModel extends AlfaAdminModel
             }
 
             if (!$usable) {
-                $this->setError(Text::sprintf('COM_ALFA_CARTRULE_ERR_GROUP_EMPTY', $position));
-
-                return false;
+                return $this->refuseField(pointer: '/groups/' . ($position - 1), sentence: Text::sprintf('COM_ALFA_CARTRULE_ERR_GROUP_EMPTY', $position));
             }
         }
 

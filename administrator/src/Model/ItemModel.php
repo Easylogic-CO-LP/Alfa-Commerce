@@ -1788,7 +1788,7 @@ class ItemModel extends AlfaAdminModel
         );
 
         if ($categoryRefusal !== null) {
-            return $this->refuseSave(messages: [$categoryRefusal]);
+            return $this->refuseSave(messages: [$categoryRefusal], pointer: '/categories');
         }
 
         // A NEW manufacturer of the product must be one its picker offers (RecordPickerPolicy): never one archived or
@@ -1802,7 +1802,7 @@ class ItemModel extends AlfaAdminModel
         ) : null;
 
         if ($manufacturerRefusal !== null) {
-            return $this->refuseSave(messages: [$manufacturerRefusal]);
+            return $this->refuseSave(messages: [$manufacturerRefusal], pointer: '/manufacturers');
         }
 
         // A row of the Sections tab may newly replace only a page section its Replaces picker offers: not one archived
@@ -1823,7 +1823,7 @@ class ItemModel extends AlfaAdminModel
                 field: Text::_('COM_ALFA_FORM_LBL_ITEM_SECTIONS'),
                 refused: $sectionsRefused,
                 names: PageSectionRecords::pickerNames(db: $db, ids: array_keys($sectionsRefused)),
-            )]);
+            )], pointer: '/sections');
         }
 
         // RELATED PRODUCTS, judged before the transaction: a link the product cannot take (itself, a product named
@@ -1878,7 +1878,7 @@ class ItemModel extends AlfaAdminModel
         ) : null;
 
         if ($labelRefusal !== null) {
-            return $this->refuseSave(messages: [$labelRefusal]);
+            return $this->refuseSave(messages: [$labelRefusal], pointer: '/labels');
         }
 
         if (array_intersect_key($data, array_flip($labelSettingsKeys)) !== []) {
@@ -1892,7 +1892,7 @@ class ItemModel extends AlfaAdminModel
             $labelRefusals = ItemLabels::refusals(settings: $data[ItemLabels::SETTINGS_COLUMN]);
 
             if ($labelRefusals !== []) {
-                return $this->refuseSave(messages: $labelRefusals);
+                return $this->refuseSave(messages: $labelRefusals, pointer: '/own_labels');
             }
         }
 
@@ -1904,7 +1904,7 @@ class ItemModel extends AlfaAdminModel
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            return $this->refuseSave(messages: $thumbnailRefusals);
+            return $this->refuseSave(messages: $thumbnailRefusals, pointer: '/media');
         }
 
         // PRE-FLIGHT: every stock, tracking and combination refusal that can be
@@ -1920,8 +1920,9 @@ class ItemModel extends AlfaAdminModel
             stockBaseline:  $stockBaseline,
         );
 
+        // The stock figures the write sends, else its switch of tracking, which the plan refused.
         if ($stockPlan['refusals'] !== []) {
-            return $this->refuseSave(messages: $stockPlan['refusals']);
+            return $this->refuseSave(messages: $stockPlan['refusals'], pointer: $stockProvided ? '/stock' : ($locationStock !== null ? '/inventory_stock' : '/manage_stock'));
         }
 
         // A price row of a deleted place is never widened to every place.
@@ -1929,7 +1930,7 @@ class ItemModel extends AlfaAdminModel
             $widened = PriceRowPlaces::widenedFromDeleted(itemId: $pk, combinationId: null, rows: $data['prices']);
 
             if ($widened !== []) {
-                return $this->refuseSave(messages: [PriceRowPlaces::refusal(widened: $widened)]);
+                return $this->refuseSave(messages: [PriceRowPlaces::refusal(widened: $widened)], pointer: '/prices');
             }
         }
 
@@ -1938,7 +1939,7 @@ class ItemModel extends AlfaAdminModel
         $priceRefusals = self::priceRefusals(rows: \is_array($data['prices'] ?? null) ? $data['prices'] : []);
 
         if ($priceRefusals !== []) {
-            return $this->refuseSave(messages: $priceRefusals);
+            return $this->refuseSave(messages: $priceRefusals, pointer: '/prices');
         }
 
         // The variants' price cells a screen posts with the product's prices, and nothing else of the variants (the
@@ -1950,7 +1951,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $priceCells, deletedCombinationIds: '', productRows: \is_array($data['prices'] ?? null) ? $data['prices'] : null);
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: array_values($cellRefusals));
+                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_price_cells');
             }
         }
 
@@ -1962,7 +1963,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::combinationSaveRefusals(itemId: $pk, payload: $stockCells, deletedCombinationIds: '');
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: array_values($cellRefusals));
+                return $this->refuseSave(messages: array_values($cellRefusals), pointer: '/combination_stock_cells');
             }
         }
 
@@ -1974,7 +1975,7 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::locationStockRefusals(itemId: $pk, cells: $locationCells);
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: $cellRefusals);
+                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_location_stock');
             }
         }
 
@@ -1990,15 +1991,16 @@ class ItemModel extends AlfaAdminModel
             $cellRefusals = ItemFieldsAdminHelper::skuRefusals(itemId: $pk, skus: $skuCells, markup: true);
 
             if ($cellRefusals !== []) {
-                return $this->refuseSave(messages: $cellRefusals);
+                return $this->refuseSave(messages: $cellRefusals, pointer: '/combination_sku_cells');
             }
         }
 
         // The posted quantity rules, parsed exactly and normalised in $data.
-        $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form);
+        $ruleAt = null;
+        $ruleRefusals = $this->quantityRuleRefusals(pk: $pk, data: $data, form: $form, at: $ruleAt);
 
         if ($ruleRefusals !== []) {
-            return $this->refuseSave(messages: $ruleRefusals);
+            return $this->refuseSave(messages: $ruleRefusals, pointer: $ruleAt ?? '/quantity_min');
         }
 
         // A move into the archive is made by publish() at the end of the save, never
@@ -2007,7 +2009,7 @@ class ItemModel extends AlfaAdminModel
         $archiveMove = $this->postedArchiveMove(pk: $pk, data: $data);
 
         if ($archiveMove !== null && $archiveMove !== CombinationState::ARCHIVED) {
-            return $this->refuseSave(messages: [Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', $pk)]);
+            return $this->refuseSave(messages: [Text::sprintf('COM_ALFA_ITEM_ARCHIVED_RESTORE_FIRST', $pk)], pointer: '/state');
         }
 
         if ($archiveMove === CombinationState::ARCHIVED && $pk > 0) {
@@ -2018,11 +2020,11 @@ class ItemModel extends AlfaAdminModel
                     key:      'COM_ALFA_ITEM_ARCHIVE_STOCK_HELD',
                     itemId:   $pk,
                     blockers: $blockers,
-                )]);
+                )], pointer: '/state');
             }
 
             if (!$this->projectionsAgree(itemId: $pk)) {
-                return $this->refuseSave(messages: [Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE')]);
+                return $this->refuseSave(messages: [Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE')], pointer: '/state');
             }
         }
 
@@ -2092,7 +2094,7 @@ class ItemModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            return $this->refuseSave(messages: $aliasClashes['refuse']);
+            return $this->refuseSave(messages: $aliasClashes['refuse'], pointer: $aliasClashes['at']);
         }
 
         // A new item's rebuild mark travels in its insert (an existing item's is written right before the save).
@@ -3141,12 +3143,14 @@ class ItemModel extends AlfaAdminModel
      * @param array $data The save data; each posted rule is replaced by its exact
      *                    canonical form (NULL for no maximum).
      * @param Form|null $form The item form, for the field labels.
+     * @param string|null $at Set to the JSON pointer of the rule refused (/quantity_min, /quantity_step,
+     *                        /quantity_max).
      *
      * @return list<string> The refusals; empty when the rules may be saved.
      *
      * @since  2.0.0
      */
-    private function quantityRuleRefusals(int $pk, array &$data, ?Form $form): array
+    private function quantityRuleRefusals(int $pk, array &$data, ?Form $form, ?string &$at = null): array
     {
         $posted = array_values(array_filter(
             self::QUANTITY_RULES,
@@ -3189,6 +3193,7 @@ class ItemModel extends AlfaAdminModel
             if (!$blank && ($parsed === null || QuantityDecimal::isNegative(a: $parsed))) {
                 $label = $form instanceof Form ? (string) $form->getFieldAttribute(name: $rule, attribute: 'label') : '';
                 $refusals[] = Text::sprintf('COM_ALFA_ITEM_QUANTITY_RULE_INVALID', Text::_($label !== '' ? $label : $rule));
+                $at ??= '/' . $rule;
 
                 continue;
             }
@@ -3225,6 +3230,8 @@ class ItemModel extends AlfaAdminModel
             return [];
         }
 
+        // The rules together refuse: the first one this save changed is the field.
+        $at = '/' . $changed[0];
         $reason = $this->quantityRuleReason(
             min:  $rules['quantity_min'],
             step: $rules['quantity_step'],
@@ -4315,16 +4322,22 @@ class ItemModel extends AlfaAdminModel
      * with it.
      *
      * @param list<string> $messages The refusals.
+     * @param string $pointer The field they refuse, as a JSON pointer into the write's body
+     *                        ({@see self::refuseField()}); '' for a failure that is no field's.
      *
      * @return bool Always false.
      *
      * @since  2.0.0
      */
-    private function refuseSave(array $messages): bool
+    private function refuseSave(array $messages, string $pointer = ''): bool
     {
-        $this->setError(error: implode(' ', $messages));
+        if ($pointer === '') {
+            $this->setError(error: implode(' ', $messages));
 
-        return false;
+            return false;
+        }
+
+        return $this->refuseField(pointer: $pointer, sentence: implode(' ', $messages));
     }
 
     /**

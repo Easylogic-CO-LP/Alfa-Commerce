@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
@@ -74,7 +75,7 @@ class CurrencyTable extends Table
         $this->code = strtoupper(trim((string) ($this->code ?? '')));
 
         if (preg_match('/^[A-Z]{3}$/', $this->code) !== 1) {
-            $this->setError('A currency code must be exactly three letters.');
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: 'A currency code must be exactly three letters.', pointer: '/code'));
 
             return false;
         }
@@ -87,11 +88,11 @@ class CurrencyTable extends Table
             || (int) $scale < Currency::SCALE_MIN
             || (int) $scale > Currency::SCALE_MAX
         ) {
-            $this->setError(sprintf(
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: sprintf(
                 'Decimal places must be a whole number between %d and %d.',
                 Currency::SCALE_MIN,
                 Currency::SCALE_MAX,
-            ));
+            ), pointer: '/decimal_place'));
 
             return false;
         }

@@ -181,10 +181,8 @@ class SeriesModel extends AlfaAdminModel
 
                 if ((int) $db->loadResult() > 0) {
                     // The model's error, as every refusal of a save: the form says it in its failed save, the REST API
-                    // answers it.
-                    $this->setError(Text::_('COM_ALFA_ERROR_SERIES_UNSCOPE_WITH_DOCUMENTS'));
-
-                    return false;
+                    // answers it at the field.
+                    return $this->refuseField(pointer: '/year_scoped', sentence: Text::_('COM_ALFA_ERROR_SERIES_UNSCOPE_WITH_DOCUMENTS'), code: 'in_use');
                 }
             }
         }

@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingExceptio
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Document\VoidAndReplace;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Joomla\CMS\Factory;
@@ -169,11 +170,11 @@ class DocumentsController extends ApiController
         $reason = trim((string) ($body['reason'] ?? ''));
 
         if ($reason === '') {
-            throw new Save('reason is required to void a document', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'reason is required to void a document', pointer: '/reason');
         }
 
         if (mb_strlen($reason) > 500) {
-            throw new Save('reason must be 500 characters or fewer', 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: 'reason must be 500 characters or fewer', pointer: '/reason');
         }
 
         try {
