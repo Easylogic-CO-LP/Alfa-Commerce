@@ -601,6 +601,7 @@
             <item>The extensions list shows Alfa Commerce's description in the administrator's language. The component's manifest gave it as plain English text, and now names its translated text, as every other extension of the package does.</item>
             <item>For translators: com_alfa.sys.ini no longer holds two texts nothing reads in the administrator: the Blank Page title, which the storefront's file keeps for the page, and a Coupons title with no screen.</item>
             <item>An image uploaded on a record's Images tab or in a variant's cell takes Joomla's Media limit (Joomla's Media Options, Maximum Size) within the server's own: a larger one is refused before the save, and by the save, with its size and the limit. Before, only the server's limit applied. The REST API's images given by address take the same limit, and Options, Media no longer has an Images by URL group of its own.</item>
+            <item>For payment and shipping plugin developers: on the product page core always draws a method's row (its image, its title, the description the shop wrote), and a plugin's layout in the methods place (paymentMethods(), shipmentMethods()) is drawn below it, as in the cart, never in its place: a plugin that drew the whole row there draws only its addition. onItemView and onCartView are optional, with empty defaults, and a display event (onItemView, onCartView, onCartViewAssets, onOrderProcessView, onOrderCompleteView) is asked only of a plugin whose own class implements it.</item>
         </change>
     </changelog>
     <changelog>

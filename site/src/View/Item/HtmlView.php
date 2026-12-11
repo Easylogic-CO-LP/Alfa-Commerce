@@ -374,7 +374,8 @@ class HtmlView extends BaseHtmlView
 
         $plugins->importSingle($id);
 
-        if (!$plugins->declares($plugin, $event->getName())) {
+        // Asked only of a plugin whose own class implements the event: the places it draws in are the ones it names.
+        if (!$plugins->draws($plugin, $event->getName())) {
             return;
         }
 

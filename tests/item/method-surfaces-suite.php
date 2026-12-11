@@ -21,6 +21,10 @@
  *         asked.
  *   [MS5] the product view collects through it, once for both kinds, with no loop or row of its own; the two
  *         events say core draws the row and the plugin adds below it, and so does the layout of a row.
+ *   [MS6] ★ a plugin declares where it draws by implementing the display handler in its own class (the owner's
+ *         decision 1d, the ruling on the declaration): AlfaPluginHelper::implementsOwn() answers yes for a handler
+ *         its class implements, one a base of its own implements, an anonymous plugin's, and no for the empty
+ *         defaults of Alfa's bases, which the core therefore never asks; the product view asks through draws().
  *
  * Joomla's libraries with no database: the methods, the images and the plugins are stand-ins given to the one call; the
  * events, the places and the descriptors are the component's own.
@@ -207,6 +211,76 @@ $check('[MS5] the two events say core draws the row and the plugin adds below it
     array_map(static fn (string $text): bool => str_contains($text, 'Core always draws the row') && !str_contains($text, 'in place of core'), $events),
     str_contains($row, 'never takes its place') && !str_contains($row, 'this one is not drawn for it'),
 ], [[true, true], true]);
+
+// ── MS6 ─────────────────────────────────────────────────────────────────────
+echo "MS6 a plugin draws where its own class implements the handler\n";
+// Probes of the run's own, made when this arm runs: one that draws nowhere, one that draws on the product page, one
+// whose own base draws in the cart.
+eval(<<<'PHP'
+    namespace MethodSurfacesProbes;
+
+    use Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent;
+    use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
+
+    final class Quiet extends ShipmentsPlugin
+    {
+        public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
+        {
+        }
+    }
+
+    final class DrawsOnPage extends ShipmentsPlugin
+    {
+        public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
+        {
+        }
+
+        public function onItemView($event): void
+        {
+        }
+    }
+
+    abstract class VendorBase extends ShipmentsPlugin
+    {
+        public function onCartView($event): void
+        {
+        }
+    }
+
+    final class FromVendor extends VendorBase
+    {
+        public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
+        {
+        }
+    }
+    PHP);
+$probe = static fn (string $class): \Joomla\CMS\Extension\PluginInterface => (new ReflectionClass($class))->newInstanceWithoutConstructor();
+$anonymous = new class () extends \Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin {
+    public function __construct()
+    {
+    }
+
+    public function onCalculateShippingCost(\Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent $event): void
+    {
+    }
+
+    public function onItemView($event): void
+    {
+    }
+};
+$own = static fn (\Joomla\CMS\Extension\PluginInterface $instance): array => array_map(
+    static fn (string $event): bool => \Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper::implementsOwn($instance, $event),
+    ['onItemView' => 'onItemView', 'onCartView' => 'onCartView', 'onCartViewAssets' => 'onCartViewAssets', 'onCalculateShippingCost' => 'onCalculateShippingCost'],
+);
+$check('[MS6] ★ its own class implements: none, the product page\'s, its own base\'s cart panel, an anonymous plugin\'s product page; never a base\'s empty default', [
+    $own($probe('MethodSurfacesProbes\\Quiet')), $own($probe('MethodSurfacesProbes\\DrawsOnPage')), $own($probe('MethodSurfacesProbes\\FromVendor')), $own($anonymous),
+], [
+    ['onItemView' => false, 'onCartView' => false, 'onCartViewAssets' => false, 'onCalculateShippingCost' => true],
+    ['onItemView' => true, 'onCartView' => false, 'onCartViewAssets' => false, 'onCalculateShippingCost' => true],
+    ['onItemView' => false, 'onCartView' => true, 'onCartViewAssets' => false, 'onCalculateShippingCost' => true],
+    ['onItemView' => true, 'onCartView' => false, 'onCartViewAssets' => false, 'onCalculateShippingCost' => true],
+]);
+$check('[MS6] the product view asks a method\'s plugin through draws()', [str_contains($view, '$plugins->draws($plugin, $event->getName())'), str_contains($view, '->declares(')], [true, false]);
 
 echo "\nmethod surfaces: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

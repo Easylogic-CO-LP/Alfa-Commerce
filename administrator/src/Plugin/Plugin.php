@@ -241,11 +241,14 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
         $this->completePageUrl = 'index.php?option=com_alfa&view=cart&layout=default_order_completed';
     }
 
-    //  ABSTRACT HOOKS: Every plugin must implement
+    //  DISPLAY HOOKS: optional, each drawn only where the plugin implements it
 
     /**
-     * Cart display hook.
+     * Cart display hook: optional.
      *
+     * A plugin declares that it draws in the cart by implementing this handler
+     * in its own class: the core asks it only then
+     * (AlfaPluginHelper::draws()), and never asks the empty default here.
      * Called during cart rendering for each offered method, after core has
      * drawn the method. A plugin draws its panel under the method through the
      * place its event offers: paymentMethods() on a payment plugin's event,
@@ -268,18 +271,21 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      * ]);
      * </code>
      *
-     * @api HOOK: called in cart rendering for each offered method; a plugin draws its panel through the place its
-     *      event offers, or nothing.
+     * @api HOOK: called in cart rendering for each offered method, of a plugin whose own class implements it; a plugin
+     *      draws its panel through the place its event offers, or nothing.
      *
      * @param object $event CartViewEvent
      *
      *
      * @since  1.0.0
      */
-    abstract public function onCartView($event): void;
+    public function onCartView($event): void
+    {
+    }
 
     /**
-     * Cart assets hook: optional; a plugin with no script leaves it alone.
+     * Cart assets hook: optional; a plugin with no script leaves it alone, and the core asks it only of a plugin whose
+     * own class implements it (AlfaPluginHelper::draws()).
      *
      * WHERE A PANEL'S CODE IS DECLARED. Called once per plugin while the cart
      * page is built (storefront cart and order builder), for every plugin that
@@ -319,11 +325,14 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Item display hook.
+     * Item display hook: optional.
      *
-     * Called during product page rendering for each active method, after core
-     * has drawn the method (its name and image). A plugin draws only to add
-     * something below that drawing; one that adds nothing draws nothing.
+     * A plugin declares that it draws on the product page by implementing this
+     * handler in its own class: the core asks it only then
+     * (AlfaPluginHelper::draws()), and never asks the empty default here.
+     * Called during product page rendering for each method of a block, after
+     * core has drawn the method (its image, its title, its description). A
+     * plugin draws only to add something below that drawing.
      *
      * Available on $event:
      *   $event->getItem()    -> The product item object
@@ -342,15 +351,17 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      * ]);
      * </code>
      *
-     * @api HOOK: called in product page rendering for each active method, after core has drawn the method; a plugin
-     *      draws only to add something below it.
+     * @api HOOK: called in product page rendering for each method of a block, of a plugin whose own class implements
+     *      it, after core has drawn the method; a plugin draws only to add something below it.
      *
      * @param object $event ItemViewEvent
      *
      *
      * @since  1.0.0
      */
-    abstract public function onItemView($event): void;
+    public function onItemView($event): void
+    {
+    }
 
     //  LOGGING: Public API
 

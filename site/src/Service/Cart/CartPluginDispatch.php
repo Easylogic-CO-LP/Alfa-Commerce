@@ -437,7 +437,8 @@ final class CartPluginDispatch
 
             $plugins->importSingle($id);
 
-            if (!$plugins->declares($plugin, 'onCartView')) {
+            // Asked only of a plugin whose own class implements the event (AlfaPluginHelper::draws()).
+            if (!$plugins->draws($plugin, 'onCartView')) {
                 continue;
             }
 
@@ -531,7 +532,7 @@ final class CartPluginDispatch
                 continue;
             }
 
-            if (!$plugins->declares($plugin, 'onCartViewAssets')) {
+            if (!$plugins->draws($plugin, 'onCartViewAssets')) {
                 continue;
             }
 

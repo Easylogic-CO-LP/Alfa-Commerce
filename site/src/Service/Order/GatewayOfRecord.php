@@ -70,7 +70,7 @@ final class GatewayOfRecord
 
         // A gateway may record the payment while it draws the page (the customer back from its payment page); the
         // e-mails the order's move owes are then the background's, so the page never waits for the mail server.
-        if ($plugins->declares($gateway, $event->getName())) {
+        if ($plugins->draws($gateway, $event->getName())) {
             try {
                 Tasks::mailInBackground(static fn () => $plugins->dispatchTo($gateway, $event));
             } catch (Throwable $e) {
