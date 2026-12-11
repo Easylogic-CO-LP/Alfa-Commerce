@@ -44,6 +44,12 @@
  *   [PS9] ★ the payment and shipping methods on the product page have no setting of the page (decision 1 of 11 Dec):
  *         no field in the Options or either menu item, no language key, no reader; the buy box draws each kind's block
  *         by each method's own switch, unless a page section the product shows holds the whole block.
+ *   [PS10] ★ a link to a sold-out variant of a product that sells in another opens its card on the link's variant,
+ *         shown as sold out, with the shop hiding products out of stock and without (decision 10 of 11 Dec: no
+ *         change): the card would open on the selling one with no link; the link's choice is the sold-out one, and the
+ *         card resolves on it, complete and not to be added to the cart; the shop's hiding changes none of it. That
+ *         the listing keeps such a product while it hides sold-out ones (one published combination sells) is its SQL
+ *         rule (StockVisibilityPolicy::condition()), read by the database suites.
  *
  * Joomla's libraries with no database: the forms are read from this copy's files, the view is built without its
  * constructor and only its chain method is called, the related part is drawn with a stand-in for its view.
@@ -94,7 +100,9 @@ require_once \dirname(__DIR__) . '/harness/Components.php';
 use Alfa\Component\Alfa\Administrator\Event\Catalog\RelatedResolveEvent;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLink;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Site\Service\Catalog\RelatedProducts;
+use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
 use Alfa\Component\Alfa\Site\View\Item\HtmlView;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Form\Form;
@@ -410,6 +418,44 @@ $check('[PS9] ★ the buy box draws each kind\'s block by each method\'s own swi
     str_contains($itemPage, "<?php if (!PageSections::holds(\$this->item, TextTokens::PAYMENT)): ?>\n        <?php echo Layout::render('item.methods', ['item' => \$this->item, 'kind' => 'payment', 'heading' => true]); ?>"),
     str_contains($itemPage, "<?php if (!PageSections::holds(\$this->item, TextTokens::SHIPPING)): ?>\n        <?php echo Layout::render('item.methods', ['item' => \$this->item, 'kind' => 'shipment', 'heading' => true]); ?>"),
 ], [true, true]);
+
+// PS10
+echo "PS10 a link to a sold-out variant of a product that sells in another\n";
+// The product: red small (501) sold out, blue large (502) in stock, red small first in order and set as its default;
+// the link names red small. Each read once with the shop hiding products out of stock and once without.
+$selling = clone $product;
+$selling->combinations = [
+    (object) ['id' => 501, 'value_ids' => [11, 21], 'in_stock' => false, 'ordering' => 1, 'default_on' => 1],
+    (object) ['id' => 502, 'value_ids' => [12, 22], 'in_stock' => true, 'ordering' => 2, 'default_on' => 0],
+];
+$soldOutLink = RelatedLink::to(9)->onCombination(501);
+$opened = [];
+
+foreach (['hiding' => StockVisibilityPolicy::ACTION_HIDE_OUT_OF_STOCK, 'not hiding' => StockVisibilityPolicy::ACTION_NONE] as $shop => $action) {
+    Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => json_encode(['stock_action' => $action])])]);
+    $choice = RelatedProducts::selectionOf(data: $selling, link: $soldOutLink);
+    // As the listing opens a preselected card (ItemsModel): the link's dimensions constrain it, drawn or not.
+    $card = CombinationResolver::resolve($selling->fields, $selling->combinations, $choice['selection'] ?? [], array_keys($choice['selection'] ?? []));
+    $opened[$shop] = [
+        'the shop hides' => (new StockVisibilityPolicy())->globalAction() === StockVisibilityPolicy::ACTION_HIDE_OUT_OF_STOCK,
+        'with no link' => CombinationResolver::defaultSelection($selling->fields, $selling->combinations),
+        'the link\'s choice' => $choice,
+        'opens on' => $card->activeCombination->id ?? null,
+        'complete' => $card->complete,
+        'to the cart' => $card->canAddToCart,
+    ];
+}
+
+Components::set(['com_alfa' => new ComponentRecord(['id' => 1, 'option' => 'com_alfa', 'enabled' => 1, 'params' => '{}'])]);
+$want = [
+    'with no link' => [1 => 12, 2 => 22],
+    'the link\'s choice' => ['selection' => [1 => 11, 2 => 21], 'optionValueIds' => []],
+    'opens on' => 501,
+    'complete' => true,
+    'to the cart' => false,
+];
+$check('[PS10] ★ the card opens on the link\'s sold-out variant, complete and not to be added to the cart, where with no link it opens on the selling one: the shop hiding products out of stock', $opened['hiding'], ['the shop hides' => true] + $want);
+$check('[PS10] ★ and the same with the shop not hiding them', $opened['not hiding'], ['the shop hides' => false] + $want);
 
 echo "\nproduct page settings: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

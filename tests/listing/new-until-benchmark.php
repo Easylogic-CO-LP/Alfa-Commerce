@@ -17,13 +17,11 @@
  *
  * The fixture, in this process's copies of the catalogue (harness HeldCatalogue), the work sealed (ProcessSeam::seal():
  * a write of any other table is refused), so nothing of it reaches the shop's tables and the copies go with the
- * connection: four categories of the run's own (120 days, 14 days, as the
- * shop, 0 days, where the database has the categories' days column), 2,000 published products spread over them and
- * over the last 400 days, one in ten with a date of its own where the database has that column, one in fifty always
- * new and one in fifty never new, each with a price row, its names in every language table and its rows in the price
- * index (written by the price index writer, a budget no run reaches). The days the categories give each product are
- * written onto it as the shop keeps them, where the database has that column. The shop counts 30 days from the day a
- * product was made, set in this process.
+ * connection: four categories of the run's own, 2,000 published products spread over them and over the last 400 days,
+ * one in ten with a date of its own where the database has that column, one in fifty always new and one in fifty never
+ * new, each with a price row, its names in every language table and its rows in the price index (written by the price
+ * index writer, a budget no run reaches). The shop counts 30 days from the day a product was made, set in this
+ * process; a category gives its products no days.
  *
  * What it reports for each read: the statements it ran, the median, the fastest and the 90th percentile of its time
  * in milliseconds over the runs (after three runs to warm the caches), the products on the page and in the count. It
@@ -116,12 +114,8 @@ $before = $census();
 $hasColumn = static fn (string $table, string $column): bool => (int) $db->setQuery(
     'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ' . $db->quote($p . $table) . ' AND COLUMN_NAME = ' . $db->quote($column),
 )->loadResult() === 1;
-$columns = [
-    'category days' => $hasColumn('alfa_categories', 'new_days'),
-    'own date' => $hasColumn('alfa_items', 'new_until'),
-    'product category days' => $hasColumn('alfa_items', 'category_new_days'),
-];
-printf("the database: categories' days %s, a product's own date %s, a product's categories' days %s\n", ...array_values(array_map(static fn (bool $has): string => $has ? 'yes' : 'no', $columns)));
+$columns = ['own date' => $hasColumn('alfa_items', 'new_until')];
+printf("the database: a product's own date %s\n", $columns['own date'] ? 'yes' : 'no');
 
 $run = strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
 $now = ActiveDateCondition::now();
@@ -149,16 +143,11 @@ $params->set('new_product_days', 30);
 $params->set('new_product_from', 'created');
 
 try {
-    // The four categories: 120 days, 14 days, as the shop, 0 days.
+    // The four categories.
     $categories = [];
 
-    foreach (['phones' => 120, 'clothes' => 14, 'plain' => null, 'parts' => 0] as $name => $days) {
+    foreach (['phones', 'clothes', 'plain', 'parts'] as $name) {
         $row = (object) ['parent_id' => 0, 'state' => 1, 'modified' => $now, 'meta_data' => '{}', 'layouts' => '{}', 'list_options' => '{}'];
-
-        if ($columns['category days'] && $days !== null) {
-            $row->new_days = $days;
-        }
-
         $db->insertObject('#__alfa_categories', $row, 'id');
 
         foreach ($categoryTables as $table) {
@@ -166,7 +155,7 @@ try {
             $db->insertObject($table, $langRow);
         }
 
-        $categories[$name] = ['id' => (int) $row->id, 'days' => $days];
+        $categories[$name] = ['id' => (int) $row->id];
     }
 
     $kinds = array_values($categories);
@@ -188,16 +177,12 @@ try {
                 $tuple .= ', ' . $own;
             }
 
-            if ($columns['product category days']) {
-                $tuple .= ', ' . ($kind['days'] === null ? 'NULL' : (int) $kind['days']);
-            }
-
             $tuples[] = $tuple;
         }
 
         $db->setQuery(
             "INSERT INTO `{$p}alfa_items` (id_category_default, sku, state, manage_stock, created, modified, new_label"
-            . ($columns['own date'] ? ', new_until' : '') . ($columns['product category days'] ? ', category_new_days' : '') . ') VALUES (' . implode('), (', $tuples) . ')',
+            . ($columns['own date'] ? ', new_until' : '') . ') VALUES (' . implode('), (', $tuples) . ')',
         )->execute();
     }
 

@@ -806,10 +806,9 @@ class PriceIndexSyncService
      * background (ProjectionManager::oweWhere()), as a change too large for its request is. They are the products new
      * as the shop has them (no New choice of their own and no date of their own, which no setting moves) by the
      * settings before the save or after it, now or for a time still to come, and only while a published discount rule
-     * leaves new products out by those settings: by the shop's days, for the products whose categories give no days;
-     * for a change of the date they are counted from, by the days their categories give them too, and by a rule's days
-     * of its own. Never breaks the save: a failure is logged (Rebuild catalogue projections, Tools > Maintenance,
-     * writes them).
+     * leaves new products out by those settings: by the shop's days; for a change of the date they are counted from,
+     * by a rule's days of its own too. Never breaks the save: a failure is logged (Rebuild catalogue projections,
+     * Tools > Maintenance, writes them).
      *
      * @param array<string, mixed> $before The Options before the save.
      * @param array<string, mixed> $after The Options saved.
@@ -841,7 +840,6 @@ class PriceIndexSyncService
             $now = $db->quote(ActiveDateCondition::now());
             // The items table by its own name: the owed products are marked by an UPDATE of it with no alias.
             $column = static fn (string $name): string => $db->quoteName('#__alfa_items.' . $name);
-            $categoryDays = $column(NewProducts::CATEGORY_DAYS_COLUMN);
             $window = static function (string $countedFrom, string $daysSql) use ($now): string {
                 $date = NewProducts::dateSql(itemAlias: '#__alfa_items', from: $countedFrom);
 
@@ -854,14 +852,7 @@ class PriceIndexSyncService
             if ((int) ($rules->shop ?? 0) === 1) {
                 foreach ([[$from($before), $days($before)], [$from($after), $days($after)]] as [$countedFrom, $windowDays]) {
                     if ($windowDays > 0) {
-                        $within['shop:' . $countedFrom . ':' . $windowDays] = '(' . $categoryDays . ' IS NULL AND ' . $window($countedFrom, (string) $windowDays) . ')';
-                    }
-                }
-
-                // The products whose categories give them days: only the date they are counted from moves them.
-                if ($fromChanged) {
-                    foreach ([$from($before), $from($after)] as $countedFrom) {
-                        $within['category:' . $countedFrom] = '(' . $categoryDays . ' > 0 AND ' . $window($countedFrom, $categoryDays) . ')';
+                        $within['shop:' . $countedFrom . ':' . $windowDays] = $window($countedFrom, (string) $windowDays);
                     }
                 }
             }
@@ -3413,14 +3404,14 @@ class PriceIndexSyncService
         }
 
         // The moment a product stops being new, while a published rule leaves new products out: its own date, else
-        // within the days of its categories or the shop's, or within a rule's own days (one edge a rule). Only a
+        // within the shop's days, or within a rule's own days (one edge a rule). Only a
         // product new as the shop has one: one that chose always or never to be new stays so at every moment.
         $format = $db->quote('%Y-%m-%d %H:%i:%s');
         $items = $db->quoteName('#__alfa_items') . ' AS i';
         $discounts = $db->quoteName('#__alfa_discounts') . ' AS d';
         $asShop = ' AND ' . $db->quoteName('i.' . ItemLabels::NEW_COLUMN) . ' IS NULL';
         $ruleEnd = NewProducts::endSql(itemAlias: 'i', daysSql: 'd.new_days');
-        $shopEnd = NewProducts::endSql(itemAlias: 'i', daysSql: NewProducts::shopDaysSql(itemAlias: 'i'));
+        $shopEnd = NewProducts::endSql(itemAlias: 'i', daysSql: NewProducts::shopDaysSql());
         $newEdges = [
             'SELECT i.id AS item_id, DATE_FORMAT(' . $ruleEnd . ', ' . $format . ') AS edge FROM ' . $items
             . ' INNER JOIN ' . $discounts . ' ON d.state = 1 AND d.new_products = 2 AND d.new_days > 0'
