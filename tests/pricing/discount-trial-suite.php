@@ -130,6 +130,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PriceCalculator;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
 use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\Database\DatabaseDriver;
 
 // The run's database and configuration, the run's values over the site's (IsolatedRun).
 $run = IsolatedRun::start(docroot: $docroot, installed: $installed, word: 'ztrial', settings: $settings);
@@ -320,10 +321,10 @@ $said = static fn (array $answer): array => ['lowers' => $answer['lowers'], 'rea
 echo "DT1 a rule that applies lowers the price\n";
 $english = $try('applies, English', 1, 101, [1]);
 $check('[DT1] ★ it lowers the price: 5,00€ off, 50,00€ without it, 45,00€ with it, named as the product page names it in English', [
-    $english['lowers'] ?? null, $english['took'] ?? null, $english['without'] ?? null, $english['price'] ?? null, $english['named'] ?? null, $english['reasons'] ?? null, $english['error'] ?? null,
+    $english['lowers'] ?? null, $english['took'] ?? null, $english['without'] ?? null, $english['price'], $english['named'] ?? null, $english['reasons'], $english['error'] ?? null,
 ], [true, '5,00€', '50,00€', '45,00€', 'Knitwear sale', [], null]);
 $greek = $try('applies, Greek', 1, 101, [1], 0, 'el_gr');
-$check('[DT1] in Greek the product page names it by its Greek name for shoppers; the price is the same', [$greek['named'] ?? null, $greek['price'] ?? null], ['Προσφορά πλεκτών', '45,00€']);
+$check('[DT1] in Greek the product page names it by its Greek name for shoppers; the price is the same', [$greek['named'] ?? null, $greek['price']], ['Προσφορά πλεκτών', '45,00€']);
 
 // [DT2]
 echo "DT2 the product side\n";
@@ -339,7 +340,7 @@ $check('[DT2] ★ only some variants of it named, by their names', $said($try('v
 echo "DT3 the shopper side\n";
 $check('[DT3] ★ a rule for Wholesale is not for a visitor who is not logged in', $said($try('group, guest', 9, 101, [9])), ['lowers' => false, 'reasons' => ['It is not for this visitor\'s user group.']]);
 $wholesale = $try('group, Wholesale', 9, 101, [9], 10);
-$check('[DT3] ★ and lowers the price for a customer of Wholesale', [$wholesale['lowers'] ?? null, $wholesale['took'] ?? null, $wholesale['price'] ?? null], [true, '10,00€', '40,00€']);
+$check('[DT3] ★ and lowers the price for a customer of Wholesale', [$wholesale['lowers'] ?? null, $wholesale['took'] ?? null, $wholesale['price']], [true, '10,00€', '40,00€']);
 $check('[DT3] a rule for some places only is not for a visitor whose place is not known', $said($try('places', 10, 101, [10])), ['lowers' => false, 'reasons' => ['It is for some places only, and a visitor whose place is not known is not in them.']]);
 $check('[DT3] a rule for some customers by their accounts is not for a customer of a group', $said($try('users', 11, 101, [11], 10)), ['lowers' => false, 'reasons' => ['It is for some customers only, chosen one by one, and a visitor of a user group is not one of them.']]);
 
@@ -357,7 +358,7 @@ $check('[DT5] ★ the stacking: it applies after a rule that takes the whole pri
 $check('[DT5] a product whose price is zero', $said($try('zero price', 2, 106, [2])), ['lowers' => false, 'reasons' => ['It applies, but the product\'s price is zero without it, so there is nothing for it to take.']]);
 $check('[DT5] a product with no price for the visitor', $said($try('no price', 2, 107, [2])), ['lowers' => false, 'reasons' => ['The product has no price for this visitor, so no rule lowers it.']]);
 $but = $try('note', 16, 105, [16]);
-$check('[DT5] a rule naming the product and leaving a variant out lowers the product\'s price and notes the variant', [$but['lowers'] ?? null, $but['notes'] ?? null], [true, ['It leaves out these variants of the product: Blue.']]);
+$check('[DT5] a rule naming the product and leaving a variant out lowers the product\'s price and notes the variant', [$but['lowers'] ?? null, $but['notes']], [true, ['It leaves out these variants of the product: Blue.']]);
 
 // [DT6]
 echo "DT6 the trial agrees with the engine on every arm\n";
@@ -367,8 +368,8 @@ foreach ($arms as $arm => ['rule' => $ruleId, 'answer' => $answer, 'shop' => $sh
     $alone = (int) $db->setQuery('SELECT `behavior` FROM `#__alfa_discounts` WHERE `id` = ' . $ruleId)->loadResult() === 0;
     $engineLowers = \in_array($ruleId, $shop['applied'], true) && ($alone || ($shop['cents'] !== null && $without['cents'] !== null && $shop['cents'] < $without['cents']));
 
-    if (($answer['price'] ?? '') !== $shop['price'] || ($answer['lowers'] ?? null) !== $engineLowers || \in_array('The price engine gives this product no lower price by it, for a reason the trial cannot name.', $answer['reasons'] ?? [], true)) {
-        $disagree[$arm] = ['said' => [$answer['price'] ?? '', $answer['lowers'] ?? null], 'engine' => [$shop['price'], $engineLowers]];
+    if ($answer['price'] !== $shop['price'] || ($answer['lowers'] ?? null) !== $engineLowers || \in_array('The price engine gives this product no lower price by it, for a reason the trial cannot name.', $answer['reasons'], true)) {
+        $disagree[$arm] = ['said' => [$answer['price'], $answer['lowers'] ?? null], 'engine' => [$shop['price'], $engineLowers]];
     }
 }
 
@@ -415,8 +416,11 @@ $columnsRefused = new class ($french) implements \Joomla\Database\QueryMonitorIn
     }
 };
 
+// The monitor wraps Joomla's driver itself, which the run's database is (IsolatedRun makes it one).
+$driver = $db instanceof DatabaseDriver ? $db : throw new \LogicException('The run\'s database is not Joomla\'s driver, which the monitor wraps.');
+
 try {
-    $unread = ProcessSeam::monitored($db, $columnsRefused, static fn (): array => DiscountTrial::run(db: $db, discountId: 1, itemId: 101, visitor: $visitorOf(0), visitorName: 'Not logged in', language: 'fr_fr'));
+    $unread = ProcessSeam::monitored($driver, $columnsRefused, static fn (): array => DiscountTrial::run(db: $db, discountId: 1, itemId: 101, visitor: $visitorOf(0), visitorName: 'Not logged in', language: 'fr_fr'));
     $stopped = ['answered', $unread['lowers'], $unread['named']];
 } catch (\RuntimeException $e) {
     $stopped = ['stopped', str_contains($e->getMessage(), 'Could not read the columns of "' . $french . '"')];

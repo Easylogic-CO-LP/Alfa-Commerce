@@ -3,33 +3,14 @@
      where it shows on a card and on the product page (Not shown automatically: no slot there, drawn nowhere by itself
      and kept in $this->item->labels for an override), its corner of the image (offered while
      it sits in the image on a card or on the page), whether the storefront filters offer it, and when it is published.
-     A product ticks it on its Labels tab. -->
+     A product ticks it on its Labels tab. The look's fields are label_look.xml's, put first by LabelLook::form(); the
+     name below adds this form's own to the look's: kept in the language tables, required. -->
 <form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset>
-        <field name="name" type="MultilingualText"
-               multilingual_table="#__alfa_labels" multilingual_pk="id_label"
-               maxlength="100" filter="safehtml" required="true" translateLabel="true"
-               label="COM_ALFA_FORM_LBL_LABEL_NAME" description="COM_ALFA_FORM_DESC_LABEL_NAME" hint="COM_ALFA_FORM_LBL_LABEL_NAME"/>
+        <field name="name" multilingual_table="#__alfa_labels" multilingual_pk="id_label"
+               filter="safehtml" required="true" translateLabel="true" hint="COM_ALFA_FORM_LBL_LABEL_NAME"/>
 
         <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
-
-        <field name="bg" type="color" format="hex" default=""
-               label="COM_ALFA_FORM_LBL_LABEL_BG" description="COM_ALFA_FORM_DESC_LABEL_BG"/>
-
-        <field name="color" type="color" format="hex" default=""
-               label="COM_ALFA_FORM_LBL_LABEL_COLOR" description="COM_ALFA_FORM_DESC_LABEL_COLOR"/>
-
-        <field name="class" type="text" maxlength="190" filter="string"
-               label="COM_ALFA_FORM_LBL_LABEL_CLASS" description="COM_ALFA_FORM_DESC_LABEL_CLASS"/>
-
-        <field name="list_slot" type="labelslot" context="list" none="COM_ALFA_LABEL_SLOT_NONE" default="image" validate="options"
-               label="COM_ALFA_FORM_LBL_LABEL_LIST_SLOT" description="COM_ALFA_FORM_DESC_LABEL_LIST_SLOT"/>
-
-        <field name="item_slot" type="labelslot" context="item" none="COM_ALFA_LABEL_SLOT_NONE" default="image" validate="options"
-               label="COM_ALFA_FORM_LBL_LABEL_ITEM_SLOT" description="COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT"/>
-
-        <field name="corner" type="labelcorner" default="top-left" showon="list_slot:image[OR]item_slot:image"
-               label="COM_ALFA_FORM_LBL_LABEL_CORNER" description="COM_ALFA_FORM_DESC_LABEL_CORNER"/>
 
         <!-- The label's note: its ID and a template override's way to it; a label has no code for a text
              (RecordnoteField). -->

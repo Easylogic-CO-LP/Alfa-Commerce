@@ -242,8 +242,15 @@ $styleForms = [
     ]],
 ];
 
-/** The colour fields of the component's own forms: a shop worker's, drawn as Joomla's colour field, no CSS at all. */
+/**
+ * The colour fields of the component's own forms: a shop worker's, drawn as Joomla's colour field, no CSS at all. A
+ * label's colours are written once, in label_look.xml; a shop's label and a product's own label carry them from there
+ * (LabelLook), so those two forms are read as their models build them.
+ */
 const COMPONENT_COLOURS = ['label.xml' => ['bg', 'color'], 'label_look.xml' => ['bg', 'color'], 'item_own_label.xml' => ['bg', 'color'], 'discount.xml' => ['tag_bg', 'tag_color']];
+
+/** The forms that carry a label's look from label_look.xml. */
+const LOOK_FORMS = ['label.xml', 'item_own_label.xml'];
 
 /** The class of each module's outer element, the one its dispatcher's rules are written for (with the instance's). */
 const ROOTS = [
@@ -304,6 +311,7 @@ require_once \dirname(__DIR__) . '/harness/Components.php';
 \JLoader::registerNamespace('Alfa\\Component\\Alfa\\Site', $siteSrc);
 
 use Alfa\Component\Alfa\Administrator\Helper\PackageHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
 use Joomla\CMS\Component\ComponentRecord;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -532,13 +540,19 @@ $element = static function (array $form, string $name) use ($formFile): array {
 
 /**
  * A form of the table as its edit screen loads it: for a module, com_modules' form with the module's <config> merged
- * in; Joomla's inline help on, as both screens have it (the "Toggle Inline Help" button), unless asked otherwise.
+ * in; a form that carries a label's look with it (LabelLook); Joomla's inline help on, as both screens have it (the
+ * "Toggle Inline Help" button), unless asked otherwise.
  */
 $loadForm = static function (array $form, bool $inlineHelp = true) use ($formFile): Form {
     static $count = 0;
     $loaded = new Form('style-variables-' . ++$count, ['control' => 'jform']);
     $loaded->load($inlineHelp ? '<form><config><inlinehelp button="show"/></config></form>' : '<form/>');
-    $loaded->loadFile($formFile($form), false, isset($form['module']) ? '//config' : false);
+
+    if (\in_array($form['file'] ?? '', LOOK_FORMS, true)) {
+        $loaded->load(LabelLook::form(file: $formFile($form)), false);
+    } else {
+        $loaded->loadFile($formFile($form), false, isset($form['module']) ? '//config' : false);
+    }
 
     return $loaded;
 };

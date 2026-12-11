@@ -24,6 +24,13 @@
  *         no example, no text code and no other extension named; a discount's badge positions say Not shown
  *         automatically and that a template override prints the badge, the product's price it reads named in the
  *         form beside the fields, never in a help.
+ *   [LN6] ★ a label's look is written once (decision 5 of 11 Dec: it stays in the Options for every product):
+ *         label_look.xml holds its seven fields; label.xml and item_own_label.xml write none of them again, only the
+ *         name's attributes of their own; the three forms as built hold the same seven fields first, in the file's
+ *         order, each with the file's attributes and choices and the form's own laid over (the Options' New label
+ *         loads the file as its subform's form, a shop's label through LabelModel, a product's own labels through
+ *         ItemModel, LabelLook the one way); each form's own fields follow as before; a discount's badge keeps its own
+ *         fields.
  *
  * Joomla is not booted and no database is read: the shop's labels, the product's ticks and the New label's look are
  * given to Labels' own memo of the request, a label's name in the shop's one language comes from a stand-in of
@@ -143,6 +150,8 @@ namespace {
     \Alfa\Component\Alfa\Site\Helper\Layout::$path = \Closure::fromCallable($path);
 
     $read = static fn (string $file): string => is_file($path($file)) ? (string) file_get_contents($path($file)) : '';
+    /** A form file of the component, read as XML; an empty form when it cannot be. */
+    $xmlOf = static fn (string $file): \SimpleXMLElement => simplexml_load_string($read($file)) ?: new \SimpleXMLElement('<form/>');
 
     if ($read('site/src/Service/Catalog/Labels.php') === '' || $read('administrator/languages/en-GB/com_alfa.ini') === '') {
         fwrite(STDERR, "The component's files are neither where the repository nor where an installed site keeps them.\n");
@@ -150,6 +159,7 @@ namespace {
     }
 
     use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
+    use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
     use Alfa\Component\Alfa\Site\Helper\Layout;
     use Alfa\Component\Alfa\Site\Service\Catalog\Label;
     use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
@@ -205,7 +215,7 @@ namespace {
     /** The labels the product carries, as the storefront models put them on the item. */
     $carried = static fn (object $item): mixed => Labels::carried(item: $item, now: $now);
     /** The labels drawn on the item's slots, by key, as the templates print the slots. */
-    $drawn = static function (object $item, bool $isListing) use ($now): array {
+    $drawn = static function (object $item, bool $isListing): array {
         Labels::contribute(item: $item, isListing: $isListing);
         $html = '';
 
@@ -315,7 +325,7 @@ namespace {
         $holds('COM_ALFA_RECORD_NOTE_OVERRIDE_LABEL', ['In a template override of a card or of the product page', 'each with its name, colours (bg, color) and class', 'the one whose key is %3$s', '%4$s says whether a card shows it by itself, %5$s the product page']),
         str_contains($note, "'COM_ALFA_RECORD_NOTE_OVERRIDE_LABEL',\n                \$copyable('\$this->item->labels'),\n                \$copyable('\$item->labels'),\n                \$copyable((string) \$id),\n                \$copyable('\$label->shownOn(true)'),\n                \$copyable('\$label->shownOn(false)'),"),
         preg_match('/\$kind === \'label\'|COM_ALFA_RECORD_NOTE_TEXT_LABEL/', $note),
-        (string) (simplexml_load_string($read('administrator/forms/label.xml'))?->xpath('//field[@name="record_note"]')[0]['kind'] ?? ''),
+        (string) ($xmlOf('administrator/forms/label.xml')->xpath('//field[@name="record_note"]')[0]['kind'] ?? ''),
         str_contains($read('administrator/tmpl/label/edit.php'), "renderField('corner'); ?>\n                <?php echo \$this->form->renderField('record_note'); ?>"),
     ], [[], true, 0, 'label', true]);
     // The property an override finds the badge through is the form's, beside the fields, never the help's.
@@ -329,6 +339,93 @@ namespace {
         'COM_ALFA_FORM_DESC_LABEL_LIST_SLOT', 'COM_ALFA_FORM_DESC_LABEL_ITEM_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_LIST_SLOT', 'COM_ALFA_FORM_DESC_DISCOUNT_TAG_ITEM_SLOT',
     ]);
     $check('[LN5] ★ no example, no text code, no other extension named, no long dash', array_values(array_filter($helps, static fn (string $text): bool => preg_match('/for example|e\.g\.|foreach|\{a[a-z]+|\bpro\b|premium|enterprise|\x{2014}|--/iu', $text) === 1)), []);
+
+    // ── LN6 ─────────────────────────────────────────────────────────────────
+    echo "LN6 a label's look, written once\n";
+    /**
+     * A form's fields as written, in order: each one's attributes (sorted) and its choices.
+     *
+     * @return list<array{name: string, attributes: array<string, string>, options: list<array{0: string, 1: string}>}>
+     */
+    $fieldsOf = static function (string $xml): array {
+        $out = [];
+
+        foreach ((simplexml_load_string($xml) ?: new \SimpleXMLElement('<form/>'))->xpath('//field') ?: [] as $field) {
+            $attributes = [];
+
+            foreach ($field->attributes() ?? [] as $key => $value) {
+                $attributes[(string) $key] = (string) $value;
+            }
+
+            ksort($attributes);
+            $options = [];
+
+            foreach ($field->option as $option) {
+                $options[] = [(string) $option['value'], (string) $option];
+            }
+
+            $out[] = ['name' => (string) $field['name'], 'attributes' => $attributes, 'options' => $options];
+        }
+
+        return $out;
+    };
+    $look = $fieldsOf($read('administrator/forms/label_look.xml'));
+    $seven = array_column($look, 'name');
+    $check('[LN6] ★ label_look.xml holds the seven fields of a label\'s look', $seven, ['name', 'bg', 'color', 'class', 'list_slot', 'item_slot', 'corner']);
+    // What each form writes of the look itself: the name alone, with no type, label or description of its own.
+    $written = [];
+
+    foreach (['label.xml', 'item_own_label.xml'] as $file) {
+        $own = array_values(array_filter($fieldsOf($read('administrator/forms/' . $file)), static fn (array $field): bool => \in_array($field['name'], $seven, true)));
+        $written[$file] = array_combine(array_column($own, 'name'), array_map(static fn (array $field): array => array_keys($field['attributes']), $own));
+    }
+
+    $check('[LN6] ★ label.xml and item_own_label.xml write none of the seven again: only the name, with attributes of their own', $written, [
+        'label.xml' => ['name' => ['filter', 'hint', 'multilingual_pk', 'multilingual_table', 'name', 'required', 'translateLabel']],
+        'item_own_label.xml' => ['name' => ['content_text', 'name']],
+    ]);
+    // The three forms as built: the Options' subform is the file; the other two through LabelLook, the look's fields
+    // first with the form's own attributes laid over, then the form's own fields.
+    $config = $xmlOf('administrator/config.xml');
+    $built = [];
+    $laid = [];
+
+    foreach (['label.xml', 'item_own_label.xml'] as $file) {
+        try {
+            $built[$file] = $fieldsOf(LabelLook::form(file: $path('administrator/forms/' . $file)));
+        } catch (\Throwable $e) {
+            $built[$file] = [];
+            echo '    ' . $file . ': ' . $e->getMessage() . "\n";
+        }
+
+        $stubs = array_column(array_filter($fieldsOf($read('administrator/forms/' . $file)), static fn (array $field): bool => \in_array($field['name'], $seven, true)), 'attributes', 'name');
+        $laid[$file] = array_map(static function (array $field) use ($stubs): array {
+            $attributes = ($stubs[$field['name']] ?? []) + $field['attributes'];
+            ksort($attributes);
+
+            return ['name' => $field['name'], 'attributes' => $attributes, 'options' => $field['options']];
+        }, $look);
+    }
+
+    $check('[LN6] ★ the three forms hold the same seven fields first, in the file\'s order, each with the file\'s attributes and choices and the form\'s own laid over', [
+        'options' => (string) ($config->xpath('//field[@name="new_label"]')[0]['formsource'] ?? ''),
+        'label.xml' => \array_slice($built['label.xml'], 0, 7) === $laid['label.xml'],
+        'item_own_label.xml' => \array_slice($built['item_own_label.xml'], 0, 7) === $laid['item_own_label.xml'],
+    ], ['options' => 'administrator/components/com_alfa/forms/label_look.xml', 'label.xml' => true, 'item_own_label.xml' => true]);
+    $check('[LN6] ★ each form\'s own fields follow as before: a label\'s id, note, filter switch and publishing; an own label\'s period', [
+        array_column(\array_slice($built['label.xml'], 7), 'name'),
+        array_column(\array_slice($built['item_own_label.xml'], 7), 'name'),
+    ], [
+        ['id', 'record_note', 'filterable', 'state', 'publish_up', 'publish_down', 'created_by', 'modified_by', 'modified', 'checked_out', 'checked_out_time'],
+        ['publish_up', 'publish_down'],
+    ]);
+    $check('[LN6] ★ the models build them so, LabelLook the one way; a discount\'s badge keeps its own fields', [
+        str_contains($read('administrator/src/Model/LabelModel.php'), "LabelLook::form(file: JPATH_ADMINISTRATOR . '/components/com_alfa/forms/label.xml')"),
+        (bool) preg_match('/function preprocessForm\(Form \$form, \$data, \$group = \'content\'\)\s*\{\s*LabelLook::rows\(form: \$form, field: \'own_labels\'\);\s*parent::preprocessForm/', $read('administrator/src/Model/ItemModel.php')),
+        (string) ($xmlOf('administrator/forms/item.xml')->xpath('//field[@name="own_labels"]')[0]['formsource'] ?? ''),
+        array_values(array_intersect(array_column($fieldsOf($read('administrator/forms/discount.xml')), 'name'), ['tag_list_slot', 'tag_item_slot', 'tag_bg', 'tag_color', 'tag_class', 'tag_corner'])),
+        str_contains($read('administrator/src/Model/DiscountModel.php'), 'LabelLook'),
+    ], [true, true, 'administrator/components/com_alfa/forms/item_own_label.xml', ['tag_list_slot', 'tag_item_slot', 'tag_bg', 'tag_color', 'tag_class', 'tag_corner'], false]);
 
     echo "\nlabel not shown: {$pass} passed, {$fail} failed\n";
     exit($fail > 0 ? 1 : 0);

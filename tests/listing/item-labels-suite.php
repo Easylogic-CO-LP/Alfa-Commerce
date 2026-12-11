@@ -54,6 +54,11 @@
  *         Bestseller, which the shop does not show on pages, is in $item->labels with its name and says it is not drawn
  *         by itself, and stands on no slot of the page; on a card of the listing (the site's items model, its slots
  *         drawn), the own label off the cards likewise, the labels shown there on their slots.
+ *   [LB14] ★ a label's look is written once (decision 5 of 11 Dec: it stays in the Options for every product): the
+ *         three forms as Joomla builds them, the Options' New label (config.xml read as com_config reads it), a shop's
+ *         label (the label model's form) and a product's own labels (the product form's rows), hold label_look.xml's
+ *         seven fields first, in its order, of its types and labels; each form's own fields after them, and the
+ *         name's attributes of each form's own on the look's name. Nothing is saved.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection,
  *         but those the shop writes on its own meanwhile (harness BackgroundTables); no row of the shop's changed, and
  *         the work reached no table this process holds no copy of (ProcessSeam::untouched()).
@@ -95,6 +100,8 @@ use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Field\SubformField;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
@@ -804,6 +811,60 @@ if ($restDates['error'] !== null) {
     echo "  note the API user's time zone: {$restDates['zone']}\n";
     $check('[LB12] ★ a REST write\'s own label periods are read as its publish_up is: with Z or an offset that moment, without one in the API user\'s time zone, a day alone its start',
         $restDates['got'], $restDates['want']);
+}
+
+// [LB14] A label's look, written once in label_look.xml, as the screens build their forms: the Options' New label (the
+// component's config.xml read as com_config reads it), a shop's label (the label model's form) and a product's own
+// labels (the product form's rows). Nothing is saved.
+echo "\nthe look written once\n";
+$look = ['error' => null];
+
+try {
+    /**
+     * A form's fields in its XML as built, in order: each one's name, type and label.
+     *
+     * @return list<array{0: string, 1: string, 2: string}>
+     */
+    $fieldsOf = static fn (\SimpleXMLElement $xml, string $path = '//field'): array => array_values(array_map(
+        static fn (\SimpleXMLElement $field): array => [(string) $field['name'], (string) $field['type'], (string) $field['label']],
+        $xml->xpath($path) ?: [],
+    ));
+    $lookFile = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/forms/label_look.xml');
+    $options = new Form('com_config.component', ['control' => 'jform']);
+    $options->loadFile(JPATH_ADMINISTRATOR . '/components/com_alfa/config.xml', false, '/config');
+    $newLabel = $options->getField('new_label');
+    $labelForm = $factory->createModel('Label', 'Administrator', ['ignore_request' => true])->getForm([], false);
+    $ownRows = $factory->createModel('Item', 'Administrator', ['ignore_request' => true])->getForm([], false)?->getField('own_labels');
+    $look = [
+        'error' => null,
+        'written' => $lookFile instanceof \SimpleXMLElement ? $fieldsOf($lookFile, '/form/field') : [],
+        'built' => [
+            'options' => $newLabel instanceof SubformField ? $fieldsOf($newLabel->loadSubForm()->getXml()) : [],
+            'label' => $labelForm instanceof Form ? $fieldsOf($labelForm->getXml()) : [],
+            'own' => $ownRows instanceof SubformField ? $fieldsOf($ownRows->loadSubForm()->getXml()) : [],
+        ],
+        'names' => [
+            'label' => $labelForm instanceof Form ? [(string) $labelForm->getFieldAttribute('name', 'multilingual_table'), (string) $labelForm->getFieldAttribute('name', 'required'), (string) $labelForm->getFieldAttribute('name', 'filter')] : [],
+            'own' => $ownRows instanceof SubformField ? [(string) $ownRows->loadSubForm()->getFieldAttribute('name', 'content_text'), (string) $ownRows->loadSubForm()->getFieldAttribute('name', 'filter')] : [],
+        ],
+    ];
+} catch (\Throwable $e) {
+    $look['error'] = \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
+}
+
+if ($look['error'] !== null) {
+    $check('[LB14] ★ the three forms are built', $look['error'], null);
+} else {
+    $check('[LB14] ★ label_look.xml writes the seven fields of a label\'s look', array_column($look['written'], 0), ['name', 'bg', 'color', 'class', 'list_slot', 'item_slot', 'corner']);
+    $check('[LB14] ★ the Options\' New label, a shop\'s label and a product\'s own labels hold them first, in its order, of its types and labels',
+        array_map(static fn (array $fields): array => \array_slice($fields, 0, 7), $look['built']), ['options' => $look['written'], 'label' => $look['written'], 'own' => $look['written']]);
+    $check('[LB14] ★ each form\'s own fields after them: none in the Options, a label\'s id, note, filter switch and publishing, an own label\'s period', [
+        array_column(\array_slice($look['built']['options'], 7), 0),
+        array_column(\array_slice($look['built']['label'], 7, 6), 0),
+        array_column(\array_slice($look['built']['own'], 7), 0),
+    ], [[], ['id', 'record_note', 'filterable', 'state', 'publish_up', 'publish_down'], ['publish_up', 'publish_down']]);
+    $check('[LB14] each form\'s own on the look\'s name: a label\'s in the language tables, required, as safe HTML; an own label\'s shows the shop\'s text faintly',
+        $look['names'], ['label' => ['#__alfa_labels', 'true', 'safehtml'], 'own' => ['true', 'string']]);
 }
 
 echo "\nthe tables as they were\n";
