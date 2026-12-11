@@ -1043,7 +1043,7 @@ namespace {
     is_same('[CT4] one tab per category the visitor may see, then the plain rows', array_column($tabs, 'key'), ['tab-0-c1', 'tab-0-c2', 'tab-1', 'tab-2']);
     is_same('[CT4] a category\'s tab is a listing of it', [$tabs[0]['query']['context'], $tabs[1]['query']['context']], [1, 2]);
     is_same('[CT4] a plain tab of two categories is named after both', $tabs[2]['label'], 'Boots, Backpacks');
-    is_same('[CT4] a row with nothing chosen stays one tab, named after its source', $tabs[3]['label'], 'Items');
+    is_same('[CT4] a row with nothing chosen stays one tab, named after its source', $tabs[3]['label'], 'Products');
     is_same('[CT4] the categories of every row in one read', Shop::$reads, ['Categories' => 1]);
 
     Shop::$manufacturers += array_combine(range(200, 229), array_map(static fn (int $n): array => ['name' => 'Maker ' . $n, 'visible' => true, 'logo' => true], range(200, 229)));
@@ -1363,7 +1363,7 @@ namespace {
         ['kind' => 'products', 'featured' => 1, 'source' => 'on_sale', 'show_link' => 1],
         ['kind' => 'products', 'featured' => 1, 'categories' => [6], 'show_link' => 1],
     ));
-    is_same('[CT12] a featured tab of the whole catalogue is named Featured; one of a source, or of categories, as before', array_column($tabs, 'label'), ['Featured', 'Items', 'On sale', 'Boots']);
+    is_same('[CT12] a featured tab of the whole catalogue is named Featured; one of a source, or of categories, as before', array_column($tabs, 'label'), ['Featured', 'Products', 'On sale', 'Boots']);
     is_same('[CT12] its View all link keeps to the featured products, the plain tab\'s does not', [
         str_contains($tabs[0]['link'], '&filter[featured]=1'),
         str_contains($tabs[1]['link'], 'featured'),
