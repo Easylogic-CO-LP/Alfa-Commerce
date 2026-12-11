@@ -221,10 +221,10 @@ class HtmlView extends BaseHtmlView
         // Resolve price settings once for all items
         $this->priceSettings = PriceSettings::get();
 
-        // THE PAYMENT AND SHIPPING METHODS of the page (MethodSurfaces): each block's rows, core's drawing of each method
-        // (its image, its title, its description: the layout methods.item) then what its plugin adds below it, and the
-        // other places a method's plugin asks for. The product page is where payment and shipping plugins draw (their
-        // hooks can issue a redirect, so they are asked from the view layer); what they draw joins the SAME
+        // THE PAYMENT AND SHIPPING METHODS of the page (MethodSurfaces): each block's rows, core's drawing of each
+        // method (its image, its title, its description: the layout methods.item) then what its plugin adds below it,
+        // and the other places a method's plugin asks for. The product page is where payment and shipping plugins draw
+        // (their hooks can issue a redirect, so they are asked from the view layer); what they draw joins the SAME
         // $item->surfaces container as the item fields: one source-agnostic render model, insertion order preserved,
         // handed to the item as a read-only map after each method. The images of a block's methods are read in one call
         // per kind.

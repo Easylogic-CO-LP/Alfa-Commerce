@@ -87,8 +87,8 @@
  *          layout picker stores it: <template>:<layout> from that template's override, _:<layout> from the plugin's own
  *          layouts, and a bare layout name is not read (the default layout is drawn), on layout files of the run's own.
  *   [DC21] ★ (changelog: a method plugin's display events are optional and asked only where its own class implements
- *          them; the owner's decision 1d of 11 Dec) onItemView and onCartView are no longer abstract: their defaults are
- *          empty; the core asks onItemView, onCartView, onCartViewAssets and the order pages' events through
+ *          them; the owner's decision 1d of 11 Dec) onItemView and onCartView are no longer abstract: their defaults
+ *          are empty; the core asks onItemView, onCartView, onCartViewAssets and the order pages' events through
  *          AlfaPluginHelper::draws(), which asks the plugin's own implementation (this suite stands the helper in for
  *          [DC20]: what implementsOwn() answers is proven by item/method-surfaces-suite.php [MS6]); a place an event
  *          does not offer stays out of a plugin's reach.

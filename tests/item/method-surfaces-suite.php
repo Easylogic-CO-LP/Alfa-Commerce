@@ -32,8 +32,9 @@
  *         and its plugin is not asked; the text codes and ProductMethods::of() read it so.
  *   [MS8] ★ a method's description goes where its title goes on the storefront (the ruling R4): core's row of a block
  *         prints its image, its title and its description; the codes print it ({apayment 2} through the row,
- *         show=content alone), and so does the checkout's choice of methods; every one of these prints it through
- *         ProductMethods::descriptionHtml(), escaped, its line breaks kept, nothing for a method without one.
+ *         show=content alone), and so do the checkout's choice of methods and the order builder's; every one of these
+ *         prints it through ProductMethods::descriptionHtml(), escaped, its line breaks kept, nothing for a method
+ *         without one.
  *   [MS9] ★ the item's lists of methods hold the block's, as before 2.3.0 (the ruling on F4 of the display's review):
  *         the product model judges every method that applies, keyed by number (ProductMethods::judge()); the page keeps
  *         the block's in $item->payment_methods, still keyed by number, before any plugin is asked; a code that names
@@ -116,8 +117,8 @@ $product = static fn (array $payments, array $shipments, array $slots = []): obj
 ];
 
 /**
- * What a slot holds, in short: core's row as row:<method id>, a plugin's part as <plugin>:<layout>, anything else as its
- * layout.
+ * What a slot holds, in short: core's row as row:<method id>, a plugin's part as <plugin>:<layout>, anything else as
+ * its layout.
  *
  * @return list<string>
  */
@@ -333,15 +334,18 @@ $printers = [
     'the codes' => $siteRoot . '/layouts/tokens/methods.php',
     'the checkout\'s payments' => $siteRoot . '/tmpl/cart/default_select_payment.php',
     'the checkout\'s shipping' => $siteRoot . '/tmpl/cart/default_select_shipment.php',
+    'the order builder' => $adminRoot . '/tmpl/cart/default_methods.php',
 ];
 $printing = [];
 
 foreach ($printers as $where => $file) {
     $text = (string) file_get_contents($file);
-    $printing[$where] = [str_contains($text, 'ProductMethods::descriptionHtml('), str_contains($text, 'htmlspecialchars($description') || str_contains($text, '->description, ENT_QUOTES')];
+    // One of its own: the description escaped by the file itself, whatever the call.
+    $own = str_contains($text, 'htmlspecialchars($description') || preg_match('/(?:escape|htmlspecialchars)\(\s*(?:\(string\)\s*)?\(?\$[a-z]+->description/i', $text) === 1;
+    $printing[$where] = [str_contains($text, 'ProductMethods::descriptionHtml('), $own];
 }
 
-$check('[MS8] ★ core\'s row, the codes and the checkout\'s choice each print the description through that one call, none on its own', $printing, array_fill_keys(array_keys($printers), [true, false]));
+$check('[MS8] ★ core\'s row, the codes, the checkout\'s choice and the order builder\'s each print the description through that one call, none on its own', $printing, array_fill_keys(array_keys($printers), [true, false]));
 $row = (string) file_get_contents($printers['core\'s row']);
 $check('[MS8] core\'s row prints the method\'s image, its title and its description', [
     str_contains($row, "Layout::render('methods.image', ['image' => \$displayData['image'] ?? null])"),

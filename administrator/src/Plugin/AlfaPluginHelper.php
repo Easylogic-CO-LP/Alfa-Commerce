@@ -778,12 +778,12 @@ final class AlfaPluginHelper
     }
 
     /**
-     * Whether a plugin's own class implements an event's handler: it handles the event ({@see self::handles()}) and the
-     * method is declared by its class or any class between it and Alfa Commerce's plugin bases, not by one of the bases,
-     * whose display handlers are empty defaults. A plugin made as an anonymous class counts as its own.
+     * Whether a plugin's own class implements an event's handler: it handles the event ({@see self::handles()}) and
+     * the method is declared by its class or any class between it and Alfa Commerce's plugin bases, not by one of the
+     * bases, whose display handlers are empty defaults. A plugin made as an anonymous class counts as its own.
      *
      *   class Card extends PaymentsPlugin { public function onItemView($e): void {...} }  -> true
-     *   class Card extends PaymentsPlugin { }                                              -> false (the base's default)
+     *   class Card extends PaymentsPlugin { }                                              -> false (a base's default)
      *   class Card extends VendorBase { }, VendorBase implementing onCartView              -> true
      *
      * @param PluginInterface $plugin The plugin.

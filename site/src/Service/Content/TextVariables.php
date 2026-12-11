@@ -36,9 +36,10 @@ use Throwable;
  *   {aproduct weight}         a detail of the product that is not a field ({@see TextTokens::DETAILS}), with show= as
  *                             a field's
  *   {apayment}, {ashipping}   the payment or shipping methods that apply to the product, as its buy box shows them
- *                             (each set to show on the product page); show=label their names; {apayment 2} method 2
- *                             only, while it applies to the product, whatever its switch for the product page,
- *                             show=label its name, show=content its description
+ *                             (each set to show on the product page); show=label their names, show=image their
+ *                             pictures; {apayment 2} method 2 only, while it applies to the product, whatever its
+ *                             switch for the product page, show=label its name, show=content its description,
+ *                             show=image its picture; show=label image=yes puts each picture before its name
  *   {asection 164}            a section, whatever its placement, as a block of its title and its text, when it
  *                             applies to the product ({@see PageSections::forCode()}); {asection delivery} by its key,
  *                             {asection own-5} the product's own section 5. A section printed by its code prints no
@@ -325,6 +326,7 @@ final class TextVariables
             'methodId' => $token->id,
             'methods' => $methods,
             'show' => $token->show(),
+            'image' => $token->option('image') === 'yes',
             'box' => $box,
         ]);
     }

@@ -48,6 +48,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -140,8 +141,10 @@ $section = function (
                                 <?php endif; ?>
                             </label>
 
-                            <?php if ((string) ($method->description ?? '') !== '') : ?>
-                                <div class="small text-muted"><?php echo $this->escape((string) $method->description); ?></div>
+                            <?php // The description as the storefront prints it beside the title: escaped, its line breaks kept. ?>
+                            <?php $description = ProductMethods::descriptionHtml($method); ?>
+                            <?php if ($description !== '') : ?>
+                                <div class="small text-muted"><?php echo $description; ?></div>
                             <?php endif; ?>
 
                             <?php // WHATEVER THE METHOD'S OWN PLUGIN CONTRIBUTED,

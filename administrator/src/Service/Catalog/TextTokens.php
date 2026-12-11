@@ -22,8 +22,9 @@ use Joomla\CMS\Language\Text;
  *   {aproduct weight}              a detail of the product that is not a field ({@see self::DETAILS}), with show= as a
  *                                  field's
  *   {apayment}, {ashipping}        the payment or shipping methods that apply to the product, as the buy box shows them;
- *                                  show=label their names; {apayment 2} method 2 only, show=label its name,
- *                                  show=content its description
+ *                                  show=label their names, show=image their pictures; {apayment 2} method 2 only,
+ *                                  show=label its name, show=content its description, show=image its picture; with
+ *                                  show=label, image=yes puts each method's picture before its name
  *   {asection 164}                 page section 164, whatever its placement, as a block of its title and its text;
  *                                  {asection delivery} the same by its key, own-5 for the product's own section 5.
  *                                  Digits alone are always a number: a key is never digits alone
@@ -133,8 +134,8 @@ final class TextTokens
     private const OPTIONS = [
         self::FIELD => ['item' => 'id', 'show' => ['label', 'value']],
         self::PRODUCT => ['item' => 'id', 'show' => ['label', 'value']],
-        self::PAYMENT => ['show' => ['label', 'content']],
-        self::SHIPPING => ['show' => ['label', 'content']],
+        self::PAYMENT => ['show' => ['label', 'content', 'image'], 'image' => ['yes', 'no']],
+        self::SHIPPING => ['show' => ['label', 'content', 'image'], 'image' => ['yes', 'no']],
         self::SECTION => [],
     ];
 
@@ -239,6 +240,11 @@ final class TextTokens
 
             // The first one written counts.
             $options[$option] ??= $value;
+        }
+
+        // A method's picture beside its name is a choice of its names alone (show=label).
+        if (isset($options['image']) && ($options['show'] ?? '') !== 'label') {
+            return self::UNKNOWN_OPTION;
         }
 
         $id = 0;
