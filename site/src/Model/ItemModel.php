@@ -317,18 +317,13 @@ class ItemModel extends BaseItemModel
 
             // Get payment and shipment methods, for the groups the visitor is priced with: the product page lists what
             // the cart will offer, the product being the one line of the methods' scope (its page shows the shipping
-            // methods it ships with).
+            // methods it ships with). Every method that applies, as the REST resource states them; the page's view
+            // keeps the block's in these lists, and the codes of its texts choose among them all
+            // (ProductMethods::of()).
             $customerGroups = Pricing\PriceContext::customerGroups(customer: $user);
 
             foreach (['payment', 'shipment'] as $kind) {
-                $data->{$kind . '_methods'} = AlfaHelper::getFilteredMethods(
-                    categories:    [],
-                    manufacturers: [],
-                    usergroups:    $customerGroups,
-                    userId:        $user->id,
-                    baseTable:     $kind,
-                    lines:         [ProductMethods::line($data)],
-                );
+                $data->{$kind . '_methods'} = ProductMethods::judge(item: $data, kind: $kind, groups: $customerGroups, userId: (int) $user->id);
             }
 
             // The labels the product carries (Labels::carried()): the New label, the shop's labels ticked for it, its
