@@ -291,9 +291,7 @@ class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
             $data[$field] = $figure === '' ? '0' : $figure;
 
             if (!is_numeric($data[$field]) || (float) $data[$field] < 0 || ($ceiling !== null && (float) $data[$field] > $ceiling)) {
-                $this->setError(Text::_('COM_ALFA_PAYMENT_FEE_REFUSED'));
-
-                return false;
+                return $this->refuseField(pointer: '/' . $field, sentence: Text::_('COM_ALFA_PAYMENT_FEE_REFUSED'));
             }
         }
 
@@ -320,9 +318,7 @@ class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
         );
 
         if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
-
-            return false;
+            return $this->refuseField(pointer: '/categories', sentence: $categoryRefusal);
         }
 
         // The method's image, as a manufacturer's: the uploads fetched apart from the form's data, and a
@@ -332,9 +328,7 @@ class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            $this->setError(implode(' ', $thumbnailRefusals));
-
-            return false;
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals));
         }
 
         // Alfa's before-save is asked before the transaction. Joomla's onContentBeforeSave runs

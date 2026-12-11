@@ -27,14 +27,16 @@
  *   [RC2] ★ a value the record cannot do without is refused, naming the field: a discount without its value, 422 at
  *         /value (it answered 400 with the sentence alone), Joomla's "Field required" with the field's label; nothing
  *         saved
- *   [RC3] ★ a model's refusal told only as its screen shows one (a queued message) reaches the answer as its sentence:
- *         a currency whose format has no {number}, one of 12 decimal places, 400 with the model's sentence; nothing
+ *   [RC3] ★ a model's refusal reaches the answer as its sentence, at its field: a currency whose format has no
+ *         {number}, 422 at /format_pattern, one of 12 decimal places, 422 at /decimal_place (both 400 before); nothing
  *         saved
  *   [RC4] ★ a media row's type is image or url: "video", a list and "placeholder" (the row a read without media shows)
  *         refused, 422 at media/0/type naming the two; nothing saved
  *   [RC5] ★ every field the form's rules refuse is named, one error each at its name (FormRefusals, from the shared
  *         save): a currency without its number, 422 at /number; one without its name and its number, 422 at /name and
  *         /number, in the form's order; nothing saved
+ *   [RC6] ★ a table's own check of a field reaches the answer at the field: a currency code of four letters, 422 at
+ *         /code (CurrencyTable::check(), 400 before); nothing saved
  *   [RC9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -275,12 +277,18 @@ try {
     $patternless = $ask('POST', 'v1/alfa/currencies', ['format_pattern' => '{symbol}'] + $currencyBody);
     $scaled = $ask('POST', 'v1/alfa/currencies', ['decimal_place' => 12] + $currencyBody);
     $scaledTitle = ApiCall::errorTitle($scaled);
-    check('[RC3] ★ a currency whose format has no {number}: 400 with the model\'s sentence; one of 12 decimal places: 400 naming 12 and the range; nothing saved', [
-        (int) $patternless['status'], $says(ApiCall::errorTitle($patternless), 'COM_ALFA_ERROR_FORMAT_PATTERN'),
-        (int) $scaled['status'], str_contains($scaledTitle, '12') && str_contains($scaledTitle, (string) Currency::SCALE_MAX),
+    check('[RC3] ★ a currency whose format has no {number}: 422 at /format_pattern with the model\'s sentence; one of 12 decimal places: 422 at /decimal_place naming 12 and the range; nothing saved', [
+        (int) $patternless['status'], $pointers($patternless), $says(ApiCall::errorTitle($patternless), 'COM_ALFA_ERROR_FORMAT_PATTERN'),
+        (int) $scaled['status'], $pointers($scaled), str_contains($scaledTitle, '12') && str_contains($scaledTitle, (string) Currency::SCALE_MAX),
         $scaledTitle !== Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', '') && $scaledTitle !== sprintf($english->_('JLIB_APPLICATION_ERROR_SAVE_FAILED'), ''),
         $count('#__alfa_currencies'),
-    ], [400, true, 400, true, true, $currencies]);
+    ], [422, ['/format_pattern'], true, 422, ['/decimal_place'], true, true, $currencies]);
+
+    // [RC6] A table's own check: the currency code is three letters (CurrencyTable::check()).
+    $fourLetters = $ask('POST', 'v1/alfa/currencies', ['code' => 'QQQQ'] + $currencyBody);
+    check('[RC6] ★ a currency code of four letters: 422 at /code (the table\'s check), nothing saved', [
+        (int) $fourLetters['status'], $pointers($fourLetters), $count('#__alfa_currencies'),
+    ], [422, ['/code'], $currencies]);
 
     // [RC5] The form's rules, one error per field at its name.
     $currencies = $count('#__alfa_currencies');

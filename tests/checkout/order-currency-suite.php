@@ -1536,7 +1536,7 @@ try {
     $malform($zRest);
     $was      = $footprint($zRest, ['order.transition_refused']);
     $conflict = [409, 'Save', $sentence];
-    // A new parcel names its shipping method, or the verb refuses its body (400) before it reads the order. The verb
+    // A new parcel names its shipping method, or the verb refuses its body (422) before it reads the order. The verb
     // reads the order's currency before it reads the method, so an id that names no method is enough to reach the
     // refusal under test, on any install, and the arm depends on no method of the shop's.
     $noMethod = 1 + (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) FROM `{$p}alfa_shipments`")->loadResult();

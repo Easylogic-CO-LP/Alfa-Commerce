@@ -550,17 +550,13 @@ class FormfieldModel extends AlfaAdminModel
         // and refuse a name the column cannot carry before anything is saved:
         // the ALTER runs after the row save and must not fail there.
         if ($data['field_name'] === '') {
-            $this->setError($typedName === ''
+            return $this->refuseField(pointer: '/field_name', sentence: $typedName === ''
                 ? Text::_('COM_ALFA_FORMFIELD_NAME_REQUIRED')
                 : Text::sprintf('COM_ALFA_FORMFIELD_NAME_EMPTY', $typedName));
-
-            return false;
         }
 
         if (mb_strlen($data['field_name']) > self::COLUMN_NAME_MAX) {
-            $this->setError(Text::sprintf('COM_ALFA_FORMFIELD_NAME_TOO_LONG', $data['field_name'], mb_strlen($data['field_name']), self::COLUMN_NAME_MAX));
-
-            return false;
+            return $this->refuseField(pointer: '/field_name', sentence: Text::sprintf('COM_ALFA_FORMFIELD_NAME_TOO_LONG', $data['field_name'], mb_strlen($data['field_name']), self::COLUMN_NAME_MAX));
         }
 
         // A new name for a field a status e-mail names ({field_<name>}) is refused, naming every place: those texts are
@@ -570,9 +566,7 @@ class FormfieldModel extends AlfaAdminModel
             $uses = $this->usesOfName(name: (string) $stored->field_name);
 
             if ($uses !== []) {
-                $this->setError(Text::sprintf('COM_ALFA_FORMFIELD_RENAME_IN_USE', $stored->field_name, $data['field_name'], implode('; ', $uses)));
-
-                return false;
+                return $this->refuseField(pointer: '/field_name', sentence: Text::sprintf('COM_ALFA_FORMFIELD_RENAME_IN_USE', $stored->field_name, $data['field_name'], implode('; ', $uses)), code: 'in_use');
             }
         }
 
@@ -609,8 +603,7 @@ class FormfieldModel extends AlfaAdminModel
         // dead and warned on a missing key.)
         $max = (int) ($data['formfieldsparams']['maxlength'] ?? 0);
         if ($max > 0 && mb_strlen((string) ($data['value'] ?? '')) > $max) {
-            $this->setError(Text::sprintf('COM_ALFA_FIELD_VALUE_TOO_LONG', $max));
-            return false;
+            return $this->refuseField(pointer: '/value', sentence: Text::sprintf('COM_ALFA_FIELD_VALUE_TOO_LONG', $max));
         }
 
         // Alfa's before-save is asked before the transaction (its listeners may adjust the data, the column included).

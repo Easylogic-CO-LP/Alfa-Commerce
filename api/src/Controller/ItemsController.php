@@ -17,15 +17,16 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\UnitBatch;
+use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -311,6 +312,13 @@ class ItemsController extends ApiController
         $valid = $writer->validate($form, $data);
 
         if ($valid === false) {
+            // The form's rules, one error per field at its name, as every write's ({@see FormRefusals}).
+            $refusals = FormRefusals::of(form: $form, data: $data);
+
+            if ($refusals !== []) {
+                throw new RefusalsException(refusals: $refusals);
+            }
+
             $errors = array_map(static fn (mixed $error): string => $error instanceof \Throwable ? ErrorText::of($error) : (string) $error, \array_slice($writer->getErrors(), 0, 3));
 
             throw new Save(implode("\n", $errors) . ' Nothing was saved.', 422);

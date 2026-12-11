@@ -493,8 +493,7 @@ class CurrencyModel extends AlfaAdminModel
         // column; there used to be dead slug-generation code here.
 
         if (!str_contains($data['format_pattern'], '{number}')) {
-            $app->enqueueMessage(Text::_('COM_ALFA_ERROR_FORMAT_PATTERN'), 'error');
-            return false;
+            return $this->refuseField(pointer: '/format_pattern', sentence: Text::_('COM_ALFA_ERROR_FORMAT_PATTERN'));
         }
 
         // decimal_place is Alfa's authoritative monetary scale for this
@@ -511,17 +510,12 @@ class CurrencyModel extends AlfaAdminModel
             || (int) $rawScale < Currency::SCALE_MIN
             || (int) $rawScale > Currency::SCALE_MAX
         ) {
-            $app->enqueueMessage(
-                Text::sprintf(
-                    'COM_ALFA_ERROR_CURRENCY_DECIMAL_PLACE_RANGE',
-                    Currency::SCALE_MIN,
-                    Currency::SCALE_MAX,
-                    var_export($rawScale, true),
-                ),
-                'error',
-            );
-
-            return false;
+            return $this->refuseField(pointer: '/decimal_place', sentence: Text::sprintf(
+                'COM_ALFA_ERROR_CURRENCY_DECIMAL_PLACE_RANGE',
+                Currency::SCALE_MIN,
+                Currency::SCALE_MAX,
+                var_export($rawScale, true),
+            ));
         }
 
         // The Status field takes a currency out of service as the list's Unpublish, Archive and Trash do, so it keeps
@@ -533,9 +527,7 @@ class CurrencyModel extends AlfaAdminModel
             $refusals = $this->protectedCurrencies([$id])['refusals'];
 
             if ($refusals !== []) {
-                $this->setError($refusals[0]);
-
-                return false;
+                return $this->refuseField(pointer: '/state', sentence: $refusals[0], code: 'in_use');
             }
         }
 

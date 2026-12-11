@@ -1022,9 +1022,7 @@ class OrderModel extends AlfaAdminModel
             try {
                 $this->sentCurrencyId(data: $data);
             } catch (InvalidArgumentException $e) {
-                $this->setError(ErrorText::of($e));
-
-                return false;
+                return $this->refuseField(pointer: '/id_currency', sentence: ErrorText::of($e));
             }
         }
 

@@ -526,9 +526,7 @@ class ItemfieldModel extends AlfaAdminModel
         );
 
         if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
-
-            return false;
+            return $this->refuseField(pointer: '/categories', sentence: $categoryRefusal);
         }
 
         // The Values tab's list, which its subform posts whole (with no row, its empty input); a write that leaves it out, a
@@ -542,9 +540,7 @@ class ItemfieldModel extends AlfaAdminModel
             $valuesRefusal = self::valuesRefusal(fieldId: $isNew ? 0 : (int) $data[$key], rows: $values, storedIds: $storedIds);
 
             if ($valuesRefusal !== null) {
-                $this->setError($valuesRefusal);
-
-                return false;
+                return $this->refuseField(pointer: '/values', sentence: $valuesRefusal);
             }
         }
 

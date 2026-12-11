@@ -103,9 +103,7 @@ trait LocksMethodTypeTrait
             return true;
         }
 
-        $this->setError(Text::_('COM_ALFA_METHOD_TYPE_LOCKED'));
-
-        return false;
+        return $this->refuseField(pointer: '/type', sentence: Text::_('COM_ALFA_METHOD_TYPE_LOCKED'), code: 'locked');
     }
 
     /**

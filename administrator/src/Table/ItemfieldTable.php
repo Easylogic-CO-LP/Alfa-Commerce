@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\FieldPlacement;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginType;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseDriver;
@@ -70,7 +71,7 @@ class ItemfieldTable extends Table
         $refusal = PluginType::rowRefusal(table: $this, group: AlfaHelper::pluginGroup(type: 'itemfields'));
 
         if ($refusal !== '') {
-            $this->setError($refusal);
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: $refusal, pointer: '/type'));
 
             return false;
         }
@@ -84,7 +85,7 @@ class ItemfieldTable extends Table
         }
 
         if (FieldPlacement::tryFrom($placement) === null) {
-            $this->setError(Text::sprintf('COM_ALFA_ERROR_ITEMFIELD_PLACEMENT_UNKNOWN', $placement));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_ERROR_ITEMFIELD_PLACEMENT_UNKNOWN', $placement), pointer: '/placement'));
 
             return false;
         }

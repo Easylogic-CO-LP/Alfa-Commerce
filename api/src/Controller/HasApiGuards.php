@@ -539,6 +539,13 @@ trait HasApiGuards
         try {
             return parent::save($recordKey);
         } catch (InvalidParameterException $invalid) {
+            // A refusal the model stated at a field during its validate() (the order's currency), else the form's.
+            $stated = $this->refusalOfSave();
+
+            if ($stated !== null) {
+                throw $stated;
+            }
+
             $refusals = $validated !== null ? FormRefusals::of(form: $validated['form'], data: $validated['data']) : [];
 
             throw $refusals !== [] ? new RefusalsException(refusals: $refusals) : $invalid;
@@ -1076,8 +1083,8 @@ trait HasApiGuards
      * @param array $row Client-supplied media row.
      * @param string $at The row's JSON pointer in the request (/media/0).
      *
-     * @throws Save When the row's type is not one a media row is written as (422), or its description is too long
-     *              (400).
+     * @throws Save When the row's type is not one a media row is written as (422).
+     * @throws RefusedException 422 at the row's alt when its description is too long.
      *
      * @since  2.0.0
      */
@@ -1100,7 +1107,7 @@ trait HasApiGuards
             $alt = (string) ($row['alt'] ?? '');
 
             if (StringHelper::strlen($alt) > MediaHelper::ALT_MAX_LENGTH) {
-                throw new Save(Text::sprintf('COM_ALFA_MEDIA_ALT_TOO_LONG_API', MediaHelper::ALT_MAX_LENGTH), 400);
+                throw RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_MEDIA_ALT_TOO_LONG_API', MediaHelper::ALT_MAX_LENGTH), pointer: $at . '/alt');
             }
 
             return ['source' => '', 'thumbnail' => '', 'alt' => $alt, 'type' => 'image', 'delete' => 0, 'fetch' => trim((string) $row['url'])];
@@ -1135,7 +1142,7 @@ trait HasApiGuards
         // The column holds 75 characters (MediaHelper::ALT_MAX_LENGTH): a longer description is refused in plain words
         // before anything is saved, as the form's own input stops at that length.
         if (StringHelper::strlen($alt) > MediaHelper::ALT_MAX_LENGTH) {
-            throw new Save(Text::sprintf('COM_ALFA_MEDIA_ALT_TOO_LONG_API', MediaHelper::ALT_MAX_LENGTH), 400);
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::sprintf('COM_ALFA_MEDIA_ALT_TOO_LONG_API', MediaHelper::ALT_MAX_LENGTH), pointer: $at . '/alt');
         }
 
         return [

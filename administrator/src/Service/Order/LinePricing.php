@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
 use InvalidArgumentException;
 
@@ -44,30 +45,34 @@ final class LinePricing
      *
      * @return array{price: CustomPriceCommand, manualDiscountPercent: ?float, manualDiscountScope: ?ManualDiscountScope}
      *
-     * @throws InvalidArgumentException When an input is not a usable instruction; the message names the field.
+     * @throws RefusedException When an input is not a usable instruction: 422 at the field, the sentence naming it.
      *
      * @since  2.3.0
      */
     public static function fromPayload(array $payload): array
     {
         if (\array_key_exists('unit_price_tax_incl', $payload)) {
-            throw new InvalidArgumentException(
-                'unit_price_tax_incl is derived and cannot be written; send ' . CustomPriceCommand::FIELD
+            throw RefusedException::invalid(
+                code: 'invalid',
+                sentence: 'unit_price_tax_incl is derived and cannot be written; send ' . CustomPriceCommand::FIELD
                 . ' (a number to set, null to clear, omitted to leave unchanged)',
+                pointer: '/unit_price_tax_incl',
             );
         }
 
         if (\array_key_exists('discount_percent', $payload)) {
-            throw new InvalidArgumentException(
-                'discount_percent is the line\'s derived discount rate and cannot be written; send '
+            throw RefusedException::invalid(
+                code: 'invalid',
+                sentence: 'discount_percent is the line\'s derived discount rate and cannot be written; send '
                 . 'manual_discount_percent (0-100) to take a manual discount off the line',
+                pointer: '/discount_percent',
             );
         }
 
         try {
             $price = CustomPriceCommand::fromPayload(payload: $payload);
         } catch (InvalidArgumentException $e) {
-            throw new InvalidArgumentException(CustomPriceCommand::FIELD . ': ' . $e->getMessage(), 0, $e);
+            throw RefusedException::invalid(code: 'invalid', sentence: CustomPriceCommand::FIELD . ': ' . $e->getMessage(), pointer: '/' . CustomPriceCommand::FIELD);
         }
 
         $manual = null;
@@ -76,7 +81,7 @@ final class LinePricing
             $manual = OrderModel::manualDiscountPercent($payload['manual_discount_percent']);
 
             if ($manual === null) {
-                throw new InvalidArgumentException('manual_discount_percent must be a number from 0 to 100 with at most two decimal places (0 clears the manual discount)');
+                throw RefusedException::invalid(code: 'invalid', sentence: 'manual_discount_percent must be a number from 0 to 100 with at most two decimal places (0 clears the manual discount)', pointer: '/manual_discount_percent');
             }
         }
 
@@ -87,9 +92,11 @@ final class LinePricing
             $scope = \is_string($value) ? ManualDiscountScope::tryFrom($value) : null;
 
             if ($scope === null) {
-                throw new InvalidArgumentException(
-                    'manual_discount_scope must be ' . ManualDiscountScope::ExcludeCustomPrice->value
+                throw RefusedException::invalid(
+                    code: 'invalid',
+                    sentence: 'manual_discount_scope must be ' . ManualDiscountScope::ExcludeCustomPrice->value
                     . ' or ' . ManualDiscountScope::ApplyToCustomPrice->value,
+                    pointer: '/manual_discount_scope',
                 );
             }
         }

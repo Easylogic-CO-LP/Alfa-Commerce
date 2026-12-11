@@ -55,11 +55,11 @@
  *          to the account runs, order-parity-rest-suite OP7)
  *   [SP10] ★ gap 24, the order line popup's Preview: a dry run of an add (POST .../lines/preview) and of a change of
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
- *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
- *          order's line 404, an add without its product 400). The run's line carries the whole-line authority and the
- *          payable unit a placed line carries; the add names a second product of the run's own, made from nothing the
- *          shop holds, that the order model's own Preview prices for the order. A refusal is printed with its
- *          sentence
+ *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 422 at the
+ *          quantity, another order's line 404, an add without its product 422 at id_item). The run's line carries the
+ *          whole-line authority and the payable unit a placed line carries; the add names a second product of the
+ *          run's own, made from nothing the shop holds, that the order model's own Preview prices for the order. A
+ *          refusal is printed with its sentence
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
  *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
  *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
@@ -511,9 +511,9 @@ try {
     $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
     $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
     $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
-    $check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
+    $check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (422 at the quantity), a line that is not the order\'s (404), an add without its product (422 at id_item)', [
         $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
-    ], [400, 404, 400, true]);
+    ], [422, 404, 422, true]);
 
     // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
     // theirs; this status tells none) with the card's warning; Send payment link is refused.

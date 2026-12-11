@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryCommands;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -351,8 +352,8 @@ final class ItemGraphWrite
     }
 
     /**
-     * The product's own refusals (the item save's), each a refusal of the request as a whole; a SKU in use and a save
-     * that met another write of the same rows keep their own place and status.
+     * The product's own refusals (the item save's), each a refusal of the request as a whole; a SKU in use, a save that
+     * met another write of the same rows and a refusal the save stated at a field keep their own place and status.
      *
      * @return list<Refusal>
      *
@@ -363,7 +364,7 @@ final class ItemGraphWrite
         $refusals = [];
 
         foreach ($this->model->getErrors() as $error) {
-            if ($error instanceof SkuInUseException || $error instanceof ItemSaveBusyException) {
+            if ($error instanceof SkuInUseException || $error instanceof ItemSaveBusyException || $error instanceof RefusedException) {
                 $refusals[] = $error->refusal;
             }
         }

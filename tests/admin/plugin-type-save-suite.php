@@ -310,9 +310,9 @@ try {
         $held = $rows($about['table']);
         $refused = [$restSave($kind, $body($path)), $restSave($kind, $body($unknown))];
         $check(
-            "[PS3] ★ {$kind}: POST with a type that is a path and with a type no plugin has is refused with the sentence, 400 as every refused save, no row written",
+            "[PS3] ★ {$kind}: POST with a type that is a path and with a type no plugin has is refused with the sentence, 422 at the type (the table's check), no row written",
             [array_map(static fn (array $save): array => [$save['saved'], $save['status']], $refused), str_contains($refused[0]['error'], $notAName), str_contains($refused[1]['error'], $notInstalled), $rows($about['table'])],
-            [[[false, 400], [false, 400]], true, true, $held],
+            [[[false, 422], [false, 422]], true, true, $held],
         );
 
         if ($refused[0]['error'] !== '' && !str_contains($refused[0]['error'], $notAName)) {

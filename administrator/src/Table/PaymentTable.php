@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginType;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 
@@ -62,7 +63,7 @@ class PaymentTable extends Table
         $refusal = PluginType::rowRefusal(table: $this, group: AlfaHelper::pluginGroup(type: 'payments'));
 
         if ($refusal !== '') {
-            $this->setError($refusal);
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: $refusal, pointer: '/type'));
 
             return false;
         }

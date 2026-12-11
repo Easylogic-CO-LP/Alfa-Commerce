@@ -164,15 +164,11 @@ class LocationModel extends AlfaAdminModel
         // another row becomes default first.
         if ($wasDefault) {
             if (empty($data['is_default'])) {
-                $this->setError(Text::_('COM_ALFA_LOCATION_ERROR_UNSET_DEFAULT'));
-
-                return false;
+                return $this->refuseField(pointer: '/is_default', sentence: Text::_('COM_ALFA_LOCATION_ERROR_UNSET_DEFAULT'), code: 'default');
             }
 
             if (isset($data['state']) && (int) $data['state'] !== 1) {
-                $this->setError(Text::_('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT'));
-
-                return false;
+                return $this->refuseField(pointer: '/state', sentence: Text::_('COM_ALFA_LOCATION_ERROR_DISABLE_DEFAULT'), code: 'default');
             }
         }
 
