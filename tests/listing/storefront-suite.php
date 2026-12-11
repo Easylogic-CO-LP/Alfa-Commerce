@@ -15,9 +15,9 @@
  *         them as one hidden value otherwise, which the bar's layout draws bare; the facet reads no rule while the
  *         Options hide the filter, and leaves out a rule taken out of the shop's filters; the Discounts list shows the
  *         switch and the REST resource reads it.
- *   [SF4] ★ the product page's payment and shipping methods: the menu item offers In a frame or Not shown, or the
- *         Options', and the Options In a frame by default; the view reads the choice, and the buy box draws neither
- *         block when it is Not shown, a page section of {apayment} or {ashipping} still drawing its own, the variable
+ *   [SF4] ★ the product page's payment and shipping methods have no setting of the page (decision 1 of 11 Dec):
+ *         neither menu item nor the Options offer one and no key of it is left; the buy box draws each kind's block
+ *         by each method's own switch, unless a page section of {apayment} or {ashipping} holds it, the variable
  *         drawing the same block.
  *   [SF5] the page sections' stylesheet names what the sections hold now, and its minified copy carries no comment.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
@@ -556,23 +556,21 @@ if ($images['error'] !== null) {
 
 // [SF4] The product page's payment and shipping methods.
 echo "\nthe product page's payment and shipping methods\n";
-$check('[SF4] ★ the product page menu item offers the choice: Use Global, In a frame, Not shown',
-    field_of($site . '/tmpl/item/default.xml', '//fields[@name="params"]//field[@name="item_methods"]'), ['list', '', '', '', ['', 'frame', 'none']]);
-$check('[SF4] ★ the Options offer it beside the product page\'s other parts, In a frame by default',
-    field_of($admin . '/config.xml', '//fieldset[@name="layouts_item"]/field[@name="item_methods"]'), ['list', '', 'frame', '', ['frame', 'none']]);
+$check('[SF4] ★ neither the product page menu item, the products list menu item nor the Options offer a choice of them', [
+    field_of($site . '/tmpl/item/default.xml', '//field[@name="item_methods"]'),
+    field_of($site . '/tmpl/items/default.xml', '//field[@name="item_methods"]'),
+    field_of($admin . '/config.xml', '//field[@name="item_methods"]'),
+], [null, null, null]);
 $itemView = text_of($site . '/src/View/Item/HtmlView.php');
 $itemPage = text_of($site . '/tmpl/item/default.php');
-$check('[SF4] ★ the view reads the menu item\'s choice, else the Options\', In a frame when neither says; the buy box draws neither block when it is Not shown, a page section of {apayment} or {ashipping} still drawing its own', [
-    str_contains($itemView, "\$this->methodsShown = (string) \$this->params->get('item_methods', 'frame') !== 'none';"),
-    str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::PAYMENT)): ?>'),
-    str_contains($itemPage, '<?php if ($this->methodsShown && !PageSections::holds($this->item, TextTokens::SHIPPING)): ?>'),
+$check('[SF4] ★ the view reads no choice; the buy box draws each kind\'s block, by each method\'s own switch, unless a page section of {apayment} or {ashipping} holds it; the variable draws the same block', [
+    str_contains($itemView, 'item_methods') || str_contains($itemView, 'methodsShown') || str_contains($itemPage, 'methodsShown'),
+    str_contains($itemPage, '<?php if (!PageSections::holds($this->item, TextTokens::PAYMENT)): ?>'),
+    str_contains($itemPage, '<?php if (!PageSections::holds($this->item, TextTokens::SHIPPING)): ?>'),
     substr_count(text_of($site . '/src/Service/Content/TextVariables.php'), "Layout::render('item.methods', ["),
-], [true, true, true, 1]);
+], [false, true, true, 1]);
 $adminKeys = keys_of(first_file(JPATH_ADMINISTRATOR . '/language/en-GB/com_alfa.ini', $admin . '/language/en-GB/com_alfa.ini'));
-$check('[SF4] every key of the choice is in the component\'s language file', array_values(array_diff([
-    'COM_ALFA_LAYOUT_ITEM_METHODS', 'COM_ALFA_LAYOUT_ITEM_METHODS_DESC', 'COM_ALFA_LAYOUT_ITEM_METHODS_FRAME', 'COM_ALFA_LAYOUT_ITEM_METHODS_NONE',
-    'COM_ALFA_CONFIG_LAYOUT_ITEM_METHODS_DESC',
-], $adminKeys)), []);
+$check('[SF4] no key of the choice is left in the component\'s language file', array_values(array_filter($adminKeys, static fn (string $key): bool => str_contains($key, 'ITEM_METHODS'))), []);
 
 // [SF5] The page sections' stylesheet.
 echo "\nthe page sections' stylesheet\n";
