@@ -4003,6 +4003,13 @@ class com_alfaInstallerScript extends InstallerScript
             ],
             'administrator/components/com_alfa/layouts/shipments/delete_confirm.php' => ['9e4de7cf2806bf8f0e8f8d54a399bc3b09b0d2731783cf21f78cc93fe9657925'],
             'administrator/components/com_alfa/layouts/shipments/unpublish_confirm.php' => ['5cecce362c260164b190562590de745555d50970576215f58780d66452eb94ed'],
+            // A category's New days and their projection: a product's New until, else the shop's days, decide it now
+            // (decision 3 of 11 Dec). Every copy the history of 2.3.0 holds, oldest first (PackageHelper::contentHash()).
+            'administrator/components/com_alfa/src/Service/Catalog/CategoryNewDays.php' => [
+                '6060b236f0c7f088ee830cea0ff9c90dc675a837a3fb32b9fc0a0aae072f190d',
+                'a475e5f89fde016cf33ece514719e73acfd86b60706b0e5eb1d89798f6402087',
+            ],
+            'administrator/components/com_alfa/src/Service/Projection/CategoryNewDaysProjection.php' => ['b858a3dcaf51e69aac79fdd9c102ebcd3e68dac961640576c2bbb8888d71617e'],
             // The code field of a page section and of a product's own section: the section's note says its code
             // (RecordnoteField).
             'administrator/components/com_alfa/src/Field/SectioncodeField.php' => [
