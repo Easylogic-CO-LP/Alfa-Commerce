@@ -242,6 +242,7 @@ class com_alfaInstallerScript extends InstallerScript
     private const NEW_TABLES = [
         '#__alfa_search_words',
         '#__alfa_items_shipments',
+        '#__alfa_items_payments',
         '#__alfa_discount_items',
         '#__alfa_discount_excluded_items',
         '#__alfa_discount_excluded_categories',

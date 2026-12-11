@@ -11,7 +11,7 @@
  *         shipping methods, of the site's prefix alone, and nothing else; and the tables of the enabled plugins of
  *         Alfa's groups, by the name Joomla gives a plugin, and no other plugin's or group's
  *   [HC2] ★ every catalogue table the product's code names is of a family; the SKU index SkuIndex writes, the shipping
- *         methods ItemShipments locks and every table the inventory's code names are held; holding the catalogue holds
+ *         methods ItemMethods locks and every table the inventory's code names are held; holding the catalogue holds
  *         what the shop derives from its prices: the group sets, the price contexts and the index
  *   [HC3] ★ on a site, sealed: a product saved through the item screen's model with a price, a category and a
  *         manufacturer of the run's own and the run's own shipping method (OwnMethods), then featured from the list,
@@ -176,10 +176,10 @@ ksort($named);
 $named = array_keys($named);
 $check('[HC2] ★ every catalogue table the product\'s code names is held (' . \count($named) . ' named)', array_values(array_diff($named, HeldCatalogue::tables(listed: array_map(static fn (string $t): string => 'jos_' . $t, $named), prefix: 'jos_'))), []);
 // What a product save reaches beyond the catalogue's own names: the SKU index SkuIndex writes, the shipping methods
-// ItemShipments reads under a shared lock, and every table the inventory's code names, which a stock figure and the
+// ItemMethods reads under a shared lock, and every table the inventory's code names, which a stock figure and the
 // switch of stock tracking write.
 $beyond = ['alfa_skus' => [], 'alfa_shipments' => [], 'alfa_inventory_' => []];
-$reaching = [$sources[0] . '/Service/Catalog/SkuIndex.php', $sources[0] . '/Service/Catalog/ItemShipments.php', ...(glob($sources[0] . '/Service/Inventory/*.php') ?: [])];
+$reaching = [$sources[0] . '/Service/Catalog/SkuIndex.php', $sources[0] . '/Service/Catalog/ItemMethods.php', ...(glob($sources[0] . '/Service/Inventory/*.php') ?: [])];
 
 foreach ($reaching as $file) {
     preg_match_all("/'#__(alfa_skus|alfa_shipments|alfa_inventory_[a-z_]+)'/", (string) file_get_contents($file), $found);
@@ -394,7 +394,7 @@ if (!$installed) {
         'saved' => ['saved', 'saved'], 'featured' => true, 'flag' => 1, 'priced' => 1,
         // The SKU index: the first SKU written, then replaced by the second (SkuIndex::keep(), alfa_skus held).
         'skus' => [[$code . '-A'], [$code . '-B']],
-        // The run's carrier, named under its shared lock (ItemShipments, alfa_shipments held by OwnMethods and the kit).
+        // The run's carrier, named under its shared lock (ItemMethods, alfa_shipments held by OwnMethods and the kit).
         'carriers' => [$carrier],
         // Tracking switched on, the opening figure at the default location (the inventory's tables held).
         'stock' => [1, 3.0],

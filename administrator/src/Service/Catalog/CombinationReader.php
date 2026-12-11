@@ -199,9 +199,14 @@ final class CombinationReader
             }
         }
 
-        // Each combination's own shipping list, as its window shows it: as the product (no row), every method (the
-        // wildcard row) or the methods it ships with only.
-        $shipping = ItemShipments::forItems($db, [$itemId])[$itemId] ?? null;
+        // Each combination's own shipping and payment lists, as its window shows them: as the product (no row), every
+        // method (the wildcard row) or the methods it is shipped or paid with only.
+        $lists = [];
+
+        foreach (MethodKind::cases() as $kind) {
+            $lists[$kind->value] = ItemMethods::forItems($db, $kind, [$itemId])[$itemId] ?? null;
+        }
+
         $read = [];
 
         foreach ($rows as $id => $row) {
@@ -214,7 +219,7 @@ final class CombinationReader
                 }
             }
 
-            $read[] = [
+            $entry = [
                 'id' => $id,
                 'item_id' => (int) $row->item_id,
                 'signature' => (string) $row->signature,
@@ -231,12 +236,18 @@ final class CombinationReader
                 'stock_by_location' => $stock[$id] ?? [],
                 'prices' => $prices[$id] ?? [],
                 'overrides' => $overrides,
-                // inherit (as the product), all (every method, whatever the product says) or only; shipments is null as
-                // the product, [] every method, else the method ids it ships with.
-                'shipments_scope' => ItemShipments::combinationChoice($shipping->combinations[$id] ?? null),
-                'shipments' => isset($shipping->combinations[$id]) ? ItemShipments::allowed($shipping, $id) : null,
                 'translations' => $names[$id] ?? (object) [],
             ];
+
+            // Each kind: inherit (as the product), all (every method, whatever the product says) or only; its list is
+            // null as the product, [] every method, else the method ids it is shipped or paid with.
+            foreach (MethodKind::cases() as $kind) {
+                $scope = $lists[$kind->value];
+                $entry[$kind->scopeName()] = ItemMethods::combinationChoice($scope->combinations[$id] ?? null);
+                $entry[$kind->listName()] = isset($scope->combinations[$id]) ? ItemMethods::allowed($scope, $id) : null;
+            }
+
+            $read[] = $entry;
         }
 
         return $read;

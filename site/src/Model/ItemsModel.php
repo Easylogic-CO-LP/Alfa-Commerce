@@ -31,7 +31,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
@@ -2289,9 +2290,14 @@ class ItemsModel extends UrlListModel
         //    then assign + decorate in the enrich loop below.
         $fieldData = ItemFieldsHelper::getDataForItems($productIds);
 
-        // The shipping lists of the page's products and their combinations, read once (ItemShipments): the cart
-        // reads its products through this model, and each line's offered methods follow its unit's list.
-        $shipmentScopes = ItemShipments::forItems($this->getDatabase(), $productIds);
+        // The shipping and payment lists of the page's products and their combinations, read once a kind
+        // (ItemMethods): the cart reads its products through this model, and each line's offered methods follow its
+        // unit's lists.
+        $methodScopes = [];
+
+        foreach (MethodKind::cases() as $kind) {
+            $methodScopes[$kind->value] = ItemMethods::forItems($this->getDatabase(), $kind, $productIds);
+        }
 
         // Pass 1 asks every card with fields which of them are required, and the
         // item-level overrides that decide it were read one card at a time.
@@ -2354,7 +2360,10 @@ class ItemsModel extends UrlListModel
             $item->options = $data->options ?? [];
             $item->combinations = $data->combinations ?? [];
             $item->informational = $data->informational ?? [];
-            $item->shipment_scope = $shipmentScopes[(int) $item->id] ?? null;
+
+            foreach (MethodKind::cases() as $kind) {
+                $item->{$kind->scopeProperty()} = $methodScopes[$kind->value][(int) $item->id] ?? null;
+            }
 
             // The fields this card draws, decided BEFORE the variant resolves: a
             // dimension the card hides must not constrain the ones it shows.

@@ -21,7 +21,8 @@ use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemPriceFigure;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceWindow;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockWindow;
 use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
@@ -151,13 +152,14 @@ class HtmlView extends FormView
     public ?array $studioOutcome = null;
 
     /**
-     * The Studio popup's shipping choice for the combination: the choice, the methods it names and the methods it may name.
+     * The Studio popup's shipping and payment choices for the combination, by kind (shipment, payment): the choice,
+     * the methods it names and the methods it may name.
      *
-     * @var array<string, mixed>
+     * @var array<string, array<string, mixed>>
      *
      * @since  2.3.0
      */
-    public array $studioShipments = [];
+    public array $studioMethods = [];
 
     /**
      * Render the edit form view.
@@ -262,20 +264,23 @@ class HtmlView extends FormView
                 Factory::getApplication()->setUserState($outcomeKey, null);
             }
 
-            // The variant's own shipping list (none: as the product), the choice the window shows for it, and the
-            // methods it may name, by the one rule of the record pickers: the published and unpublished ones, and the
-            // archived or trashed ones its list holds, marked, so a save keeps them unless the operator takes them off.
+            // The variant's own shipping and payment lists (none: as the product), the choice the window shows for
+            // each, and the methods it may name, by the one rule of the record pickers: the published and unpublished
+            // ones, and the archived or trashed ones its list holds, marked, so a save keeps them unless the operator
+            // takes them off.
             $itemId = (int) ($this->item->id ?? 0);
             $combinationId = RequestScalar::int($input, 'combination_id');
-            $shipmentsDb = Factory::getContainer()->get(DatabaseInterface::class);
-            $scope = ItemShipments::forItems($shipmentsDb, [$itemId])[$itemId] ?? null;
-            $own = $scope?->combinations[$combinationId] ?? null;
+            $methodsDb = Factory::getContainer()->get(DatabaseInterface::class);
 
-            $this->studioShipments = [
-                'choice'  => ItemShipments::combinationChoice($own),
-                'ids'     => array_map('intval', $own ?? []),
-                'methods' => ItemShipments::listed($shipmentsDb, $own ?? []),
-            ];
+            foreach (MethodKind::cases() as $kind) {
+                $own = (ItemMethods::forItems($methodsDb, $kind, [$itemId])[$itemId] ?? null)?->combinations[$combinationId] ?? null;
+
+                $this->studioMethods[$kind->value] = [
+                    'choice'  => ItemMethods::combinationChoice($own),
+                    'ids'     => array_map('intval', $own ?? []),
+                    'methods' => ItemMethods::listed($methodsDb, $kind, $own ?? []),
+                ];
+            }
         }
     }
 

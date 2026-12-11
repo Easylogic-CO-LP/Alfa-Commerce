@@ -26,7 +26,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -217,9 +218,11 @@ class ItemModel extends BaseItemModel
             $data->combinations = $fieldData->combinations;
             $data->informational = $fieldData->informational;
 
-            // The shipping lists of the product and its combinations (ItemShipments), for its page and for a cart
-            // line of it.
-            $data->shipment_scope = ItemShipments::forItems($this->getDatabase(), [$pk])[$pk] ?? null;
+            // The shipping and payment lists of the product and its combinations (ItemMethods), for its page and for a
+            // cart line of it.
+            foreach (MethodKind::cases() as $kind) {
+                $data->{$kind->scopeProperty()} = ItemMethods::forItems($this->getDatabase(), $kind, [$pk])[$pk] ?? null;
+            }
 
             // The page sections the visitor is shown on the product's page now: those its categories admit, whose
             // access level is one of the visitor's and whose publishing dates hold the moment, read once per request

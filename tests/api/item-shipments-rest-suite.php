@@ -38,6 +38,10 @@
  *   [IR5] ★ a variant's PATCH on its route: only with B, all (the wildcard row), shipments alone, null as the product;
  *         read back on the route and in the product's read; refused as the product's are
  *   [IR6] ★ a product's write that carries a variant's list in its combinations is refused at its pointer, nothing saved
+ *   [IR8] ★ the payment lists on the same base: the product's read gives payments_scope all and payments []; a PATCH
+ *         with only and a payment method writes it alone in the payments' table and leaves the shipping list as it
+ *         is; [] is every method; a variant's only, its all (the wildcard row 0) and its null as the product; refused
+ *         at their pointers as the shipping lists are; a variant's payment list in a product's combinations refused
  *   [IR7] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -71,7 +75,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Backgroun
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Session\Session;
@@ -109,10 +114,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -122,7 +124,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 echo "A product's and a variant's shipping list over REST\n", str_repeat('=', 70), "\n";
 
@@ -134,16 +136,17 @@ $run = 'IR' . strtoupper(bin2hex(random_bytes(3)));
 $api = ApiCall::open($isolated->db, (string) $app->get('secret'));
 $languages = array_map(static fn (string $tag): string => MultilingualHelper::normaliseTag(tag: $tag), MultilingualHelper::getLanguageTags());
 
-/** The shipping methods' language tables that hold their names. */
-$nameTables = array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alfa_shipments\\_%'")->loadColumn() ?: [], static function (string $table) use ($db): bool {
+/** The language tables that hold a kind of method's names: the shipping methods' (id_shipment), the payment methods' (id_payment). */
+$namesOf = static fn (string $kind): array => array_values(array_filter($db->setQuery("SHOW TABLES LIKE '{$p}alfa_{$kind}s\\_%'")->loadColumn() ?: [], static function (string $table) use ($db, $kind): bool {
     if (!preg_match('/_[a-z]{2,3}_[a-z]{2,3}$/', $table)) {
         return false;
     }
 
     $columns = $db->setQuery('SHOW COLUMNS FROM ' . $db->quoteName($table))->loadColumn() ?: [];
 
-    return \in_array('id_shipment', $columns, true) && \in_array('name', $columns, true);
+    return \in_array('id_' . $kind, $columns, true) && \in_array('name', $columns, true);
 }));
+$nameTables = $namesOf('shipment');
 
 $logs = [];
 
@@ -181,6 +184,31 @@ $carrier = static function (string $label, int $state) use ($db, $p, $run, $name
     foreach ($nameTables as $table) {
         $name = (object) ['id_shipment' => $id, 'name' => $run . ' carrier ' . $label];
         $db->insertObject($table, $name);
+    }
+
+    return $id;
+};
+
+/** A payment method of the run's own, offered to no customer, as the carriers are: its customers scope names an account that does not exist. */
+$payer = static function (string $label, int $state) use ($db, $p, $run, $namesOf, $nobody): int {
+    $row = (object) [
+        'type' => 'standard', 'color' => 'rgba(0, 0, 0, 1)', 'bg_color' => 'rgba(214, 214, 214, 1)', 'params' => '{}',
+        'show_on_product' => 0, 'ordering' => 0, 'created_by' => 0, 'modified_by' => 0, 'state' => $state,
+    ];
+    $db->insertObject('#__alfa_payments', $row, 'id');
+    $id = (int) $row->id;
+
+    if ($id <= 0) {
+        throw new RuntimeException('The payment method ' . $label . ' was not made.');
+    }
+
+    foreach (['alfa_payment_categories' => ['category_id', 0], 'alfa_payment_manufacturers' => ['manufacturer_id', 0], 'alfa_payment_places' => ['place_id', 0],
+        'alfa_payment_usergroups' => ['usergroup_id', 0], 'alfa_payment_users' => ['user_id', $nobody], 'alfa_payment_shipments' => ['shipment_id', 0]] as $table => [$column, $value]) {
+        $db->setQuery("INSERT INTO `{$p}{$table}` (payment_id, {$column}) VALUES ({$id}, {$value})")->execute();
+    }
+
+    foreach ($namesOf('payment') as $table) {
+        $db->insertObject($table, (object) ['id_payment' => $id, 'name' => $run . ' payment ' . $label]);
     }
 
     return $id;
@@ -247,9 +275,10 @@ try {
         $variants[] = (int) $combination->id;
     }
 
-    check('[IR0] the fixtures: four methods, a category, a product and its two combinations', [
-        $a > 0 && $b > 0 && $c > 0 && $d > 0, $owned['category'] > 0, [$made['status'], $item > 0], \count($variants),
-    ], [true, true, [201, true], 2]);
+    // A fixture that was not made has stopped the run above: here, what was made is what the arms need.
+    $check('[IR0] the fixtures: four methods, a category, a product and its two combinations', [
+        \count(array_unique([$a, $b, $c, $d])), $made['status'], \count(array_unique($variants)),
+    ], [4, 201, 2]);
     [$small, $medium] = $variants;
     $route = 'v1/alfa/items/' . $item;
     $variantRoute = $route . '/combinations/' . $small;
@@ -264,42 +293,42 @@ try {
 
     ksort($own);
     $variantRead = $ask('GET', $variantRoute);
-    check('[IR1] ★ the product\'s read: shipments_scope all, shipments []', [$read['status'], $attributes($read)['shipments_scope'] ?? 'absent', $attributes($read)['shipments'] ?? 'absent'],
-        [200, ItemShipments::ALL, []]);
-    check('[IR1] ★ each combination\'s: inherit and null, in the product\'s read and on its route', [$own, $attributes($variantRead)['shipments_scope'] ?? 'absent',
+    $check('[IR1] ★ the product\'s read: shipments_scope all, shipments []', [$read['status'], $attributes($read)['shipments_scope'] ?? 'absent', $attributes($read)['shipments'] ?? 'absent'],
+        [200, ItemMethods::ALL, []]);
+    $check('[IR1] ★ each combination\'s: inherit and null, in the product\'s read and on its route', [$own, $attributes($variantRead)['shipments_scope'] ?? 'absent',
         \array_key_exists('shipments', $attributes($variantRead)) ? $attributes($variantRead)['shipments'] : 'absent'],
-        [[$small => [ItemShipments::AS_PRODUCT, null], $medium => [ItemShipments::AS_PRODUCT, null]], ItemShipments::AS_PRODUCT, null]);
+        [[$small => [ItemMethods::AS_PRODUCT, null], $medium => [ItemMethods::AS_PRODUCT, null]], ItemMethods::AS_PRODUCT, null]);
 
     // [IR2]
-    $only = $ask('PATCH', $route, ['shipments_scope' => ItemShipments::ONLY, 'shipments' => [$a]]);
-    check('[IR2] ★ only with A writes A alone, and the answer reads it', [$only['status'], $errors($only), $attributes($only)['shipments_scope'] ?? null,
-        $attributes($only)['shipments'] ?? null, $rows($item, 0)], [200, [], ItemShipments::ONLY, [$a], [$a]]);
+    $only = $ask('PATCH', $route, ['shipments_scope' => ItemMethods::ONLY, 'shipments' => [$a]]);
+    $check('[IR2] ★ only with A writes A alone, and the answer reads it', [$only['status'], $errors($only), $attributes($only)['shipments_scope'] ?? null,
+        $attributes($only)['shipments'] ?? null, $rows($item, 0)], [200, [], ItemMethods::ONLY, [$a], [$a]]);
     $alone = $ask('PATCH', $route, ['shipments' => [$b, $a]]);
-    check('[IR2] ★ shipments alone, [B, A], is read as only', [$alone['status'], $attributes($alone)['shipments_scope'] ?? null, $rows($item, 0)],
-        [200, ItemShipments::ONLY, [$a, $b]]);
+    $check('[IR2] ★ shipments alone, [B, A], is read as only', [$alone['status'], $attributes($alone)['shipments_scope'] ?? null, $rows($item, 0)],
+        [200, ItemMethods::ONLY, [$a, $b]]);
     $untouched = $ask('PATCH', $route, ['mpn' => $run . '-MPN']);
-    check('[IR2] a write that sends neither leaves the list as it is', [$untouched['status'], $rows($item, 0)], [200, [$a, $b]]);
+    $check('[IR2] a write that sends neither leaves the list as it is', [$untouched['status'], $rows($item, 0)], [200, [$a, $b]]);
     $every = $ask('PATCH', $route, ['shipments' => []]);
-    check('[IR2] ★ shipments [] is every method: no row', [$every['status'], $attributes($every)['shipments_scope'] ?? null, $rows($item, 0)], [200, ItemShipments::ALL, []]);
+    $check('[IR2] ★ shipments [] is every method: no row', [$every['status'], $attributes($every)['shipments_scope'] ?? null, $rows($item, 0)], [200, ItemMethods::ALL, []]);
     $ask('PATCH', $route, ['shipments' => [$a]]);
-    $scopeAll = $ask('PATCH', $route, ['shipments_scope' => ItemShipments::ALL]);
-    check('[IR2] shipments_scope all alone empties the list', [$scopeAll['status'], $rows($item, 0)], [200, []]);
+    $scopeAll = $ask('PATCH', $route, ['shipments_scope' => ItemMethods::ALL]);
+    $check('[IR2] shipments_scope all alone empties the list', [$scopeAll['status'], $rows($item, 0)], [200, []]);
 
     // [IR3]
     $ask('PATCH', $route, ['shipments' => [$a]]);
     $missing = (int) $db->setQuery("SELECT COALESCE(MAX(id), 0) + 1000 FROM `{$p}alfa_shipments`")->loadResult();
     $refusals = [
-        'only with no method' => $ask('PATCH', $route, ['shipments_scope' => ItemShipments::ONLY, 'shipments' => []]),
-        'only with none sent' => $ask('PATCH', $route, ['shipments_scope' => ItemShipments::ONLY]),
+        'only with no method' => $ask('PATCH', $route, ['shipments_scope' => ItemMethods::ONLY, 'shipments' => []]),
+        'only with none sent' => $ask('PATCH', $route, ['shipments_scope' => ItemMethods::ONLY]),
         'a scope that is not one' => $ask('PATCH', $route, ['shipments_scope' => 'some']),
-        'a scope of a variant' => $ask('PATCH', $route, ['shipments_scope' => ItemShipments::AS_PRODUCT]),
+        'a scope of a variant' => $ask('PATCH', $route, ['shipments_scope' => ItemMethods::AS_PRODUCT]),
         'a list of text' => $ask('PATCH', $route, ['shipments' => 'A']),
         'null for a product' => $ask('PATCH', $route, ['shipments' => null]),
         'an id of zero' => $ask('PATCH', $route, ['shipments' => [0]]),
         'a method archived' => $ask('PATCH', $route, ['shipments' => [$c]]),
         'a method that does not exist' => $ask('PATCH', $route, ['shipments' => [$a, $missing]]),
     ];
-    check('[IR3] ★ refused, each at its pointer', array_map($errors, $refusals), [
+    $check('[IR3] ★ refused, each at its pointer', array_map($errors, $refusals), [
         'only with no method' => ['422 /shipments'],
         'only with none sent' => ['422 /shipments'],
         'a scope that is not one' => ['422 /shipments_scope'],
@@ -310,27 +339,27 @@ try {
         'a method archived' => ['422 /shipments'],
         'a method that does not exist' => ['422 /shipments'],
     ]);
-    check('[IR3] ★ the refusals name the methods not taken, and nothing was saved', [
+    $check('[IR3] ★ the refusals name the methods not taken, and nothing was saved', [
         str_contains(ApiCall::errorTitle($refusals['a method archived']), (string) $c), str_contains(ApiCall::errorTitle($refusals['a method that does not exist']), (string) $missing),
         str_contains(ApiCall::errorTitle($refusals['a method that does not exist']), (string) $a . ','), $rows($item, 0),
     ], [true, true, false, [$a]]);
 
     $unpublished = $ask('PATCH', $route, ['shipments' => [$d]]);
-    check('[IR3] ★ a method not published, which the form offers, marked, is taken', [$unpublished['status'], $errors($unpublished), $rows($item, 0)], [200, [], [$d]]);
+    $check('[IR3] ★ a method not published, which the form offers, marked, is taken', [$unpublished['status'], $errors($unpublished), $rows($item, 0)], [200, [], [$d]]);
 
     // [IR4] C is archived and the product's list holds it already: a write that names it keeps it.
-    ItemShipments::replace(db: $db, itemId: $item, combinationId: 0, shipmentIds: [$a, $c]);
+    ItemMethods::replace(db: $db, kind: MethodKind::Shipment, itemId: $item, combinationId: 0, methodIds: [$a, $c]);
     $held = $ask('PATCH', $route, ['shipments' => [$c]]);
-    check('[IR4] ★ a method archived that the list holds already is kept by a write that names it', [$held['status'], $errors($held), $rows($item, 0)], [200, [], [$c]]);
+    $check('[IR4] ★ a method archived that the list holds already is kept by a write that names it', [$held['status'], $errors($held), $rows($item, 0)], [200, [], [$c]]);
 
     // [IR5]
-    $variantOnly = $ask('PATCH', $variantRoute, ['shipments_scope' => ItemShipments::ONLY, 'shipments' => [$b]]);
-    check('[IR5] ★ a variant\'s only with B: B alone on its own rows, read back on its route', [$variantOnly['status'], $errors($variantOnly),
+    $variantOnly = $ask('PATCH', $variantRoute, ['shipments_scope' => ItemMethods::ONLY, 'shipments' => [$b]]);
+    $check('[IR5] ★ a variant\'s only with B: B alone on its own rows, read back on its route', [$variantOnly['status'], $errors($variantOnly),
         $attributes($variantOnly)['shipments_scope'] ?? null, $attributes($variantOnly)['shipments'] ?? null, $rows($item, $small), $rows($item, $medium)],
-        [200, [], ItemShipments::ONLY, [$b], [$b], []]);
-    $variantAll = $ask('PATCH', $variantRoute, ['shipments_scope' => ItemShipments::ALL]);
-    check('[IR5] ★ all: the wildcard row, every method whatever the product says', [$variantAll['status'], $attributes($variantAll)['shipments_scope'] ?? null,
-        $attributes($variantAll)['shipments'] ?? null, $rows($item, $small)], [200, ItemShipments::ALL, [], [ItemShipments::EVERY_METHOD]]);
+        [200, [], ItemMethods::ONLY, [$b], [$b], []]);
+    $variantAll = $ask('PATCH', $variantRoute, ['shipments_scope' => ItemMethods::ALL]);
+    $check('[IR5] ★ all: the wildcard row, every method whatever the product says', [$variantAll['status'], $attributes($variantAll)['shipments_scope'] ?? null,
+        $attributes($variantAll)['shipments'] ?? null, $rows($item, $small)], [200, ItemMethods::ALL, [], [ItemMethods::EVERY_METHOD]]);
     $variantAlone = $ask('PATCH', $variantRoute, ['shipments' => [$a]]);
     $inProduct = [];
 
@@ -340,34 +369,71 @@ try {
         $inProduct[(int) $one['id']] = \array_key_exists('shipments', $one) ? $one['shipments'] : 'absent';
     }
 
-    check('[IR5] shipments alone is read as only, and the product\'s read carries it', [$variantAlone['status'], $attributes($variantAlone)['shipments_scope'] ?? null,
+    $check('[IR5] shipments alone is read as only, and the product\'s read carries it', [$variantAlone['status'], $attributes($variantAlone)['shipments_scope'] ?? null,
         $rows($item, $small), $inProduct[$small] ?? 'absent', \array_key_exists($medium, $inProduct) ? $inProduct[$medium] : 'absent'],
-        [200, ItemShipments::ONLY, [$a], [$a], null]);
+        [200, ItemMethods::ONLY, [$a], [$a], null]);
     $variantInherit = $ask('PATCH', $variantRoute, ['shipments' => null]);
-    check('[IR5] ★ null is as the product: no row', [$variantInherit['status'], $attributes($variantInherit)['shipments_scope'] ?? null,
+    $check('[IR5] ★ null is as the product: no row', [$variantInherit['status'], $attributes($variantInherit)['shipments_scope'] ?? null,
         \array_key_exists('shipments', $attributes($variantInherit)) ? $attributes($variantInherit)['shipments'] : 'absent', $rows($item, $small)],
-        [200, ItemShipments::AS_PRODUCT, null, []]);
+        [200, ItemMethods::AS_PRODUCT, null, []]);
     $ask('PATCH', $variantRoute, ['shipments' => [$a]]);
-    check('[IR5] ★ a variant\'s write is refused as the product\'s, nothing saved', [
-        $errors($ask('PATCH', $variantRoute, ['shipments_scope' => 'every'])), $errors($ask('PATCH', $variantRoute, ['shipments_scope' => ItemShipments::ONLY, 'shipments' => []])),
+    $check('[IR5] ★ a variant\'s write is refused as the product\'s, nothing saved', [
+        $errors($ask('PATCH', $variantRoute, ['shipments_scope' => 'every'])), $errors($ask('PATCH', $variantRoute, ['shipments_scope' => ItemMethods::ONLY, 'shipments' => []])),
         $errors($ask('PATCH', $variantRoute, ['shipments' => [$c]])), $rows($item, $small),
     ], [['422 /shipments_scope'], ['422 /shipments'], ['422 /shipments'], [$a]]);
 
     // [IR6]
     $graph = $ask('PATCH', $route, ['combinations' => [['values' => [(string) $owned['field'] => (int) $owned['values'][0]], 'shipments' => [$b]]]]);
-    check('[IR6] ★ a product\'s write carrying a variant\'s list in its combinations is refused at its pointer, nothing saved', [
+    $check('[IR6] ★ a product\'s write carrying a variant\'s list in its combinations is refused at its pointer, nothing saved', [
         $errors($graph), $rows($item, $small), $rows($item, 0),
     ], [['422 /combinations/0/shipments'], [$a], [$c]]);
+
+    // [IR8] the payment lists, on the same base and the same run.
+    $pa = $payer('A', 1);
+    $pb = $payer('B', 1);
+    $pc = $payer('C', 2);
+    $paid = static fn (int $itemId, int $combinationId): array => array_map('intval', $oracle->setQuery(
+        "SELECT payment_id FROM `{$p}alfa_items_payments` WHERE item_id = {$itemId} AND combination_id = {$combinationId} ORDER BY payment_id",
+    )->loadColumn() ?: []);
+    $shipping = $rows($item, 0);
+    $paymentRead = $ask('GET', $route);
+    $check('[IR8] ★ the product\'s read: payments_scope all, payments []', [$paymentRead['status'], $attributes($paymentRead)['payments_scope'] ?? 'absent', $attributes($paymentRead)['payments'] ?? 'absent'],
+        [200, ItemMethods::ALL, []]);
+    $paidOnly = $ask('PATCH', $route, ['payments_scope' => ItemMethods::ONLY, 'payments' => [$pa]]);
+    $check('[IR8] ★ only with a payment method writes it alone in the payments\' table, the answer reads it, the shipping list stays', [$paidOnly['status'], $errors($paidOnly),
+        $attributes($paidOnly)['payments_scope'] ?? null, $attributes($paidOnly)['payments'] ?? null, $paid($item, 0), $rows($item, 0)], [200, [], ItemMethods::ONLY, [$pa], [$pa], $shipping]);
+    $paidEvery = $ask('PATCH', $route, ['payments' => []]);
+    $check('[IR8] ★ payments [] is every method: no row', [$paidEvery['status'], $attributes($paidEvery)['payments_scope'] ?? null, $paid($item, 0)], [200, ItemMethods::ALL, []]);
+    $check('[IR8] ★ refused at their pointers as the shipping lists are, nothing saved', [
+        $errors($ask('PATCH', $route, ['payments_scope' => ItemMethods::ONLY, 'payments' => []])),
+        $errors($ask('PATCH', $route, ['payments_scope' => ItemMethods::AS_PRODUCT])),
+        $errors($ask('PATCH', $route, ['payments' => [$pc]])),
+        $errors($ask('PATCH', $route, ['payments' => [$pa], 'shipments' => [$missing]])),
+        $paid($item, 0),
+    ], [['422 /payments'], ['422 /payments_scope'], ['422 /payments'], ['422 /shipments'], []]);
+    $variantPaid = $ask('PATCH', $variantRoute, ['payments_scope' => ItemMethods::ONLY, 'payments' => [$pb]]);
+    $check('[IR8] ★ a variant\'s only on its route writes its own rows and is read back', [$variantPaid['status'], $errors($variantPaid),
+        $attributes($variantPaid)['payments_scope'] ?? null, $attributes($variantPaid)['payments'] ?? null, $paid($item, $small)], [200, [], ItemMethods::ONLY, [$pb], [$pb]]);
+    $variantEvery = $ask('PATCH', $variantRoute, ['payments_scope' => ItemMethods::ALL]);
+    $check('[IR8] ★ a variant\'s all is the wildcard row 0, whatever the product says', [$variantEvery['status'], $attributes($variantEvery)['payments_scope'] ?? null,
+        $attributes($variantEvery)['payments'] ?? null, $paid($item, $small)], [200, ItemMethods::ALL, [], [ItemMethods::EVERY_METHOD]]);
+    $variantAsProduct = $ask('PATCH', $variantRoute, ['payments' => null]);
+    $check('[IR8] ★ a variant\'s null is as the product: no row', [$variantAsProduct['status'], $attributes($variantAsProduct)['payments_scope'] ?? null,
+        \array_key_exists('payments', $attributes($variantAsProduct)) ? $attributes($variantAsProduct)['payments'] : 'absent', $paid($item, $small)], [200, ItemMethods::AS_PRODUCT, null, []]);
+    $paymentGraph = $ask('PATCH', $route, ['combinations' => [['values' => [(string) $owned['field'] => (int) $owned['values'][0]], 'payments' => [$pb]]]]);
+    $check('[IR8] ★ a product\'s write carrying a variant\'s payment list in its combinations is refused at its pointer, nothing saved', [
+        $errors($paymentGraph), $paid($item, $small), $paid($item, 0),
+    ], [['422 /combinations/0/payments'], [], []]);
 } catch (\Throwable $e) {
-    check('[IR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
+    $check('[IR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 }
 
 // [IR7]
-check('[IR7] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+$check('[IR7] no PHP warning or error in any request', array_values(array_filter(array_merge(...($logs ?: [[]])))), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'IR7');
-check('[IR7] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[IR7] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[IR7] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[IR7] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\nitem shipments rest: {$pass} passed, {$fail} failed\n";
 

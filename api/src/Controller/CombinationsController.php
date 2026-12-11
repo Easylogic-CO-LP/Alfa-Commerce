@@ -16,7 +16,8 @@ use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationReader;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CombinationService;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
@@ -39,10 +40,11 @@ use Joomla\Database\Exception\ExecutionFailureException;
  * ({@see CombinationService}) and read ({@see CombinationReader}):
  *
  * - GET v1/alfa/items/:id/combinations, GET v1/alfa/items/:id/combinations/:combinationId: the current combinations
- *   (published and unpublished), with values, price rows, stock records, overrides, shipping list and names;
+ *   (published and unpublished), with values, price rows, stock records, overrides, shipping and payment lists and
+ *   names;
  * - POST v1/alfa/items/:id/combinations: a new combination by its values, with its fields;
- * - PATCH v1/alfa/items/:id/combinations/:combinationId: a change of its fields (never of its values), its shipping list
- *   among them, as its window's Logistics tab writes it;
+ * - PATCH v1/alfa/items/:id/combinations/:combinationId: a change of its fields (never of its values), its shipping and
+ *   payment lists among them, as its window's Logistics tab writes them;
  * - DELETE v1/alfa/items/:id/combinations/:combinationId: removed as the variants' grid removes it;
  * - POST v1/alfa/items/:id/combinations/generate: the grid's Generate, every missing combination of the values picked;
  * - GET v1/alfa/combinations: every product's combinations, flat, filter[sku], filter[item_id], filter[state].
@@ -64,7 +66,7 @@ class CombinationsController extends ApiController
      * @since  2.3.0
      */
     private const BODY_KEYS = ['values', 'sku', 'gtin', 'mpn', 'state', 'default', 'prices', 'manage_stock', 'opening_stock', 'stock', 'overrides', 'translations',
-        'shipments_scope', 'shipments'];
+        'shipments_scope', 'shipments', 'payments_scope', 'payments'];
 
     /**
      * @var string
@@ -361,9 +363,9 @@ class CombinationsController extends ApiController
     }
 
     /**
-     * The write a body states, in the variant window's names: its fields, its shipping list (read with the window's
-     * checks, {@see ReadsCatalogBodies::shippingList()}), prices, stock and opening stock; the refusals of keys that
-     * cannot be read; the warnings of keys it does not take.
+     * The write a body states, in the variant window's names: its fields, its shipping and payment lists (read with the
+     * window's checks, {@see ReadsCatalogBodies::methodList()}), prices, stock and opening stock; the refusals of keys
+     * that cannot be read; the warnings of keys it does not take.
      *
      * @return array{0: CombinationService, 1: list<Refusal>, 2: list<array<string, string>>}
      *
@@ -381,13 +383,16 @@ class CombinationsController extends ApiController
         array_push($warnings, ...$fieldWarnings);
         $write->with(fields: $fields);
 
-        // The variant's own shipping list, an archived or trashed method taken only when its list holds it already.
-        $held = $combinationId > 0
-            ? (ItemShipments::forItems(Factory::getContainer()->get(DatabaseInterface::class), [$itemId])[$itemId]->combinations[$combinationId] ?? [])
-            : [];
-        [$shipping, $shippingRefusals] = $this->shippingList(body: $body, held: $held, combination: true);
-        array_push($refusals, ...$shippingRefusals);
-        $write->with(fields: $shipping);
+        // The variant's own shipping and payment lists, an archived or trashed method taken only when its list holds
+        // it already.
+        foreach (MethodKind::cases() as $kind) {
+            $held = $combinationId > 0
+                ? (ItemMethods::forItems(Factory::getContainer()->get(DatabaseInterface::class), $kind, [$itemId])[$itemId]->combinations[$combinationId] ?? [])
+                : [];
+            [$methods, $methodRefusals] = $this->methodList(kind: $kind, body: $body, held: $held, combination: true);
+            array_push($refusals, ...$methodRefusals);
+            $write->with(fields: $methods);
+        }
 
         if ($prices !== null) {
             $write->prices(rows: $prices);

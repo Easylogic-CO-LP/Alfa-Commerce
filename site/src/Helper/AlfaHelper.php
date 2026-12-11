@@ -12,7 +12,8 @@ namespace Alfa\Component\Alfa\Site\Helper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Closure;
 use InvalidArgumentException;
@@ -58,7 +59,7 @@ class AlfaHelper
     public const REFUSED_USERS = 'users';
 
     /**
-     * A line's own shipping list leaves the shipping method out ({@see ItemShipments}).
+     * A line's own shipping or payment list leaves the method out ({@see ItemMethods}).
      *
      * @since  2.3.0
      */
@@ -123,10 +124,11 @@ class AlfaHelper
      * listed category covers its subcategories, and a shipping method's
      * excluded categories refuse a line that lies inside one of them.
      *
-     * A line's own shipping list (ItemShipments: the product's chosen
-     * methods, or its variant's) admits a shipping method only when it names
-     * it; a line with no list admits every method. So a cart is offered the
-     * methods every line allows, and nothing when its lines share none.
+     * A line's own shipping or payment list (ItemMethods: the product's
+     * chosen methods, or its variant's) admits a method of its kind only when
+     * it names it; a line with no list admits every method. So a cart is
+     * offered the methods every line allows, and nothing when its lines share
+     * none.
      *
      * @param array $categories Category ids of the single product in scope (ignored when $lines is given).
      * @param array $manufacturers Manufacturer ids of the single product in scope (ignored when $lines is given).
@@ -139,11 +141,12 @@ class AlfaHelper
      *                                     destination from a field of its own is filtered against
      *                                     the same chain it will later be quoted and placed against.
      * @param int|null $shipmentId The chosen shipping method, 0 when none is chosen; null = not evaluated (payment methods only).
-     * @param array|null $lines Per-line scopes of a cart, [['categories' => int[], 'manufacturers' => int[], 'shipments' => int[]], ...],
-     *                          shipments being the line's own shipping list ([] for every method); null = the single product scope.
+     * @param array|null $lines Per-line scopes of a cart, [['categories' => int[], 'manufacturers' => int[],
+     *                          'shipments' => int[], 'payments' => int[]], ...], shipments and payments being the
+     *                          line's own lists ([] for every method); null = the single product scope.
      * @param bool $categoryScope False to leave the category lists out of the question: the methods every other scope
      *                            offers, so the reasons a cart's goods keep one off can be told (CartMethods).
-     * @param bool $itemScope False to leave the lines' own shipping lists out of the question, for the same reasons.
+     * @param bool $itemScope False to leave the lines' own method lists out of the question, for the same reasons.
      *
      * @return array The offered methods keyed by id, in administration order.
      *
@@ -188,18 +191,19 @@ class AlfaHelper
      * (a section's Try on a product): a method is never offered by one and refused by the other.
      *
      * Category and manufacturer restrictions are whole-order constraints: one line outside them refuses the method. A
-     * line's own shipping list refuses a shipping method it does not name. A dimension passed as null is not judged:
-     * the destination ($placeIds) and, for a payment method, the chosen shipping method ($shipmentId).
+     * line's own shipping or payment list refuses a method of its kind it does not name. A dimension passed as null is
+     * not judged: the destination ($placeIds) and, for a payment method, the chosen shipping method ($shipmentId).
      *
      * @param object $method The loaded method ({@see self::getPublishedMethods()}).
      * @param string $baseTable 'payment' or 'shipment'.
-     * @param array $lines Per-line scopes, [['categories' => int[], 'manufacturers' => int[], 'shipments' => int[]], ...].
+     * @param array $lines Per-line scopes, [['categories' => int[], 'manufacturers' => int[], 'shipments' => int[],
+     *                     'payments' => int[]], ...].
      * @param array $usergroups The visitor's user group ids.
      * @param int $userId The visitor's user id, 0 for a guest.
      * @param array|Closure|null $placeIds The delivery place and its ancestors, a Closure answering per method, or null.
      * @param int|null $shipmentId The chosen shipping method, 0 for none; null = not judged.
      * @param bool $categoryScope False to leave the category lists out of the question.
-     * @param bool $itemScope False to leave the lines' own shipping lists out of the question.
+     * @param bool $itemScope False to leave the lines' own method lists out of the question.
      *
      * @return list<string>
      *
@@ -238,8 +242,10 @@ class AlfaHelper
             $refusals[] = self::REFUSED_USERS;
         }
 
-        // A shipping method a line's product or variant does not ship with.
-        if ($baseTable === 'shipment' && $itemScope && ItemShipments::refused((int) $method->id, $lines) !== []) {
+        // A method a line's product or variant is not shipped, or paid, with.
+        $kind = MethodKind::tryFrom($baseTable);
+
+        if ($kind !== null && $itemScope && ItemMethods::refused($kind, (int) $method->id, $lines) !== []) {
             $refusals[] = self::REFUSED_ITEM;
         }
 

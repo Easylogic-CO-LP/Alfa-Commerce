@@ -10,7 +10,7 @@
  * rules rather than reads: the one judge of a section's categories, the one judge of a method and its parity with the
  * method lists, the words of every reason, the template's pages and the places they print, the notice's facts, the
  * visitor of a user group, and how the trial reads the posted section. SectionMethods, SectionTemplateCheck,
- * SectionTrial, SectionTrialVisitor, PageSectionRecords, TextTokens, ProductMethods, ItemShipments, MethodCategoryScope
+ * SectionTrial, SectionTrialVisitor, PageSectionRecords, TextTokens, ProductMethods, ItemMethods, MethodCategoryScope
  * and the site's AlfaHelper are the component's own; Joomla is not booted and nothing is read from a database: the
  * database is a stand-in that answers each table's rows as the arm gives them, and the few classes around them are
  * stand-ins declared here (Text answers the key and its values, KEY:value|value; the plugins, the notice, the category
@@ -36,7 +36,9 @@
  *   [ST6] the one judge of a method: the method lists offer exactly the methods it refuses nothing, for a visitor not
  *         logged in and for a group's customer; every reason it gives in words, with the categories, manufacturers,
  *         groups and customers named, each reason of a method told; not published, plugin off and not shown on the
- *         product page come first, the last of them only for a method the text names with its kind alone.
+ *         product page come first, the last of them only for a method the text names with its kind alone; a payment
+ *         method the product's own payment list leaves out is refused for it by the same judge, as a shipping method
+ *         its shipping list leaves out.
  *   [ST7] the trial's visitor and section: a visitor not logged in is Joomla's guest; a group's customer holds the
  *         group's line and the access levels whose rules hold one of it, Public among them; a group that does not exist
  *         is no visitor; the posted section is read with its key as the page writes keys, in the language tried and in
@@ -103,7 +105,8 @@ namespace {
         'TextToken' => ['administrator/src/Service/Catalog/TextToken.php', 'administrator/components/com_alfa/src/Service/Catalog/TextToken.php'],
         'TextTokens' => ['administrator/src/Service/Catalog/TextTokens.php', 'administrator/components/com_alfa/src/Service/Catalog/TextTokens.php'],
         'PageSectionRecords' => ['administrator/src/Service/Catalog/PageSectionRecords.php', 'administrator/components/com_alfa/src/Service/Catalog/PageSectionRecords.php'],
-        'ItemShipments' => ['administrator/src/Service/Catalog/ItemShipments.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemShipments.php'],
+        'MethodKind' => ['administrator/src/Service/Catalog/MethodKind.php', 'administrator/components/com_alfa/src/Service/Catalog/MethodKind.php'],
+        'ItemMethods' => ['administrator/src/Service/Catalog/ItemMethods.php', 'administrator/components/com_alfa/src/Service/Catalog/ItemMethods.php'],
         'SectionMethods' => ['administrator/src/Service/Catalog/SectionMethods.php', 'administrator/components/com_alfa/src/Service/Catalog/SectionMethods.php'],
         'SectionTemplateCheck' => ['administrator/src/Service/Catalog/SectionTemplateCheck.php', 'administrator/components/com_alfa/src/Service/Catalog/SectionTemplateCheck.php'],
         'SectionTrial' => ['administrator/src/Service/Catalog/SectionTrial.php', 'administrator/components/com_alfa/src/Service/Catalog/SectionTrial.php'],
@@ -330,10 +333,12 @@ namespace {
     ];
     (new \ReflectionProperty(AlfaHelper::class, 'loaded'))->setValue(null, ['shipment' => $shipping]);
 
-    // A digital gift card of manufacturer 5, shipped only with the methods its own list names.
-    $card = (object) ['categories' => [21 => []], 'manufacturers' => [5 => []], 'shipment_scope' => (object) ['item' => [1, 2, 3, 4, 5, 6, 8], 'combinations' => []]];
+    // A digital gift card of manufacturer 5, shipped only with the methods its own shipping list names and paid with
+    // the one its own payment list names.
+    $card = (object) ['categories' => [21 => []], 'manufacturers' => [5 => []], 'shipment_scope' => (object) ['item' => [1, 2, 3, 4, 5, 6, 8], 'combinations' => []],
+        'payment_scope' => (object) ['item' => [7], 'combinations' => []]];
     $line = ProductMethods::line($card);
-    is_same('[ST6] the product as one line: its categories, its manufacturers, its own shipping list', $line, ['categories' => [21], 'manufacturers' => [5], 'shipments' => [1, 2, 3, 4, 5, 6, 8]]);
+    is_same('[ST6] the product as one line: its categories, its manufacturers, its own shipping and payment lists', $line, ['categories' => [21], 'manufacturers' => [5], 'shipments' => [1, 2, 3, 4, 5, 6, 8], 'payments' => [7]]);
 
     $offered = static fn (array $groups): array => array_keys(AlfaHelper::getFilteredMethods(categories: [], manufacturers: [], usergroups: $groups, userId: 0, baseTable: 'shipment', lines: [$line]));
     $refusing = static fn (array $groups): array => array_map(static fn (object $method): array => AlfaHelper::methodRefusals(method: $method, baseTable: 'shipment', lines: [$line], usergroups: $groups, userId: 0), $shipping);
@@ -350,6 +355,17 @@ namespace {
         8 => [AlfaHelper::REFUSED_MANUFACTURERS, AlfaHelper::REFUSED_CATEGORIES],
     ]);
 
+    // The payment methods, judged on the same line: its own payment list names Pay at the shop (7) alone.
+    $paying = [
+        7 => (object) (['id' => 7, 'name' => 'Pay at the shop'] + $open),
+        9 => (object) (['id' => 9, 'name' => 'Card'] + $open),
+    ];
+    (new \ReflectionProperty(AlfaHelper::class, 'loaded'))->setValue(null, ['shipment' => $shipping, 'payment' => $paying]);
+    is_same('[ST6] ★ a payment method the product\'s own payment list leaves out is refused for it by the same judge: the lists offer the one it names', [
+        array_keys(AlfaHelper::getFilteredMethods(categories: [], manufacturers: [], usergroups: [1, 9], userId: 0, baseTable: 'payment', lines: [$line])),
+        array_map(static fn (object $method): array => AlfaHelper::methodRefusals(method: $method, baseTable: 'payment', lines: [$line], usergroups: [1, 9], userId: 0), $paying),
+    ], [[7], [7 => [], 9 => [AlfaHelper::REFUSED_ITEM]]]);
+
     $names = new TableRows([
         '#__alfa_categories_en_gb' => [['id' => 3, 'name' => 'Clothes'], ['id' => 7, 'name' => 'Knitwear'], ['id' => 20, 'name' => 'Gift cards'], ['id' => 21, 'name' => 'Digital'], ['id' => 30, 'name' => 'Furniture']],
         '#__alfa_manufacturers_en_gb' => [['id' => 9, 'name' => 'Acme'], ['id' => 5, 'name' => 'Other']],
@@ -358,6 +374,8 @@ namespace {
     ]);
     $reasons = new \ReflectionMethod(SectionTrial::class, 'methodReasons');
     $why = static fn (array $flags, ?object $loaded): array => $reasons->invoke(null, $names, 'shipment', $flags + ['id' => (int) ($loaded->id ?? 0), 'name' => 'x', 'published' => true, 'available' => true, 'show_on_product' => true], $loaded, $line, new User(), [1, 9], 'en_gb');
+    $payingWhy = $reasons->invoke(null, $names, 'payment', ['id' => 9, 'name' => 'x', 'published' => true, 'available' => true, 'show_on_product' => true], $paying[9], $line, new User(), [1, 9], 'en_gb');
+    is_same('[ST6] ★ and the trial words it as the payment list\'s, not the shipping list\'s', $payingWhy, ['COM_ALFA_PAGESECTION_TRIAL_PAYMENT_ITEM']);
     is_same('[ST6] ★ each reason in words, with what the method names: the categories it serves, those it does not deliver, its manufacturers, groups and customers, the product\'s own list', array_map(static fn (int $id): array => $why([], $shipping[$id]), [2, 3, 4, 5, 6, 7, 8]), [
         ['COM_ALFA_PAGESECTION_TRIAL_METHOD_CATEGORIES:Clothes'],
         ['COM_ALFA_PAGESECTION_TRIAL_METHOD_EXCLUDED:Gift cards'],

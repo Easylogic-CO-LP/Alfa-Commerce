@@ -31,7 +31,8 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Closure;
@@ -105,13 +106,14 @@ final class CartMethods
     private bool $asking = false;
 
     /**
-     * Why the cart's goods keep each shipping method off the list, by method id, or null before the first ask.
+     * Why the cart's goods keep each method off the list, by kind (shipment, payment) and method id; a kind absent
+     * before its first ask.
      *
-     * @var array<int, string>|null
+     * @var array<string, array<int, string>>
      *
      * @since  2.3.0
      */
-    private ?array $refusals = null;
+    private array $refusals = [];
 
     /**
      * @param Closure $customer (): User - the customer the money follows. A method limited
@@ -337,47 +339,38 @@ final class CartMethods
     }
 
     /**
-     * Why the cart's goods keep a shipping method off the list: by method id, the sentence naming the method and the
-     * products in a category it does not serve (MethodCategoryScope), or products whose own shipping list leaves it out
-     * (ItemShipments). Only a method every other scope would offer
-     * (customer group, user, destination, and the manufacturers of every line) is named, so the shopper is never told
-     * about a method they could not have had. The storefront's list and the order builder show them; placement refuses
-     * such a method as it refuses any method not offered.
+     * Why the cart's goods keep a method of a kind off the list, by method id: the sentence naming the method and the
+     * products in a category it does not serve (MethodCategoryScope), or products whose own list of the kind leaves it
+     * out (ItemMethods). Only a method every other scope would offer (customer group, user, destination, the chosen
+     * shipping method for a payment method, and the manufacturers of every line) is named, so the shopper is never told
+     * about a method they could not have had. The storefront's lists and the order builder show them; placement refuses
+     * such a method as it refuses any method not offered. A cart that ships nothing names no shipping method.
+     *
+     * @param MethodKind $kind The kind of method.
      *
      * @return array<int, string>
      *
      * @since  2.3.0
      */
-    public function shipmentRefusals(): array
+    public function refusals(MethodKind $kind): array
     {
-        if (($this->isVirtual)()) {
+        if ($kind === MethodKind::Shipment && ($this->isVirtual)()) {
             return [];
         }
 
-        if ($this->refusals !== null) {
-            return $this->refusals;
+        if (isset($this->refusals[$kind->value])) {
+            return $this->refusals[$kind->value];
         }
 
-        $user = ($this->customer)();
-        $lines = ($this->lineScopes)('shipment');
-        $this->refusals = [];
+        $lines = ($this->lineScopes)($kind->value);
+        $refusals = [];
 
-        foreach (AlfaHelper::getFilteredMethods(
-            categories:    [],
-            manufacturers: [],
-            usergroups:    PriceContext::customerGroups(customer: $user),
-            userId:        $user->id,
-            baseTable:     'shipment',
-            placeIds:      $this->deliveryPlaces,
-            lines:         $lines,
-            categoryScope: false,
-            itemScope:     false,
-        ) as $id => $method) {
+        foreach ($this->scoped(kind: $kind, lines: $lines, categoryScope: false, itemScope: false) as $id => $method) {
             $refused = MethodCategoryScope::of($method)->refused($lines);
 
             if ($refused !== []) {
-                $this->refusals[(int) $id] = Text::sprintf(
-                    'COM_ALFA_CART_SHIPMENT_CATEGORY_REFUSED',
+                $refusals[(int) $id] = Text::sprintf(
+                    $kind->textKey('COM_ALFA_CART_{KIND}_CATEGORY_REFUSED'),
                     (string) ($method->name ?? ''),
                     implode(', ', array_values(array_unique(array_filter(array_column($refused, 'name'))))),
                 );
@@ -385,62 +378,88 @@ final class CartMethods
                 continue;
             }
 
-            // The products (or variants) whose own shipping list leaves the method out.
-            $refused = ItemShipments::refused((int) $id, $lines);
+            // The products (or variants) whose own list of the kind leaves the method out.
+            $refused = ItemMethods::refused($kind, (int) $id, $lines);
 
             if ($refused !== []) {
-                $this->refusals[(int) $id] = Text::sprintf(
-                    'COM_ALFA_CART_SHIPMENT_ITEM_REFUSED',
+                $refusals[(int) $id] = Text::sprintf(
+                    $kind->textKey('COM_ALFA_CART_{KIND}_ITEM_REFUSED'),
                     (string) ($method->name ?? ''),
                     implode(', ', array_values(array_unique(array_filter(array_column($refused, 'name'))))),
                 );
             }
         }
 
-        return $this->refusals;
+        return $this->refusals[$kind->value] = $refusals;
     }
 
     /**
-     * The sentence an empty shipping list shows when the products' own shipping lists are what leaves nothing: it names
-     * the products that restrict their methods. '' when the list is not empty, or is empty for another reason (the
-     * destination, the audience, the carriers' answers), or no product restricts anything.
+     * The sentence an empty list of a kind shows when the products' own lists of the kind are what leaves nothing: it
+     * names the products that restrict their methods. '' when the list is not empty, or is empty for another reason
+     * (the destination, the audience, the carriers' answers), or no product restricts anything.
+     *
+     * @param MethodKind $kind The kind of method.
      *
      * @since  2.3.0
      */
-    public function shipmentNotSharedNotice(): string
+    public function notSharedNotice(MethodKind $kind): string
     {
-        if (($this->isVirtual)()) {
+        if ($kind === MethodKind::Shipment && ($this->isVirtual)()) {
             return '';
         }
 
-        $lines = ($this->lineScopes)('shipment');
-        $restricting = ItemShipments::restricting($lines);
+        $lines = ($this->lineScopes)($kind->value);
+        $restricting = ItemMethods::restricting($kind, $lines);
 
         if ($restricting === []) {
             return '';
         }
 
-        $user = ($this->customer)();
-        $offered = fn (bool $itemScope): array => AlfaHelper::getFilteredMethods(
-            categories:    [],
-            manufacturers: [],
-            usergroups:    PriceContext::customerGroups(customer: $user),
-            userId:        $user->id,
-            baseTable:     'shipment',
-            placeIds:      $this->deliveryPlaces,
-            lines:         $lines,
-            itemScope:     $itemScope,
-        );
-
         // Empty with the lists and not without them: the lists are the reason.
-        if ($offered(true) !== [] || $offered(false) === []) {
+        if ($this->scoped(kind: $kind, lines: $lines) !== [] || $this->scoped(kind: $kind, lines: $lines, itemScope: false) === []) {
             return '';
         }
 
         return Text::sprintf(
-            'COM_ALFA_CART_SHIPMENT_NOT_SHARED',
+            $kind->textKey('COM_ALFA_CART_{KIND}_NOT_SHARED'),
             implode(', ', array_values(array_unique(array_filter(array_column($restricting, 'name'))))),
         );
+    }
+
+    /**
+     * The methods of a kind the scopes offer the cart's lines, as the lists ask (AlfaHelper::getFilteredMethods()): the
+     * customer's groups, the customer, the destination and, for a payment method, the chosen shipping method; for the
+     * reasons above, with the categories' or the lines' own lists left out of the question. An operator placement
+     * keeps the payment methods its policy allows (OperatorPaymentPolicy).
+     *
+     * @param MethodKind $kind The kind of method.
+     * @param array $lines The lines' scopes of the kind.
+     * @param bool $categoryScope False to leave the categories out of the question.
+     * @param bool $itemScope False to leave the lines' own lists out of the question.
+     *
+     * @return array Keyed by method id.
+     *
+     * @since  2.3.0
+     */
+    private function scoped(MethodKind $kind, array $lines, bool $categoryScope = true, bool $itemScope = true): array
+    {
+        $user = ($this->customer)();
+        $methods = AlfaHelper::getFilteredMethods(
+            categories:    [],
+            manufacturers: [],
+            usergroups:    PriceContext::customerGroups(customer: $user),
+            userId:        $user->id,
+            baseTable:     $kind->value,
+            placeIds:      $this->deliveryPlaces,
+            shipmentId:    $kind === MethodKind::Payment ? (($this->isVirtual)() ? 0 : (int) ($this->selectedShipmentId)()) : null,
+            lines:         $lines,
+            categoryScope: $categoryScope,
+            itemScope:     $itemScope,
+        );
+
+        return $kind === MethodKind::Payment && ($this->isOperatorPlacement)()
+            ? OperatorPaymentPolicy::filter($methods)
+            : $methods;
     }
 
     /**
@@ -785,7 +804,7 @@ final class CartMethods
         $this->payments = null;
         $this->shipments = null;
         $this->withheld = [];
-        $this->refusals = null;
+        $this->refusals = [];
 
         ($this->onForget)();
     }

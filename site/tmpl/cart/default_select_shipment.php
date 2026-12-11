@@ -27,8 +27,8 @@ $shipments = $snapshot->offers->shipments;
 		<?php // What the checkout still needs, when a carrier waits for it. ?>
         <p class="cart-methods-empty"><?php echo Text::_($snapshot->offers->needsKey() ?: 'COM_ALFA_CART_NO_SHIPMENT_AVAILABLE'); ?></p>
 		<?php // The products whose own shipping lists leave no method for this cart, when they are the reason. ?>
-		<?php if ($snapshot->offers->shipmentNotShared !== '') : ?>
-        <p class="cart-methods-empty"><?php echo htmlspecialchars($snapshot->offers->shipmentNotShared, ENT_QUOTES, 'UTF-8'); ?></p>
+		<?php if ($snapshot->offers->notSharedFor('shipment') !== '') : ?>
+        <p class="cart-methods-empty"><?php echo htmlspecialchars($snapshot->offers->notSharedFor('shipment'), ENT_QUOTES, 'UTF-8'); ?></p>
 		<?php endif; ?>
 	<?php endif; ?>
 
@@ -65,7 +65,7 @@ $shipments = $snapshot->offers->shipments;
 	<?php endforeach ?>
 
 	<?php // The methods the cart's goods keep off the list, and the products they do not deliver. ?>
-	<?php foreach ($snapshot->offers->shipmentRefusals as $refusal) : ?>
+	<?php foreach ($snapshot->offers->refusalsFor('shipment') as $refusal) : ?>
         <p class="cart-methods-refused"><?php echo htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'); ?></p>
 	<?php endforeach; ?>
 

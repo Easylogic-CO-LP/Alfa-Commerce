@@ -113,7 +113,7 @@
             <option value="">COM_ALFA_FILTER_SELECT_PAGE_SECTION</option>
         </field>
 
-        <!-- The products limited to shipping methods (ItemShipments::productSql): those whose own list, or a
+        <!-- The products limited to shipping methods (ItemMethods::productSql): those whose own list, or a
              variant's, names one of the chosen methods; with the second filter, those limited to the chosen methods
              alone, those whose list holds no published method, or those whose list holds no published method besides
              the chosen ones (what unpublishing them would leave with none). Every method is listed, whatever its
@@ -141,6 +141,32 @@
             <option value="only">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_ONLY</option>
             <option value="none">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_NONE</option>
             <option value="leaving">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_LEAVING</option>
+        </field>
+
+        <!-- The products limited to payment methods, as the shipping ones above: a payment method's delete and
+             unpublish link here. -->
+        <field name="payment"
+               type="model"
+               model="payments"
+               column_value="id"
+               column_text="name"
+               multiple="true"
+               label="COM_ALFA_FILTER_ITEM_PAYMENTS"
+               hint="COM_ALFA_FILTER_ITEM_PAYMENTS"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        />
+
+        <field name="payment_list"
+               type="list"
+               label="COM_ALFA_FILTER_ITEM_PAYMENT_LIST"
+               validate="options"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_ANY</option>
+            <option value="only">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_ONLY</option>
+            <option value="none">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_NONE</option>
+            <option value="leaving">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_LEAVING</option>
         </field>
 
         <!-- Item-field facets (Size, Color, ...)

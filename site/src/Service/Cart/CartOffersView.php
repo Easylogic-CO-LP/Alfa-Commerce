@@ -59,14 +59,15 @@ final class CartOffersView
      *                                    'postcode' ({@see CartMethods::shipmentNeeds()}).
      * @param array<int, Money> $paymentFees The fee each offered payment method would add, tax included, keyed by
      *                                       method id; a method that adds none is not in it ({@see PaymentFee}).
-     * @param array<int, string> $shipmentRefusals Why the cart's goods keep a shipping method off the list, by method
-     *                                             id ({@see CartMethods::shipmentRefusals()}).
+     * @param array<string, array<int, string>> $refusals Why the cart's goods keep a method off the list, by kind
+     *                                                    (shipment, payment) and method id
+     *                                                    ({@see CartMethods::refusals()}).
      * @param array{id?: int, code?: string} $withdrawnShipment The chosen carrier this settle withdrew for its own
      *                                                          answer, with the code of that refusal; empty when none
      *                                                          ({@see CartMethods::withdrawnChosen()}).
-     * @param string $shipmentNotShared The sentence naming the products whose own shipping lists leave no method for
-     *                                  the cart; '' when the list is empty for another reason or not empty
-     *                                  ({@see CartMethods::shipmentNotSharedNotice()}).
+     * @param array<string, string> $notShared By kind (shipment, payment), the sentence naming the products whose own
+     *                                        lists leave no method for the cart; '' or absent when the list is empty
+     *                                        for another reason or not empty ({@see CartMethods::notSharedNotice()}).
      *
      * @since  2.0.0
      */
@@ -85,10 +86,37 @@ final class CartOffersView
         public readonly array $shipmentViews = [],
         public readonly array $shipmentNeeds = [],
         public readonly array $paymentFees = [],
-        public readonly array $shipmentRefusals = [],
+        public readonly array $refusals = [],
         public readonly array $withdrawnShipment = [],
-        public readonly string $shipmentNotShared = '',
+        public readonly array $notShared = [],
     ) {
+    }
+
+    /**
+     * Why the cart's goods keep each method of a kind off the list, by method id: what the list prints below its
+     * methods.
+     *
+     * @param string $kind 'payment' or 'shipment'.
+     *
+     * @return array<int, string>
+     *
+     * @since  2.3.0
+     */
+    public function refusalsFor(string $kind): array
+    {
+        return $this->refusals[$kind] ?? [];
+    }
+
+    /**
+     * The sentence an empty list of a kind shows when the products' own lists are what leaves nothing; '' otherwise.
+     *
+     * @param string $kind 'payment' or 'shipment'.
+     *
+     * @since  2.3.0
+     */
+    public function notSharedFor(string $kind): string
+    {
+        return $this->notShared[$kind] ?? '';
     }
 
     /**
