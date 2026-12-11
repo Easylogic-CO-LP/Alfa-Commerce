@@ -10,8 +10,8 @@
 /**
  * The product page's payment methods or shipment methods block: one frame, one method per row (core's drawing of the
  * method, the layout methods.item, then what its plugin adds below it). In the buy form the frame carries its heading; in
- * a page section of that type the section's heading stands for it, and the buy form draws no block
- * (PageSections::holds()). Nothing when no method of the kind is shown on the product, and nothing when the page drew
+ * a text that holds it, a page section's, the section's heading stands for it, and the buy form's place takes nothing
+ * (PageSections::settle()). Nothing when no method of the kind is shown on the product, and nothing when the page drew
  * the block already: it is drawn once on a page (PageSections::drawsBlock()).
  *
  * Overridable as html/layouts/com_alfa/item/methods.php.

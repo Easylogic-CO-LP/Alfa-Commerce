@@ -58,12 +58,18 @@
  *   [PS11] a product's own section's variables print with the product's own data: its body runs the content plugins
  *         of the product page as a page section's does.
  *   [PS12] ★ the methods block is drawn once on a page (the owner's decision 1, the ruling Never twice): a description
- *         that holds {apayment} takes the payment block out of the buy form, the shipping block staying; a section of
- *         the product's own drawn by itself does too, while it has a title to be shown; the block is the page's the
- *         first time it is drawn and is drawn no second time, per product and per kind, and once drawn (by the short
- *         description, before the buy form) the buy form holds it out; the block's layout asks before it draws, and a
- *         code that prints it where it was drawn prints nothing; the plugins are asked once, in the view's one
- *         collection, never by a text.
+ *         that holds {apayment} may hold the payment block, the shipping block not; a section of the product's own
+ *         drawn by itself may too, while it has a title to be shown (what the buy form's reload asks); the block is the
+ *         page's the first time a text draws it and is drawn no second time, per product and per kind, and once drawn
+ *         it is held; the block's layout asks before it draws, and a code that prints it where it was drawn prints
+ *         nothing; the plugins are asked once, in the view's one collection, never by a text.
+ *   [PS13] ★ the buy box's blocks are placed once the page is drawn (PageSections::settle(), the ruling on F2 of the
+ *         display's review): a text the page printed that drew a block keeps it and the buy box's place takes nothing;
+ *         the description printed as written, or a text that drew the block and was not printed, or one inside an
+ *         HTML comment, leaves the block to the buy box, drawn then; a second place takes nothing; the marks go; once
+ *         settled, a later text prints no block the page has. A code inside an HTML comment is left as typed and holds
+ *         no block. The template prints the places and asks nothing; the view settles its whole output, and its reload
+ *         draws the sections when a text of theirs may hold a block.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -497,10 +503,10 @@ namespace {
 
     // [PS12] The methods block, once on a page.
     $described = product([], [], [], '<p>Pay as you like:</p><p>{apayment}</p>');
-    is_same('[PS12] ★ a description that holds {apayment} takes the payment block out of the buy form; the shipping block stays', [
+    is_same('[PS12] ★ a description that holds {apayment} may hold the payment block; the shipping block not', [
         PageSections::holds($described, TextTokens::PAYMENT), PageSections::holds($described, TextTokens::SHIPPING),
     ], [true, false]);
-    is_same('[PS12] ★ a section of the product\'s own drawn by itself takes it out too, while it has a title to be shown', [
+    is_same('[PS12] ★ a section of the product\'s own drawn by itself may hold it too, while it has a title to be shown', [
         PageSections::holds(product([], [product_row(41, 0, 'Delivery', '<p>{ashipping}</p>')]), TextTokens::SHIPPING),
         PageSections::holds(product([], [product_row(42, 0, '', '<p>{ashipping}</p>')]), TextTokens::SHIPPING),
         PageSections::holds(product([], [product_row(43, 0, 'Delivery', '<p>{ashipping show=label}</p>')]), TextTokens::SHIPPING),
@@ -516,7 +522,7 @@ namespace {
     $early = product();
     $before = PageSections::holds($early, TextTokens::PAYMENT);
     PageSections::drawsBlock($early, TextTokens::PAYMENT);
-    is_same('[PS12] ★ once a text drew it (the short description, drawn before the buy form), the buy form holds it out', [$before, PageSections::holds($early, TextTokens::PAYMENT)], [false, true]);
+    is_same('[PS12] ★ once a text drew it, it is held', [$before, PageSections::holds($early, TextTokens::PAYMENT)], [false, true]);
     // The site's part of the component: beside this suite in the repository, the component's site folder on a site.
     $siteRoot = is_dir(\dirname(__DIR__, 2) . '/site/src') ? \dirname(__DIR__, 2) . '/site' : $docroot . '/components/com_alfa';
     $blockLayout = (string) file_get_contents($siteRoot . '/layouts/item/methods.php');
@@ -536,6 +542,68 @@ namespace {
         (bool) preg_match('/\$box = Layout::render\(\'item\.methods\', \[\'item\' => \$page, \'kind\' => \$kind, \'heading\' => false\]\);\s*if \(\$box === \'\'\) \{\s*return \'\';/', $variables),
         $askers,
     ], [true, true, ['MethodSurfaces.php']]);
+
+    // [PS13] The buy box's blocks, placed once the page is drawn.
+    $place = static fn (string $variable): string => PageSections::boxPlace($variable);
+    $asked = [];
+    // As the layout item.methods draws it: once a page (drawsBlock()), a frame naming the kind.
+    $frames = static function (object $item) use (&$asked): \Closure {
+        return static function (string $variable) use ($item, &$asked): string {
+            $asked[] = $variable;
+
+            return PageSections::drawsBlock($item, $variable) ? '<div class="frame ' . $variable . '"></div>' : '';
+        };
+    };
+    // A text's print, as TextVariables makes it: the layout draws the block once, then it is signed.
+    $print = static fn (object $item, string $variable): string => PageSections::drawsBlock($item, $variable)
+        ? PageSections::signed(item: $item, variable: $variable, block: '<div class="frame ' . $variable . ' text"></div>')
+        : '';
+    $printed = product();
+    $out = '<form>' . $place(TextTokens::PAYMENT) . $place(TextTokens::SHIPPING) . '</form><section>' . $print($printed, TextTokens::PAYMENT) . '</section>';
+    $settled = PageSections::settle(output: $out, item: $printed, block: $frames($printed));
+    is_same('[PS13] ★ a text the page printed keeps the block it drew and the buy box\'s place takes nothing; the other kind\'s place takes its block; the marks go', [
+        $settled, $asked,
+    ], ['<form><div class="frame ashipping"></div></form><section><div class="frame apayment text"></div></section>', [TextTokens::SHIPPING]]);
+    is_same('[PS13] ★ once settled, a later text prints no block the page has, and a print is no longer signed', [
+        $print($printed, TextTokens::PAYMENT), PageSections::signed(item: $printed, variable: TextTokens::PAYMENT, block: '<div></div>'),
+    ], ['', '<div></div>']);
+    $asked = [];
+    $raw = product(description: '<p>{apayment}</p>');
+    $unprinted = product();
+    $print($unprinted, TextTokens::PAYMENT);
+    $commented = product();
+    $twice = product();
+    is_same('[PS13] ★ the description printed as written, a text that drew the block and was not printed, or one inside an HTML comment leaves the block to the buy box; a second place takes nothing', [
+        PageSections::settle(output: $place(TextTokens::PAYMENT) . '<p>{apayment}</p>', item: $raw, block: $frames($raw)),
+        PageSections::settle(output: '<form>' . $place(TextTokens::PAYMENT) . '</form>', item: $unprinted, block: $frames($unprinted)),
+        PageSections::settle(output: $place(TextTokens::PAYMENT) . '<!-- ' . $print($commented, TextTokens::PAYMENT) . ' -->', item: $commented, block: $frames($commented)),
+        PageSections::settle(output: $place(TextTokens::PAYMENT) . '<hr>' . $place(TextTokens::PAYMENT), item: $twice, block: $frames($twice)),
+        $asked,
+    ], [
+        '<div class="frame apayment"></div><p>{apayment}</p>',
+        '<form><div class="frame apayment"></div></form>',
+        '<div class="frame apayment"></div><!-- <div class="frame apayment text"></div> -->',
+        '<div class="frame apayment"></div><hr>',
+        [TextTokens::PAYMENT, TextTokens::PAYMENT, TextTokens::PAYMENT, TextTokens::PAYMENT],
+    ]);
+    $hidden = '<p>Pay as you like.</p><!-- <p>{apayment}</p> --><p>{ashipping show=label}</p>';
+    is_same('[PS13] ★ a code inside an HTML comment is left as typed, read nowhere and holds no block', [
+        TextTokens::replace(text: $hidden, names: [TextTokens::PAYMENT, TextTokens::SHIPPING], draw: static fn (): string => '<b>drawn</b>'),
+        TextTokens::of(text: $hidden, names: [TextTokens::PAYMENT]),
+        PageSections::holds(product(description: $hidden), TextTokens::PAYMENT),
+        PageSections::holds(product(description: '<p>{apayment}</p><!-- note -->'), TextTokens::PAYMENT),
+    ], ['<p>Pay as you like.</p><!-- <p>{apayment}</p> --><p><b>drawn</b></p>', [], false, true]);
+    $itemPage = (string) file_get_contents($siteRoot . '/tmpl/item/default.php');
+    $display = (string) preg_replace('/\s+/', ' ', $view);
+    is_same('[PS13] the template prints the two places and asks nothing; the view settles its whole output, once; its reload draws the sections when a text of theirs may hold a block', [
+        substr_count($itemPage, '<?php echo PageSections::boxPlace(TextTokens::PAYMENT); ?>'),
+        substr_count($itemPage, '<?php echo PageSections::boxPlace(TextTokens::SHIPPING); ?>'),
+        str_contains($itemPage, 'PageSections::holds('),
+        str_contains($display, 'ob_start(); try { parent::display($tpl); } finally { $output = (string) ob_get_clean(); }'),
+        substr_count($view, 'echo PageSections::settle('),
+        str_contains($display, '$holdsBlock = PageSections::holds($this->item, TextTokens::PAYMENT) || PageSections::holds($this->item, TextTokens::SHIPPING);'),
+        str_contains($display, "if (\\in_array(\$sectionsMode, ['stacked', 'tabs', 'accordion'], true) && (!\$reload || \$holdsBlock)) {"),
+    ], [1, 1, false, true, 1, true, true]);
 
     // The counts as the checks left them (read through a function: is_same() writes them).
     [$passed, $failed] = tally();
