@@ -46,7 +46,7 @@ use RuntimeException;
  * reach it is named as not applying), not hidden by the product, with a title, its text showing
  * something once its variables are drawn ({@see PageSections::shows()}), and its placement printed by the site
  * template's own product pages ({@see SectionTemplateCheck}). A method is shown when the buy box offers it
- * ({@see ProductMethods::of()}); one that is not is not published, its plugin is off, it is not set to show on the
+ * ({@see ProductMethods::forCode()}); one that is not is not published, its plugin is off, it is not set to show on the
  * product page, or the one judge of the method lists refuses it ({@see AlfaHelper::methodRefusals()}), each reason named.
  *
  * The page is tried in one of the site's languages ({@see self::languages()}), chosen in the popup beside the product
@@ -697,11 +697,16 @@ final class SectionTrial
 
         foreach (SectionMethods::named(texts: [$text]) as $kind => $named) {
             $every = SectionMethods::read(db: $db, kind: $kind);
-            $shown = array_map(static fn (object $method): int => (int) $method->id, ProductMethods::of(kind: $kind, item: $item));
+            $applying = ProductMethods::of(kind: $kind, item: $item);
+            $ids = static fn (array $methods): array => array_map(static fn (object $method): int => (int) $method->id, $methods);
             $loaded = AlfaHelper::getPublishedMethods($kind);
 
             foreach ($named['all'] ? array_keys($every) : $named['ids'] as $id) {
                 $method = $every[$id] ?? null;
+                // A method named by its number shows while it applies, whatever its switch for the product page; one the
+                // text names only with its kind shows while it is also in the block (set to show on the product page).
+                $byNumber = \in_array($id, $named['ids'], true);
+                $shown = $ids($byNumber ? $applying : ProductMethods::inBlock($applying));
 
                 if (\in_array($id, $shown, true)) {
                     $out[] = ['kind' => $kind, 'name' => (string) ($method['name'] ?? '#' . $id), 'shown' => true, 'reasons' => []];
@@ -711,7 +716,7 @@ final class SectionTrial
 
                 $reasons = $method === null
                     ? [Text::_('COM_ALFA_PAGESECTION_TRIAL_METHOD_MISSING')]
-                    : self::methodReasons(db: $db, kind: $kind, method: $method, loaded: $loaded[$id] ?? null, line: $line, visitor: $visitor, groups: $groups, language: $language);
+                    : self::methodReasons(db: $db, kind: $kind, method: $method, loaded: $loaded[$id] ?? null, line: $line, visitor: $visitor, groups: $groups, language: $language, switchCounts: !$byNumber);
 
                 $out[] = ['kind' => $kind, 'name' => $method === null ? '#' . $id : $method['name'], 'shown' => false, 'reasons' => $reasons];
             }
@@ -721,9 +726,9 @@ final class SectionTrial
     }
 
     /**
-     * Why the buy box leaves a method out: not published, its plugin off, not set to show on the product page, then
-     * every reason the one judge of the method lists gives, with the categories, manufacturers, groups and customers
-     * it names.
+     * Why the page leaves a method out: not published, its plugin off, not set to show on the product page (for a
+     * method the text names only with its kind: one named by its number shows whatever that switch), then every reason
+     * the one judge of the method lists gives, with the categories, manufacturers, groups and customers it names.
      *
      * @param DatabaseInterface $db The database.
      * @param string $kind payment or shipment.
@@ -733,12 +738,14 @@ final class SectionTrial
      * @param User $visitor The visitor.
      * @param list<int> $groups The visitor's user groups.
      * @param string $language The language tried, lower-snake: the names of categories and manufacturers are in it.
+     * @param bool $switchCounts Whether the method's switch for the product page is a reason: no for a method the text
+     *                           names by its number.
      *
      * @return list<string>
      *
      * @since  2.3.0
      */
-    private static function methodReasons(DatabaseInterface $db, string $kind, array $method, ?object $loaded, array $line, User $visitor, array $groups, string $language): array
+    private static function methodReasons(DatabaseInterface $db, string $kind, array $method, ?object $loaded, array $line, User $visitor, array $groups, string $language, bool $switchCounts = true): array
     {
         $reasons = [];
 
@@ -750,7 +757,7 @@ final class SectionTrial
             $reasons[] = Text::_('COM_ALFA_PAGESECTION_TRIAL_METHOD_PLUGIN_OFF');
         }
 
-        if (!$method['show_on_product']) {
+        if ($switchCounts && !$method['show_on_product']) {
             $reasons[] = Text::sprintf('COM_ALFA_PAGESECTION_TRIAL_METHOD_NOT_SHOWN', Text::_('COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT'));
         }
 

@@ -10,6 +10,7 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Joomla\CMS\Language\Text;
 
 // A reading, not the cart. The layouts each method asked for come with it,
@@ -73,7 +74,8 @@ $emptyKey = match (true) {
 				<?php if ($fee !== null) : ?><span class="cart-method-fee"><?php echo htmlspecialchars(Text::sprintf('COM_ALFA_CART_PAYMENT_FEE', $fee->format()), ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
             </label>
 
-            <?php if (trim((string) $payment->description) !== '') : ?><p class="cart-method-desc"><?php echo htmlspecialchars($payment->description, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+            <?php $description = ProductMethods::descriptionHtml($payment); ?>
+            <?php if ($description !== '') : ?><p class="cart-method-desc"><?php echo $description; ?></p><?php endif; ?>
 
 			<?php if ($view !== null) : ?>
 				<?php echo Layout::render($view->layout, $view->layoutData, $view->pluginType, $view->pluginName); ?>

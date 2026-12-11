@@ -9,7 +9,8 @@
  * as the product page's methods block reads. The label stays the radio's click target.
  *
  *   [M1] the payment and the shipping choices draw each method as a .cart-method row, its description a
- *        .cart-method-desc paragraph after the label, the label still for the radio.
+ *        .cart-method-desc paragraph after the label, printed as every place prints a method's description
+ *        (ProductMethods::descriptionHtml()), the label still for the radio.
  *   [M2] the row is a grid of two columns, the radio alone in the first and everything else in the second, on the
  *        title's first line; the description is sized as the product page's.
  *   [M3] the minified stylesheet the cart loads has the rules.
@@ -77,7 +78,12 @@ foreach (['payment' => '$payment', 'shipment' => '$shipment'] as $kind => $var) 
     $source = is_file($tmpl . "default_select_{$kind}.php") ? (string) preg_replace('/\s+/', ' ', (string) file_get_contents($tmpl . "default_select_{$kind}.php")) : '';
     $check("[M1] the {$kind} choice draws each method as a row", str_contains($source, '?> <div class="cart-method"> <input type="radio" required id="' . $kind . '_method_<?php echo ' . $var . '->id; ?>"'), true);
     $check("[M1] its label is still for the radio", str_contains($source, '<label for="' . $kind . '_method_<?php echo ' . $var . '->id; ?>">'), true);
-    $check("[M1] its description is the row's description paragraph", str_contains($source, '<p class="cart-method-desc"><?php echo htmlspecialchars(' . $var . '->description, ENT_QUOTES, \'UTF-8\'); ?></p>'), true);
+    // The description as every place prints it beside a method's title (ProductMethods::descriptionHtml(): escaped, its
+    // line breaks kept), in the row's description paragraph.
+    $check("[M1] its description is the row's description paragraph, as every place prints it", [
+        str_contains($source, '<?php $description = ProductMethods::descriptionHtml(' . $var . '); ?>'),
+        str_contains($source, '<?php if ($description !== \'\') : ?><p class="cart-method-desc"><?php echo $description; ?></p><?php endif; ?>'),
+    ], [true, true]);
 }
 
 $css = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/css/site/cart.css');

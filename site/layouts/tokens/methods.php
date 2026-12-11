@@ -31,6 +31,7 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 
 $esc = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 $kind = $displayData['kind'] === 'shipment' ? 'shipment' : 'payment';
@@ -44,10 +45,10 @@ if ($displayData['show'] === 'label') {
 
 if ($displayData['show'] === 'content') {
     foreach ($methods as $method) {
-        $description = trim((string) ($method->description ?? ''));
+        $description = ProductMethods::descriptionHtml($method);
 
         if ($description !== '') {
-            echo '<span class="amethods-description">' . nl2br($esc($description)) . '</span>';
+            echo '<span class="amethods-description">' . $description . '</span>';
         }
     }
 

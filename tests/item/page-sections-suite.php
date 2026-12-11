@@ -57,6 +57,13 @@
  *         loops ends where it loops.
  *   [PS11] a product's own section's variables print with the product's own data: its body runs the content plugins
  *         of the product page as a page section's does.
+ *   [PS12] ★ the methods block is drawn once on a page (the owner's decision 1, the ruling Never twice): a description
+ *         that holds {apayment} takes the payment block out of the buy form, the shipping block staying; a section of
+ *         the product's own drawn by itself does too, while it has a title to be shown; the block is the page's the
+ *         first time it is drawn and is drawn no second time, per product and per kind, and once drawn (by the short
+ *         description, before the buy form) the buy form holds it out; the block's layout asks before it draws, and a
+ *         code that prints it where it was drawn prints nothing; the plugins are asked once, in the view's one
+ *         collection, never by a text.
  *
  *   php tests/item/page-sections-suite.php joomla=<docroot>     (from the repository)
  *   cd <docroot> && php administrator/components/com_alfa/tests/item/page-sections-suite.php
@@ -134,6 +141,18 @@ namespace {
 
     $pass = 0;
     $fail = 0;
+
+    /**
+     * The checks passed and failed so far.
+     *
+     * @return array{0: int, 1: int}
+     */
+    function tally(): array
+    {
+        global $pass, $fail;
+
+        return [(int) $pass, (int) $fail];
+    }
 
     function is_same(string $what, mixed $got, mixed $want): void
     {
@@ -409,7 +428,8 @@ namespace {
     is_same('[PS8] a placed section whose variables show nothing adds no block', PageSections::placed(product([page_section(72, '', '<p>{apayment}</p>', placement: 'price')])), []);
 
     $contribute = strpos($view, 'PageSections::contribute($this->item);');
-    $shippingMethods = strpos($view, 'foreach ($this->item->shipment_methods as');
+    // The payment and shipping methods are collected in one call for both kinds (MethodSurfaces).
+    $shippingMethods = strpos($view, 'MethodSurfaces::collect(');
     $display = strpos($view, 'parent::display($tpl);');
     is_same('[PS8] ★ the product view adds the blocks once the payment and shipment methods are collected, before the page is drawn', [$contribute !== false, $shippingMethods !== false && $shippingMethods < $contribute, $display !== false && $contribute < $display], [true, true, true]);
 
@@ -475,9 +495,53 @@ namespace {
         \in_array(['content.prepare', '<p>Code {aproduct sku show=value}.</p><p>{afield 3}</p>', ContentPrepare::CONTEXT], \Joomla\CMS\HTML\HTMLHelper::$calls, true),
     ], ['<p>Code JMP-12.</p><p><dl><dt>Knit gauge</dt><dd>7</dd></dl></p>', true]);
 
-    echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+    // [PS12] The methods block, once on a page.
+    $described = product([], [], [], '<p>Pay as you like:</p><p>{apayment}</p>');
+    is_same('[PS12] ★ a description that holds {apayment} takes the payment block out of the buy form; the shipping block stays', [
+        PageSections::holds($described, TextTokens::PAYMENT), PageSections::holds($described, TextTokens::SHIPPING),
+    ], [true, false]);
+    is_same('[PS12] ★ a section of the product\'s own drawn by itself takes it out too, while it has a title to be shown', [
+        PageSections::holds(product([], [product_row(41, 0, 'Delivery', '<p>{ashipping}</p>')]), TextTokens::SHIPPING),
+        PageSections::holds(product([], [product_row(42, 0, '', '<p>{ashipping}</p>')]), TextTokens::SHIPPING),
+        PageSections::holds(product([], [product_row(43, 0, 'Delivery', '<p>{ashipping show=label}</p>')]), TextTokens::SHIPPING),
+    ], [true, false, false]);
+    $page = product();
+    $other = product();
+    is_same('[PS12] ★ the block is the page\'s the first time it is drawn and no second time, per product and per kind', [
+        PageSections::drawsBlock($page, TextTokens::PAYMENT),
+        PageSections::drawsBlock($page, TextTokens::PAYMENT),
+        PageSections::drawsBlock($page, TextTokens::SHIPPING),
+        PageSections::drawsBlock($other, TextTokens::PAYMENT),
+    ], [true, false, true, true]);
+    $early = product();
+    $before = PageSections::holds($early, TextTokens::PAYMENT);
+    PageSections::drawsBlock($early, TextTokens::PAYMENT);
+    is_same('[PS12] ★ once a text drew it (the short description, drawn before the buy form), the buy form holds it out', [$before, PageSections::holds($early, TextTokens::PAYMENT)], [false, true]);
+    // The site's part of the component: beside this suite in the repository, the component's site folder on a site.
+    $siteRoot = is_dir(\dirname(__DIR__, 2) . '/site/src') ? \dirname(__DIR__, 2) . '/site' : $docroot . '/components/com_alfa';
+    $blockLayout = (string) file_get_contents($siteRoot . '/layouts/item/methods.php');
+    $variables = (string) file_get_contents($siteRoot . '/src/Service/Content/TextVariables.php');
+    $siteFiles = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($siteRoot . '/src', FilesystemIterator::SKIP_DOTS));
+    $askers = [];
 
-    exit($fail ? 1 : 0);
+    foreach ($siteFiles as $file) {
+        if ($file->getExtension() === 'php' && preg_match("/new (?:Payments|Shipments)ItemViewEvent\\(|new \\\$spec\\['event'\\]\\('onItemView'/", (string) file_get_contents($file->getPathname())) === 1) {
+            $askers[] = basename($file->getPathname());
+        }
+    }
+
+    sort($askers);
+    is_same('[PS12] ★ the block\'s layout asks before it draws, a code that prints it where it was drawn prints nothing, and the methods\' plugins are asked once, in the view\'s one collection, never by a text', [
+        (bool) preg_match('/if \(!PageSections::drawsBlock\(\$item, \$kind === \'shipment\' \? TextTokens::SHIPPING : TextTokens::PAYMENT\)\) \{\s*return;\s*\}/', $blockLayout),
+        (bool) preg_match('/\$box = Layout::render\(\'item\.methods\', \[\'item\' => \$page, \'kind\' => \$kind, \'heading\' => false\]\);\s*if \(\$box === \'\'\) \{\s*return \'\';/', $variables),
+        $askers,
+    ], [true, true, ['MethodSurfaces.php']]);
+
+    // The counts as the checks left them (read through a function: is_same() writes them).
+    [$passed, $failed] = tally();
+    echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
+
+    exit($failed > 0 ? 1 : 0);
 }
 
 namespace Alfa\Component\Alfa\Site\Helper {

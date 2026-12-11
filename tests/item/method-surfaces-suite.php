@@ -25,6 +25,15 @@
  *         decision 1d, the ruling on the declaration): AlfaPluginHelper::implementsOwn() answers yes for a handler
  *         its class implements, one a base of its own implements, an anonymous plugin's, and no for the empty
  *         defaults of Alfa's bases, which the core therefore never asks; the product view asks through draws().
+ *   [MS7] ★ a method's switch for the product page governs the block alone (the ruling R2): the block, and a code
+ *         without a number on a product page, keep to the methods set to show there; a code that names a method by its
+ *         number shows it whatever its switch, while it applies; a number no method that applies has shows nothing;
+ *         in a text of no product every method that applies shows; a switched-off method gets no row in the block
+ *         and its plugin is not asked; the text codes and ProductMethods::of() read it so.
+ *   [MS8] ★ a method's description goes where its title goes on the storefront (the ruling R4): core's row of a block
+ *         prints its image, its title and its description; the codes print it ({apayment 2} through the row,
+ *         show=content alone), and so does the checkout's choice of methods; every one of these prints it through
+ *         ProductMethods::descriptionHtml(), escaped, its line breaks kept, nothing for a method without one.
  *
  * Joomla's libraries with no database: the methods, the images and the plugins are stand-ins given to the one call; the
  * events, the places and the descriptors are the component's own.
@@ -71,6 +80,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent as PaymentsItemViewEvent;
 use Alfa\Component\Alfa\Site\Service\Catalog\MethodSurfaces;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 
 $pass = 0;
 $fail = 0;
@@ -281,6 +291,55 @@ $check('[MS6] ★ its own class implements: none, the product page\'s, its own b
     ['onItemView' => true, 'onCartView' => false, 'onCartViewAssets' => false, 'onCalculateShippingCost' => true],
 ]);
 $check('[MS6] the product view asks a method\'s plugin through draws()', [str_contains($view, '$plugins->draws($plugin, $event->getName())'), str_contains($view, '->declares(')], [true, false]);
+
+// ── MS7 ─────────────────────────────────────────────────────────────────────
+echo "MS7 the switch governs the block alone\n";
+$applying = [$method(1, 'card'), $method(2, 'bank', false), $method(3, 'cod')];
+$ids = static fn (array $methods): array => array_map(static fn (object $m): int => (int) $m->id, $methods);
+$check('[MS7] ★ the block keeps to the methods set to show on the product page', $ids(ProductMethods::inBlock($applying)), [1, 3]);
+$check('[MS7] ★ a code: by its number the method whatever its switch, a number that applies to none nothing; without a number the block\'s on a product page, every one in a text of no product', [
+    $ids(ProductMethods::forCode(methods: $applying, id: 2, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $applying, id: 7, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $applying, id: 0, onProductPage: true)),
+    $ids(ProductMethods::forCode(methods: $applying, id: 0, onProductPage: false)),
+], [[2], [], [1, 3], [1, 2, 3]]);
+$asked = [];
+$switched = MethodSurfaces::collect(item: $product($applying, []), slots: [], images: [], ask: $plugins(['bank' => ['paymentMethods' => 'part']]), sellsOnline: true);
+$check('[MS7] ★ a switched-off method gets no row in the block and its plugin is not asked', [$slot($switched['slots'], ItemSurface::PaymentMethods), $asked], [['row:1', 'row:3'], ['alfa-payments/card#1', 'alfa-payments/cod#3']]);
+$variables = (string) file_get_contents($siteRoot . '/src/Service/Content/TextVariables.php');
+$productMethods = (string) file_get_contents($siteRoot . '/src/Service/Catalog/ProductMethods.php');
+$check('[MS7] the text codes choose through forCode(); ProductMethods::of() gives a product page every method that applies, with no switch of its own', [
+    str_contains($variables, 'ProductMethods::forCode(methods: $methods, id: $token->id, onProductPage: $page !== null)'),
+    str_contains($productMethods, '$methods = array_values(array_filter((array) ($item->{$kind . \'_methods\'} ?? []), static fn (mixed $method): bool => \\is_object($method)));'),
+], [true, true]);
+
+// ── MS8 ─────────────────────────────────────────────────────────────────────
+echo "MS8 the description goes where the title goes\n";
+$check('[MS8] ★ the description as every place prints it: escaped, its line breaks kept, its spaces around it dropped; nothing for none', [
+    ProductMethods::descriptionHtml((object) ['description' => "  Pay on delivery.\nCash & <b>card</b>.  "]),
+    ProductMethods::descriptionHtml((object) ['description' => '   ']),
+    ProductMethods::descriptionHtml((object) []),
+], ["Pay on delivery.<br />\nCash &amp; &lt;b&gt;card&lt;/b&gt;.", '', '']);
+$printers = [
+    'core\'s row' => $siteRoot . '/layouts/methods/item.php',
+    'the codes' => $siteRoot . '/layouts/tokens/methods.php',
+    'the checkout\'s payments' => $siteRoot . '/tmpl/cart/default_select_payment.php',
+    'the checkout\'s shipping' => $siteRoot . '/tmpl/cart/default_select_shipment.php',
+];
+$printing = [];
+
+foreach ($printers as $where => $file) {
+    $text = (string) file_get_contents($file);
+    $printing[$where] = [str_contains($text, 'ProductMethods::descriptionHtml('), str_contains($text, 'htmlspecialchars($description') || str_contains($text, '->description, ENT_QUOTES')];
+}
+
+$check('[MS8] ★ core\'s row, the codes and the checkout\'s choice each print the description through that one call, none on its own', $printing, array_fill_keys(array_keys($printers), [true, false]));
+$row = (string) file_get_contents($printers['core\'s row']);
+$check('[MS8] core\'s row prints the method\'s image, its title and its description', [
+    str_contains($row, "Layout::render('methods.image', ['image' => \$displayData['image'] ?? null])"),
+    str_contains($row, "htmlspecialchars(\$title, ENT_QUOTES, 'UTF-8')"),
+    str_contains($row, '<p class="method-item-description"><?php echo $description; ?></p>'),
+], [true, true, true]);
 
 echo "\nmethod surfaces: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
