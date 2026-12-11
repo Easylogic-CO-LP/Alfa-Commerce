@@ -32,6 +32,9 @@
  *   [VI10] ★ an outside image kept by its address (type url) of 600 characters is saved and read back whole; an address
  *         past the path the shop keeps (MediaHelper::PATH_LENGTH) is refused in words, on the screen or by its pointer
  *         over the REST API (kept as an address or to be fetched), and writes no row.
+ *   [VI11] ★ an image larger than Joomla's Media limit (its Media Options, Maximum Size, set to 10 KB in memory for
+ *         this check and put back after) is stored nowhere: the save stands and says so in the words the variant's
+ *         cell uses before a save, the file's size and the limit (MediaLimits::upload(), decision 8 of 11 Dec).
  *   [T1]  every table holds exactly the rows it held, read on a second connection, and the media folders hold the
  *         files they held, as they were (the census's media files, BackgroundTables::FILES); the sealed work ended
  *         clean: no row of the shop's changed and nothing was written outside this process's copies
@@ -68,7 +71,9 @@ use Alfa\Component\Alfa\Administrator\Controller\ItemController;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Language\Text;
@@ -141,11 +146,21 @@ ProcessEnd::last(what: 'the images the run made', work: static function () use (
     array_map([ProcessEnd::class, 'removeTree'], $made);
 });
 
-/** A small PNG of the run's own, as a dropped file arrives: its name, type, temporary file, error and size. */
-$dropped = static function (string $name) use (&$made, $stem): array {
+/**
+ * A PNG of the run's own, as a dropped file arrives: its name, type, temporary file, error and size. Small and of one
+ * colour by default; of a side of its own, its pixels of every colour, so it does not compress below its size.
+ */
+$dropped = static function (string $name, int $side = 16) use (&$made, $stem): array {
     $file = tempnam(sys_get_temp_dir(), 'alfa-vi-');
-    $image = imagecreatetruecolor(16, 16);
+    $image = imagecreatetruecolor($side, $side);
     imagefill($image, 0, 0, imagecolorallocate($image, 180, 40, 40));
+
+    for ($x = 0; $side > 16 && $x < $side; $x++) {
+        for ($y = 0; $y < $side; $y++) {
+            imagesetpixel($image, $x, $y, random_int(0, 0xFFFFFF));
+        }
+    }
+
     imagepng($image, $file);
     $made[] = $file;
 
@@ -333,6 +348,26 @@ try {
     $check('[VI10] ★ an address past ' . MediaHelper::PATH_LENGTH . ' characters is refused in words, by its pointer over the REST API (kept or to be fetched), and writes no row', [
         \count($saidOnScreen), array_column(MediaUrls::refusals(), 'pointer'), $prepared, array_column($gallery($linked), 1),
     ], [1, ['/media/2/url', '/media/3/url'], [], [$longUrl]]);
+
+    // [VI11] Joomla's Media limit at 10 KB for this check alone: its Media Options in memory, put back after.
+    $mediaOptions = ComponentHelper::getParams('com_media');
+    $limitBefore = $mediaOptions->get('upload_maxsize');
+    $large = $dropped('five', 120);
+    $rowsBefore = $mediaRows();
+    $galleryBefore = $gallery($bare);
+
+    try {
+        $mediaOptions->set('upload_maxsize', '0.01');
+        $limit = MediaLimits::upload();
+        $tooLarge = $save($product, [$bare => $large]);
+    } finally {
+        $mediaOptions->set('upload_maxsize', $limitBefore);
+    }
+
+    $check('[VI11] ★ an image larger than Joomla\'s Media limit is stored nowhere; the save stands and says so, the file\'s size and the limit', [
+        $limit, $large['size'] > $limit, $tooLarge['saved'], $mediaRows() === $rowsBefore, $gallery($bare) === $galleryBefore,
+        \in_array(Text::sprintf('COM_ALFA_MEDIA_FILE_TOO_LARGE', htmlspecialchars($large['name'], ENT_QUOTES, 'UTF-8'), MediaLimits::megabytes($large['size']), MediaLimits::megabytes($limit)), $tooLarge['told'], true),
+    ], [(int) (0.01 * 1048576), true, true, true, true, true]);
 } finally {
     try {
         $fx->end();

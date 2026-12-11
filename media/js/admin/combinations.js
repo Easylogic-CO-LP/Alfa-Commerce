@@ -953,7 +953,7 @@
     // input, which the product form posts with its Save: the image is stored then, with the product, as the variant's
     // image, and a form closed without saving sends nothing. The cell's layout holds the preview, the note that says
     // when it is stored and the button that takes the file back out; this only fills and shows them. A file is checked
-    // first as the Images tab checks one (the shop's image types, the server's upload limit), so the form never keeps
+    // first as the Images tab checks one (the shop's image types, the upload limit), so the form never keeps
     // one its Save could not take.
     const imageCellOf = (node) => node.closest('[data-variant-image]');
     const previewUrls = new WeakMap();

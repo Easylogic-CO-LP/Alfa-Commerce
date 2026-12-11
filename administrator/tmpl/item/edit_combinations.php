@@ -14,6 +14,7 @@ use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -128,7 +129,7 @@ Text::script('COM_ALFA_MEDIA_FILE_TOO_LARGE');
 // A file picked in a variant's Image cell is checked as the Images tab checks one, before the form keeps it for its
 // Save: the shop's image types and the server's upload limit.
 $this->getDocument()->addScriptOptions('com_alfa.mimes', MediaHelper::resolveAllowedMimes(ComponentHelper::getParams('com_alfa')->get('media_mime')));
-$this->getDocument()->addScriptOptions('com_alfa.maxUploadSize', MediaHelper::maxUploadBytes());
+$this->getDocument()->addScriptOptions('com_alfa.maxUploadSize', MediaLimits::upload());
 
 $combinations = is_array($this->itemCombinations ?? null) ? $this->itemCombinations : [];
 $descriptors = is_array($this->combinationOverrideFields ?? null) ? $this->combinationOverrideFields : [];
