@@ -65,9 +65,13 @@ final class InventoryCommands
     public const MAX_LINES = 500;
 
     /**
-     * The lines: line, pointer, item, combination (0 the product), location, mode (set or delta), quantity.
+     * The lines: line, pointer, named_at (the field the request named the unit by, /lines/0/item_id or /lines/0/sku; ''
+     * for a line a caller built), item, combination (0 the product), location, mode (set or delta), quantity.
      *
-     * @var list<array{line: int, pointer: string, item: int, combination: int, location: int, mode: string, quantity: float}>
+     * @var list<array{
+     *     line: int, pointer: string, named_at: string, item: int, combination: int, location: int, mode: string,
+     *     quantity: float
+     * }>
      * @since  2.3.0
      */
     private array $lines = [];
@@ -192,8 +196,8 @@ final class InventoryCommands
                 continue;
             }
 
-            $this->lines[] = ['line' => $n, 'pointer' => $at, 'item' => $unit->itemId, 'combination' => $unit->combinationId, 'location' => $location,
-                'mode' => $quantity[0], 'quantity' => $quantity[1]];
+            $this->lines[] = ['line' => $n, 'pointer' => $at, 'named_at' => $at . (\array_key_exists('sku', $line) ? '/sku' : '/item_id'),
+                'item' => $unit->itemId, 'combination' => $unit->combinationId, 'location' => $location, 'mode' => $quantity[0], 'quantity' => $quantity[1]];
         }
 
         return $this;
@@ -325,7 +329,7 @@ final class InventoryCommands
 
                         return new InventoryAdjustment(
                             applied: false,
-                            refusals: [self::unitRefusal(code: 'identity_gone', itemId: $line['item'], combinationId: $line['combination'], pointer: $line['pointer'])],
+                            refusals: [self::unitRefusal(code: 'identity_gone', itemId: $line['item'], combinationId: $line['combination'], pointer: $line['pointer'], namedAt: $line['named_at'])],
                             failedLine: $line['line'],
                             unapplied: true,
                             warnings: $this->warnings,
@@ -446,7 +450,7 @@ final class InventoryCommands
     private function line(int $itemId, ?int $combinationId, int $locationId, string $mode, float $quantity): self
     {
         $n = \count($this->lines);
-        $this->lines[] = ['line' => $n, 'pointer' => '/lines/' . $n, 'item' => $itemId, 'combination' => max(0, (int) $combinationId),
+        $this->lines[] = ['line' => $n, 'pointer' => '/lines/' . $n, 'named_at' => '', 'item' => $itemId, 'combination' => max(0, (int) $combinationId),
             'location' => $locationId, 'mode' => $mode, 'quantity' => $quantity];
 
         return $this;
@@ -456,7 +460,7 @@ final class InventoryCommands
      * The inventory service's dry run of every set line, unit by unit, and of every delta line's unit: the problems,
      * each with its line.
      *
-     * @return list<array{line: int, pointer: string, item: int, combination: int, problem: array}>
+     * @return list<array{line: int, pointer: string, named_at: string, item: int, combination: int, problem: array}>
      *
      * @since  2.3.0
      */
@@ -485,7 +489,8 @@ final class InventoryCommands
                 assumeTracked: false,
             ) as $problem) {
                 $line = $unit['lines'][(int) ($problem['location_id'] ?? 0)] ?? reset($unit['lines']);
-                $problems[] = ['line' => $line['line'], 'pointer' => $line['pointer'], 'item' => $unit['item'], 'combination' => $unit['combination'], 'problem' => $problem];
+                $problems[] = ['line' => $line['line'], 'pointer' => $line['pointer'], 'named_at' => $line['named_at'], 'item' => $unit['item'], 'combination' => $unit['combination'],
+                    'problem' => $problem];
             }
         }
 
@@ -627,7 +632,9 @@ final class InventoryCommands
     /**
      * A dry run's problem as a refusal of its line.
      *
-     * @param array{line: int, pointer: string, item: int, combination: int, problem: array} $problem The problem.
+     * @param array{
+     *     line: int, pointer: string, named_at: string, item: int, combination: int, problem: array
+     * } $problem The problem.
      *
      * @since  2.3.0
      */
@@ -636,7 +643,7 @@ final class InventoryCommands
         $code = (string) ($problem['problem']['code'] ?? '');
 
         if (\in_array($code, ['item_archived', 'identity_gone', 'not_tracked'], true)) {
-            return self::unitRefusal(code: $code, itemId: $problem['item'], combinationId: $problem['combination'], pointer: $problem['pointer']);
+            return self::unitRefusal(code: $code, itemId: $problem['item'], combinationId: $problem['combination'], pointer: $problem['pointer'], namedAt: $problem['named_at']);
         }
 
         $text = self::problemText(itemId: $problem['item'], combinationId: $problem['combination'], problem: $problem['problem'], titles: self::locationTitles());
@@ -650,11 +657,15 @@ final class InventoryCommands
     }
 
     /**
-     * A unit that takes no stock: archived, not a current unit, or not tracking stock.
+     * A unit that takes no stock: archived, not a current unit, or not tracking stock. A unit the request named (by
+     * item_id or by sku) is a refusal of that field, as every refusal of a field of a write is: 422 at it, its code
+     * saying which kind. A line a caller built is refused as the line, the stock's state standing in the way (409).
+     *
+     * @param string $namedAt The field the request named the unit by; '' for a line a caller built.
      *
      * @since  2.3.0
      */
-    private static function unitRefusal(string $code, int $itemId, int $combinationId, string $pointer): Refusal
+    private static function unitRefusal(string $code, int $itemId, int $combinationId, string $pointer, string $namedAt): Refusal
     {
         $key = match ($code) {
             'item_archived' => 'COM_ALFA_INVENTORY_UNIT_ARCHIVED',
@@ -665,8 +676,8 @@ final class InventoryCommands
         return new Refusal(
             code: $code,
             sentence: Text::sprintf($key, InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId)) . ' ' . Text::_('COM_ALFA_INVENTORY_NOTHING_CHANGED'),
-            pointer: $pointer,
-            status: Refusal::CONFLICT,
+            pointer: $namedAt !== '' ? $namedAt : $pointer,
+            status: $namedAt !== '' ? Refusal::INVALID : Refusal::CONFLICT,
         );
     }
 
@@ -701,6 +712,7 @@ final class InventoryCommands
                 itemId: (int) ($line['item'] ?? 0),
                 combinationId: (int) ($line['combination'] ?? 0),
                 pointer: $pointer,
+                namedAt: (string) ($line['named_at'] ?? ''),
             ),
             MysqlError::busy(error: $failure) => new Refusal(code: 'busy', sentence: 'The stock records were busy with another change. Send the request again in a few seconds.'
                 . $nothing, status: Refusal::CONFLICT),

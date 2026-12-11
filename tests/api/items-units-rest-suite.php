@@ -62,6 +62,9 @@
  *   [IU12] ★ (changelog: a field refusal answers 422 at the field) POST v1/alfa/inventory/adjustments with a line named
  *          by a SKU two products hold and one named by the SKU of an archived product answers 422 at each line's sku
  *          (409 before); nothing changed
+ *   [IU13] ★ (changelog: a field refusal answers 422 at the field) the same with lines named by item_id: the archived
+ *          product, an id no product has and a product that tracks no stock answer 422 at each line's item_id (409 at
+ *          the line before), as a line named by its SKU; nothing changed
  *   [IU10] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
  *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
  *          hold the files they held (BackgroundTables::FILES); no statement of the run, in
@@ -498,6 +501,19 @@ try {
         array_map(static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''), (array) ($bySku['json']['errors'] ?? [])),
         $count("SELECT COUNT(*) FROM `{$p}alfa_inventory_movements` WHERE item_id IN ({$skuItems})"),
     ], [200, 422, ['422 /lines/0/sku', '422 /lines/1/sku'], 0]);
+
+    // [IU13] Stock lines named by item_id whose unit takes no stock: the archived product (IU12's), an id no product
+    // has, and a product that tracks no stock.
+    $byId = $ask('POST', 'v1/alfa/inventory/adjustments', ['reason' => $run . ' lines by id', 'lines' => [
+        ['item_id' => $archived, 'location_id' => $location, 'set' => '1'],
+        ['item_id' => $ghostItem, 'location_id' => $location, 'set' => '1'],
+        ['item_id' => $emptyUntracked, 'location_id' => $location, 'set' => '1'],
+    ]], ['Idempotency-Key' => $run . '-lines-by-id']);
+    $check('[IU13] ★ (changelog: a field refusal answers 422 at the field) a stock line named by item_id whose unit is archived, gone or tracks no stock answers 422 at its item_id (409 at the line before), as a line named by its SKU; nothing changed', [
+        $byId['status'],
+        array_map(static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''), (array) ($byId['json']['errors'] ?? [])),
+        $count("SELECT COUNT(*) FROM `{$p}alfa_inventory_movements` WHERE item_id IN ({$archived}, {$ghostItem}, {$emptyUntracked})"),
+    ], [422, ['422 /lines/0/item_id', '422 /lines/1/item_id', '422 /lines/2/item_id'], 0]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }
