@@ -130,6 +130,9 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * Joomla's action log is held with the first copy too, empty (LOGGED_EMPTY):
+ * an administrator's change or a REST request of the run logs its line there
+ * through Joomla's own plugins, and the line is the run's.
  * Joomla's extensions are held with the first copy too, whole but for the
  * settings of the payment and shipping plugins, which the copy takes blank
  * (BLANKED, the one list of it, which IsolatedRun's tables take blank too):
@@ -310,6 +313,14 @@ final class ProcessSeam
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /**
+     * Joomla's action log, held with the first copy and empty, as the runner's queue is: an administrator's change or a
+     * REST request of the run (a delete, a sign-in) logs a line there through Joomla's own action log plugins, a line
+     * that is the run's (build 92, PS6: a REST request of the seam logged its delete, the default seal refused the line,
+     * and the request answered 409). The shop's lines are never read.
+     */
+    public const LOGGED_EMPTY = ['action_logs'];
 
     /**
      * What a copy of a table takes blank, by table and column, held with the first copy (the header): the rows it applies
@@ -619,7 +630,7 @@ final class ProcessSeam
     public static function copies(array $tables): array
     {
         $all = array_values(array_unique(array_map(self::name(...), [
-            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
+            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...self::LOGGED_EMPTY, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
         ])));
 
         do {
@@ -1199,6 +1210,10 @@ final class ProcessSeam
      * Run one operation under a monitor of the suite's own (a statement made to fail, the statements recorded), in the
      * place of the monitor the driver holds, and hand that one back however the operation ends: the seam's watch over
      * this process's statements, where the seam holds copies (the header). A null monitor runs the operation as it is.
+     * The default seal's step comes first all the while (DefaultSeal::statement()), and the seam's seal next while
+     * sealed: no statement of the operation goes unjudged, and the session's copy is made when the operation's first
+     * statement names #__session (build 92: places-reads' session started inside an operation the suite watched, no
+     * copy was made, and the seam's seal refused the session's row).
      *
      * @template T
      *
@@ -1217,12 +1232,14 @@ final class ProcessSeam
         }
 
         $found = $db->getMonitor();
-        // While sealed, the seal still sees each statement, before the suite's monitor does.
-        $db->setMonitor(!self::$sealed ? $monitor : new class ($monitor) implements QueryMonitorInterface {
+        // The default seal first, then the seam's seal while sealed, before the suite's monitor sees each statement.
+        $db->setMonitor(new class ($monitor, $db, self::$sealed) implements QueryMonitorInterface {
             /**
-             * @param QueryMonitorInterface $suite The suite's monitor.
+             * @param QueryMonitorInterface $suite  The suite's monitor.
+             * @param DatabaseDriver        $db     The driver, as the default seal knows it.
+             * @param bool                  $sealed Whether the seam's seal judges the operation's statements.
              */
-            public function __construct(private readonly QueryMonitorInterface $suite)
+            public function __construct(private readonly QueryMonitorInterface $suite, private readonly DatabaseDriver $db, private readonly bool $sealed)
             {
             }
 
@@ -1232,7 +1249,12 @@ final class ProcessSeam
              */
             public function startQuery(string $sql, ?array $boundParams = null): void
             {
-                ProcessSeam::guard($sql);
+                DefaultSeal::statement(connection: $this->db, sql: $sql);
+
+                if ($this->sealed) {
+                    ProcessSeam::guard($sql);
+                }
+
                 $this->suite->startQuery($sql, $boundParams);
             }
 
@@ -1896,7 +1918,7 @@ final class ProcessSeam
         // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header). The one statement
         // of the seam's that reads a table it does not hold yet, outside any transaction (engage() and a reconnection),
         // so its shared locks last the statement: the seal lets it through.
-        if (!\in_array($table, self::RUNNER_EMPTY, true)) {
+        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::LOGGED_EMPTY], true)) {
             self::$copying = true;
 
             try {
@@ -1983,7 +2005,7 @@ final class ProcessSeam
      */
     private static function rangeOnly(string $table, string $prefix): bool
     {
-        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, self::RUNNER_EMPTY, true);
+        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, [...self::RUNNER_EMPTY, ...self::LOGGED_EMPTY], true);
     }
 
     /**

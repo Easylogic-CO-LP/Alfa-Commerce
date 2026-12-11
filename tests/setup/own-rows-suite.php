@@ -30,8 +30,9 @@
  *         every other scope, no copy held
  *   [OR9] ★ one rule: no kit calls the seam's writers itself, and OwnShop has no run test of its own
  *         (OwnRows::onRun()); no suite under tests/ that starts a run calls ProcessSeam::engage() or
- *         ProcessSeam::insert(), but the seam's and the run's own suites (process-seam, default-seal, isolated-run)
- *         and own-shop-rows, whose seam case runs off a run in its parent process
+ *         ProcessSeam::insert(), but the seam's and the run's own suites (process-seam, default-seal, isolated-run,
+ *         and row-sums, whose RW3 measures the seam and ShopChanges on 100,000 rows) and own-shop-rows, whose seam
+ *         case runs off a run in its parent process
  *   [OR10] ★ delete() on a run removes the rows named in the run's table, a list matching any of its values; a removal
  *          that names no row is refused
  *
@@ -374,8 +375,10 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tests, Fi
 }
 
 sort($onRunSeam);
-$check('[OR9] ★ no suite that starts a run engages or writes through the seam itself, but the seam\'s and the run\'s own suites and own-shop-rows (its seam case off a run)', $onRunSeam, [
-    'setup/default-seal-suite.php', 'setup/isolated-run-suite.php', 'setup/own-shop-rows-suite.php', 'setup/process-seam-suite.php',
+// Allowed, by name: the seam's and the run's own suites, which test the seam itself (row-sums' RW3 measures the seam
+// and ShopChanges on 100,000 rows), and own-shop-rows, whose seam case runs off a run in its parent process.
+$check('[OR9] ★ no suite that starts a run engages or writes through the seam itself, but the seam\'s and the run\'s own suites (row-sums among them) and own-shop-rows (its seam case off a run)', $onRunSeam, [
+    'setup/default-seal-suite.php', 'setup/isolated-run-suite.php', 'setup/own-shop-rows-suite.php', 'setup/process-seam-suite.php', 'setup/row-sums-suite.php',
 ]);
 
 // ── OR10 ────────────────────────────────────────────────────────────────────

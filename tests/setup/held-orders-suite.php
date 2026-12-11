@@ -291,6 +291,10 @@ if (!$installed) {
         ->alias('JSession', 'session.cli')
         ->alias(Session::class, 'session.cli')
         ->alias(SessionInterface::class, 'session.cli');
+    // The default seal on Joomla's driver from its first statement: the application's own statements come before any
+    // class Joomla's loaders do not know, so SuiteStart would attach it late (build 92: "seal began late after 2
+    // statements").
+    DefaultSeal::begin();
     $app = $container->get(\Joomla\CMS\Application\AdministratorApplication::class);
     Factory::$application = $app;
     $app->loadLanguage();
