@@ -1,8 +1,10 @@
 /**
  * Alfa Filters: panel section composer.
  *
- * Drag to reorder, click the eye to hide. Writes the result back to one hidden input as
- * JSON.
+ * Drag to reorder, click the eye to hide, give a group its own number of options before Show
+ * more in its row's box. Writes the result back to one hidden input as JSON: the order, the
+ * hidden sections, and the numbers of the rows drawn (lengths), so a deleted field's number
+ * goes with its row.
  *
  * IT WRITES NOTHING WHILE NOTHING HAS CHANGED. As long as the arrangement matches the
  * natural order the field was rendered with (the item fields' own backend ordering), the
@@ -52,6 +54,22 @@
 
             if (hidden.length) {
                 payload.hidden = hidden;
+            }
+
+            // A group's own number, from the rows drawn only; an empty box is the module's number.
+            const lengths = {};
+
+            rows().forEach((li) => {
+                const box = li.querySelector('[data-afx-length]');
+                const length = box && box.value !== '' ? parseInt(box.value, 10) : NaN;
+
+                if (!Number.isNaN(length) && length >= 0) {
+                    lengths[li.dataset.key] = length;
+                }
+            });
+
+            if (Object.keys(lengths).length) {
+                payload.lengths = lengths;
             }
 
             const untouched = Object.keys(payload).length === 0;
@@ -114,6 +132,12 @@
         });
 
         list.addEventListener('drop', (event) => event.preventDefault());
+
+        list.addEventListener('input', (event) => {
+            if (event.target.closest('[data-afx-length]')) {
+                sync();
+            }
+        });
 
         list.addEventListener('click', (event) => {
             const eye = event.target.closest('.afx-section-eye');

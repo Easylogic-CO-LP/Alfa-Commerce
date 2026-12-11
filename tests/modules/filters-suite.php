@@ -48,6 +48,12 @@
  *         light fill), in light and dark; a colour is written on the instance rule only and paints that checkbox's
  *         border and fill in both modes, since the stylesheet's dark look leaves the token alone; the dark one is
  *         written in the dark rule, under both of its selectors; no stored default.
+ *   [FS11] a group's own number of options before Show more is on its row of the sections composer (the owner's
+ *         decision 7 of 11 Dec): the composer keeps it by section key beside the order and the hidden set (0 shows
+ *         all, anything else is not kept), the order is not touched by it, and the panel's Show more point is it, else
+ *         the module's number; the composer draws a box on every group row and on no other, the module's number its
+ *         placeholder, and its script stores the numbers of the rows drawn, so a deleted field's number goes with its
+ *         row; the Per group list, its picker and its words are gone.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -642,6 +648,42 @@ namespace {
         [(string) $disabledField['type'], (string) $disabledField['format'], (string) $disabledField['default'], (string) $disabledField['cssvariables']],
         [(string) $disabledDark['type'], (string) $disabledDark['format'], (string) $disabledDark['default'], (string) $disabledDark['cssvariables']],
     ], [['color', 'hex', '', $disabledToken], ['color', 'hex', '', $disabledToken]]);
+
+    // [FS11] A group's own number on its row of the composer.
+    $sectionsClass = FILTERS_NS . 'Section\\FilterSections';
+    $stored = '{"order":["label","category"],"hidden":["price"],"lengths":{"category":5,"field:3":0," manufacturer ":"12","label":-1,"field:9":"many","":4}}';
+    is_same('[FS11] ★ the composer keeps a group\'s own number by its section key beside the order and the hidden set: 0 shows all, a negative or non-number is not kept', $sectionsClass::decode($stored), [
+        'order' => ['label', 'category'], 'hidden' => ['price'], 'lengths' => ['category' => 5, 'field:3' => 0, 'manufacturer' => 12],
+    ]);
+    is_same('[FS11] the numbers leave the order and the shown sections as they were', [
+        $sectionsClass::resolve(['category', 'manufacturer', 'label', 'price'], $stored),
+        $sectionsClass::resolve(['category', 'manufacturer', 'label', 'price'], '{"order":["label","category"],"hidden":["price"]}'),
+    ], [['label', 'category', 'manufacturer'], ['label', 'category', 'manufacturer']]);
+    $groups = $helper::getGroupSettings(new \Joomla\Registry\Registry(['group_length' => 8, 'filter_sections' => $stored, 'group_lengths' => [['group' => 'label', 'length' => 3]]]));
+    $groupsTemplate = (string) file_get_contents(filters_path('tmpl/default_filters.php'));
+    is_same('[FS11] ★ the panel\'s Show more point is the group\'s own number, else the module\'s; a list the module no longer has is not read', [
+        $groups['lengths'], $groups['length'],
+        substr_count($groupsTemplate, "(\$groupSettings['lengths'][\$sectionKey] ?? \$groupSettings['length'])") + substr_count($groupsTemplate, "(\$groupSettings['lengths'][\$afSectionKey] ?? \$groupSettings['length'])"),
+    ], [['category' => 5, 'field:3' => 0, 'manufacturer' => 12], 8, 2]);
+    $composerField = (string) file_get_contents(FILTERS_MODULE . '/src/Field/FilterSectionsField.php');
+    $composerScript = (string) file_get_contents(filters_path('media/js/sections-admin.js'));
+    is_same('[FS11] ★ the composer draws a number box on every group row (the categories, the manufacturers, the labels, an item field) and on no other, the module\'s number its placeholder, its stored number its value', [
+        str_contains($composerField, "if (\$isField || \\in_array(\$key, FilterSections::FIXED_BEFORE, true)) {"),
+        str_contains($composerField, "' value=\"' . \$esc(\$saved['lengths'][\$key] ?? '') . '\"'"),
+        str_contains($composerField, "' placeholder=\"' . \$esc(\$moduleLength) . '\"'"),
+        str_contains($composerField, "\$moduleLength = max(0, (int) (\$this->form ? \$this->form->getValue('group_length', 'params', 8) : 8));"),
+    ], [true, true, true, true]);
+    is_same('[FS11] ★ its script stores the numbers of the rows drawn only, so a deleted field\'s number goes with its row, and stores again as a box changes', [
+        (bool) preg_match("/rows\(\)\.forEach\(\(li\) => \{\s*const box = li\.querySelector\('\[data-afx-length\]'\);.*?lengths\[li\.dataset\.key\] = length;/s", $composerScript),
+        str_contains($composerScript, 'payload.lengths = lengths;'),
+        (bool) preg_match("/list\.addEventListener\('input', \(event\) => \{\s*if \(event\.target\.closest\('\[data-afx-length\]'\)\) \{\s*sync\(\);/", $composerScript),
+    ], [true, true, true]);
+    $groupStrings = parse_ini_file(filters_path('language/en-GB/' . FILTERS_NAME . '.ini'), false, INI_SCANNER_RAW) ?: [];
+    is_same('[FS11] the Per group list, its picker and its words are gone; the row\'s box has its words', [
+        $field('group_lengths'), \count($manifest->xpath('//field[@type="FilterGroup"]') ?: []), is_file(FILTERS_MODULE . '/src/Field/FilterGroupField.php'),
+        array_values(array_filter(array_keys($groupStrings), static fn (string $key): bool => str_contains($key, 'GROUP_LENGTHS'))),
+        isset($groupStrings[FILTERS_PREFIX . 'SECTIONS_LENGTH']),
+    ], [null, 0, false, [], true]);
 
     // The counts as the checks left them (read through a function: they are written by is_true() and is_same()).
     [$passed, $failed] = tally();

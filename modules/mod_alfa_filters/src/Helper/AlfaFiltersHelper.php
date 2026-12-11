@@ -324,21 +324,13 @@ class AlfaFiltersHelper
      *                            whether it turns while its group is open; search: the fewest
      *                            options a group holds to get a search box, 0 when no group gets
      *                            one; length: how many options a group shows before Show more,
-     *                            0 for all; lengths: a group's own length by its section key.
+     *                            0 for all; lengths: a group's own length by its section key, the
+     *                            number on its row in the sections composer ({@see FilterSections::decode()}).
      */
     public static function getGroupSettings(Registry $params): array
     {
         $icon = (string) $params->get('group_icon', 'chevron');
-        $lengths = [];
-
-        foreach ((array) $params->get('group_lengths', []) as $row) {
-            $row = (array) $row;
-            $key = (string) ($row['group'] ?? '');
-
-            if ($key !== '') {
-                $lengths[$key] = max(0, (int) ($row['length'] ?? 0));
-            }
-        }
+        $lengths = FilterSections::decode($params->get('filter_sections', ''))['lengths'];
 
         return [
             'icon' => \in_array($icon, ['chevron', 'caret', 'plus', 'none'], true) ? $icon : 'chevron',

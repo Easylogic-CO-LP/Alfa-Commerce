@@ -67,6 +67,11 @@
     color: var(--secondary-color, #6c757d);
 }
 
+:where(.afx-sections) .afx-section-length {
+    flex: 0 0 auto;
+    width: 5rem;
+}
+
 :where(.afx-sections) .afx-section-eye {
     flex: 0 0 auto;
     padding: .15rem .35rem;

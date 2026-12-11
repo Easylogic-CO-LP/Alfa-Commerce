@@ -19,6 +19,10 @@
  *         a Yes or No a module stored (true or false, 1 or 0) becomes its own Show ('1') or Hide ('0'), its other
  *         settings kept; one stored as a choice already, one that holds none, and a module of another type are not
  *         written; the log names the module and how many; run again, nothing is written
+ *   [RT4] ★ the filters module's options per group (group_lengths, decision 7) move onto their rows of its sections
+ *         composer (filter_sections lengths), its arrangement kept; a row without a group or a number is not moved, a
+ *         module without the list is not written; the module reads each moved number as the group's own; run again,
+ *         nothing is written; the step that drops the settings that go then drops the list
  *
  * The modules' cache settings, the first of them:
  *
@@ -469,7 +473,48 @@ $check('[RT3] ★ one stored as a choice already, one that holds none and a modu
 ], [$heldSwitches[24]['params'], $heldSwitches[25]['params'], $heldSwitches[26]['params'], 3, ['Update to 2.3.0: the switches of mod_alfa_filters that are now a choice were kept as their own in 3 of its modules.']]);
 $keptAgain = $switches(new Modules($kept['rows']));
 $check('[RT3] run again: nothing written, nothing logged', [$writes($keptAgain), $keptAgain['log']], [[], []]);
-$check('[RT3] the update runs it before the step that drops the settings that go', preg_match('/\$this->switchesToChoices\(\);\s*\$this->retireSettings\(\$parent\);/', (string) file_get_contents($repository . '/script.php')), 1);
+$check('[RT3] the update runs it before the step that drops the settings that go', preg_match('/\$this->switchesToChoices\(\);\s*\$this->moveGroupLengths\(\);\s*\$this->retireSettings\(\$parent\);/', (string) file_get_contents($repository . '/script.php')), 1);
+
+// ── RT4 ─────────────────────────────────────────────────────────────────────
+echo "RT4 the options per group move onto the composer's rows\n";
+$move = static function (Modules $db) use ($script, $log): array {
+    $container = new \Joomla\DI\Container();
+    $container->share('DatabaseDriver', $db);
+    Factory::$container = $container;
+    $db->ran = [];
+    $log->lines = [];
+    $script->getMethod('moveGroupLengths')->invoke($script->newInstanceWithoutConstructor());
+
+    return ['rows' => $db->rows, 'ran' => $db->ran, 'log' => $log->lines];
+};
+$perGroup = [
+    31 => ['module' => 'mod_alfa_filters', 'params' => '{"group_lengths":{"group_lengths0":{"group":"category","length":"5"},"group_lengths1":{"group":"field:3","length":"0"}},"filter_sections":"","animation":"fromLeft"}'],
+    32 => ['module' => 'mod_alfa_filters', 'params' => '{"group_lengths":{"group_lengths0":{"group":"manufacturer","length":"12"}},"filter_sections":"{\\"order\\":[\\"label\\",\\"category\\"],\\"hidden\\":[\\"price\\"]}"}'],
+    33 => ['module' => 'mod_alfa_filters', 'params' => '{"group_lengths":{"group_lengths0":{"group":"","length":"4"},"group_lengths1":{"group":"label","length":"many"}}}'],
+    34 => ['module' => 'mod_alfa_filters', 'params' => '{"animation":"fromRight"}'],
+    35 => ['module' => 'mod_custom', 'params' => '{"group_lengths":{"group_lengths0":{"group":"category","length":"5"}}}'],
+];
+$moved = $move(new Modules($perGroup));
+$composerOf = static fn (array $run, int $id): array => json_decode((string) ($params($run, $id)['filter_sections'] ?? ''), true) ?? [];
+$check('[RT4] ★ each group\'s number moves onto its row of the composer, the arrangement and the other settings kept', [
+    $composerOf($moved, 31), $params($moved, 31)['animation'] ?? null, $composerOf($moved, 32),
+], [['lengths' => ['category' => 5, 'field:3' => 0]], 'fromLeft', ['order' => ['label', 'category'], 'hidden' => ['price'], 'lengths' => ['manufacturer' => 12]]]);
+$check('[RT4] ★ a row without a group or a number is not moved; a module without the list and a module of another type are not written; the log names how many', [
+    $moved['rows'][33]['params'], $moved['rows'][34]['params'], $moved['rows'][35]['params'], \count($writes($moved)), $moved['log'],
+], [$perGroup[33]['params'], $perGroup[34]['params'], $perGroup[35]['params'], 2, ['Update to 2.3.0: the options per group of 2 filters modules were moved onto their sections composer.']]);
+require_once $moduleRoot . '/modules/mod_alfa_filters/src/Section/FilterSections.php';
+$check('[RT4] ★ the module reads each moved number as the group\'s own', [
+    \Alfa\Module\AlfaFilters\Site\Section\FilterSections::decode($params($moved, 31)['filter_sections'])['lengths'],
+    \Alfa\Module\AlfaFilters\Site\Section\FilterSections::decode($params($moved, 32)['filter_sections'])['lengths'],
+], [['category' => 5, 'field:3' => 0], ['manufacturer' => 12]]);
+$movedAgain = $move(new Modules($moved['rows']));
+$check('[RT4] run again: nothing written, nothing logged', [$writes($movedAgain), $movedAgain['log']], [[], []]);
+$retiredLists = $uncache(new Modules($moved['rows']));
+$check('[RT4] ★ the step that drops the settings that go then drops the list, which the manifest no longer declares; the composer stays', [
+    array_key_exists('group_lengths', $params($retiredLists, 31)), array_key_exists('group_lengths', $params($retiredLists, 32)), array_key_exists('group_lengths', $params($retiredLists, 33)),
+    $params($retiredLists, 31)['filter_sections'] ?? null,
+], [false, false, false, $params($moved, 31)['filter_sections']]);
+$check('[RT4] the update moves the numbers before that step', preg_match('/\$this->moveGroupLengths\(\);\s*\$this->retireSettings\(\$parent\);/', (string) file_get_contents($repository . '/script.php')), 1);
 
 echo "\nretired settings: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
