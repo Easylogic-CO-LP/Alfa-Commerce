@@ -54,6 +54,9 @@
  *         the module's number; the composer draws a box on every group row and on no other, the module's number its
  *         placeholder, and its script stores the numbers of the rows drawn, so a deleted field's number goes with its
  *         row; the Per group list, its picker and its words are gone.
+ *   [FS12] the "Your own button" field (opener), the attribute a button of the site's template carries to open the
+ *         filters, is with the module's advanced settings (the owner's answer 25 of 11 Dec): in the Advanced fieldset,
+ *         once, and in no other.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -686,6 +689,13 @@ namespace {
     ], [null, 0, false, [], true]);
 
     // The counts as the checks left them (read through a function: they are written by is_true() and is_same()).
+    // [FS12] the opener field with the advanced settings.
+    is_same('[FS12] the "Your own button" field is with the module\'s advanced settings, once, and in no other fieldset', [
+        array_map(static fn (\SimpleXMLElement $set): string => (string) $set['name'], $manifest->xpath('//fieldset[field[@name="opener"]]') ?: []),
+        \count($manifest->xpath('//field[@name="opener"]') ?: []),
+        (string) ($field('opener')['type'] ?? ''),
+    ], [['advanced'], 1, 'FiltersOpener']);
+
     [$passed, $failed] = tally();
     echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
 
