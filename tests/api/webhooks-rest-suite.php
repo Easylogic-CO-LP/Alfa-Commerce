@@ -37,8 +37,8 @@
  *         overlap_until, about 24 hours on; a read after it carries no secret
  *   [WH5] ★ Stop the old secret now: 200, overlap_until null, the replaced secret gone; asked again, 409
  *   [WH6] New secret, now: a new secret and no overlap; a rotation that is neither answers 422 and changes nothing;
- *         ★ New secret of a webhook whose stored address the guard refuses answers 409 naming the address (the shop's
- *         data stands in the way) and changes nothing
+ *         ★ New secret of a webhook whose stored address the guard refuses answers 422 at /url naming the address (a
+ *         refusal of the address, as on a create; 409 before) and changes nothing
  *   [WH7] ★ Send test: an address the guard refuses answers 200 with meta.test ok false and the reason, noted as the
  *         webhook's last attempt; nothing leaves
  *   [WH8] ★ the deliveries: listed newest first with what each is about, its state and whether Try again now applies;
@@ -126,6 +126,18 @@ $oracle = BackgroundTables::second();
 
 $pass = 0;
 $fail = 0;
+
+/**
+ * The checks passed and failed so far (read through a function: check() writes them).
+ *
+ * @return array{0: int, 1: int}
+ */
+function tally(): array
+{
+    global $pass, $fail;
+
+    return [(int) $pass, (int) $fail];
+}
 
 function check(string $what, $got, $want): void
 {
@@ -279,13 +291,13 @@ try {
     check('[WH6] a rotation that is neither answers 422 and changes nothing; the secrets\' saves owe it no delivery and no delivery job', [$refusedRotation['status'], str_contains($error($refusedRotation), 'rotation'),
         (string) ($row($id)['secret'] ?? '') === $sealed, $owedTo($id)], [422, true, true, [0, 0]]);
 
-    // A stored address the guard refuses: New secret is refused, the shop's data standing in the way (no address was
-    // sent), and Send test stops before anything leaves.
+    // A stored address the guard refuses: New secret is refused at the address, though the request sent none, and Send
+    // test stops before anything leaves.
     $db->setQuery('UPDATE ' . $db->quoteName(OutboundFeed::CONSUMERS) . " SET url = 'https://127.0.0.1/alfa-suite' WHERE id = " . $id)->execute();
     $refusedStored = $ask('POST', 'v1/alfa/webhooks/' . $id . '/secret', ['rotation' => 'now']);
-    check('[WH6] ★ New secret of a webhook whose stored address the guard refuses: 409 naming the address; the secret kept, nothing owed it', [
+    check('[WH6] ★ New secret of a webhook whose stored address the guard refuses: 422 at /url naming the address (409 before); the secret kept, nothing owed it', [
         $refusedAt($refusedStored, $addressRefused), (string) ($row($id)['secret'] ?? '') === $sealed, $owedTo($id),
-    ], [[409, '', true], true, [0, 0]]);
+    ], [[422, '/url', true], true, [0, 0]]);
 
     // [WH7]
     $tested = $ask('POST', 'v1/alfa/webhooks/' . $id . '/test');
@@ -400,12 +412,13 @@ try {
 }
 
 // [WH13]
-check('[WH13] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+check('[WH13] no PHP warning or error in any request', array_values(array_filter(array_merge(...($logs ?: [[]])))), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'WH13');
 check('[WH13] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own under the shop\'s prefix), and no table was made there' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[WH13] no statement of the run, in any of its processes, named a table outside its prefix (IsolatedRun::refused())', IsolatedRun::refused(), []);
 
-echo "\nwebhooks rest: {$pass} passed, {$fail} failed\n";
+[$passed, $failed] = tally();
+echo "\nwebhooks rest: {$passed} passed, {$failed} failed\n";
 
-exit($fail === 0 ? 0 : 1);
+exit($failed === 0 ? 0 : 1);

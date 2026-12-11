@@ -14,9 +14,11 @@ namespace Alfa\Component\Alfa\Api\Controller;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\WebhookModel;
+use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\WebhookSignature;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use DomainException;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -178,8 +180,8 @@ class WebhooksController extends ApiController
      *
      * @return static
      *
-     * @throws Save When rotation is neither (422), or the save is refused, its address no longer usable or the secret
-     *              not sealable (409, the screen's sentence).
+     * @throws Save When rotation is neither (422), or the secret cannot be sealed (409, the screen's sentence).
+     * @throws RefusedException When the stored address is no longer one the shop sends to (422 at /url).
      *
      * @since  2.3.0
      */
@@ -212,7 +214,8 @@ class WebhooksController extends ApiController
      *
      * @return static
      *
-     * @throws Save When no replaced secret signs (409), or the save is refused (409, the screen's sentence).
+     * @throws Save When no replaced secret signs (409), or the save is refused otherwise (409, the screen's sentence).
+     * @throws RefusedException When the stored address is no longer one the shop sends to (422 at /url).
      *
      * @since  2.3.0
      */
@@ -347,12 +350,16 @@ class WebhooksController extends ApiController
      * Save a webhook as it is stored, with what one of the screen's buttons adds to its form: new_secret with its
      * rotation, or end_overlap. The stored name, address, status, changes per request and topics go through the
      * webhook's form and its model's save, the screen's one way; the status is kept as stored for a caller without
-     * Change State, as the form keeps it.
+     * Change State, as the form keeps it. A stored value refused is a refusal of its field, as every field refusal is:
+     * one the form's rules no longer take, or an address the shop no longer sends to, 422 at its field. A refusal of no
+     * field (a secret the server cannot seal) is the screen's sentence, 409.
      *
      * @param int $id The webhook.
      * @param array<string, mixed> $asked The button's fields.
      *
-     * @throws Save When the form or the save refuses it (409, with its sentence).
+     * @throws RefusalsException When the form's rules refuse a stored value (422, each at its field).
+     * @throws RefusedException When the save refuses a stored value (422 at its field: the address, /url).
+     * @throws Save When the save is refused otherwise (409, with its sentence).
      *
      * @since  2.3.0
      */
@@ -379,10 +386,20 @@ class WebhooksController extends ApiController
             'topics' => (array) $item->topics,
         ] + $asked;
 
-        $valid = $model->validate($this->webhookForm(model: $model, data: $data), $data);
+        $form = $this->webhookForm(model: $model, data: $data);
+        $valid = $model->validate($form, $data);
+        $refusals = $valid === false ? FormRefusals::of(form: $form, data: $data) : [];
+
+        if ($refusals !== []) {
+            throw new RefusalsException(refusals: $refusals);
+        }
 
         if ($valid === false || !$model->save($valid)) {
             $error = $model->getErrors()[0] ?? $model->getError();
+
+            if ($error instanceof RefusedException) {
+                throw $error;
+            }
 
             throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', ErrorText::of($error instanceof Throwable ? $error : (string) $error)), 409);
         }

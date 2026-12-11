@@ -57,6 +57,8 @@
  *          thumbnail; the dominant colour), the row keeping the address (source_url) and its hash; the same address
  *          again is not fetched again; an address the shop may not fetch answers 422 at its pointer with the
  *          product's id in meta.id, the product saved with everything else the request sent
+ *   [IU11] ★ (changelog: a field refusal answers 422 at the field) a SKU another product holds, given to a product,
+ *          answers 422 at /sku (409 before) with the registry's sentence naming it; the product keeps its own
  *   [IU10] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
  *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
  *          hold the files they held (BackgroundTables::FILES); no statement of the run, in
@@ -461,6 +463,14 @@ try {
         $again['status'], \count($media()), $notFetched['status'], (string) ($notFetched['json']['errors'][0]['source']['pointer'] ?? ''),
         str_starts_with($title($notFetched), '/media/0/url: the image at ' . $refusedUrl), (int) ($notFetched['json']['meta']['id'] ?? 0), round((float) $itemColumn($priced, 'stock_low'), 2),
     ], [200, 1, 422, '/media/0/url', true, $priced, 7.0]);
+
+    // [IU11] A SKU another product holds, given to the priced product: refused at the field, nothing saved.
+    $heldSku = $skuOf($tracked);
+    $ownSku = $skuOf($priced);
+    $taken = $ask('PATCH', 'v1/alfa/items/' . $priced, ['sku' => $heldSku]);
+    $check('[IU11] ★ (changelog: a field refusal answers 422 at the field) a SKU another product holds answers 422 at /sku (409 before) with the registry\'s sentence naming it; the product keeps its own', [
+        $taken['status'], (string) ($taken['json']['errors'][0]['source']['pointer'] ?? ''), str_contains($title($taken), $heldSku), $skuOf($priced),
+    ], [422, '/sku', true, $ownSku]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }

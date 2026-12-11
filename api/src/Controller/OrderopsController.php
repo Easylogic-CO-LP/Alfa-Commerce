@@ -237,8 +237,9 @@ class OrderopsController extends OrdersController
      *                                       manual discount reduces the line's
      *                                       custom price (the popup's tick)
      *
-     * The product itself cannot be swapped; the admin refuses it too, because
-     * the line carries a frozen snapshot of what was actually sold.
+     * The product itself cannot be swapped (422 at /id_item); the admin
+     * refuses it too, because the line carries a frozen snapshot of what was
+     * actually sold.
      *
      * @return static
      *
@@ -2682,15 +2683,15 @@ class OrderopsController extends OrdersController
      *
      * @return array{id: int, id_order: int, id_item: int, quantity: int}
      *
-     * @throws Save 409 for another product.
-     * @throws RefusedException 422 at /quantity for a quantity that is not one.
+     * @throws RefusedException 422 at /id_item (locked) for another product, at /quantity for a quantity that is not
+     *                          one.
      *
      * @since  2.3.0
      */
     private function changedLineData(int $orderId, object $line, array $body): array
     {
         if (isset($body['id_item']) && (int) $body['id_item'] !== (int) $line->id_item) {
-            throw new Save('A line\'s product cannot be changed; remove the line and add the new product', 409);
+            throw RefusedException::invalid(code: 'locked', sentence: 'A line\'s product cannot be changed; remove the line and add the new product', pointer: '/id_item');
         }
 
         return [

@@ -45,7 +45,7 @@ final class Refusal
     public const NOT_FOUND = 404;
 
     /**
-     * @param string $code The stable code (sku_in_use, reserved_floor).
+     * @param string $code The stable code (taken, reserved_floor).
      * @param string $sentence What staff and the API client read.
      * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
      * @param int $status The HTTP status an API answers it with.
