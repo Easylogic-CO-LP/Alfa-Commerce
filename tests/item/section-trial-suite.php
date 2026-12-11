@@ -46,8 +46,9 @@
  *   [ST8] the task and the page read as text: the posted section is filtered as a save filters it, the product model is
  *         the storefront's, read for the visitor without the fields' plugins, in the language tried, its content texts
  *         weighed as the storefront weighs them, both put back after, with the storefront's words under the
- *         administrator's, and judges the catalogue's access lists for its visitor; the form's script watches the
- *         placement.
+ *         administrator's, and judges the catalogue's access lists for its visitor; the methods' rows are collected as
+ *         the page's view collects them, no plugin asked, and the drawn body settled as the page settles its output
+ *         (build 98: without the rows a section of {ashipping} drew nothing); the form's script watches the placement.
  *   [ST9] ★ a product only for some: the answer names whose list turns the visitor away (the product's own, or its
  *         main category's by name) and whom it holds (the groups by title, the customers by name, three then how many
  *         more), each list that refuses him, the groups first; nothing for lists that admit him; the lists are the
@@ -449,6 +450,12 @@ namespace {
         str_contains($trialService, "setState('plugin.layouts', false)"),
         str_contains($trialService, 'setCurrentUser($visitor)'),
         (bool) preg_match('/setContentLanguage\(\$language\);\s*\n\s*\$storefront = MultilingualHelper::readAsStorefront\(true\);\s*\n\s*try \{.*\} finally \{\s*PageProduct::set\(\$pageProduct\);\s*MultilingualHelper::readAsStorefront\(\$storefront\);\s*MultilingualHelper::setContentLanguage\(\$override\);/s', $trialService),
+    ], [true, true, true, true]);
+    is_same('[ST8] ★ the methods\' rows the page\'s view collects (MethodSurfaces::collect()), no plugin asked, so a section of {ashipping} draws the block as the page does; the drawn body settled as the page settles its output, its sign gone', [
+        str_contains($trialService, '$item->surfaces = new SurfaceMap(MethodSurfaces::collect('),
+        (bool) preg_match('/ask: static function \(string \$group, string \$type, object \$event\): void \{\s*\},/', $trialService),
+        str_contains($trialService, '$body = $raw === \'\' ? \'\' : PageSections::settle('),
+        str_contains($trialService, 'block: static fn (string $variable): string => \'\','),
     ], [true, true, true, true]);
     is_same('[ST8] ★ the product model judges the catalogue\'s access lists for its visitor, never the application\'s identity', [
         substr_count($read['ItemModel'], '$this->accessPolicy()->apply'),

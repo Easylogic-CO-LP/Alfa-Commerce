@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
@@ -20,6 +21,7 @@ use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\PluginTokens;
 use Alfa\Component\Alfa\Site\Model\ItemModel as SiteItemModel;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
+use Alfa\Component\Alfa\Site\Service\Catalog\MethodSurfaces;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
@@ -367,8 +369,10 @@ final class SectionTrial
 
     /**
      * The product as the storefront's product model reads it for the visitor: its categories, its own sections and the
-     * methods its buy box offers him. No plugin draws its parts for it here (plugin.layouts off): the trial asks what
-     * the page shows of the section, not how the fields' plugins draw the buy box.
+     * methods its buy box offers him, each method of a block with core's row, as the page's view collects them
+     * ({@see MethodSurfaces::collect()}), so a section that prints a whole block ({ashipping}) draws it as the page does.
+     * No plugin draws its parts for it here (plugin.layouts off, no method's plugin asked): the trial asks what the page
+     * shows of the section, not how the fields' and the methods' plugins draw the buy box.
      *
      * @param int $itemId The product.
      * @param User $visitor The visitor.
@@ -387,6 +391,27 @@ final class SectionTrial
         if (!\is_object($item)) {
             throw new RuntimeException('The storefront\'s product model did not read product ' . $itemId . '.');
         }
+
+        // The methods' rows the page's view collects before its texts are drawn, each with its picture; the block's
+        // layout draws nothing without them.
+        $images = [];
+
+        foreach ([ProductMethods::PAYMENT, ProductMethods::SHIPMENT] as $kind) {
+            foreach (ProductMethods::of(kind: $kind, item: $item) as $method) {
+                if (\is_object($method->image ?? null)) {
+                    $images[$kind][(int) $method->id] = $method->image;
+                }
+            }
+        }
+
+        $item->surfaces = new SurfaceMap(MethodSurfaces::collect(
+            item: $item,
+            slots: (array) ($item->surfaces ?? []),
+            images: $images,
+            ask: static function (string $group, string $type, object $event): void {
+            },
+            sellsOnline: (bool) ($item->sellsOnline ?? true),
+        )['slots']);
 
         return $item;
     }
@@ -452,7 +477,13 @@ final class SectionTrial
         // A section placed Not shown automatically is drawn as its code draws it: the section codes of its text taken out.
         $manual = !PageSectionPlacement::of($section['placement'])->drawnByItself();
         $raw = $manual ? TextTokens::strip(text: $standing['raw'], names: [TextTokens::SECTION]) : $standing['raw'];
-        $body = $raw === '' ? '' : TextVariables::prepare(text: $raw, context: TextVariables::PRODUCT_CONTEXT);
+        // Drawn, then settled as the page settles its output: the sign of a block the text printed goes
+        // (PageSections::settle()); a section's text holds no place of the buy box, so nothing is added.
+        $body = $raw === '' ? '' : PageSections::settle(
+            output: TextVariables::prepare(text: $raw, context: TextVariables::PRODUCT_CONTEXT),
+            item: $item,
+            block: static fn (string $variable): string => '',
+        );
 
         $reasons = [...$reasons, ...self::textReasons(
             language: $language,
