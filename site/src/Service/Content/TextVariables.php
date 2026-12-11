@@ -304,10 +304,17 @@ final class TextVariables
 
         $kind = $token->name === TextTokens::PAYMENT ? ProductMethods::PAYMENT : ProductMethods::SHIPMENT;
 
-        // The whole block on a product's page is the buy box's own, the parts the methods' plugins draw included.
-        $box = $page !== null && $token->id === 0 && $token->show() === ''
-            ? Layout::render('item.methods', ['item' => $page, 'kind' => $kind, 'heading' => false])
-            : '';
+        // The whole block on a product's page is the buy box's own, the parts the methods' plugins add included, and it
+        // is drawn once on a page: where it was drawn already, this code prints nothing (PageSections::drawsBlock()).
+        if ($page !== null && $token->id === 0 && $token->show() === '') {
+            $box = Layout::render('item.methods', ['item' => $page, 'kind' => $kind, 'heading' => false]);
+
+            if ($box === '') {
+                return '';
+            }
+        } else {
+            $box = '';
+        }
 
         return self::draw(name: $token->name, displayData: [
             'kind' => $kind,

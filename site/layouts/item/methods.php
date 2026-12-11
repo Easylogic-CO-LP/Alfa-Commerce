@@ -11,7 +11,8 @@
  * The product page's payment methods or shipment methods block: one frame, one method per row (core's drawing of the
  * method, the layout methods.item, then what its plugin adds below it). In the buy form the frame carries its heading; in
  * a page section of that type the section's heading stands for it, and the buy form draws no block
- * (PageSections::holds()). Nothing when no method of the kind is shown on the product.
+ * (PageSections::holds()). Nothing when no method of the kind is shown on the product, and nothing when the page drew
+ * the block already: it is drawn once on a page (PageSections::drawsBlock()).
  *
  * Overridable as html/layouts/com_alfa/item/methods.php.
  *
@@ -21,6 +22,8 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemSurface;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
+use Alfa\Component\Alfa\Site\Helper\PageSections;
 use Alfa\Component\Alfa\Site\Helper\Surface;
 use Joomla\CMS\Language\Text;
 
@@ -30,6 +33,11 @@ $heading = (bool) ($displayData['heading'] ?? true);
 $slot = $kind === 'shipment' ? ItemSurface::ShipmentMethods : ItemSurface::PaymentMethods;
 
 if (!\is_object($item) || !Surface::has($item, $slot)) {
+    return;
+}
+
+// Drawn once on a page: a second print of the whole block, by a text or the buy form, draws nothing.
+if (!PageSections::drawsBlock($item, $kind === 'shipment' ? TextTokens::SHIPPING : TextTokens::PAYMENT)) {
     return;
 }
 ?>

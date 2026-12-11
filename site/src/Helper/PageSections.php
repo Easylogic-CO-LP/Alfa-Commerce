@@ -167,21 +167,57 @@ final class PageSections
     }
 
     /**
-     * Whether a page section the product's page shows draws the whole block of one kind of methods: one the visitor is
-     * shown on it (the item's pageSections) that the product does not hide, whose text standing on the page, the page
-     * section's or the product's own in its place, holds {apayment} or {ashipping} without a method's number or show=
-     * ({@see TextTokens::holdsBlock()}). The buy form draws that block only while no section holds it; a section that
-     * names only the methods' names, {ashipping show=label}, leaves the block in the buy form, and so does a section
-     * placed Not shown automatically, which the page shows only where a text or an override prints it.
+     * The kinds of methods whose whole block the page drew, by product ({@see self::drawsBlock()}).
      *
-     * @param object $item The product (pageSections, sections).
+     * @var \WeakMap<object, array<string, true>>|null
+     *
+     * @since  2.3.0
+     */
+    private static ?\WeakMap $drawnBlocks = null;
+
+    /**
+     * Whether a text of the product's page draws the whole block of one kind of methods, so the buy form does not: the
+     * block is drawn once on a page (the owner's decision 1, the ruling Never twice). A text holds the block when it
+     * holds {apayment} or {ashipping} without a method's number or show= ({@see TextTokens::holdsBlock()}):
+     * - a page section the visitor is shown on it (the item's pageSections) that the product does not hide, whose text
+     *   standing on the page, the page section's or the product's own in its place, holds it;
+     * - a section of the product's own the page draws by itself whose text holds it;
+     * - the product's description, as the shop wrote it;
+     * - or a text the page drew already drew it (the short description, drawn before the buy form;
+     *   {@see self::drawsBlock()}).
+     * A text that names only the methods' names, {ashipping show=label}, or one method, {ashipping 2}, leaves the block
+     * in the buy form; so does a section placed Not shown automatically, which the page shows only where a text or an
+     * override prints it: a block printed there after the buy form drew it prints nothing, never a second time.
+     *
+     * @param object $item The product (pageSections, sections, full_desc).
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
      * @since  2.3.0
      */
     public static function holds(object $item, string $variable): bool
     {
-        [$replacing] = self::productRows($item);
+        $drawn = self::$drawnBlocks !== null ? (self::$drawnBlocks[$item] ?? []) : [];
+
+        if (isset($drawn[$variable]) || TextTokens::holdsBlock(text: (string) ($item->full_desc ?? ''), name: $variable)) {
+            return true;
+        }
+
+        [$replacing, $own] = self::productRows($item);
+
+        foreach ($own as $row) {
+            if (!PageSectionPlacement::of((string) ($row->{ItemSections::PLACEMENT} ?? ''))->drawnByItself()) {
+                continue;
+            }
+
+            $body = self::firstBody(MultilingualHelper::contentTextFallsBack()
+                ? [(string) ($row->body ?? ''), (string) ($row->default_body ?? '')]
+                : [(string) ($row->body ?? '')]);
+
+            // Shown as the page shows a section of the product's own: with its title (ownSection(), shows()).
+            if ($body !== null && TextTokens::holdsBlock(text: $body, name: $variable) && self::firstText([(string) ($row->title ?? ''), (string) ($row->default_title ?? '')]) !== '') {
+                return true;
+            }
+        }
 
         foreach ((array) ($item->pageSections ?? []) as $general) {
             if (!PageSectionPlacement::of((string) (((array) $general)['placement'] ?? ''))->drawnByItself()) {
@@ -196,6 +232,32 @@ final class PageSections
         }
 
         return false;
+    }
+
+    /**
+     * Whether the page draws the whole block of one kind of methods now, for this product: yes the first time, and the
+     * block is then the page's; no after. The layout item.methods asks it before it draws, so the block is drawn once on
+     * a page, by the first that prints it: a text that holds it, or the buy form ({@see self::holds()}). A block with no
+     * method to show asks nothing: the layout draws nothing for it before it asks.
+     *
+     * @param object $item The page's product.
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
+     *
+     * @since  2.3.0
+     */
+    public static function drawsBlock(object $item, string $variable): bool
+    {
+        self::$drawnBlocks ??= new \WeakMap();
+        $drawn = self::$drawnBlocks[$item] ?? [];
+
+        if (isset($drawn[$variable])) {
+            return false;
+        }
+
+        $drawn[$variable] = true;
+        self::$drawnBlocks[$item] = $drawn;
+
+        return true;
     }
 
     /**
