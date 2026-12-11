@@ -117,8 +117,8 @@ $product = static fn (array $payments, array $shipments, array $slots = []): obj
 ];
 
 /**
- * What a slot holds, in short: core's row as row:<method id>, a plugin's part as <plugin>:<layout>, anything else as its
- * layout.
+ * What a slot holds, in short: core's row as row:<method id>, a plugin's part as <plugin>:<layout>, anything else as
+ * its layout.
  *
  * @return list<string>
  */

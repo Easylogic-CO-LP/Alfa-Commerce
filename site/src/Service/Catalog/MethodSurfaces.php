@@ -62,7 +62,10 @@ final class MethodSurfaces
      * @param Closure(string, string, object): void $ask Asks one method's plugin: its group, its element, the event.
      * @param bool $sellsOnline Whether the product sells online.
      *
-     * @return array{slots: array<string, list<array<string, mixed>>>, redirect: PaymentsItemViewEvent|ShipmentsItemViewEvent|null}
+     * @return array{
+     *     slots: array<string, list<array<string, mixed>>>,
+     *     redirect: PaymentsItemViewEvent|ShipmentsItemViewEvent|null,
+     * }
      *
      * @since  2.3.0
      */
@@ -80,7 +83,8 @@ final class MethodSurfaces
                     return ['slots' => $slots, 'redirect' => $event];
                 }
 
-                // Core's row first, then what the plugin adds below it, in the block's place and the others it asked for.
+                // Core's row first, then what the plugin adds below it, in the block's place and the others it asked
+                // for.
                 $slots[$spec['slot']->value][] = self::row(method: $method, image: $images[$kind][(int) ($method->id ?? 0)] ?? null);
                 $own = [];
                 Surfaces::appendTo(target: $own, event: $event, ownerGroup: $spec['group'], ownerName: $type);

@@ -703,8 +703,9 @@ final class SectionTrial
 
             foreach ($named['all'] ? array_keys($every) : $named['ids'] as $id) {
                 $method = $every[$id] ?? null;
-                // A method named by its number shows while it applies, whatever its switch for the product page; one the
-                // text names only with its kind shows while it is also in the block (set to show on the product page).
+                // A method named by its number shows while it applies, whatever its switch for the product page; one
+                // the text names only with its kind shows while it is also in the block (set to show on the product
+                // page).
                 $byNumber = \in_array($id, $named['ids'], true);
                 $shown = $ids($byNumber ? $applying : ProductMethods::inBlock($applying));
 
