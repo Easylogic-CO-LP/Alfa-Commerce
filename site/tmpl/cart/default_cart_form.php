@@ -88,10 +88,11 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
         <div class="cart-form-col">
 			<?php
 			// Shipping before payment: the payment methods offered depend on the
-			// shipping method chosen. Each section stays on the page while the
-			// store offers this cart methods of that kind at all; its list may
-			// be empty for the current delivery place or shipping method, and
-			// AJAX method changes replace the list container in place.
+			// shipping method chosen. Each section is on the page whenever this
+			// cart must name a method of that kind (MethodRequirement); its list
+			// may be empty, for the delivery place, the shipping method, the
+			// products or the customer, and then it says why. AJAX method
+			// changes replace the list container in place.
 			?>
 			<?php if ($this->snapshot->offers->hasShipments) : ?>
                 <h4 id="cart-shipment-heading"><?php echo Text::_('COM_ALFA_FORM_SHIPMENT'); ?></h4>

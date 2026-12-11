@@ -476,21 +476,66 @@ final class CartMethods
     }
 
     /**
-     * @return bool Whether anything could pay for this cart at all.
+     * Whether this cart names a payment method at all: the checkout shows its payment section, and its requirement is
+     * not NotApplicable ({@see self::applies()}).
+     *
      * @since  2.0.0
      */
     public function hasPaymentCandidates(): bool
     {
-        return $this->candidates('payment') !== [];
+        return $this->applies(MethodKind::Payment);
     }
 
     /**
-     * @return bool Whether anything could ship it.
+     * Whether this cart names a shipping method at all: the checkout shows its shipping section, and its requirement
+     * is not NotApplicable ({@see self::applies()}).
+     *
      * @since  2.0.0
      */
     public function hasShipmentCandidates(): bool
     {
-        return !($this->isVirtual)() && $this->candidates('shipment') !== [];
+        return $this->applies(MethodKind::Shipment);
+    }
+
+    /**
+     * Whether a method of a kind applies to this cart at all, the one question behind both requirements and both
+     * sections: a shipping method when the cart holds goods that ship, a payment method when the shop publishes one.
+     *
+     * ASKED OF NOTHING NARROWER. Not the lines (their own lists, their categories, their manufacturers), not the
+     * customer's groups, not the destination, the carrier or the operator policy: a cart that all of those leave
+     * without a method still needs one, and is refused with the reason (MethodRequirement::Unavailable), its section
+     * showing why. Asking it of the narrowed list is what placed an order with no payment method when the products'
+     * own lists shared none, or when every method served other categories or other groups.
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @since  2.3.0
+     */
+    private function applies(MethodKind $kind): bool
+    {
+        return $kind === MethodKind::Shipment
+            ? !($this->isVirtual)()
+            : $this->published($kind->value) !== [];
+    }
+
+    /**
+     * Why the cart is offered no method of a kind, as far as its products are the reason, in the words its empty list
+     * shows: the products whose own lists of the kind share no method ({@see self::notSharedNotice()}) when they are
+     * the reason, else each method the products keep off ({@see self::refusals()}). Empty when the products keep off
+     * nothing that would be offered: the destination, the customer's groups, the methods' manufacturers or the
+     * carriers' own answers leave nothing.
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public function unavailableReasons(MethodKind $kind): array
+    {
+        $notShared = $this->notSharedNotice($kind);
+
+        return $notShared !== '' ? [$notShared] : array_values($this->refusals($kind));
     }
 
     /**
@@ -502,15 +547,16 @@ final class CartMethods
      * question from the second is what let a physical cart place with no
      * carrier the moment its last eligible one went away.
      *
-     * So virtuality decides applicability, and the OFFERED list (the same one
-     * the checkout showed, narrowed by destination and line scope) decides
-     * whether anything can serve it. No second engine is asked.
+     * So virtuality decides applicability ({@see self::applies()}), and the
+     * OFFERED list (the same one the checkout showed, narrowed by destination
+     * and line scope) decides whether anything can serve it. No second engine
+     * is asked.
      *
      * @since  2.0.0
      */
     public function shipmentRequirement(): MethodRequirement
     {
-        if (($this->isVirtual)()) {
+        if (!$this->applies(MethodKind::Shipment)) {
             return MethodRequirement::NotApplicable;
         }
 
@@ -525,19 +571,19 @@ final class CartMethods
      * PAYMENT HAS NO CART-SIDE EXEMPTION. Nothing about the goods, the total or
      * the customer's credit makes it optional: a zero-total order still names a
      * method, and credit is spent after the order is committed. The one shop
-     * that requires none is the shop that offers none, which is the
-     * unnarrowed candidate question, asked without the destination, the carrier
-     * or the operator policy, and stated as such in the back office ("No
-     * payment method is set up").
+     * that requires none is the shop that publishes none ({@see self::applies()}),
+     * stated as such in the back office ("No payment method is set up").
      *
-     * Everything narrower than that (no gateway for the chosen carrier, none
-     * an operator may use) is UNAVAILABLE, and unavailable is a refusal.
+     * Everything narrower than that (the products' own lists, their categories
+     * or manufacturers, the customer's groups, the destination, no gateway for
+     * the chosen carrier, none an operator may use) is UNAVAILABLE, and
+     * unavailable is a refusal.
      *
      * @since  2.0.0
      */
     public function paymentRequirement(): MethodRequirement
     {
-        if ($this->candidates('payment') === []) {
+        if (!$this->applies(MethodKind::Payment)) {
             return MethodRequirement::NotApplicable;
         }
 

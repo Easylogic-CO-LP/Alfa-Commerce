@@ -42,7 +42,7 @@
  *         how many products the change would leave with no published method, with the link to them; a method no list
  *         needs has no such note. Its save is refused when the form did not show the warning (the products came to
  *         name the method since), and done when it did, saying nothing after; the count it left is kept for the REST
- *         answer (tests/api/shipment-unpublish-rest-suite.php drives the REST side).
+ *         answer (tests/api/method-lists-rest-suite.php drives the REST side, for both kinds).
  *   [IS16] ★ a parcel added to an order after its placement is judged by the lists as the cart was: each line's
  *         list is its variant's own, else its product's (ItemMethods::ofOrderLines()); a parcel by a method a line's
  *         list leaves out is refused, naming the method and the line, and nothing is written; a line whose list takes
@@ -51,6 +51,10 @@
  *         operator's parcel is: lines a list leaves out, or in a category the method does not deliver, are refused
  *         with the sentence an operator's parcel is refused with, naming the method and the line, and the parcel keeps
  *         what it held; lines whose lists and categories take the method are given to it.
+ *   [IS18] ★ IS3's cart as the storefront reads it, for a guest: it must name a carrier and none serves it
+ *          (Unavailable); the checkout shows its shipping section with the plain sentence, then the products' sentence
+ *          naming both; placement's shipping check refuses it with no carrier named, naming the products, not the
+ *          delivery address.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
@@ -64,7 +68,8 @@
  * Nothing survives the run and no shop stock is read or moved. The first two carriers are made before the first
  * question about methods: the method set is read once per process. The carts are opened as an operator placement,
  * which keeps the scoped list without asking the carriers for a price (the lists are the question here, not a
- * quote).
+ * quote); IS18's as a guest's storefront visit, settled as the cart page settles it, the checkout form drawn by its
+ * own templates, and placement's own shipping check asked of it (harness CheckoutPage); nothing is placed.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-shipments-suite.php
  *
@@ -113,6 +118,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/Inventory
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnMethods.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CartInternals.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/CheckoutPage.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/background/OrderTasks.php';
 
 $container = Factory::getContainer();
@@ -272,6 +278,25 @@ try {
     $check('[IS3] ★ B\'s refusal names the product that ships with A only', str_contains((string) ($three['refusals'][$b] ?? ''), $nameOf($onlyA)), true);
     $check('[IS3] ★ the empty list\'s sentence names both products',
         $three['notice'] !== '' && str_contains($three['notice'], $nameOf($onlyA)) && str_contains($three['notice'], $nameOf($onlyB)), true);
+
+    // [IS18] The same two products as a guest's storefront visit (harness CheckoutPage).
+    $guest = new User(0);
+    [$disjointCart, $disjoint] = CheckoutPage::settle($cartOf([$onlyA, $onlyB]), $guest);
+    $disjointPage = CheckoutPage::form($disjoint, [MethodKind::Shipment]);
+    $notShared = $disjoint->offers->notSharedFor('shipment');
+    $check('[IS18] ★ two products sharing no carrier: the cart must name one and none serves it (Unavailable), so its shipping section is on the page',
+        [$disjoint->offers->shipmentRequirement->value, $disjoint->offers->hasShipments], ['unavailable', true]);
+    $check('[IS18] ★ the checkout shows its shipping section: the plain sentence, then the products\' sentence naming both', [
+        str_contains($disjointPage, '<h4 id="cart-shipment-heading">' . Text::_('COM_ALFA_FORM_SHIPMENT') . '</h4>') && str_contains($disjointPage, 'data-cart-shipments'),
+        str_contains($disjointPage, '<p class="cart-methods-empty">' . Text::_('COM_ALFA_CART_NO_SHIPMENT_AVAILABLE') . '</p>'),
+        $notShared !== '' && str_contains($disjointPage, '<p class="cart-methods-empty">' . htmlspecialchars($notShared, ENT_QUOTES, 'UTF-8') . '</p>'),
+        str_contains($notShared, $nameOf($onlyA)) && str_contains($notShared, $nameOf($onlyB)),
+    ], [true, true, true, true]);
+    $check('[IS18] ★ placement\'s shipping check refuses it with no carrier named, naming the products, not the delivery address', CheckoutPage::check($disjointCart, MethodKind::Shipment, 0, $guest), [
+        'passed' => false,
+        'failures' => [['code' => 'COM_ALFA_ORDER_NO_SHIPMENT_FOR_PRODUCTS', 'params' => ['reasons' => $notShared]]],
+        'told' => [Text::sprintf('COM_ALFA_ORDER_NO_SHIPMENT_FOR_PRODUCTS', $notShared)],
+    ]);
 
     // [IS4] the reader, on rows of a product with variants
     $variants = $product();

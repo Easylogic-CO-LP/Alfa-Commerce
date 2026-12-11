@@ -20,14 +20,16 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
  * placement could not tell them apart:
  *
  *   NOT APPLICABLE is a fact about the cart or the shop. Nothing in this cart
- *   needs carrying, or the shop takes no payment for it at all. No method is
- *   required, and none may be named either, because there is no list a name
+ *   needs carrying, or the shop publishes no payment method at all. No method
+ *   is required, and none may be named either, because there is no list a name
  *   could have come from.
  *
  *   UNAVAILABLE is a fact about this submission. The dimension applies, but
- *   nothing currently serves it: no carrier reaches the address, no gateway
- *   works with the chosen carrier, no method is left after the operator policy.
- *   That is a refusal, never a licence to place without one.
+ *   nothing currently serves it: no carrier reaches the address, the products'
+ *   own lists share no method, every method serves other categories or other
+ *   customer groups, no gateway works with the chosen carrier, no method is
+ *   left after the operator policy. That is a refusal, never a licence to place
+ *   without one.
  *
  *   REQUIRED is the ordinary case: choose one of the offered methods.
  *

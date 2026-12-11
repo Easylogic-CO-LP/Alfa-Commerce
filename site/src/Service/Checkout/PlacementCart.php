@@ -13,6 +13,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementEventContext;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementLine;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Service\Cart\CartOpener;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Alfa\Component\Alfa\Site\Service\Cart\OpenedCart;
@@ -343,7 +344,7 @@ final class PlacementCart
 
     // offered methods
 
-    /** @return bool Whether any payment method could be offered at all. @since 2.0.0 */
+    /** @return bool Whether the cart names a payment method at all: the shop publishes one. @since 2.0.0 */
     public function hasPaymentCandidates(): bool
     {
         return $this->cart->computation->methods()->hasPaymentCandidates();
@@ -372,7 +373,22 @@ final class PlacementCart
         return $this->cart->computation->methods()->paymentsIgnoringShipping();
     }
 
-    /** @return bool Whether any carrier could be offered at all. @since 2.0.0 */
+    /**
+     * Why the cart is offered no method of a kind, as far as its products are the reason
+     * ({@see \Alfa\Component\Alfa\Site\Service\Cart\CartMethods::unavailableReasons()}).
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    public function unavailableReasons(MethodKind $kind): array
+    {
+        return $this->cart->computation->methods()->unavailableReasons($kind);
+    }
+
+    /** @return bool Whether the cart names a carrier at all: it holds goods that ship. @since 2.0.0 */
     public function hasShipmentCandidates(): bool
     {
         return $this->cart->computation->methods()->hasShipmentCandidates();

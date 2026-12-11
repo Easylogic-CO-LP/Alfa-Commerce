@@ -19,12 +19,17 @@ $snapshot = !empty($displayData) ? $displayData : $this->snapshot;
 $payments = $snapshot->offers->payments;
 $shipmentChosen = $snapshot->offers->selectedShipmentId > 0;
 
-// Nothing offered: with a shipping method chosen, none is allowed with it;
-// with one offered and none chosen yet, only payment methods tied to a
-// shipping method exist and the choice comes first. With none offered
-// because a carrier waits for a fact, the list names the same fact;
-// with none offered at all, nothing can pay.
+// Nothing offered. The shipping method is the reason only when a payment
+// method would be offered without it: with one chosen, none is allowed with
+// it; with one offered and none chosen yet, only payment methods tied to a
+// shipping method exist and the choice comes first; with none offered
+// because a carrier waits for a fact, the list names the same fact.
+// Otherwise the products, the customer or the destination leave nothing,
+// said plainly, and the sentences below name the products when they are
+// the reason.
+$byShipping = $snapshot->offers->paymentsIgnoringShipping !== [];
 $emptyKey = match (true) {
+    !$byShipping                          => 'COM_ALFA_CART_NO_PAYMENT_AVAILABLE',
     $shipmentChosen                       => 'COM_ALFA_CART_NO_PAYMENT_FOR_SHIPMENT',
     $snapshot->offers->shipments !== []   => 'COM_ALFA_CART_PAYMENT_CHOOSE_SHIPMENT_FIRST',
     $snapshot->offers->needsKey() !== ''  => $snapshot->offers->needsKey(),

@@ -22,7 +22,8 @@ defined('_JEXEC') or die;
  * the cart-view events graft their layouts onto; a selector that needs those
  * still reads them from the cart, and says so.
  *
- * hasPayments/hasShipments answer "is there a section to render"; the two
+ * hasPayments/hasShipments answer "is there a section to render", which is
+ * whenever the requirement of its kind is not NotApplicable; the two
  * requirements answer "must one be chosen, and what does its absence mean".
  * They are carried together because placement judges by the second and the
  * back office must state the same verdict rather than a nearby one.
@@ -41,8 +42,8 @@ final class CartOffersView
     private array $images = [];
 
     /**
-     * @param bool $hasPayments Anything can pay for this cart.
-     * @param bool $hasShipments Anything can carry it.
+     * @param bool $hasPayments The cart names a payment method at all: the shop publishes one.
+     * @param bool $hasShipments The cart names a carrier at all: it holds goods that ship.
      * @param MethodRequirement $paymentRequirement Whether a payment method
      *                                              must be named, and why not when not.
      * @param MethodRequirement $shipmentRequirement The same for a carrier.
