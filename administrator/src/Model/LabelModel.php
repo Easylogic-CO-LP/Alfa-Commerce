@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -72,7 +73,7 @@ class LabelModel extends AlfaAdminModel
     protected $item = null;
 
     /**
-     * Method to get the record form.
+     * Method to get the record form: label.xml with the look's fields of label_look.xml first (LabelLook).
      *
      * @param array $data An optional array of data for the form to interogate.
      * @param bool $loadData True if the form is to load its own data (default case), false if not.
@@ -85,7 +86,7 @@ class LabelModel extends AlfaAdminModel
     {
         $form = $this->loadForm(
             'com_alfa.label',
-            'label',
+            LabelLook::form(file: JPATH_ADMINISTRATOR . '/components/com_alfa/forms/label.xml'),
             [
                 'control' => 'jform',
                 'load_data' => $loadData,

@@ -40,6 +40,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteResult;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\LabelLook;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
@@ -1046,6 +1047,23 @@ class ItemModel extends AlfaAdminModel
         }
 
         return true;
+    }
+
+    /**
+     * Prepare a form this model loads: the rows of the product's own labels get the look's fields of label_look.xml
+     * (LabelLook::rows()) before anything reads them, then the forms' preparation of every Alfa edit form.
+     *
+     * @param Form $form The form.
+     * @param mixed $data The data expected for the form.
+     * @param string $group The plugin group to import.
+     *
+     * @since  2.3.0
+     */
+    protected function preprocessForm(Form $form, $data, $group = 'content')
+    {
+        LabelLook::rows(form: $form, field: 'own_labels');
+
+        parent::preprocessForm($form, $data, $group);
     }
 
     /**
