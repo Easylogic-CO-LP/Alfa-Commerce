@@ -24,8 +24,9 @@
  *         AlfaAdminModel), the shared save asking the model's stated refusal first on the validate path, and those that
  *         answered 409 (a SKU another unit holds, taken; a line's product, locked; a webhook's stored address, invalid;
  *         a stock line's unit it cannot take, at the field that names it, item_id or sku, with its own code; a test
- *         e-mail with nothing for its recipient, invalid); and every 400 the API still answers is a query parameter's
- *         (a malformed request keeps its status).
+ *         e-mail with nothing for its recipient, invalid), and a stock line's location that does not exist, at its
+ *         location_id (at the line before); and every 400 the API still answers is a query parameter's (a malformed
+ *         request keeps its status).
  *   [FR6] ★ a table's check states the field it refuses, run on the table without its database: a currency's code and
  *         its decimal places, a discount's value, a cart rule's action_value, a place's two-letter code; each 422 at
  *         the field the form and the API name it by.
@@ -255,6 +256,9 @@ $stated = [
     'inventory: a unit a stock line named by item_id or by sku that takes no stock' => [$adminRoot . '/src/Service/Inventory/InventoryCommands.php', [
         '\'named_at\' => $at . (\\array_key_exists(\'sku\', $line) ? \'/sku\' : \'/item_id\'),',
         'pointer: $namedAt !== \'\' ? $namedAt : $pointer, status: $namedAt !== \'\' ? Refusal::INVALID : Refusal::CONFLICT,',
+    ]],
+    'inventory: a stock line\'s location that does not exist' => [$adminRoot . '/src/Service/Inventory/InventoryCommands.php', [
+        'pointer: $invalid && $problem[\'named_at\'] !== \'\' ? $problem[\'pointer\'] . \'/location_id\' : $problem[\'pointer\'], status: $invalid ? Refusal::INVALID : Refusal::CONFLICT,',
     ]],
     'order status: a test e-mail with nothing for its recipient' => [$adminRoot . '/src/Service/Order/EmailService.php', [
         "throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'), pointer: '/recipient');",

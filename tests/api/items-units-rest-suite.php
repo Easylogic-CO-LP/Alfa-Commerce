@@ -65,6 +65,8 @@
  *   [IU13] ★ (changelog: a field refusal answers 422 at the field) the same with lines named by item_id: the archived
  *          product, an id no product has and a product that tracks no stock answer 422 at each line's item_id (409 at
  *          the line before), as a line named by its SKU; nothing changed
+ *   [IU14] ★ (changelog: a field refusal answers 422 at the field) a stock line at a location no location has answers
+ *          422 at its location_id (at the line before); nothing changed
  *   [IU10] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on
  *          a connection of the census's own under the shop's prefix, no table was made there, and the media folders
  *          hold the files they held (BackgroundTables::FILES); no statement of the run, in
@@ -514,6 +516,18 @@ try {
         array_map(static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''), (array) ($byId['json']['errors'] ?? [])),
         $count("SELECT COUNT(*) FROM `{$p}alfa_inventory_movements` WHERE item_id IN ({$archived}, {$ghostItem}, {$emptyUntracked})"),
     ], [422, ['422 /lines/0/item_id', '422 /lines/1/item_id', '422 /lines/2/item_id'], 0]);
+
+    // [IU14] A stock line of the tracked product at a location no location has.
+    $trackedMoves = "SELECT COUNT(*) FROM `{$p}alfa_inventory_movements` WHERE item_id = {$tracked}";
+    $movesBefore = $count($trackedMoves);
+    $noLocation = $ask('POST', 'v1/alfa/inventory/adjustments', ['reason' => $run . ' no location', 'lines' => [
+        ['item_id' => $tracked, 'location_id' => $ghostLocation, 'set' => '1'],
+    ]], ['Idempotency-Key' => $run . '-no-location']);
+    $check('[IU14] ★ (changelog: a field refusal answers 422 at the field) a stock line at a location no location has answers 422 at its location_id (at the line before); nothing changed', [
+        $noLocation['status'],
+        array_map(static fn (array $error): string => (int) ($error['code'] ?? 0) . ' ' . (string) ($error['source']['pointer'] ?? ''), (array) ($noLocation['json']['errors'] ?? [])),
+        $count($trackedMoves),
+    ], [422, ['422 /lines/0/location_id'], $movesBefore]);
 } catch (\Throwable $e) {
     $check('[run] the run went through', $e::class . ': ' . $e->getMessage(), 'no Throwable');
 }

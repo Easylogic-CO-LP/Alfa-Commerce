@@ -647,12 +647,16 @@ final class InventoryCommands
         }
 
         $text = self::problemText(itemId: $problem['item'], combinationId: $problem['combination'], problem: $problem['problem'], titles: self::locationTitles());
+        $invalid = $code === 'not_a_location';
 
         return new Refusal(
             code: $code,
             sentence: html_entity_decode((string) $text, ENT_QUOTES, 'UTF-8') . ' ' . Text::_('COM_ALFA_INVENTORY_NOTHING_CHANGED'),
-            pointer: $problem['pointer'],
-            status: $code === 'not_a_location' ? Refusal::INVALID : Refusal::CONFLICT,
+            // A location that does not exist is a refusal of the line's location_id, as every refusal of a field of a
+            // write is, on a line read from the request (one that named its unit); a line a caller built is refused as
+            // the line. Every other problem is the stock's state standing in the way, 409 at the line.
+            pointer: $invalid && $problem['named_at'] !== '' ? $problem['pointer'] . '/location_id' : $problem['pointer'],
+            status: $invalid ? Refusal::INVALID : Refusal::CONFLICT,
         );
     }
 
