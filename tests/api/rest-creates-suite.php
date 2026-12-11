@@ -24,13 +24,17 @@
  *         separators, decimal places and format, a payment method's colours and show_on_product, a shipping method's
  *         type, colours, show_on_product and Shipping tax, an order status's colours and stock_operation; a value the
  *         body sends is kept (the currency's thousands separator)
- *   [RC2] ★ a value the record cannot do without is refused, naming the field: a discount without its value, 400,
- *         Joomla's "Field required" with the field's label; nothing saved
+ *   [RC2] ★ a value the record cannot do without is refused, naming the field: a discount without its value, 422 at
+ *         /value (it answered 400 with the sentence alone), Joomla's "Field required" with the field's label; nothing
+ *         saved
  *   [RC3] ★ a model's refusal told only as its screen shows one (a queued message) reaches the answer as its sentence:
  *         a currency whose format has no {number}, one of 12 decimal places, 400 with the model's sentence; nothing
  *         saved
  *   [RC4] ★ a media row's type is image or url: "video", a list and "placeholder" (the row a read without media shows)
  *         refused, 422 at media/0/type naming the two; nothing saved
+ *   [RC5] ★ every field the form's rules refuse is named, one error each at its name (FormRefusals, from the shared
+ *         save): a currency without its number, 422 at /number; one without its name and its number, 422 at /name and
+ *         /number, in the form's order; nothing saved
  *   [RC9] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read on a
  *         connection of the census's own under the shop's prefix, no table was made there, and the media folders hold
  *         the files they held; no statement of the run, in any of its processes, named a table outside its prefix
@@ -107,6 +111,18 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
+/**
+ * The checks passed and failed so far (read through a function: check() writes them).
+ *
+ * @return array{0: int, 1: int}
+ */
+function tally(): array
+{
+    global $pass, $fail;
+
+    return [(int) $pass, (int) $fail];
+}
+
 function check(string $what, $got, $want): void
 {
     global $pass, $fail;
@@ -164,6 +180,8 @@ $defaults = static function (string $form, array $columns) use ($declared): arra
     return array_combine($columns, array_map(static fn (string $column): ?string => $declared($form, $column), $columns));
 };
 $count = static fn (string $table): int => (int) $oracle->setQuery('SELECT COUNT(*) FROM ' . $oracle->quoteName($table))->loadResult();
+/** The JSON pointers of an answer's errors, in order. */
+$pointers = static fn (array $answer): array => array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($answer['json']['errors'] ?? []));
 // A sentence the API wrote in its user's language: this run's administrator language, or English.
 $english = $container->get(LanguageFactoryInterface::class)->createLanguage('en-GB', false);
 $english->load('lib_joomla', JPATH_ADMINISTRATOR);
@@ -247,9 +265,9 @@ try {
     // [RC2] The discount's value has no default: the form's required rule refuses it, naming it.
     $discounts = $count('#__alfa_discounts');
     $valueless = $ask('POST', 'v1/alfa/discounts', $named($run . ' valueless') + ['categories' => [$categoryId], 'state' => 0]);
-    check('[RC2] ★ a discount without its value: 400, the sentence naming the field (its label), nothing saved', [
-        (int) $valueless['status'], $says(ApiCall::errorTitle($valueless), 'COM_ALFA_FORM_LBL_DISCOUNT_VALUE'), $count('#__alfa_discounts'),
-    ], [400, true, $discounts]);
+    check('[RC2] ★ a discount without its value: 422 at /value (400 before), the sentence naming the field (its label), nothing saved', [
+        (int) $valueless['status'], $pointers($valueless), $says(ApiCall::errorTitle($valueless), 'COM_ALFA_FORM_LBL_DISCOUNT_VALUE'), $count('#__alfa_discounts'),
+    ], [422, ['/value'], true, $discounts]);
 
     // [RC3] CurrencyModel::save() tells these two as its screen shows them, a queued error message, before anything is
     // written (so the code the first currency holds is never reached).
@@ -263,6 +281,15 @@ try {
         $scaledTitle !== Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', '') && $scaledTitle !== sprintf($english->_('JLIB_APPLICATION_ERROR_SAVE_FAILED'), ''),
         $count('#__alfa_currencies'),
     ], [400, true, 400, true, true, $currencies]);
+
+    // [RC5] The form's rules, one error per field at its name.
+    $currencies = $count('#__alfa_currencies');
+    $numberless = $ask('POST', 'v1/alfa/currencies', array_diff_key($currencyBody, ['number' => true]));
+    $bare = $ask('POST', 'v1/alfa/currencies', array_diff_key($currencyBody, ['number' => true, 'name' => true]));
+    check('[RC5] ★ a currency without its number: 422 at /number, naming it; without its name and its number: 422 at /name and /number; nothing saved', [
+        (int) $numberless['status'], $pointers($numberless), $says(ApiCall::errorTitle($numberless), 'COM_ALFA_FORM_LBL_CURRENCY_NUMBER'),
+        (int) $bare['status'], $pointers($bare), $count('#__alfa_currencies'),
+    ], [422, ['/number'], true, 422, ['/name', '/number'], $currencies]);
 
     // [RC4] A media row's type: refused before anything is saved, so no category is made.
     $categories = $count('#__alfa_categories');
@@ -284,12 +311,13 @@ try {
 }
 
 // [RC9]
-check('[RC9] no PHP warning or error in any request', array_values(array_filter(array_merge(...array_values($logs ?: [[]])))), []);
+check('[RC9] no PHP warning or error in any request', array_values(array_filter(array_merge(...($logs ?: [[]])))), []);
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'RC9');
 check('[RC9] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
 check('[RC9] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
-echo "\nrest creates: {$pass} passed, {$fail} failed\n";
+[$passed, $failed] = tally();
+echo "\nrest creates: {$passed} passed, {$failed} failed\n";
 
-exit($fail === 0 ? 0 : 1);
+exit($failed === 0 ? 0 : 1);

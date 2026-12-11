@@ -54,12 +54,13 @@
  *          /source; source not changed by PATCH (422, kept); filter[source] finds the orders of the channel
  *   [OC8]  ★ (changelog: an update without the delivery details) with a required delivery field of the run's own, a
  *          PATCH of customer_note alone 200; a PATCH of the delivery details without it, on an order that holds none,
- *          400 naming it; with it 200; a later PATCH of the details without it 200, the stored value kept; a create
- *          without it 400 naming it, nothing made. The field, published and required, would be asked of every real
+ *          422 at the field, naming it; with it 200; a later PATCH of the details without it 200, the stored value
+ *          kept; a create without it 422 at the field, naming it, nothing made (the form's rules, one error per field
+ *          at its name: they answered 400). The field, published and required, would be asked of every real
  *          checkout of the run while the arm runs, and made by POST it adds its column to the run's own customers'
  *          details in the request's own process; the arm removes the field and its column after
  *   [OC9]  ★ (changelog: a guest order's e-mail stays required) a PATCH of a guest order's delivery details that
- *          empties the e-mail is refused 400, the order's e-mail kept
+ *          empties the e-mail is refused 422 at the e-mail's field (400 before), the order's e-mail kept
  *   [OC10] ★ (changelog: the delivery details alone keep the invoice details) a PATCH of the delivery details alone
  *          keeps the order's own invoice details and answers them (invoice_address not null); invoice_differs 0
  *          invoices the order to its delivery details
@@ -635,19 +636,22 @@ try {
 
     $runColumn = (string) $db->setQuery("SELECT field_name FROM `{$p}alfa_form_fields` WHERE id = {$fieldId}")->loadResult();
     $namesField = static fn (array $answer): bool => str_contains($title($answer), $run . ' code') || ($runColumn !== '' && str_contains($title($answer), $runColumn));
+    // The JSON pointers of an answer's errors, in order: a field of the delivery details at its name in their group.
+    $pointers = static fn (array $answer): array => array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($answer['json']['errors'] ?? []));
+    $atField = '/' . FieldsHelper::FIELDS_KEY . '/' . $runColumn;
     $check('[OC8] the run\'s required delivery field was made, its column in the customers\' table', [$madeField['status'], $fieldId > 0, \in_array($runColumn, $userInfoColumns(), true)], [201, true, true]);
 
     $noteOnly = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['customer_note' => $o1Note . ' changed']);
     $without = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' first move']]);
     $with = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$runColumn => $run . '-v']]);
     $kept = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' second move']]);
-    $check('[OC8] ★ (changelog: an update without the delivery details) a PATCH of customer_note alone 200; the details without the required field, on an order holding none, 400 naming it; with it 200; without it later 200, its value kept', [
-        $noteOnly['status'], $stored($o1, 'customer_note'), $without['status'], $namesField($without), $with['status'], $kept['status'],
+    $check('[OC8] ★ (changelog: an update without the delivery details) a PATCH of customer_note alone 200; the details without the required field, on an order holding none, 422 at the field naming it; with it 200; without it later 200, its value kept', [
+        $noteOnly['status'], $stored($o1, 'customer_note'), $without['status'], $pointers($without), $namesField($without), $with['status'], $kept['status'],
         $deliveryValue($o1, $runColumn), $deliveryValue($o1, $textColumn),
-    ], [200, $o1Note . ' changed', 400, true, 200, 200, $run . '-v', $run . ' second move']);
+    ], [200, $o1Note . ' changed', 422, [$atField], true, 200, 200, $run . '-v', $run . ' second move']);
 
     $noField = $ask('POST', 'v1/alfa/orders', $order($run . ' no field'));
-    $check('[OC8] ★ (changelog: an update without the delivery details) a create without the required field 400 naming it; nothing made', [$noField['status'], $namesField($noField), $madeWith($run . ' no field')], [400, true, 0]);
+    $check('[OC8] ★ (changelog: an update without the delivery details) a create without the required field 422 at the field naming it; nothing made', [$noField['status'], $pointers($noField), $namesField($noField), $madeWith($run . ' no field')], [422, [$atField], true, 0]);
 
     // The run's field goes now, its column with it: the orders below are made without it.
     $dropFields($runFields);
@@ -663,9 +667,10 @@ try {
 
     // [OC9] A guest order's e-mail.
     $emptied = $ask('PATCH', 'v1/alfa/orders/' . $o1, [FieldsHelper::FIELDS_KEY => [$emailColumn => '']]);
-    $check('[OC9] ★ (changelog: a guest order\'s e-mail stays required) a PATCH of the delivery details that empties a guest order\'s e-mail is refused 400, the e-mail kept', [
-        $emptied['status'], $stored($o1, 'customer_email'), $deliveryValue($o1, (string) $emailColumn),
-    ], [400, 'test@easylogic.gr', 'test@easylogic.gr']);
+    $check('[OC9] ★ (changelog: a guest order\'s e-mail stays required) a PATCH of the delivery details that empties a guest order\'s e-mail is refused 422 at the e-mail\'s field, the e-mail kept', [
+        $emptied['status'], array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($emptied['json']['errors'] ?? [])),
+        $stored($o1, 'customer_email'), $deliveryValue($o1, (string) $emailColumn),
+    ], [422, ['/' . FieldsHelper::FIELDS_KEY . '/' . $emailColumn], 'test@easylogic.gr', 'test@easylogic.gr']);
 
     $toDelivery = $ask('PATCH', 'v1/alfa/orders/' . $o1, ['invoice_differs' => 0, FieldsHelper::FIELDS_KEY => [$textColumn => $run . ' third move']]);
     $check('[OC10] ★ (changelog: the delivery details alone keep the invoice details) invoice_differs 0 invoices the order to its delivery details', [
