@@ -14,7 +14,8 @@
  *         services, the order and cart models, the methods' plugin base, the outbound feed, the claims of actions done
  *         once) is held with the catalogue or by every process, or is one the kit leaves to the shop, with its reason;
  *         of those, the code writes the customers' addresses alone, which the seam cannot hold; every table the kit
- *         leaves is named by that code; every log a method's plugin keeps is held
+ *         leaves is named by that code; the payment and shipping methods are held with the catalogue, and a table
+ *         stands in LEFT or is held, never both; every log a method's plugin keeps is held
  *   [HO3] ★ on a site, sealed: a cart of the run's own with a line of a product of the run's own whose stock is
  *         tracked, an order of that product placed in a status of the run's own that takes stock, paid through the
  *         run's own method, and an invoice issued on it from a numbering series of the run's own, each runs, in the
@@ -226,6 +227,14 @@ $check('[HO2] ★ of the tables the kit leaves to the shop, the order side\'s co
     array_values(array_intersect(array_keys($written), array_keys(HeldOrders::LEFT))),
     array_values(array_diff(array_keys(HeldOrders::LEFT), $named)),
 ], [['alfa_user_info'], []]);
+// A table the kit leaves to the shop is not held, with the catalogue or by every process of the seam: since the
+// catalogue holds the payment methods (HeldCatalogue::BESIDE, build 98's HC2), LEFT no longer names them.
+$left = array_keys(HeldOrders::LEFT);
+$heldOfLeft = ProcessSeam::copies([...HeldCatalogue::tables(listed: $jos($left), prefix: 'jos_'), ...HeldOrders::tables(listed: $jos($left), prefix: 'jos_')]);
+$check('[HO2] ★ the payment and shipping methods are held with the catalogue, and no table the kit leaves to the shop is held, with the catalogue or by every process: a table stands in LEFT or is held, never both', [
+    HeldCatalogue::tables(listed: ['jos_alfa_payments', 'jos_alfa_shipments'], prefix: 'jos_'),
+    array_values(array_intersect($left, $heldOfLeft)),
+], [['alfa_payments', 'alfa_shipments'], []]);
 
 // The logs a method's plugin keeps: a site's listing, or the install scripts of the component and its plugins.
 if ($installed) {

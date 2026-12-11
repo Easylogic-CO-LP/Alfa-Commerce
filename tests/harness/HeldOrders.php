@@ -23,11 +23,13 @@
  * are already the process's own: nothing is held there (OwnRows::hold()), and the suite's work writes the run's tables.
  *
  * WHAT IT LEAVES TO THE SHOP (LEFT). What the order's code reads and never writes (the currencies, the form's fields,
- * the languages, who listens to the outbound feed, ...), the methods and their scopes (OwnMethods holds them for
- * methods of the run's own), and the customers: an account (Joomla's users) and an address (alfa_user_info) are real
- * rows of the run's own, made before the seal and removed after it. The seam cannot hold the addresses
- * (ProcessSeam::OWN_CONNECTIONS), so a save that writes an address (an order's edit that adds one) is refused under the
- * seal: a suite makes its addresses before, and names them in the order (id_address_delivery, id_address_invoice).
+ * the languages, ...), the shipping methods' scopes (OwnMethods holds them for methods of the run's own), and the
+ * customers: an account (Joomla's users) and an address (alfa_user_info) are real rows of the run's own, made before
+ * the seal and removed after it. The seam cannot hold the addresses (ProcessSeam::OWN_CONNECTIONS), so a save that
+ * writes an address (an order's edit that adds one) is refused under the seal: a suite makes its addresses before, and
+ * names them in the order (id_address_delivery, id_address_invoice). A table held is never left: the payment and
+ * shipping methods are held with the catalogue (HeldCatalogue::BESIDE), who listens to the outbound feed and Joomla's
+ * extensions by every process of the seam (ProcessSeam::copies()).
  *
  * WHO CALLS IT. A suite, once its container exists and its run's Super User, customers and addresses are made, before
  * its first record, outside a transaction; OwnStatuses, OwnMethods and OwnProduct come after it or before it alike:
@@ -75,7 +77,8 @@ final class HeldOrders
     public const LOGS = '/^alfa_(payments|shipments)_[a-z0-9_]+_logs$/';
 
     /**
-     * What the order's code names and the kit leaves to the shop, without the prefix, with the reason.
+     * What the order's code names and the kit leaves to the shop, without the prefix, with the reason: none of them
+     * held, with the catalogue or by every process (held-orders HO2).
      *
      * @var array<string, string>
      */
@@ -83,11 +86,8 @@ final class HeldOrders
         'alfa_currencies' => 'read',
         'alfa_form_fields' => 'read',
         'alfa_orderstatus_recipients' => 'the administrators a status e-mails, read; OwnStatuses holds it for statuses of the run\'s own',
-        'alfa_outbound_consumers' => 'read: the outbound feed asks who listens; the deliveries are the runner\'s',
         'alfa_users' => 'read',
-        'extensions' => 'read',
         'languages' => 'read',
-        'alfa_payments' => 'a method, read; OwnMethods holds it for methods of the run\'s own',
         'alfa_shipment_categories' => 'a method\'s scope, read; OwnMethods holds it for methods of the run\'s own',
         'alfa_shipment_excluded_categories' => 'the categories a shipping method does not deliver, read; OwnMethods holds it for methods of the run\'s own',
         'users' => 'a customer\'s account: a real row of the run\'s own, made before the seal',
