@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\MethodViewContribution;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 
 defined('_JEXEC') or die;
@@ -56,8 +57,9 @@ final class CartOffersView
      * @param array $paymentViews What each payment method asked to show,
      *                            keyed by method id.
      * @param array $shipmentViews The same for carriers.
-     * @param list<string> $shipmentNeeds What the checkout has not given yet that a carrier waits for, 'country' before
-     *                                    'postcode' ({@see CartMethods::shipmentNeeds()}).
+     * @param array<string, list<string>> $needs By kind (shipment, payment), what the checkout has not given yet that
+     *                                          the list waits for, 'country' before 'postcode'
+     *                                          ({@see CartMethods::needs()}).
      * @param array<int, Money> $paymentFees The fee each offered payment method would add, tax included, keyed by
      *                                       method id; a method that adds none is not in it ({@see PaymentFee}).
      * @param array<string, array<int, string>> $refusals Why the cart's goods keep a method off the list, by kind
@@ -85,7 +87,7 @@ final class CartOffersView
         public readonly array $notices,
         public readonly array $paymentViews = [],
         public readonly array $shipmentViews = [],
-        public readonly array $shipmentNeeds = [],
+        public readonly array $needs = [],
         public readonly array $paymentFees = [],
         public readonly array $refusals = [],
         public readonly array $withdrawnShipment = [],
@@ -134,19 +136,23 @@ final class CartOffersView
     }
 
     /**
-     * The sentence a list shows when nothing is left to choose and a carrier waits for a fact the checkout has not given
-     * yet: the language key naming what is needed, '' when nothing waits.
+     * The sentence a list of a kind shows when nothing is left to choose and it waits for a fact the checkout has not
+     * given yet: the language key naming what is needed, '' when nothing waits.
+     *
+     * @param string $kind 'shipment' or 'payment'.
      *
      * @since  2.3.0
      */
-    public function needsKey(): string
+    public function needsKey(string $kind): string
     {
-        return match ($this->shipmentNeeds) {
-            ['country'] => 'COM_ALFA_CART_SHIPMENT_NEEDS_COUNTRY',
-            ['postcode'] => 'COM_ALFA_CART_SHIPMENT_NEEDS_POSTCODE',
-            ['country', 'postcode'] => 'COM_ALFA_CART_SHIPMENT_NEEDS_COUNTRY_POSTCODE',
+        $key = match ($this->needs[$kind] ?? []) {
+            ['country'] => 'COM_ALFA_CART_{KIND}_NEEDS_COUNTRY',
+            ['postcode'] => 'COM_ALFA_CART_{KIND}_NEEDS_POSTCODE',
+            ['country', 'postcode'] => 'COM_ALFA_CART_{KIND}_NEEDS_COUNTRY_POSTCODE',
             default => '',
         };
+
+        return $key === '' ? '' : MethodKind::from($kind)->textKey($key);
     }
 
     /**

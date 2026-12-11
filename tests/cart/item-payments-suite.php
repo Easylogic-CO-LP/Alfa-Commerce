@@ -39,6 +39,9 @@
  *          method and the product it cannot pay for, and placement's refusal too.
  *   [PL11] ★ a shop whose published payment methods are all only for a customer group the guest is not in: the same,
  *          with the plain sentences, for no product is the reason.
+ *   [PL13] ★ a guest's first look, no address given yet, in a shop whose payment methods and shipping methods are all
+ *          limited to a place: both lists ask for the delivery country, by the one rule (CartMethods::needs()), and
+ *          neither says that no method is available.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean: no row of the shop's
  *         changed and nothing was written outside this process's copies (InventoryFixtures::end()).
@@ -47,12 +50,14 @@
  * shipping method of the kit's own (OwnMethods); published payment methods of this run's own, admitted to everyone (the
  * 0 row of each scope); published, priced products in no category that do not track stock, a product with three variant
  * rows and carts of this run's own; for PL10 and PL11 the payment methods taken out of the published state in the
- * copies, a category of this run's, a payment method serving it alone and then one only for the Registered group, the
- * methods published again after; all written in this process's copies, the work sealed (InventoryFixtures,
- * ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named. The carts of PL1 to
- * PL5 are opened as an operator placement; those of PL6, PL9, PL10 and PL11 as a guest's storefront visit, settled as
- * the cart page settles them, the checkout form drawn by its own templates, and placement's own payment check asked of
- * them (harness CheckoutPage); nothing is placed. Nothing survives the run and no shop stock is read or moved.
+ * copies, a category of this run's, a payment method serving it alone and then one only for the Registered group; for
+ * PL13 the shipping methods taken out of the published state too, and a payment and a shipping method limited to the
+ * shop's first place; the methods published again after; all written in this process's copies, the work sealed
+ * (InventoryFixtures, ProcessSeam::seal()): a statement that would reach a table no copy holds is refused and named.
+ * The carts of PL1 to PL5 are opened as an operator placement; those of PL6, PL9 to PL11 and PL13 as a guest's
+ * storefront visit, settled as the cart page settles them, the checkout form drawn by its own templates, and
+ * placement's own payment check asked of them (harness CheckoutPage); nothing is placed. Nothing survives the run and
+ * no shop stock is read or moved.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/cart/item-payments-suite.php
  *
@@ -75,6 +80,7 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
@@ -436,10 +442,12 @@ try {
         $deleted = (bool) $deleteModel->delete($pks);
         $check('[PL8] ★ a product\'s delete takes its rows of both kinds, its variants\' included', [$deleted, (string) $deleteModel->getError(), $rowsOf($gone, 'alfa_items_payments'), $rowsOf($gone, 'alfa_items_shipments')], [true, '', [], []]);
 
-        // [PL10] [PL11] A shop whose published payment methods all leave the cart out for its category, then for the
-        // guest's groups: the run's published methods are taken out of the published state in the copies, and one
-        // method of the run's own is published for each arm; all as they were after.
+        // [PL10] [PL11] [PL13] A shop whose published payment methods all leave the cart out for its category, then
+        // for the guest's groups, then until the guest gives the delivery country: the run's published methods are
+        // taken out of the published state in the copies (for PL13 the shipping methods too), and methods of the run's
+        // own are published for each arm; all as they were after.
         $published = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_payments` WHERE state = 1")->loadColumn() ?: []);
+        $carriers = array_map('intval', $db->setQuery("SELECT id FROM `{$p}alfa_shipments` WHERE state = 1")->loadColumn() ?: []);
         $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE state = 1")->execute();
 
         try {
@@ -474,11 +482,39 @@ try {
                 'failures' => [['code' => 'COM_ALFA_ORDER_NO_PAYMENT_AVAILABLE', 'params' => []]],
                 'told' => [Text::_('COM_ALFA_ORDER_NO_PAYMENT_AVAILABLE')],
             ]);
+
+            // [PL13] Every payment method and every carrier limited to the shop's first place; the guest has given no
+            // address yet.
+            $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE state = 1")->execute();
+            $db->setQuery("UPDATE `{$p}alfa_shipments` SET state = 0 WHERE state = 1")->execute();
+            $place = (int) $db->setQuery("SELECT id FROM `{$p}alfa_places` ORDER BY id LIMIT 1")->loadResult();
+            OwnMethods::payment(['type' => 'standard', 'name' => 'ALFA PL method placed ' . $run, 'params' => [], 'places' => [$place]]);
+            OwnMethods::shipment(['type' => 'standard', 'name' => 'ALFA PL carrier placed ' . $run, 'params' => [], 'places' => [$place]]);
+            $forgetMethodSet();
+            [, $firstLook] = CheckoutPage::settle($cartOf([[$plain, null]]), $guest);
+            $firstPage = CheckoutPage::form($firstLook, [MethodKind::Shipment, MethodKind::Payment]);
+            $check('fixture: the shop\'s checkout can ask the delivery country, the shop has a place, and the guest\'s cart has no destination yet', [
+                \in_array(FieldsHelper::deliveryPlaceFieldState(), [FieldsHelper::DESTINATION_CONFIGURED, FieldsHelper::DESTINATION_INFERRED], true),
+                $place > 0, $firstLook->placeId,
+            ], [true, true, null]);
+            $check('[PL13] ★ methods limited to places and no address yet: the cart must name a payment method and none serves it yet, its section on the page', [
+                $firstLook->offers->paymentRequirement->value, $firstLook->offers->hasPayments, $section($firstPage),
+            ], ['unavailable', true, true]);
+            $check('[PL13] ★ the payment list asks for the delivery country, as the shipping list does, and neither says that no method is available', [
+                $says($firstPage, 'cart-methods-empty', Text::_('COM_ALFA_CART_PAYMENT_NEEDS_COUNTRY')),
+                $says($firstPage, 'cart-methods-empty', Text::_('COM_ALFA_CART_SHIPMENT_NEEDS_COUNTRY')),
+                str_contains($firstPage, Text::_('COM_ALFA_CART_NO_PAYMENT_AVAILABLE')),
+                str_contains($firstPage, Text::_('COM_ALFA_CART_NO_SHIPMENT_AVAILABLE')),
+                $blamesShipping($firstPage),
+            ], [true, true, false, false, false]);
         } finally {
             $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 0 WHERE state = 1")->execute();
+            $db->setQuery("UPDATE `{$p}alfa_shipments` SET state = 0 WHERE state = 1")->execute();
 
-            if ($published !== []) {
-                $db->setQuery("UPDATE `{$p}alfa_payments` SET state = 1 WHERE id IN (" . implode(',', $published) . ')')->execute();
+            foreach (['alfa_payments' => $published, 'alfa_shipments' => $carriers] as $table => $ids) {
+                if ($ids !== []) {
+                    $db->setQuery("UPDATE `{$p}{$table}` SET state = 1 WHERE id IN (" . implode(',', $ids) . ')')->execute();
+                }
             }
 
             $forgetMethodSet();

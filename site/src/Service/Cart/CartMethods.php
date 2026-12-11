@@ -303,35 +303,43 @@ final class CartMethods
     }
 
     /**
-     * What the checkout has not given yet that a withheld carrier needs, in the order a shopper fills them:
-     * 'country' and 'postcode'. The delivery country is also named when the place scopes alone keep carriers off a cart
-     * with no destination, and the shop has a field the shopper can fill. Read by the lists only when nothing is left to
-     * choose; empty when nothing is waiting for the shopper.
+     * What the checkout has not given yet that a list of a kind waits for, in the order a shopper fills them:
+     * 'country' and 'postcode'. One rule for both kinds: the delivery country is named when the cart has no destination
+     * yet, the shop has a field the shopper can fill, and a method of the kind that the cart's products and customer
+     * allow is limited to places, which keep it off until the country is given. A shipping list also names what a
+     * withheld carrier's own answer asks for (the country, the postcode). Read by the lists only when nothing is left
+     * to choose; empty when nothing is waiting for the shopper, and for the shipping list of a cart that ships nothing.
+     *
+     * @param MethodKind $kind The kind of method.
      *
      * @return list<string> The facts, 'country' before 'postcode'.
      *
      * @since  2.3.0
      */
-    public function shipmentNeeds(): array
+    public function needs(MethodKind $kind): array
     {
-        if (($this->isVirtual)()) {
+        if ($kind === MethodKind::Shipment && ($this->isVirtual)()) {
             return [];
         }
 
-        $this->shipments();
         $needs = [];
         $state = FieldsHelper::deliveryPlaceFieldState();
         $countryAskable = $state === FieldsHelper::DESTINATION_CONFIGURED || $state === FieldsHelper::DESTINATION_INFERRED;
 
-        foreach ($this->withheld as $answer) {
-            if ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_PLACE && $countryAskable) {
-                $needs['country'] = true;
-            } elseif ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_POSTCODE) {
-                $needs['postcode'] = true;
+        // A carrier is asked before it is offered, so a carrier's own answer can wait for a fact too.
+        if ($kind === MethodKind::Shipment) {
+            $this->shipments();
+
+            foreach ($this->withheld as $answer) {
+                if ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_PLACE && $countryAskable) {
+                    $needs['country'] = true;
+                } elseif ($answer->reasonKey === ShipmentsPlugin::REFUSAL_NEEDS_POSTCODE) {
+                    $needs['postcode'] = true;
+                }
             }
         }
 
-        if ($countryAskable && ($this->deliveryPlaces)() === [] && $this->restrictsByPlace('shipment')) {
+        if ($countryAskable && ($this->deliveryPlaces)() === [] && $this->restrictsByPlace($kind->value)) {
             $needs['country'] = true;
         }
 
@@ -629,7 +637,7 @@ final class CartMethods
 
         if ($state === FieldsHelper::DESTINATION_CONFIGURED || $state === FieldsHelper::DESTINATION_INFERRED) {
             // The storefront's list says what it needs itself, and only when nothing is left to choose:
-            // shipmentNeeds(). The operator is told here; a distinct admin key, since the builder loads the site
+            // needs(). The operator is told here; a distinct admin key, since the builder loads the site
             // catalogue after the admin one and a shared key would come back in the shopper's words.
             return ($this->isOperatorPlacement)() ? Text::_('COM_ALFA_CART_CHECKOUT_DESTINATION_NEEDED') : '';
         }
