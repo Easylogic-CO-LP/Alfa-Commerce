@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PublishPeriod;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
@@ -66,7 +67,7 @@ class DiscountTable extends Table
         }
 
         if (!is_numeric($this->value ?? null)) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NOT_A_NUMBER'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NOT_A_NUMBER'), pointer: '/value'));
 
             return false;
         }
@@ -74,7 +75,7 @@ class DiscountTable extends Table
         $value = (float) $this->value;
 
         if ($value < 0) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE'), pointer: '/value'));
 
             return false;
         }
@@ -82,13 +83,13 @@ class DiscountTable extends Table
         // One column, two meanings: only the percentage reading has a ceiling, and a
         // NULL is_amount IS the percentage reading, exactly as the engine reads it.
         if ((int) ($this->is_amount ?? 0) !== 1 && $value > 100) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE'), pointer: '/value'));
 
             return false;
         }
 
         if (!PublishPeriod::endsAfterStart(start: $this->publish_up ?? null, end: $this->publish_down ?? null)) {
-            $this->setError(Text::_('COM_ALFA_DISCOUNT_PERIOD_END_BEFORE_START'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_DISCOUNT_PERIOD_END_BEFORE_START'), pointer: '/publish_down'));
 
             return false;
         }
@@ -98,13 +99,13 @@ class DiscountTable extends Table
         $newProducts = (int) ($this->new_products ?? 0);
 
         if (!\in_array($newProducts, [0, 1, 2], true)) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_NEW_PRODUCTS'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_NEW_PRODUCTS'), pointer: '/new_products'));
 
             return false;
         }
 
         if ($newProducts === 2 && (int) ($this->new_days ?? 0) <= 0) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_NEW_DAYS'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_NEW_DAYS'), pointer: '/new_days'));
 
             return false;
         }

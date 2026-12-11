@@ -188,9 +188,7 @@ class DocumenttypeModel extends AlfaAdminModel
                         corrects: (array) $data['corrects'],
                     );
                 } catch (PairingRefusedException $e) {
-                    $this->setError(self::pairingRefusal(refusal: $e));
-
-                    return false;
+                    return $this->refuseField(pointer: '/corrects', sentence: self::pairingRefusal(refusal: $e));
                 }
             }
         }

@@ -69,7 +69,9 @@ trait AnswersFromServices
      * Answer the refusals: the first refusal's status, one error each with its JSON pointer. Nothing was written, and a
      * request that could have saved something says so after each sentence (one that says nothing was saved or changed
      * already stands as it is); a read (GET, HEAD) saves nothing, so its sentences stand alone. A refusal that waits for
-     * a confirmation ends with how to send it ({@see Refusal::$confirm}), after everything else.
+     * a confirmation ends with how to send it ({@see Refusal::$confirm}), after everything else. Where no JSON:API
+     * document can carry them (the controller driven outside the API's own request), the refusals are raised as a
+     * refused save with the same status and words.
      *
      * @param list<Refusal> $refusals The refusals.
      *
@@ -80,11 +82,6 @@ trait AnswersFromServices
     protected function refuse(array $refusals)
     {
         $document = $this->app->getDocument();
-
-        if (!$document instanceof JsonapiDocument) {
-            throw new Save('The answer could not be written.', 500);
-        }
-
         $errors = [];
         $reads = \in_array(strtoupper((string) $this->input->getMethod()), ['GET', 'HEAD'], true);
 
@@ -96,6 +93,10 @@ trait AnswersFromServices
             $title = $said ? $sentence : $sentence . ' Nothing was saved.';
             $errors[] = ['title' => $refusal->confirm === '' ? $title : $title . ' ' . $refusal->confirm, 'code' => $refusal->status]
                 + ($refusal->pointer === '' ? [] : ['source' => ['pointer' => $refusal->pointer]]);
+        }
+
+        if (!$document instanceof JsonapiDocument) {
+            throw new Save(implode(' ', array_column($errors, 'title')), $refusals[0]->status ?? Refusal::INVALID);
         }
 
         $document->setErrors($errors);

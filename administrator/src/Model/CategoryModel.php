@@ -271,15 +271,13 @@ class CategoryModel extends AlfaAdminModel
             $parentRefused = RecordPickerPolicy::refusedNewCategories(posted: [$parentId], stored: []);
 
             if ($parentRefused !== []) {
-                $this->setError(Text::sprintf(
+                return $this->refuseField(pointer: '/parent_id', sentence: Text::sprintf(
                     'COM_ALFA_CATEGORY_PARENT_REFUSED',
                     RecordPickerPolicy::label(
                         text:   RecordPickerPolicy::categoryNames(ids: [$parentId])[$parentId] ?? '#' . $parentId,
                         reason: $parentRefused[$parentId],
                     ),
                 ));
-
-                return false;
             }
         }
 
@@ -289,9 +287,7 @@ class CategoryModel extends AlfaAdminModel
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            $this->setError(implode(' ', $thumbnailRefusals));
-
-            return false;
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals));
         }
 
         $data['meta_data'] = json_encode(['robots' => $data['robots'] ?? '']);
@@ -322,9 +318,7 @@ class CategoryModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            $this->setError(implode(' ', $aliasClashes['refuse']));
-
-            return false;
+            return $this->refuseField(pointer: $aliasClashes['at'], sentence: implode(' ', $aliasClashes['refuse']), code: 'taken');
         }
 
         // What the products' catalogue data hold of the category (its state, its name and alias in each language), as

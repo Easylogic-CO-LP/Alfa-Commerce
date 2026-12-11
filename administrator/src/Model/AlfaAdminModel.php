@@ -719,6 +719,60 @@ abstract class AlfaAdminModel extends AdminModel
     }
 
     /**
+     * The table this model made last ({@see self::getTable()}): the one its save binds and checks, so a refusal the
+     * table states for one of its fields is the save's ({@see self::save()}).
+     *
+     * @since  2.3.0
+     */
+    private ?Table $alfaTable = null;
+
+    /**
+     * The model's table, kept: a refusal its check() states as a RefusedException at a field's JSON pointer is carried
+     * into the model's errors when the save fails ({@see self::save()}).
+     *
+     * @param string $name The table name.
+     * @param string $prefix The class prefix.
+     * @param array $options Configuration array for the table.
+     *
+     * @return Table
+     *
+     * @throws \Exception
+     * @since  2.3.0
+     */
+    public function getTable($name = '', $prefix = '', $options = [])
+    {
+        $table = parent::getTable($name, $prefix, $options);
+
+        if ($table instanceof Table) {
+            $this->alfaTable = $table;
+        }
+
+        return $table;
+    }
+
+    /**
+     * Refuse a save for one of its fields: the model's error is the refusal at the field's JSON pointer, the key the
+     * write's body sends. The edit screen shows its sentence as the reason the save failed; the REST API answers it
+     * with its status, at the field (422 for a value its rules do not take, 409 for one the shop's other records stand
+     * in the way of).
+     *
+     * @param string $pointer The field's JSON pointer: /categories, /translations/en_gb/alias.
+     * @param string $sentence Why, as the edit screen says it.
+     * @param int $status Refusal::INVALID or Refusal::CONFLICT.
+     * @param string $code The refusal's code.
+     *
+     * @return bool Always false.
+     *
+     * @since  2.3.0
+     */
+    protected function refuseField(string $pointer, string $sentence, int $status = Refusal::INVALID, string $code = 'invalid'): bool
+    {
+        $this->setError(new RefusedException(new Refusal(code: $code, sentence: $sentence, pointer: $pointer, status: $status)));
+
+        return false;
+    }
+
+    /**
      * Validate submitted data, then let plugins refuse it.
      *
      * Plugins are asked only once the component's own rules have passed: there is nothing useful
@@ -795,6 +849,14 @@ abstract class AlfaAdminModel extends AdminModel
         }
 
         $result = $this->alfaAfterTheCommit(event: 'event_after_save', name: 'onContentAfterSave', call: fn (): bool => (bool) parent::save($data));
+
+        // A refusal the table's check() stated at a field (a RefusedException), which core's save keeps as its sentence
+        // alone: the model's error is the refusal, so the REST API answers it at the field.
+        $tableRefusal = $result ? null : $this->alfaTable?->getError(null, false);
+
+        if ($tableRefusal instanceof RefusedException && !$this->getError(null, false) instanceof RefusedException) {
+            $this->setError($tableRefusal);
+        }
 
         if ($result) {
             SetupHelper::invalidateFor($this->alfaEntity);

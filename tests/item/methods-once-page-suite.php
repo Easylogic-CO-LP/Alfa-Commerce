@@ -24,7 +24,9 @@
  *
  * The arms go red when the buy box's place is dropped from the template (no block for none), when the view stops
  * settling the page or its reload stops drawing the sections that hold a block (two blocks across a variant change),
- * and when a text is prepared after the template is drawn (the block in the buy box, not in its text).
+ * and when a text is prepared after the template is drawn (the block in the buy box, not in its text). The codes are
+ * drawn by the shop's system plugin, subscribed as a visitor's request subscribes it; without it every block is the
+ * buy box's (build 98).
  *
  * Fixtures: a published category, published products of it that do not track stock, priced, their texts in every
  * content language, the product's own sections (ItemSections), a payment and a shipping method of this run, both set
@@ -64,6 +66,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
 use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Session\SessionInterface;
@@ -87,6 +90,11 @@ $app->loadLanguage();
 $app->createExtensionNamespaceMap();
 $app->getLanguage()->load('com_alfa', JPATH_SITE);
 MailOff::engage();
+
+// The codes of a text ({apayment}) are drawn by the shop's system plugin on onContentPrepare, which a visitor's request
+// subscribes when its application starts (CMSApplication::execute() imports the system plugins): subscribed so here,
+// before the work is sealed. Without it no text draws its block and the buy box rightly takes it on every page.
+PluginHelper::importPlugin('system', 'alfasync');
 
 \defined('JPATH_COMPONENT') || \define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
 \defined('JPATH_COMPONENT_ADMINISTRATOR') || \define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
@@ -119,6 +127,7 @@ $check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$
 };
 
 echo "A product's page draws each methods block exactly once\n", str_repeat('=', 70), "\n";
+$check('fixture: the shop\'s system plugin, which draws the codes of a text, listens as on a visitor\'s request', PluginHelper::isEnabled('system', 'alfasync'), true);
 
 /** Every table's row count, on the second connection (BackgroundTables). */
 $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $p);

@@ -67,7 +67,8 @@ final class SkuIndex
 
     /**
      * The unit a SKU names, or why it names none: unknown (422), held by more than one unit (409), archived (409), or a
-     * product's own SKU while its stock is held by its combinations (409).
+     * product's own SKU while its stock is held by its combinations (409). These are a read's statuses (filter[sku]);
+     * a write that names its unit by the SKU refuses its sku field with the same code, 422 at it (InventoryCommands).
      *
      * @param string $sku The SKU, trimmed here.
      *
@@ -568,7 +569,8 @@ final class SkuIndex
     }
 
     /**
-     * The refusal of a SKU another unit holds.
+     * The refusal of a SKU another unit holds: a refusal of the write's sku field, as every field refusal is (422 at
+     * /sku, code taken, as an alias another record holds).
      *
      * @param string $sku The SKU.
      * @param SkuUnit $holder The unit that holds it.
@@ -578,10 +580,10 @@ final class SkuIndex
     private static function inUse(string $sku, SkuUnit $holder): SkuInUseException
     {
         return new SkuInUseException(new Refusal(
-            code: 'sku_in_use',
+            code: 'taken',
             sentence: Text::sprintf('COM_ALFA_SKU_IN_USE', self::shown(sku: $sku), InventoryUnitException::labelFor(itemId: $holder->itemId, combinationId: $holder->combinationId)),
             pointer: '/sku',
-            status: Refusal::CONFLICT,
+            status: Refusal::INVALID,
         ));
     }
 

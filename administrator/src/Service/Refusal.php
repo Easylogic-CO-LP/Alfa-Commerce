@@ -45,7 +45,7 @@ final class Refusal
     public const NOT_FOUND = 404;
 
     /**
-     * @param string $code The stable code (sku_in_use, reserved_floor).
+     * @param string $code The stable code (taken, reserved_floor).
      * @param string $sentence What staff and the API client read.
      * @param string $pointer Where in the request: a JSON pointer, or empty for the request as a whole.
      * @param int $status The HTTP status an API answers it with.
@@ -77,8 +77,8 @@ final class Refusal
 
     /**
      * The sentence led by its place in the request, as an API answer reads it: "lines[1]: ...". The place leads once: a
-     * sentence written to be read on its own already leads with it ("note: send text, or leave it out."), and is not
-     * led again.
+     * sentence written to be read on its own already leads with it ("note: send text, or leave it out.", "quantity
+     * must be a whole number of 1 or more"), and is not led again.
      *
      * @since  2.3.0
      */
@@ -97,6 +97,6 @@ final class Refusal
 
         $lead = $place . ': ';
 
-        return str_starts_with($this->sentence, $lead) ? $this->sentence : $lead . $this->sentence;
+        return str_starts_with($this->sentence, $lead) || str_starts_with($this->sentence, $place . ' ') ? $this->sentence : $lead . $this->sentence;
     }
 }

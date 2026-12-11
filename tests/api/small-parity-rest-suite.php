@@ -37,8 +37,8 @@
  *          parts (200, html); a recipient that is not one refused (400). Send test, mail off in the request's process
  *          (MailOff, carried to it by the harness): the message for the run's own order (SP5's) is composed and the
  *          mailer refuses it, 409 mail_off with Joomla's sentence; an address that is not one and an order id that is
- *          not one refused at their pointers (422); the staff's e-mail, which has no parts, refused (409 at
- *          /recipient). Nothing is sent: the destination is test@easylogic.gr all the same
+ *          not one refused at their pointers (422); the staff's e-mail, which has no parts, refused at the recipient
+ *          (422 at /recipient, 409 before). Nothing is sent: the destination is test@easylogic.gr all the same
  *   [SP5]  ★ gap 22, the order's internal note: written by the order's update (PATCH note) through the order screen's
  *          save and read back in the order's answer (note); an update of another key keeps it
  *   [SP6]  ★ gap 27, the Status e-mail card's Send again, mail off in the request's process: 201 with its task
@@ -55,11 +55,11 @@
  *          to the account runs, order-parity-rest-suite OP7)
  *   [SP10] ★ gap 24, the order line popup's Preview: a dry run of an add (POST .../lines/preview) and of a change of
  *          the run's line (POST .../lines/{lineId}/preview) answers the columns the save would write and the figures
- *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 400, another
- *          order's line 404, an add without its product 400). The run's line carries the whole-line authority and the
- *          payable unit a placed line carries; the add names a second product of the run's own, made from nothing the
- *          shop holds, that the order model's own Preview prices for the order. A refusal is printed with its
- *          sentence
+ *          the line would show, nothing written; refused as the add and the change refuse (a quantity of 0 422 at the
+ *          quantity, another order's line 404, an add without its product 422 at id_item, a change naming another
+ *          product 422 at /id_item, 409 before). The run's line carries the whole-line authority and the payable unit
+ *          a placed line carries; the add names a second product of the run's own, made from nothing the shop holds,
+ *          that the order model's own Preview prices for the order. A refusal is printed with its sentence
  *   [SP11] ★ gap 32, the orders list's Recheck reconciliation: 202 with the job queued or joined (Location names the
  *          task), meta.message saying which. The carts list's Purge (gap 34) deletes the shop's expired carts, so it
  *          is not asked: SP0 checks its route and its permission. The price check (gap 39) is tools-parity-rest-suite
@@ -421,9 +421,9 @@ try {
     $badAddress = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'not an address']);
     $badOrder = $ask('POST', $testRoute, ['order_id' => 'x', 'destination' => 'test@easylogic.gr']);
     $noParts = $ask('POST', $testRoute, ['order_id' => $orderId, 'destination' => 'test@easylogic.gr', 'recipient' => 'admin']);
-    $check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 409', [
+    $check('[SP4] ★ Send test with mail off: composed, then refused by the mailer (409 mail_off); an address and an order id that are not one 422 at their pointers; the staff\'s e-mail without parts 422 at /recipient (409 before)', [
         $errors($offline), ApiCall::errorTitle($offline) !== '', $errors($badAddress), $errors($badOrder), $errors($noParts),
-    ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['409 /recipient']]);
+    ], [['409 '], true, ['422 /destination'], ['422 /order_id'], ['422 /recipient']]);
 
     // [SP5] gap 22, the internal note.
     $noted = $ask('PATCH', $orderRoute, ['note' => $run . ' internal']);
@@ -511,9 +511,13 @@ try {
     $zero = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['quantity' => 0]);
     $notOurs = $ask('POST', $orderRoute . '/lines/' . ((int) ($line->id ?? 0) + 1000000) . '/preview', ['quantity' => 2]);
     $noProduct = $ask('POST', $orderRoute . '/lines/preview', ['quantity' => 1]);
-    $check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (400), a line that is not the order\'s (404), an add without its product (400)', [
+    $check('[SP10] gap 24 refused as the add and the change refuse: a quantity of 0 (422 at the quantity), a line that is not the order\'s (404), an add without its product (422 at id_item)', [
         $zero['status'], $notOurs['status'], $noProduct['status'], $lineRows() === $linesBefore,
-    ], [400, 404, 400, true]);
+    ], [422, 404, 422, true]);
+    $swap = $ask('POST', $orderRoute . '/lines/' . (int) ($line->id ?? 0) . '/preview', ['id_item' => $addable, 'quantity' => 2]);
+    $check('[SP10] ★ a change that names another product is refused at the line\'s product: 422 at /id_item (409 before); nothing written', [
+        $swap['status'], (string) ($swap['json']['errors'][0]['source']['pointer'] ?? ''), $lineRows() === $linesBefore,
+    ], [422, '/id_item', true]);
 
     // [SP6, SP7] The order's customer without an address: Send again still asks it (the staff the status tells get
     // theirs; this status tells none) with the card's warning; Send payment link is refused.

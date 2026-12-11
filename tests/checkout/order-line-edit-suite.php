@@ -1562,10 +1562,10 @@ try {
         'custom_price_action' => 'set', 'custom_unit_price_tax_incl' => '-1',
     ]));
 
-    $check('[W1] REST refuses a negative, a text, a boolean and an empty amount with a 400 naming the field',
+    $check('[W1] REST refuses a negative, a text, a boolean and an empty amount with a 422 naming the field',
         $refusals,
-        ['negative' => [400, true], 'text' => [400, true], 'boolean' => [400, true], 'empty' => [400, true]]);
-    $check('[W2] REST refuses writing the derived unit_price_tax_incl instead of the custom price', $overload['code'], 400);
+        ['negative' => [422, true], 'text' => [422, true], 'boolean' => [422, true], 'empty' => [422, true]]);
+    $check('[W2] REST refuses writing the derived unit_price_tax_incl instead of the custom price', $overload['code'], 422);
     $check('[W3] the popup refuses a negative Set as well', \count($adminNegative['errors']) > 0, true);
     $check('[W4] …and nothing was written by any refused request', $state($lines['W']), $beforeW);
 
@@ -1681,7 +1681,7 @@ try {
 
     $check('[G4] REST addLine refuses a variant product without its combination (never guessed) and the derived unit price as an input, writing nothing',
         [$noCombination['code'], $overloadAdd['code'], (int) $other->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult()],
-        [409, 400, $guessCount]);
+        [409, 422, $guessCount]);
 
     // ══ [F] THE SAME PRODUCT AGAIN IS A NEW LINE ═════════════════════════════
     echo "[F] adding a product the order already has creates a second line (D7)\n";
@@ -2617,8 +2617,8 @@ try {
         $restQuantity[$case] = [$answer['code'], str_contains($answer['message'], 'quantity')];
     }
 
-    $check('[QV2] REST PATCH refuses the same with a 400 naming quantity',
-        $restQuantity, array_fill_keys(['zero', 'negative', 'text', 'boolean', 'fraction', 'fraction_text'], [400, true]));
+    $check('[QV2] REST PATCH refuses the same with a 422 naming quantity',
+        $restQuantity, array_fill_keys(['zero', 'negative', 'text', 'boolean', 'fraction', 'fraction_text'], [422, true]));
 
     $countQV = (int) $other->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult();
     $restAdd = [];
@@ -2628,9 +2628,9 @@ try {
         $restAdd[$case] = [$answer['code'], str_contains($answer['message'], 'quantity')];
     }
 
-    $check('[QV3] REST addLine refuses a zero, a text and a MISSING quantity with a 400 naming it — never a guessed 1',
+    $check('[QV3] REST addLine refuses a zero, a text and a MISSING quantity with a 422 naming it, never a guessed 1',
         [$restAdd, (int) $other->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_items` WHERE id_order = {$orderId}")->loadResult()],
-        [array_fill_keys(['zero', 'text', 'missing'], [400, true]), $countQV]);
+        [array_fill_keys(['zero', 'text', 'missing'], [422, true]), $countQV]);
     $check('[QV4] …and nothing any refused request sent was written', $state($lines['QV']), $beforeQV);
 
     // ══ [RD] THE REST MANUAL DISCOUNT HAS THE ADMIN'S NAME (LA-R3) ═══════════
@@ -2639,10 +2639,10 @@ try {
     $beforeRD = $state($lines['RD']);
     $stored = $rest('updateLine', $orderId, $lines['RD'], ['discount_percent' => 10]);
     $echo = $rest('updateLine', $orderId, $lines['RD'], ['quantity' => 3, 'discount_percent' => (float) $beforeRD['discount_percent']]);
-    $check('[RD1] discount_percent (the stored whole-line rate) is refused as an input with a 400 that names manual_discount_percent',
-        [$stored['code'], str_contains($stored['message'], 'manual_discount_percent')], [400, true]);
+    $check('[RD1] discount_percent (the stored whole-line rate) is refused as an input with a 422 that names manual_discount_percent',
+        [$stored['code'], str_contains($stored['message'], 'manual_discount_percent')], [422, true]);
     $check('[RD2] a read-modify-write that echoes the stored rate is refused too — it is never re-applied as a manual percent — and nothing is written',
-        [$echo['code'], $state($lines['RD'])], [400, $beforeRD]);
+        [$echo['code'], $state($lines['RD'])], [422, $beforeRD]);
 
     $manualParity = [
         $drive('saveOrderItem', $lines['RDa'], $orderId, $popup($lines['RDa'], $orderId, $plainId, 2, ['manual_discount_percent' => '10']))['errors'],
@@ -2691,7 +2691,7 @@ try {
         'rest_exponent' => $rest('updateLine', $orderId, $lines['W'], ['custom_unit_price_tax_incl' => '1e1'])['code'],
     ];
     $check('[W6] "1e1" is not a written amount: refused at both doors (w10a-q2 "malformed numeric input")',
-        $grammar, ['admin_exponent' => true, 'rest_exponent' => 400]);
+        $grammar, ['admin_exponent' => true, 'rest_exponent' => 422]);
 
     $filterNames = [];
 
@@ -3028,7 +3028,7 @@ try {
     $fbBoundary = $drive('saveOrderItem', $fl['FB'], $orderF, $popup($fl['FB'], $orderF, $plainId, 2, [
         'custom_price_action' => 'set', 'custom_unit_price_tax_incl' => '123456.12345678',
     ]));
-    $check('[FR3] a rate beyond Alfa\'s precision is refused at both doors and nothing is written: popup 0.123456789 (in words: at most 8 decimal places), REST 0.123456789, 1234567.12345678 and 0.1 + 0.2 (400 naming the field); the boundary 123456.12345678 is stored exactly and charged once, 2 x it = 246912.25',
+    $check('[FR3] a rate beyond Alfa\'s precision is refused at both doors and nothing is written: popup 0.123456789 (in words: at most 8 decimal places), REST 0.123456789, 1234567.12345678 and 0.1 + 0.2 (422 naming the field); the boundary 123456.12345678 is stored exactly and charged once, 2 x it = 246912.25',
         [
             'popup' => str_contains(implode(' ', $fbPopup['errors']), 'at most 8 decimal places'),
             'rest' => $fbRest,
@@ -3037,7 +3037,7 @@ try {
         ],
         [
             'popup' => true,
-            'rest' => array_fill_keys(['nine_places', 'fifteen_digits', 'float_sum'], [400, true]),
+            'rest' => array_fill_keys(['nine_places', 'fifteen_digits', 'float_sum'], [422, true]),
             'unwritten' => true,
             'boundary' => [[], '123456.12345678', '246912.25000000'],
         ]);
@@ -3836,8 +3836,8 @@ try {
         $badRest[$case] = [$answer['code'], str_contains($answer['message'], $field)];
     }
 
-    $check('[RT6] REST refuses a manual percent finer than its column (10.005) or over 100, and a scope that is not one of its two values, with a 400 naming the field',
-        $badRest, array_fill_keys(['three_decimals', 'over_hundred', 'scope_word', 'scope_null'], [400, true]));
+    $check('[RT6] REST refuses a manual percent finer than its column (10.005) or over 100, and a scope that is not one of its two values, with a 422 naming the field',
+        $badRest, array_fill_keys(['three_decimals', 'over_hundred', 'scope_word', 'scope_null'], [422, true]));
 
     $badPopup = [
         'three_decimals' => \count($drive('saveOrderItem', $t['MT'], $orderT, $popup($t['MT'], $orderT, $plainId, 4, ['manual_discount_percent' => '10.005']))['errors']) > 0,

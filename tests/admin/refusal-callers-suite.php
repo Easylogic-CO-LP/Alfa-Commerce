@@ -153,6 +153,7 @@ const OTHER_REQUESTS = [
     ['media/js/admin/setup-dashboard.js', "fetch(body ? url : url + '&' + opts.token + '=1', init)", 1, 'the setup card drawn again (setup.card, a piece of page)'],
     ['media/js/admin/runner-kick.js', 'fetch(options.url', 1, 'a staff tick of the runner (runner.tick, a raw 204)'],
     ['media/js/admin/payment-checkup.js', 'fetch(button.dataset.url', 1, "a payment method's checkup (paymentcheckup, the payments session's)"],
+    ['administrator/src/Service/Media/MediaFetch.php', '$this->maxBytes ??= MediaLimits::fetch();', 1, "no request: PHP's own method, MediaLimits::fetch(), the most bytes an image fetched by its address may hold (Joomla's Media limit, decision 8), which the scan reads as a script's fetch()"],
     ['media/js/admin/field-new-value.js', 'fetch(button.dataset.valueCheckin', 1, "a field checked in after its New value window closed by X or Esc (itemfields.checkin, Joomla's task, as Joomla's modals send it; its answer is not read)"],
 ];
 

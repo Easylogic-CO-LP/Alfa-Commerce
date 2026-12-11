@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
@@ -75,13 +76,13 @@ class CartruleTable extends Table
         $value = $this->action_value ?? 0;
 
         if (is_numeric($value) && (float) $value < 0) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_VALUE_NEGATIVE'), pointer: '/action_value'));
 
             return false;
         }
 
         if ((string) ($this->action ?? 'percent') === 'percent' && is_numeric($value) && (float) $value > 100) {
-            $this->setError(Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE'));
+            $this->setError(RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ERROR_DISCOUNT_PERCENT_RANGE'), pointer: '/action_value'));
 
             return false;
         }

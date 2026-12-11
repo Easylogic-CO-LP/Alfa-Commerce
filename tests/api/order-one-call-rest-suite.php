@@ -44,7 +44,7 @@
  *          client names where an order comes from) a create sent twice makes two orders; an id_currency the shop
  *          publishes places the order in it at the rate the checkout uses (1); no source reads api
  *   [OC5]  ★ (changelog: an order placed in the currency its id_currency names) an id_currency unpublished, unknown or
- *          not an id answers 400 naming the field with the shop's sentence; nothing is created
+ *          not an id answers 422 at /id_currency (400 before) with the shop's sentence; nothing is created
  *   [OC6]  ★ (changelog: an order keeps the other system's id) one half of the pair alone 422 at the other's pointer; a
  *          source not in its shape 422; the same pair again 409 with meta.existing_id and nothing created; PATCH gives
  *          an order without a pair one once, a change of it 422, another order's pair 409 with meta.existing_id;
@@ -88,6 +88,8 @@
  *   [OC19] ★ (changelog: a parcel with no charge on taxed shipping) a parcel with no charge (the method alone, 0.00
  *          alone, 0.00 and 0.00 with another rate) on a method whose shipping is taxed is accepted and takes the tax
  *          that applies, with its rate
+ *   [OC21] ★ (changelog: a field refusal answers 422 at the field) an order operation's own check of a field: a payment
+ *          without its amount answers 422 at /amount (400 before); nothing is added
  *   [OC20] no PHP warning or error in any request; every table of the shop's holds exactly the rows it held, read
  *          on a connection of the census's own under the shop's prefix, no table was made there, and the media
  *          folders and the download store hold the files they held; the run's column is gone from its customers'
@@ -550,11 +552,11 @@ try {
     foreach (['unpublished' => $unpublished, 'unknown' => $unknown, 'not an id' => 'abc'] as $what => $sent) {
         $note = $run . ' currency ' . $what;
         $answer = $ask('POST', 'v1/alfa/orders', $order($note, ['id_currency' => $sent]));
-        $currencies[$what] = [$answer['status'], $says($title($answer), 'COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', [(string) $sent]), $madeWith($note)];
+        $currencies[$what] = [$answer['status'], (string) ($answer['json']['errors'][0]['source']['pointer'] ?? ''), $says($title($answer), 'COM_ALFA_ORDER_ERROR_CURRENCY_NOT_PUBLISHED', [(string) $sent]), $madeWith($note)];
     }
 
-    $check('[OC5] ★ (changelog: an order placed in the currency its id_currency names) an id_currency unpublished, unknown or not an id answers 400 naming the field with the shop\'s sentence; nothing created', $currencies, [
-        'unpublished' => [400, true, 0], 'unknown' => [400, true, 0], 'not an id' => [400, true, 0],
+    $check('[OC5] ★ (changelog: an order placed in the currency its id_currency names) an id_currency unpublished, unknown or not an id answers 422 at /id_currency with the shop\'s sentence; nothing created', $currencies, [
+        'unpublished' => [422, '/id_currency', true, 0], 'unknown' => [422, '/id_currency', true, 0], 'not an id' => [422, '/id_currency', true, 0],
     ]);
 
     // [OC6] The external pair.
@@ -705,6 +707,14 @@ try {
         [(int) ($attributes($replaced)['id_payment_method'] ?? 0), (string) ($attributes($replaced)['payment_method_name'] ?? '')],
         $shipped['status'], [(int) ($attributes($shipped)['id_shipment_method'] ?? 0), (string) ($attributes($shipped)['shipment_method_name'] ?? '')],
     ], [$payOne, 200, 200, [$payTwo, $run . ' pay two'], 200, [$methodA, $run . ' method A']]);
+
+    // [OC21] An order operation's own check of a field: a payment without its amount, refused at it.
+    $payments = $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}");
+    $noAmount = $ask('POST', $route . '/payments', ['id_payment_method' => $payTwo, 'transaction_status' => 'pending']);
+    $check('[OC21] ★ (changelog: a field refusal answers 422 at the field) a payment without its amount answers 422 at /amount (400 before); nothing added', [
+        $noAmount['status'], array_map(static fn (array $error): string => (string) ($error['source']['pointer'] ?? ''), (array) ($noAmount['json']['errors'] ?? [])),
+        $count("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$o3}"),
+    ], [422, ['/amount'], $payments]);
 
     // [OC14] The lists of the order's payments and parcels.
     $readNow = $attributes($ask('GET', $route));

@@ -1079,19 +1079,19 @@ if (!$restLive) {
         [$R['thrown']['class'], $R['status'], $R['facts']['types']], ['', 'refunded', 'full']);
 
     $R = $isolated(static fn (): array => $restArm(['amount' => 0]));
-    $check('[R3] a posted zero is a 400, never a full refund',
-        [$R['thrown']['class'], $R['thrown']['code']], [Save::class, 400]);
+    $check('[R3] a posted zero is a 422 at the amount, never a full refund',
+        [$R['thrown']['class'], $R['thrown']['code']], [Save::class, 422]);
     $check('[R3] …and writes no refund row', [$R['facts']['rows'], $R['status']], [0, 'completed']);
 
     $R = $isolated(static fn (): array => $restArm(['amount' => -1]));
-    $check('[R4] a posted negative is a 400',
-        [$R['thrown']['class'], $R['thrown']['code'], $R['facts']['rows']], [Save::class, 400, 0]);
+    $check('[R4] a posted negative is a 422 at the amount',
+        [$R['thrown']['class'], $R['thrown']['code'], $R['facts']['rows']], [Save::class, 422, 0]);
 
     foreach ([['', 'a blank string'], ['abc', 'text'], [true, 'a boolean'], [' 5', 'a padded figure']] as [$value, $what]) {
         $R = $isolated(static fn (): array => $restArm(['amount' => $value]));
-        $check("[R5] {$what} is a 400, not an amount",
+        $check("[R5] {$what} is a 422 at the amount, not an amount",
             [$R['thrown']['class'], $R['thrown']['code'], $R['facts']['rows'], $R['status']],
-            [Save::class, 400, 0, 'completed']);
+            [Save::class, 422, 0, 'completed']);
     }
 
     $R = $isolated(static fn (): array => $restArm(['amount' => $half->getAmount()]));
@@ -1104,7 +1104,7 @@ if (!$restLive) {
         [$R['thrown']['class'], $R['status'], $R['facts']['types']], ['', 'refunded', 'full']);
 
     $R = $isolated(static fn (): array => $restArm(['amount' => $overBy1->getAmount()]));
-    $check('[R7] an over-remainder amount is the LEDGER\'s 422, not a syntax 400',
+    $check('[R7] an over-remainder amount is the LEDGER\'s 422',
         [$R['thrown']['class'], $R['thrown']['code'], $R['facts']['rows']], [Save::class, 422, 0]);
 
     if ($remainder->getCurrency()->getDecimalPlaces() >= 3) {
@@ -1112,8 +1112,8 @@ if (!$restLive) {
             . ' at ' . $remainder->getCurrency()->getDecimalPlaces() . ' decimal places');
     } else {
         $R = $isolated(static fn (): array => $restArm(['amount' => 5.004]));
-        $check('[R8] more decimals than the order can express is a 400',
-            [$R['thrown']['class'], $R['thrown']['code'], $R['facts']['rows']], [Save::class, 400, 0]);
+        $check('[R8] more decimals than the order can express is a 422 at the amount',
+            [$R['thrown']['class'], $R['thrown']['code'], $R['facts']['rows']], [Save::class, 422, 0]);
     }
 
     // The REST verb refuses a method-0 payment, so it only ever meets the
@@ -1129,7 +1129,7 @@ $restSource = SourceFile::read(JPATH_BASE . '/api/components/com_alfa/src/Contro
 $check('[R9] the REST-only 0 -> null conversion and its promise are gone', [
     'still converts a positive into an amount and everything else into null' => str_contains($restSource, 'if ($requested > 0)'),
     'the refund docblock still promises "the amount (or sending 0)"' => str_contains($restSource, 'the amount (or sending 0)'),
-    'the refund docblock states the new rule' => str_contains($restSource, 'Sending 0 is a 400'),
+    'the refund docblock states the new rule' => str_contains($restSource, 'Sending 0 is a 422 at the amount'),
     'the body is still the seam' => str_contains($restSource, 'private function body(): array'),
 ], [
     'still converts a positive into an amount and everything else into null' => false,

@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
@@ -108,7 +109,7 @@ final class OrderCreateParts
 
             try {
                 $pricing = LinePricing::fromPayload(payload: $line);
-            } catch (InvalidArgumentException $e) {
+            } catch (RefusedException $e) {
                 throw new OrderPartRefusedException($at, $e->getMessage(), OrderPartRefusedException::MALFORMED);
             }
 

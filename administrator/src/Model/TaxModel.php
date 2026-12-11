@@ -240,9 +240,7 @@ class TaxModel extends AlfaAdminModel
         );
 
         if ($categoryRefusal !== null) {
-            $this->setError($categoryRefusal);
-
-            return false;
+            return $this->refuseField(pointer: '/categories', sentence: $categoryRefusal);
         }
 
         // Alfa's before-save is asked before the transaction: no plugin code runs under it.

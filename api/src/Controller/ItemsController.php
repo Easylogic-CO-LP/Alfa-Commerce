@@ -17,16 +17,18 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedLinksRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuInUseException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\UnitBatch;
+use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 use Closure;
@@ -311,6 +313,13 @@ class ItemsController extends ApiController
         $valid = $writer->validate($form, $data);
 
         if ($valid === false) {
+            // The form's rules, one error per field at its name, as every write's ({@see FormRefusals}).
+            $refusals = FormRefusals::of(form: $form, data: $data);
+
+            if ($refusals !== []) {
+                throw new RefusalsException(refusals: $refusals);
+            }
+
             $errors = array_map(static fn (mixed $error): string => $error instanceof \Throwable ? ErrorText::of($error) : (string) $error, \array_slice($writer->getErrors(), 0, 3));
 
             throw new Save(implode("\n", $errors) . ' Nothing was saved.', 422);
@@ -371,15 +380,16 @@ class ItemsController extends ApiController
 
     /**
      * Save the write: prices changed since they were read answer 409 naming prices_state, a SKU another product or variant
-     * holds answers 409 with the refusal's sentence, related links the product cannot take answer 422 with each refusal
-     * led by its row (related[n]), a refused graph answers its refusals; nothing saved.
+     * holds answers 422 at /sku with the refusal's sentence, related links the product cannot take answer 422 with each
+     * refusal led by its row (related[n]), a refused graph answers its refusals; nothing saved.
      *
      * @param int|null $recordKey The record's key.
      *
      * @return int The record's id.
      *
-     * @throws Save When the write's SKU is another unit's (409), its related links are refused (422), another write
-     *              held its rows (409, Retry-After), or the save was refused otherwise.
+     * @throws RefusedException When the write's SKU is another unit's (422 at /sku).
+     * @throws Save When its related links are refused (422), another write held its rows (409, Retry-After), or the
+     *              save was refused otherwise.
      *
      * @since  2.3.0
      */
@@ -421,20 +431,20 @@ class ItemsController extends ApiController
     }
 
     /**
-     * The refusal a product's save was refused with, as the API answers it: a SKU another product or variant holds 409
-     * with the refusal's sentence, related links the product cannot take 422 led by their row, another write holding its
-     * rows 409 with Retry-After; null for any other.
+     * The refusal a product's save was refused with, as the API answers it: a SKU another product or variant holds 422
+     * at /sku (the refusal itself, which execute() answers at its pointer), related links the product cannot take 422
+     * led by their row, another write holding its rows 409 with Retry-After; null for any other.
      *
      * @param AdminItemModel $model The model that saved.
      * @param \Throwable|null $previous The failure that led here.
      *
      * @since  2.3.0
      */
-    private function refusalOf(AdminItemModel $model, ?\Throwable $previous = null): ?Save
+    private function refusalOf(AdminItemModel $model, ?\Throwable $previous = null): Save|RefusedException|null
     {
         foreach ($model->getErrors() as $error) {
             if ($error instanceof SkuInUseException) {
-                return new Save($error->refusal->placed(), $error->refusal->status, $previous);
+                return new RefusedException(refusal: $error->refusal);
             }
 
             if ($error instanceof RelatedLinksRefusedException) {
