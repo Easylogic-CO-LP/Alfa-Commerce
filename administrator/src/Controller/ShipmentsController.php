@@ -11,7 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\ConfirmsMethodListsTrait;
 use Joomla\CMS\MVC\Controller\AdminController;
 
 /**
@@ -21,6 +21,8 @@ use Joomla\CMS\MVC\Controller\AdminController;
  */
 class ShipmentsController extends AdminController
 {
+    use ConfirmsMethodListsTrait;
+
     /**
      * Proxy for getModel.
      *
@@ -34,15 +36,7 @@ class ShipmentsController extends AdminController
      */
     public function getModel($name = 'Shipment', $prefix = 'Administrator', $config = ['ignore_request' => true]): object
     {
-        $model = parent::getModel($name, $prefix, $config);
-
-        // The operator's confirmation of a delete that products' shipping lists still name, or of a change of state
-        // that would leave products with no published method on their lists (the button printed with the model's
-        // message posts it): the model judges with it, and judges the lists again.
-        $confirmed = RequestScalar::int($this->input->post, 'confirm') === 1;
-        $model->setState('delete.confirmed', $confirmed);
-        $model->setState('unpublish.confirmed', $confirmed);
-
-        return $model;
+        // The operator's confirmation of what the products' shipping lists are warned of (ConfirmsMethodListsTrait).
+        return $this->confirmedFromRequest(parent::getModel($name, $prefix, $config));
     }
 }

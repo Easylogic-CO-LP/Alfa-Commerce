@@ -762,6 +762,47 @@ final class AlfaPluginHelper
     }
 
     /**
+     * Whether the selected plugin draws through a display event: its own class implements the event's handler
+     * ({@see self::implementsOwn()}). The core asks a method plugin's display events (onItemView, onCartView,
+     * onCartViewAssets, onOrderProcessView, onOrderCompleteView) only of a plugin that does, so the places a plugin
+     * draws in are the ones its own code names, never the ones the core would like.
+     *
+     * @param LoadedPlugin $plugin The plugin, from bootSingle() or resolve().
+     * @param string $eventName The display event.
+     *
+     * @since  2.3.0
+     */
+    public function draws(LoadedPlugin $plugin, string $eventName): bool
+    {
+        return self::implementsOwn($this->instanceOf($plugin), $eventName);
+    }
+
+    /**
+     * Whether a plugin's own class implements an event's handler: it handles the event ({@see self::handles()}) and
+     * the method is declared by its class or any class between it and Alfa Commerce's plugin bases, not by one of the
+     * bases, whose display handlers are empty defaults. A plugin made as an anonymous class counts as its own.
+     *
+     *   class Card extends PaymentsPlugin { public function onItemView($e): void {...} }  -> true
+     *   class Card extends PaymentsPlugin { }                                              -> false (a base's default)
+     *   class Card extends VendorBase { }, VendorBase implementing onCartView              -> true
+     *
+     * @param PluginInterface $plugin The plugin.
+     * @param string $eventName The event.
+     *
+     * @since  2.3.0
+     */
+    public static function implementsOwn(PluginInterface $plugin, string $eventName): bool
+    {
+        if (!self::handles($plugin, $eventName)) {
+            return false;
+        }
+
+        $declaring = (new \ReflectionMethod($plugin, $eventName))->getDeclaringClass();
+
+        return $declaring->isAnonymous() || $declaring->getNamespaceName() !== __NAMESPACE__;
+    }
+
+    /**
      * Call the selected plugin's method of the event's name with the event; the handler's exception propagates (the
      * operation's own contract), a PluginUnavailable it throws included: that is the handler's failure, never the
      * helper's answer.

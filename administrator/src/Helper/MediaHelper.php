@@ -20,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Event\Media\ThumbnailEvent;
 use Alfa\Component\Alfa\Administrator\Event\Media\ValidateEvent;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaFetch;
+use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Exception;
 use FilesystemIterator;
@@ -382,8 +383,8 @@ class MediaHelper
      * The effective ceiling is the smaller of PHP's upload_max_filesize and
      * post_max_size (a single uploaded file must fit inside the whole POST body).
      * A directive of 0 means "unlimited" and is ignored; if both are unlimited
-     * this returns 0. Used to keep the client-side drop gate aligned with what the
-     * server can really accept, instead of an arbitrary hard-coded cap.
+     * this returns 0. An upload takes the smaller of this and Joomla's Media
+     * limit ({@see MediaLimits::upload()}), which the drop gates are given.
      *
      * @return int Effective max upload size in bytes (0 = unlimited).
      *
@@ -1158,6 +1159,20 @@ class MediaHelper
                         $noError = $file['error'] === 0;
 
                         $dropIndex++; //keep track of the ordering sequence
+
+                        // Joomla's Media limit within PHP's (MediaLimits::upload()): the Images tab and a variant's
+                        // cell refuse a larger file before the save, and the save refuses it here, in the same words.
+                        $limit = MediaLimits::upload();
+                        $bytes = $noError ? (int) @filesize((string) $file['tmp_name']) : 0;
+
+                        if ($limit > 0 && $bytes > $limit) {
+                            Factory::getApplication()->enqueueMessage(
+                                Text::sprintf('COM_ALFA_MEDIA_FILE_TOO_LARGE', htmlspecialchars($sourceName, ENT_QUOTES, 'UTF-8'), MediaLimits::megabytes($bytes), MediaLimits::megabytes($limit)),
+                                'error',
+                            );
+                            $noError = false;
+                        }
+
                         if ($noError) {
                             // Authoritative server-side check: the stored extension is
                             // derived from the file's real magic bytes (NOT the client

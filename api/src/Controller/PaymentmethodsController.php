@@ -26,7 +26,10 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class PaymentmethodsController extends ApiController
 {
-    use HasApiGuards;
+    use HasApiGuards, ConfirmsMethodLists {
+        ConfirmsMethodLists::displayItem insteadof HasApiGuards;
+        HasApiGuards::displayItem as private guardedDisplayItem;
+    }
 
     /**
      * The content type of the item.

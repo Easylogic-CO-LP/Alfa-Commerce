@@ -125,7 +125,7 @@
 
         <!-- Shipping methods
              Every method the shop offers, or the chosen ones only; a cart is
-             offered what every product in it allows (ItemShipments). The
+             offered what every product in it allows (ItemMethods). The
              list follows the one rule of the record pickers
              (RecordPickerPolicy): the published and unpublished methods, the
              unpublished marked, and the archived or trashed ones the product
@@ -154,6 +154,34 @@
                 showon="is_virtual:0[AND]shipments_scope:only"
                 label="COM_ALFA_FORM_LBL_ITEM_SHIPMENTS_ONLY"
                 description="COM_ALFA_FORM_DESC_ITEM_SHIPMENTS_ONLY"
+                layout="joomla.form.field.list-fancy-select"
+        />
+
+        <!-- Payment methods, as the shipping methods above: every method the
+             shop offers, or the chosen ones only, on the same base
+             (ItemMethods); a cart is offered what every product in it allows.
+             A virtual product is paid for too, so the pair shows for it. -->
+        <field name="payments_scope" type="radio"
+               class="btn-group"
+               label="COM_ALFA_FORM_LBL_ITEM_PAYMENTS"
+               description="COM_ALFA_FORM_DESC_ITEM_PAYMENTS"
+               default="all">
+            <option value="all">COM_ALFA_ITEM_PAYMENTS_ALL</option>
+            <option value="only">COM_ALFA_ITEM_PAYMENTS_ONLY</option>
+        </field>
+
+        <field
+                name="payments" type="model"
+                model="payments"
+                picker="states"
+                column_value="id"
+                column_text="name"
+                input_type="list"
+                required="false"
+                multiple="true"
+                showon="payments_scope:only"
+                label="COM_ALFA_FORM_LBL_ITEM_PAYMENTS_ONLY"
+                description="COM_ALFA_FORM_DESC_ITEM_PAYMENTS_ONLY"
                 layout="joomla.form.field.list-fancy-select"
         />
 

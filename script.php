@@ -242,6 +242,7 @@ class com_alfaInstallerScript extends InstallerScript
     private const NEW_TABLES = [
         '#__alfa_search_words',
         '#__alfa_items_shipments',
+        '#__alfa_items_payments',
         '#__alfa_discount_items',
         '#__alfa_discount_excluded_items',
         '#__alfa_discount_excluded_categories',
@@ -614,6 +615,17 @@ class com_alfaInstallerScript extends InstallerScript
      * @since 2.3.0
      */
     private const RETIRED_SETTINGS_VIEWS = ['item', 'items'];
+
+    /**
+     * Module settings that were a Yes or No switch and are now Use Global (''), Show ('1') or Hide ('0'), by module.
+     * A switch was stored as Joomla's boolean filter writes it, true or false; the update stores a Yes or No a module
+     * holds as its own Show or Hide, so a site keeps its choice, and a module that holds none follows the Options. The
+     * filters module's Discount rules (show_discount), decision 6 of 11 Dec ({@see self::switchesToChoices()}).
+     *
+     * @var array<string, string[]>
+     * @since 2.3.0
+     */
+    private const SWITCHES_NOW_CHOICES = ['mod_alfa_filters' => ['show_discount']];
 
     /**
      * Colour settings of the bundled modules whose manifest stored a fixed default until 2.3.0, by module, then
@@ -2604,12 +2616,15 @@ class com_alfaInstallerScript extends InstallerScript
             $this->clearRetiredNotices();
         }
 
-        // On update, a setting that goes is dropped where the release no longer declares it: the Options, the product
-        // and product list menu items, the modules of the package (a module's cache setting among them, so what the
-        // release declares decides whether Joomla caches it). A filters module's colours that still hold an old fixed
-        // default are emptied: they take the storefront's.
+        // On update, a module's switch that is now a choice keeps a stored Yes or No as the module's own, and a filters
+        // module's numbers per group move onto their rows of its sections composer; a setting that goes is dropped where the release no longer declares it: the Options, the product and product list menu
+        // items, the modules of the package (a module's cache setting among them, so what the release declares decides
+        // whether Joomla caches it). A filters module's colours that still hold an old fixed default are emptied: they
+        // take the storefront's.
         if ($type === 'update')
         {
+            $this->switchesToChoices();
+            $this->moveGroupLengths();
             $this->retireSettings($parent);
             $this->dropOldDefaults();
         }
@@ -3964,8 +3979,11 @@ class com_alfaInstallerScript extends InstallerScript
                 '42226f34150d9a5f15101ea8a565142790e013dc91666dedf7765163a0b170ec',
                 '8f25b20d9740602321ca56d76faf8a057c9b5fbcac8ce57d8f4c0dda469a4a42',
             ],
-            // Files only earlier builds of 2.3.0 installed. The code field of a page section and of a product's own
-            // section: the section's note says its code (RecordnoteField).
+            // Files only earlier builds of 2.3.0 installed. The filters module's group picker of its Per group list:
+            // each group's number is in its box on the sections composer's row (decision 7 of 11 Dec).
+            'modules/mod_alfa_filters/src/Field/FilterGroupField.php' => ['a86fa16649665a954e16396d80b5c679e0d067c985a411e566282ec608578f81'],
+            // The code field of a page section and of a product's own section: the section's note says its code
+            // (RecordnoteField).
             'administrator/components/com_alfa/src/Field/SectioncodeField.php' => [
                 'd8a7d176af631166f8d0d1cfa57584abcea6bf03469a6621c30e5e696bd0f25c',
                 'a4cefb5286a49a98ba513a68d21376567720a4f95e169150be691d608f4c2965',
@@ -4639,6 +4657,170 @@ class com_alfaInstallerScript extends InstallerScript
             self::maintenanceLog(
                 line:     sprintf('Update to %s: the settings %s no longer declare were dropped from %d of them.', self::SCHEMA_VERSION, $place, $dropped),
                 priority: \Joomla\CMS\Log\Log::INFO,
+            );
+        }
+    }
+
+    /**
+     * Store, in every module of {@see self::SWITCHES_NOW_CHOICES}, a Yes or No its switch holds (true or false as
+     * Joomla's boolean filter wrote it, or 1 or 0) as the module's own Show ('1') or Hide ('0'): read as the new
+     * choice, an empty value would be Use Global, so a stored No would follow the Options instead. A module that holds
+     * the setting as a choice already, or does not hold it, is not written; its other settings are not touched. The
+     * maintenance log names the module and how many, never a value; a failure is written there and the update goes on.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function switchesToChoices(): void
+    {
+        try
+        {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+
+            foreach (self::SWITCHES_NOW_CHOICES as $element => $settings)
+            {
+                $rows    = $db->setQuery(
+                    $db->getQuery(true)
+                        ->select($db->quoteName(['id', 'params']))
+                        ->from($db->quoteName('#__modules'))
+                        ->where($db->quoteName('module') . ' = ' . $db->quote($element))
+                )->loadObjectList() ?: [];
+                $written = 0;
+
+                foreach ($rows as $row)
+                {
+                    $params = json_decode((string) $row->params, true);
+
+                    if (!\is_array($params))
+                    {
+                        continue;
+                    }
+
+                    $changed = false;
+
+                    foreach ($settings as $setting)
+                    {
+                        $held = $params[$setting] ?? null;
+
+                        if (\is_bool($held) || \is_int($held))
+                        {
+                            $params[$setting] = $held ? '1' : '0';
+                            $changed          = true;
+                        }
+                    }
+
+                    if (!$changed)
+                    {
+                        continue;
+                    }
+
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->update($db->quoteName('#__modules'))
+                            ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params)))
+                            ->where($db->quoteName('id') . ' = ' . (int) $row->id)
+                    )->execute();
+                    $written++;
+                }
+
+                if ($written > 0)
+                {
+                    self::maintenanceLog(
+                        line:     sprintf('Update to %s: the switches of %s that are now a choice were kept as their own in %d of its modules.', self::SCHEMA_VERSION, $element, $written),
+                        priority: \Joomla\CMS\Log\Log::INFO,
+                    );
+                }
+            }
+        }
+        catch (\Throwable $e)
+        {
+            self::maintenanceLog(
+                line:     sprintf('Update to %s: the switches of the modules that are now a choice could not be kept: %s', self::SCHEMA_VERSION, $e->getMessage()),
+                priority: \Joomla\CMS\Log\Log::WARNING,
+            );
+        }
+    }
+
+    /**
+     * Move each filters module's options per group (group_lengths, the Per group list of the 2.3.0 builds: rows of a
+     * group's section key and its number) onto the group's row of its sections composer (filter_sections, its lengths
+     * beside the order and the hidden sections), where the number now sits (decision 7 of 11 Dec). The composer's
+     * arrangement is kept, and so is a number it already holds for a group; a row without a group or without a number
+     * of 0 or more is not moved. retireSettings() then drops group_lengths, which the manifest no longer declares. The
+     * maintenance log names how many modules, never a value; a failure is written there and the update goes on.
+     *
+     * @return  void
+     * @since   2.3.0
+     */
+    private function moveGroupLengths(): void
+    {
+        try
+        {
+            $db    = Factory::getContainer()->get('DatabaseDriver');
+            $rows  = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'params']))
+                    ->from($db->quoteName('#__modules'))
+                    ->where($db->quoteName('module') . ' = ' . $db->quote('mod_alfa_filters'))
+            )->loadObjectList() ?: [];
+            $moved = 0;
+
+            foreach ($rows as $row)
+            {
+                $params = json_decode((string) $row->params, true);
+
+                if (!\is_array($params) || !\is_array($params['group_lengths'] ?? null))
+                {
+                    continue;
+                }
+
+                $composer = $params['filter_sections'] ?? '';
+                $composer = \is_string($composer) ? ($composer === '' ? [] : json_decode($composer, true)) : $composer;
+                $composer = \is_array($composer) ? $composer : [];
+                $lengths  = \is_array($composer['lengths'] ?? null) ? $composer['lengths'] : [];
+                $before   = $lengths;
+
+                foreach ($params['group_lengths'] as $group)
+                {
+                    $key    = trim((string) (\is_array($group) ? ($group['group'] ?? '') : ''));
+                    $length = \is_array($group) ? ($group['length'] ?? null) : null;
+
+                    if ($key !== '' && is_numeric($length) && (int) $length >= 0 && !\array_key_exists($key, $before))
+                    {
+                        $lengths[$key] = (int) $length;
+                    }
+                }
+
+                if ($lengths === $before)
+                {
+                    continue;
+                }
+
+                $composer['lengths']       = $lengths;
+                $params['filter_sections'] = (string) json_encode($composer);
+
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->update($db->quoteName('#__modules'))
+                        ->set($db->quoteName('params') . ' = ' . $db->quote((string) json_encode($params)))
+                        ->where($db->quoteName('id') . ' = ' . (int) $row->id)
+                )->execute();
+                $moved++;
+            }
+
+            if ($moved > 0)
+            {
+                self::maintenanceLog(
+                    line:     sprintf('Update to %s: the options per group of %d filters modules were moved onto their sections composer.', self::SCHEMA_VERSION, $moved),
+                    priority: \Joomla\CMS\Log\Log::INFO,
+                );
+            }
+        }
+        catch (\Throwable $e)
+        {
+            self::maintenanceLog(
+                line:     sprintf('Update to %s: the options per group of the filters modules could not be moved: %s', self::SCHEMA_VERSION, $e->getMessage()),
+                priority: \Joomla\CMS\Log\Log::WARNING,
             );
         }
     }

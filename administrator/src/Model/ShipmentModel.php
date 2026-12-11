@@ -18,18 +18,15 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasProductMethodListsTrait;
 use Alfa\Component\Alfa\Administrator\Model\Traits\LocksMethodTypeTrait;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
-use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Router\Route;
 use Joomla\CMS\Table\Table;
 use RuntimeException;
 use Throwable;
@@ -39,8 +36,9 @@ use Throwable;
  *
  * @since  1.0.0
  */
-class ShipmentModel extends AlfaAdminModel
+class ShipmentModel extends AlfaAdminModel implements KeepsProductMethodLists
 {
+    use HasProductMethodListsTrait;
     use LocksMethodTypeTrait;
 
     /**
@@ -89,14 +87,6 @@ class ShipmentModel extends AlfaAdminModel
      * @since  1.0.0
      */
     protected $item = null;
-
-    /**
-     * The products the last save left with no published method on their lists ({@see self::leftWithoutPublished()}).
-     *
-     * @var int
-     * @since 2.3.0
-     */
-    private int $leftWithout = 0;
 
     /**
      * Method to get the record form.
@@ -264,21 +254,11 @@ class ShipmentModel extends AlfaAdminModel
         $rawData = $input->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
 
-        // A save that takes a published method out of the published state while products' shipping lists would keep
-        // no published method is warned of before it is made: the method's form shows the warning as soon as another
-        // status is chosen, and posts back that it did (unpublish_warned). A save from a form that did not show it
-        // (the products came to name the method since the form was drawn) is not made: the form comes back and shows
-        // it. Over REST the change is made and its answer says it (leftWithoutPublished()).
-        $leaving = \array_key_exists('state', $data) && (int) ($data['id'] ?? 0) > 0
-            ? $this->leavingPublished(ids: [(int) $data['id']], state: (int) $data['state'])
-            : ['ids' => [], 'count' => 0];
-        $warned = (int) ($data['unpublish_warned'] ?? 0) > 0;
-        unset($data['unpublish_warned']);
-        $this->leftWithout = 0;
+        // A save that would leave products' shipping lists with no published method is warned of before it is made
+        // (HasProductMethodListsTrait::unpublishOnSave()).
+        $leaving = $this->unpublishOnSave(data: $data);
 
-        if ($leaving['count'] > 0 && !$warned && $app->isClient('administrator')) {
-            $this->setError(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_SAVE_FIRST', $leaving['count']));
-
+        if ($leaving === null) {
             return false;
         }
 
@@ -426,142 +406,9 @@ class ShipmentModel extends AlfaAdminModel
             );
         }
 
-        $this->leftWithout = $leaving['count'];
+        $this->leftWithout = $leaving;
 
         return true;
-    }
-
-    /**
-     * Method to change the published state of one or more records. Unpublishing, archiving and trashing a shipping
-     * method change no product's shipping list: a product limited to methods that are all unpublished keeps its
-     * restriction, ships with none meanwhile, and ships again when one is published. Such a change is warned of before
-     * it is made: when it would leave products with no published method on their lists, judged on the whole selection,
-     * nothing is changed until the request confirms it (the state unpublish.confirmed, set by the list's controller
-     * from the request, and over the REST API by force=1). The back office is told how many products, with the link to
-     * them and the button that sends the same change again, confirmed; the REST API answers the sentence with force=1
-     * to send. The confirmed change is judged again.
-     *
-     * @param array &$pks A list of the primary keys to change; emptied when the change waits for its confirmation.
-     * @param int $value The value of the published state.
-     *
-     * @return bool True on success; false when the change waits for its confirmation (the model's error says why).
-     *
-     * @since  2.3.0
-     */
-    public function publish(&$pks, $value = 1)
-    {
-        $ids = array_values(array_filter(array_map('intval', (array) $pks), static fn (int $id): bool => $id > 0));
-        $leaving = $this->leavingPublished(ids: $ids, state: (int) $value);
-
-        if ($leaving['count'] > 0 && !$this->getState('unpublish.confirmed', false)) {
-            $sentence = Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM', $leaving['count']);
-            $app = Factory::getApplication();
-            // The back office is shown the sentence with its button below; the REST API answers the refusal, with its way
-            // to confirm said last.
-            $this->setError($app->isClient('administrator') ? $sentence : new RefusedException(new Refusal(
-                code: 'unconfirmed',
-                sentence: $sentence,
-                status: Refusal::CONFLICT,
-                confirm: Text::_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_REST'),
-            )));
-
-            // The button sends the back office's own list task again: printed there alone.
-            if ($app->isClient('administrator')) {
-                $app->enqueueMessage(
-                    trim(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8') . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemShipments::LIST_LEAVING))
-                    . LayoutHelper::render(
-                        'shipments.unpublish_confirm',
-                        ['ids' => $ids, 'state' => (int) $value],
-                        null,
-                        ['component' => 'com_alfa', 'client' => 1],
-                    ),
-                    'warning',
-                );
-            }
-
-            $pks = [];
-
-            return false;
-        }
-
-        return parent::publish($pks, $value);
-    }
-
-    /**
-     * How many products the last save of this model left with no published shipping method on their lists, by taking
-     * the method out of the published state; 0 when it left none, or did not change the state. The REST answer says
-     * it (meta.warnings).
-     *
-     * @since  2.3.0
-     */
-    public function leftWithoutPublished(): int
-    {
-        return $this->leftWithout;
-    }
-
-    /**
-     * The warning of the method's form, before the save: when taking this published method out of the published state
-     * would leave products with no published method on their shipping lists, the note under its status says how many,
-     * with the link to them, shown while another status is chosen, and the form posts back that it was shown
-     * (unpublish_warned). Otherwise the note is taken off the form. Read for the form drawn in the back office only:
-     * the form a save validates with keeps the field the warning posts back.
-     *
-     * @param Form $form The method's form.
-     * @param int $id The method; 0 for a new one.
-     * @param bool $loadData Whether the form is drawn with the method's data.
-     *
-     * @since  2.3.0
-     */
-    private function placeUnpublishWarning(Form $form, int $id, bool $loadData): void
-    {
-        $leaving = $loadData && $id > 0 && Factory::getApplication()->isClient('administrator')
-            ? $this->leavingPublished(ids: [$id], state: 0)
-            : ['ids' => [], 'count' => 0];
-
-        if ($leaving['count'] <= 0) {
-            $form->removeField(name: 'unpublish_warning');
-
-            return;
-        }
-
-        $form->setFieldAttribute(
-            name: 'unpublish_warning',
-            attribute: 'description',
-            value: trim(htmlspecialchars(Text::plural('COM_ALFA_SHIPMENT_UNPUBLISH_WARNING', $leaving['count']), ENT_QUOTES, 'UTF-8')
-                . ' ' . $this->productsLink(ids: $leaving['ids'], list: ItemShipments::LIST_LEAVING)),
-        );
-        $form->setValue(name: 'unpublish_warned', value: $leaving['count']);
-    }
-
-    /**
-     * The published methods among some that a change of state takes out of the published state, and the products
-     * the change leaves with no published method on a list of theirs. Two indexed statements, read before the change.
-     *
-     * @param int[] $ids The methods the change is asked for.
-     * @param int $state The state they are given.
-     *
-     * @return array{ids: int[], count: int}
-     *
-     * @since  2.3.0
-     */
-    private function leavingPublished(array $ids, int $state): array
-    {
-        $ids = array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
-
-        if ($state === 1 || $ids === []) {
-            return ['ids' => [], 'count' => 0];
-        }
-
-        $db = $this->getDatabase();
-        $published = array_map('intval', $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('id'))
-                ->from($db->quoteName('#__alfa_shipments'))
-                ->whereIn($db->quoteName('id'), $ids)
-                ->where($db->quoteName('state') . ' = 1'),
-        )->loadColumn() ?: []);
-
-        return ['ids' => $published, 'count' => ItemShipments::countLeftWithoutPublished(db: $db, shipmentIds: $published)];
     }
 
     /**
@@ -667,39 +514,19 @@ class ShipmentModel extends AlfaAdminModel
         // under locks held until the commit.
         $driver = $this->alfaDriver();
         $driver->transactionStart(true);
-        $leftWithout = 0;
 
         try {
             // The methods' own rows first, locked: a product save that names one of them reads it under a shared
-            // lock before it writes its list (ItemShipments::replace()), so it waits here and then finds the method
+            // lock before it writes its list (ItemMethods::replace()), so it waits here and then finds the method
             // gone, or this delete waits for it and judges the list it committed. Never both at once.
             $driver->setQuery(
                 'SELECT ' . $driver->quoteName('id') . ' FROM ' . $driver->quoteName('#__alfa_shipments')
                 . ' WHERE ' . $driver->quoteName('id') . ' IN (' . implode(',', $pks ?: [0]) . ') FOR UPDATE',
             )->loadColumn();
 
-            // What the delete of the WHOLE selection would do to the lists: two methods that are each other's only
-            // alternative on a product leave it none when both are chosen.
-            $naming = ItemShipments::countNaming(db: $driver, shipmentIds: $pks, lock: true);
-
-            if ($naming > 0) {
-                // A list that names nothing but the selection would have no row left, and a product with no row
-                // ships with every method: a delete never turns a restriction into none. Refused, with the count.
-                $only = ItemShipments::countLimitedTo(db: $driver, shipmentIds: $pks);
-
-                if ($only > 0) {
-                    throw $this->listRefusal(key: 'COM_ALFA_SHIPMENT_DELETE_ONLY_METHOD', count: $only, ids: $pks, list: ItemShipments::LIST_ONLY);
-                }
-
-                // Lists that name the selection beside other methods lose it and keep the others: done only when
-                // the request confirms it, on every entry point.
-                if (!$this->getState('delete.confirmed', false)) {
-                    throw $this->listRefusal(key: 'COM_ALFA_SHIPMENT_DELETE_CONFIRM', count: $naming, ids: $pks, list: ItemShipments::LIST_ANY, confirm: true);
-                }
-
-                // Counted before the rows go: the products whose remaining methods are all unpublished.
-                $leftWithout = ItemShipments::countLeftWithoutPublished(db: $driver, shipmentIds: $pks);
-            }
+            // What the delete of the WHOLE selection would do to the products' shipping lists: refused, waiting for
+            // its confirmation, or the products it leaves with no published method (HasProductMethodListsTrait).
+            $leftWithout = $this->judgeListsBeforeDelete(db: $driver, pks: $pks);
 
             $this->alfaDeleteAsked = true;
 
@@ -729,7 +556,7 @@ class ShipmentModel extends AlfaAdminModel
 
                 // Their place on the products' and variants' own shipping lists: every list judged above keeps
                 // another method.
-                ItemShipments::forgetMethods(db: $driver, shipmentIds: $pks);
+                ItemMethods::forgetMethods(db: $driver, kind: MethodKind::Shipment, methodIds: $pks);
 
                 // MULTILINGUAL: remove the per-language rows for the deleted shipments.
                 MultilingualHelper::deleteMultilingualData(
@@ -751,14 +578,8 @@ class ShipmentModel extends AlfaAdminModel
             throw $e;
         }
 
-        // The products that keep a list with no published method on it: their restriction stands, so they cannot be
-        // shipped until one of their methods is published or they are given another. Said with the count.
-        if ($leftWithout > 0) {
-            Factory::getApplication()->enqueueMessage(
-                trim(Text::plural('COM_ALFA_SHIPMENT_DELETE_LEAVES_NONE', $leftWithout) . ' ' . $this->productsLink(ids: [], list: ItemShipments::LIST_NONE)),
-                'warning',
-            );
-        }
+        // The products that keep a list with no published method on it, said with the count.
+        $this->sayLeftWithoutAfterDelete(leftWithout: $leftWithout);
 
         // The methods' images (rows; files when media_full_deletion is on): files are not transactional, so after
         // the commit.
@@ -770,59 +591,13 @@ class ShipmentModel extends AlfaAdminModel
     }
 
     /**
-     * The refusal of a delete for what it would do to the products' shipping lists: the sentence with the count,
-     * for the back office the link to the Products list filtered to those products and, when the delete only waits
-     * for a confirmation, the button that confirms it; for the REST answer the sentence alone, with how to confirm.
-     *
-     * @param string $key The sentence's language key (its _1 and _MORE forms).
-     * @param int $count The products.
-     * @param int[] $ids The shipping methods chosen.
-     * @param string $list The kind of list the products have (ItemShipments::LIST_*), for the link.
-     * @param bool $confirm Whether the delete waits for a confirmation.
+     * The kind of method this model keeps: shipping (HasProductMethodListsTrait).
      *
      * @since  2.3.0
      */
-    private function listRefusal(string $key, int $count, array $ids, string $list, bool $confirm = false): DeleteRefusedException
+    public function methodKind(): MethodKind
     {
-        $sentence = Text::plural($key, $count);
-        $html = trim(htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8') . ' ' . $this->productsLink(ids: $ids, list: $list));
-
-        // The button posts the back office's own delete task: printed there alone.
-        if ($confirm && Factory::getApplication()->isClient('administrator')) {
-            $html .= LayoutHelper::render(
-                'shipments.delete_confirm',
-                ['ids' => $ids],
-                null,
-                ['component' => 'com_alfa', 'client' => 1],
-            );
-        }
-
-        return new DeleteRefusedException($html, $sentence . ($confirm ? ' ' . Text::_('COM_ALFA_SHIPMENT_DELETE_CONFIRM_REST') : ''));
-    }
-
-    /**
-     * The link to the Products list filtered to the products limited to shipping methods, in every state; '' outside
-     * the back office.
-     *
-     * @param int[] $ids The shipping methods; none for every product whose list holds no published method.
-     * @param string $list The kind of list (ItemShipments::LIST_*).
-     *
-     * @since  2.3.0
-     */
-    private function productsLink(array $ids, string $list): string
-    {
-        // A link of the back office: another client (the REST API, a command line run) is told the sentence alone.
-        if (!Factory::getApplication()->isClient('administrator')) {
-            return '';
-        }
-
-        $filter = ['state' => '*', 'shipment' => array_values(array_map('intval', $ids)), 'shipment_list' => $list];
-
-        return HTMLHelper::_(
-            'link',
-            Route::_('index.php?option=com_alfa&view=items&' . http_build_query(['filter' => array_filter($filter, static fn ($value): bool => $value !== [] && $value !== '')])),
-            Text::_('COM_ALFA_SHIPMENT_PRODUCTS_LINK'),
-        );
+        return MethodKind::Shipment;
     }
 
     /**

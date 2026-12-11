@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\FormRefusals;
 use Alfa\Component\Alfa\Administrator\Service\Media\MediaUrls;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -32,8 +33,11 @@ use Joomla\CMS\MVC\Model\AdminModel;
 use Joomla\CMS\MVC\Model\FormModel;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Event\EventInterface;
+use Joomla\Event\Priority;
 use Joomla\String\StringHelper;
 use RuntimeException;
+use Tobscure\JsonApi\Exception\InvalidParameterException;
 
 /**
  * Shared guards for every com_alfa API controller.
@@ -209,6 +213,8 @@ trait HasApiGuards
             return $this->refuse(refusals: [new Refusal(code: 'not_found', sentence: ErrorText::of($e), status: Refusal::NOT_FOUND)]);
         } catch (RefusedException $e) {
             return $this->refuse(refusals: [$e->refusal]);
+        } catch (RefusalsException $e) {
+            return $this->refuse(refusals: $e->refusals);
         }
     }
 
@@ -497,6 +503,11 @@ trait HasApiGuards
      * none, and the answer gave no reason: it is answered with the sentences the model queued during the save
      * ({@see self::queuedRefusal()}).
      *
+     * A write the form's rules refuse, which core answers 400 with up to three sentences and no field, is answered 422,
+     * one error per field at its name (FormRefusals, on the form and the data the model validated, as its validate()
+     * hands them to the plugins), as every refusal of Alfa Commerce's; a field the form disables that the body sends
+     * too. A refusal of validate() the form's rules do not explain (the model's own, a plugin's) keeps core's answer.
+     *
      * @param mixed $recordKey The record's key, null for a create.
      *
      * @return mixed The saved record's key.
@@ -512,9 +523,25 @@ trait HasApiGuards
     {
         $told = \count($this->app->getMessageQueue());
         $this->alfaModelsOfSave = [];
+        // The form and the data the model validates, as its validate() hands them to the plugins, last of all.
+        $validated = null;
+        $dispatcher = $this->app->getDispatcher();
+        $watch = static function (EventInterface $event) use (&$validated): void {
+            $form = $event->getArgument('subject');
+            $data = $event->getArgument('data');
+
+            if ($form instanceof Form && \is_array($data)) {
+                $validated = ['form' => $form, 'data' => $data];
+            }
+        };
+        $dispatcher->addListener('onContentBeforeValidateData', $watch, Priority::MIN);
 
         try {
             return parent::save($recordKey);
+        } catch (InvalidParameterException $invalid) {
+            $refusals = $validated !== null ? FormRefusals::of(form: $validated['form'], data: $validated['data']) : [];
+
+            throw $refusals !== [] ? new RefusalsException(refusals: $refusals) : $invalid;
         } catch (Save $refused) {
             // A model that refused with a RefusedException said the status too (409 when the shop's data stands in the
             // way): execute() answers it, with its sentence and pointer, instead of core's 400.
@@ -532,7 +559,21 @@ trait HasApiGuards
             }
 
             throw new Save(Text::sprintf('JLIB_APPLICATION_ERROR_SAVE_FAILED', $queued), (int) $refused->getCode(), $refused);
+        } catch (RuntimeException $failed) {
+            // A field the form disables that the body sends: Joomla's form throws it rather than collecting it, in its
+            // sentence of an invalid field.
+            $invalidField = rtrim(Text::sprintf('JLIB_FORM_VALIDATE_FIELD_INVALID', ''));
+            $refusals = $validated !== null && str_starts_with($failed->getMessage(), $invalidField)
+                ? FormRefusals::of(form: $validated['form'], data: $validated['data'])
+                : [];
+
+            if (\in_array($failed->getMessage(), array_map(static fn (Refusal $refusal): string => $refusal->sentence, $refusals), true)) {
+                throw new RefusalsException(refusals: $refusals);
+            }
+
+            throw $failed;
         } finally {
+            $dispatcher->removeListener('onContentBeforeValidateData', $watch);
             $this->alfaModelsOfSave = null;
         }
     }

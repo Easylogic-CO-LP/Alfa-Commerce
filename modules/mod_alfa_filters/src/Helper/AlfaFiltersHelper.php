@@ -174,6 +174,24 @@ class AlfaFiltersHelper
     }
 
     /**
+     * Whether the panel has the Discount section: the module's own Show or Hide, else (Use Global, the default) the
+     * shop's Discount filter (Options, General, Catalog; Show where the Options were never saved). The module's own
+     * choice wins over the Options. A module stored by a 2.3.0 build keeps its Yes or No as its own Show or Hide.
+     *
+     * @param Registry $params The module parameters.
+     *
+     * @since  2.3.0
+     */
+    public static function showsDiscount(Registry $params): bool
+    {
+        $own = (string) $params->get('show_discount', '');
+
+        return $own === ''
+            ? (int) ComponentHelper::getParams('com_alfa')->get('discount_filter', 1) === 1
+            : $own === '1';
+    }
+
+    /**
      * What the current item filters leave, counted once for a filter state and context: stored, and served while
      * the catalogue and the stock are as they were counted ({@see FacetStore}).
      *
@@ -185,7 +203,7 @@ class AlfaFiltersHelper
     {
         $model = self::getItemsModel();
         $productCount = (bool) $params->get('product_count', 1);
-        $showDiscount = (bool) $params->get('show_discount', 0);
+        $showDiscount = self::showsDiscount(params: $params);
 
         return FacetStore::counted(model: $model, counts: [$productCount, $showDiscount], count: static function () use ($model, $productCount, $showDiscount): array {
             $allManufacturers = $model->getAvailableManufacturers();
@@ -269,7 +287,7 @@ class AlfaFiltersHelper
         );
 
         // The discount rules only where the module shows them.
-        if (!(bool) $params->get('show_discount', 0)) {
+        if (!self::showsDiscount(params: $params)) {
             $sections = array_values(array_diff($sections, ['discount']));
         }
 
@@ -306,21 +324,13 @@ class AlfaFiltersHelper
      *                            whether it turns while its group is open; search: the fewest
      *                            options a group holds to get a search box, 0 when no group gets
      *                            one; length: how many options a group shows before Show more,
-     *                            0 for all; lengths: a group's own length by its section key.
+     *                            0 for all; lengths: a group's own length by its section key, the
+     *                            number on its row in the sections composer ({@see FilterSections::decode()}).
      */
     public static function getGroupSettings(Registry $params): array
     {
         $icon = (string) $params->get('group_icon', 'chevron');
-        $lengths = [];
-
-        foreach ((array) $params->get('group_lengths', []) as $row) {
-            $row = (array) $row;
-            $key = (string) ($row['group'] ?? '');
-
-            if ($key !== '') {
-                $lengths[$key] = max(0, (int) ($row['length'] ?? 0));
-            }
-        }
+        $lengths = FilterSections::decode($params->get('filter_sections', ''))['lengths'];
 
         return [
             'icon' => \in_array($icon, ['chevron', 'caret', 'plus', 'none'], true) ? $icon : 'chevron',

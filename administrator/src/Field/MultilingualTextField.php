@@ -65,6 +65,10 @@ use SimpleXMLElement;
  *
  * hint_from names another field of the form whose value is every input's placeholder, as it is written: a module's
  * title per language (JSON mode, hint_from="title") shows the module's own title, which a language left empty keeps.
+ * Such a field falls back to another value, so on a site of one content language it is not shown (its one box would
+ * be a second box for that value): it draws no label and no box, only hidden inputs that carry what it holds, every
+ * language's, so a save keeps it, and it shows again once a second language is published
+ * (MultilingualHelper::singleContentLanguage(), the rule textOrFallback() reads it by).
  *
  * default_hint is the placeholder of the default language's input alone, where hint stays the other inputs' while
  * nothing stands in for them: a page section's title, required in the shop's main language, says so in that box
@@ -84,6 +88,16 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      * @since  2.3.0
      */
     private string $hintText = '';
+
+    /**
+     * In JSON mode, the {language: text} map as stored, every language's, those not published now included: what the
+     * field carries while it is not shown.
+     *
+     * @var array<string, string>
+     *
+     * @since  2.3.0
+     */
+    private array $storedMap = [];
 
     //  Lifecycle
 
@@ -124,6 +138,9 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
             } else {
                 $map = (array) $value;
             }
+
+            $this->storedMap = array_filter($map, static fn (mixed $text): bool => is_string($text));
+            $this->hideWhereNotNeeded();
 
             $arrayValue = [];
 
@@ -178,8 +195,42 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         }
 
         $this->value = $arrayValue;
+        $this->hideWhereNotNeeded();
 
         return $result;
+    }
+
+    /**
+     * A field that falls back to another value (hint_from) is not shown on a site of one content language: Joomla then
+     * draws its input alone (FormField::renderField()), which carries what it holds as hidden inputs.
+     *
+     * @since  2.3.0
+     */
+    private function hideWhereNotNeeded(): void
+    {
+        if ((string) ($this->element['hint_from'] ?? '') !== '' && MultilingualHelper::singleContentLanguage()) {
+            $this->hidden = true;
+        }
+    }
+
+    /**
+     * What a field not shown carries: one hidden input per language it holds, every language's in JSON mode, so a save
+     * keeps the texts of a language not published now as well.
+     *
+     * @since  2.3.0
+     */
+    private function carriedInputs(): string
+    {
+        $esc = static fn (string $text): string => htmlspecialchars($text, ENT_COMPAT, 'UTF-8');
+        $carried = $this->isJsonMode() ? $this->storedMap : (is_array($this->value) ? $this->value : []);
+        $html = '';
+
+        foreach ($carried as $formatted => $text) {
+            $name = $this->isJsonMode() ? $this->name . '[' . $formatted . ']' : $this->buildLanguageInputName((string) $formatted);
+            $html .= '<input type="hidden" name="' . $esc($name) . '" value="' . $esc((string) $text) . '" />';
+        }
+
+        return $html;
     }
 
     /**
@@ -212,6 +263,11 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      */
     protected function getInput(): string
     {
+        // Not shown (a field that falls back to another value, on a site of one content language): what it holds only.
+        if ($this->hidden) {
+            return $this->carriedInputs();
+        }
+
         $app = WebApp::of(Factory::getApplication());
 
         // The field also renders outside the component (the Options screen, a plugin's or a module's form), where

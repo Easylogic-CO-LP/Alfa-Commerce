@@ -64,7 +64,8 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedR
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/BackgroundTables.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Session\Session;
@@ -102,10 +103,7 @@ $oracle = BackgroundTables::second();
 $pass = 0;
 $fail = 0;
 
-function check(string $what, $got, $want): void
-{
-    global $pass, $fail;
-
+$check = static function (string $what, mixed $got, mixed $want) use (&$pass, &$fail): void {
     if ($got === $want) {
         $pass++;
         echo "  ok   {$what}\n";
@@ -115,7 +113,7 @@ function check(string $what, $got, $want): void
 
     $fail++;
     echo "  FAIL {$what}\n    got  ", json_encode($got, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n    want ", json_encode($want, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
-}
+};
 
 echo "Over REST, unpublishing a product's only shipping method is made and said\n", str_repeat('=', 70), "\n";
 
@@ -189,22 +187,22 @@ try {
         'low_stock_notify' => 0, 'weight' => 0, 'is_virtual' => 0, 'state' => 0, 'modified' => gmdate('Y-m-d H:i:s'),
     ];
     $db->insertObject('#__alfa_items', $item, 'id');
-    ItemShipments::replace(db: $db, itemId: (int) $item->id, combinationId: 0, shipmentIds: [$only]);
-    $listOf = static fn (): array => ItemShipments::allowed(ItemShipments::forItems($db, [(int) $item->id])[(int) $item->id] ?? null, null);
+    ItemMethods::replace(db: $db, kind: MethodKind::Shipment, itemId: (int) $item->id, combinationId: 0, methodIds: [$only]);
+    $listOf = static fn (): array => ItemMethods::allowed(ItemMethods::forItems($db, MethodKind::Shipment, [(int) $item->id])[(int) $item->id] ?? null, null);
 
     // [UR1]
     $off = $patch($only, 0);
-    check('[UR1] ★ a PATCH unpublishing the only method of a product is made at once, no confirmation asked', [$off['status'], $off['error'], $stateOf($only), $off['log']], [200, '', 0, []]);
-    check('[UR1] ★ its answer\'s meta.warnings says one product cannot be shipped now', $off['warnings'], [['code' => 'no_published_method', 'title' => $leavesOne]]);
-    check('[UR1] ★ the product\'s list is unchanged', $listOf(), [$only]);
+    $check('[UR1] ★ a PATCH unpublishing the only method of a product is made at once, no confirmation asked', [$off['status'], $off['error'], $stateOf($only), $off['log']], [200, '', 0, []]);
+    $check('[UR1] ★ its answer\'s meta.warnings says one product cannot be shipped now', $off['warnings'], [['code' => 'no_published_method', 'title' => $leavesOne]]);
+    $check('[UR1] ★ the product\'s list is unchanged', $listOf(), [$only]);
 
     // [UR2]
     $on = $patch($only, 1);
-    check('[UR2] a PATCH publishing it again is made and warns of nothing', [$on['status'], $on['error'], $stateOf($only), $on['warnings']], [200, '', 1, []]);
+    $check('[UR2] a PATCH publishing it again is made and warns of nothing', [$on['status'], $on['error'], $stateOf($only), $on['warnings']], [200, '', 1, []]);
 
     // [UR3]
     $freeOff = $patch($free, 0);
-    check('[UR3] a PATCH unpublishing a method no list needs is made and warns of nothing', [$freeOff['status'], $freeOff['error'], $stateOf($free), $freeOff['warnings']], [200, '', 0, []]);
+    $check('[UR3] a PATCH unpublishing a method no list needs is made and warns of nothing', [$freeOff['status'], $freeOff['error'], $stateOf($free), $freeOff['warnings']], [200, '', 0, []]);
 
     // [UR5] The list's Change status, as its Unpublish and its confirmation button send it.
     $listed = static function (array $ids, int $state, bool $force) use ($api): array {
@@ -218,23 +216,23 @@ try {
         ];
     };
     $asked = $listed([$only], 0, false);
-    check('[UR5] ★ the list\'s Unpublish of a product\'s only method: 409, the list\'s sentence and force=1 to confirm, nothing changed', [
+    $check('[UR5] ★ the list\'s Unpublish of a product\'s only method: 409, the list\'s sentence and force=1 to confirm, nothing changed', [
         $asked['status'], str_starts_with($asked['error'], sprintf($apiLanguage->_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_1'), 1)),
         str_ends_with($asked['error'], $apiLanguage->_('COM_ALFA_SHIPMENT_UNPUBLISH_CONFIRM_REST')), $stateOf($only), $listOf(), $asked['log'],
     ], [409, true, true, 1, [$only], []]);
     $confirmed = $listed([$only], 0, true);
-    check('[UR5] ★ sent again with force=1: 200, the method unpublished, the product\'s list unchanged', [$confirmed['status'], $confirmed['error'], $confirmed['changed'], $stateOf($only), $listOf(), $confirmed['log']], [200, '', [$only], 0, [$only], []]);
+    $check('[UR5] ★ sent again with force=1: 200, the method unpublished, the product\'s list unchanged', [$confirmed['status'], $confirmed['error'], $confirmed['changed'], $stateOf($only), $listOf(), $confirmed['log']], [200, '', [$only], 0, [$only], []]);
     $both = $listed([$only, $free], 1, false);
-    check('[UR5] the list\'s Publish of both asks no confirmation: 200, both published', [$both['status'], $both['error'], $both['changed'], $stateOf($only), $stateOf($free), $both['log']], [200, '', [$only, $free], 1, 1, []]);
+    $check('[UR5] the list\'s Publish of both asks no confirmation: 200, both published', [$both['status'], $both['error'], $both['changed'], $stateOf($only), $stateOf($free), $both['log']], [200, '', [$only, $free], 1, 1, []]);
 } catch (\Throwable $e) {
-    check('[UR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
+    $check('[UR0] the run reached its arms', \get_class($e) . ': ' . $e->getMessage(), 'no Throwable');
 }
 
 // [UR4]
 $counted = BackgroundTables::judge(before: $before, after: $census(), prefix: $sitePrefix);
 BackgroundTables::say(judged: $counted, arm: 'UR4');
-check('[UR4] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
-check('[UR4] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+$check('[UR4] every table of the shop\'s holds exactly the rows it held (' . \count($before) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[UR4] no statement of the run, in any of its processes, named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
 
 echo "\nshipment unpublish rest: {$pass} passed, {$fail} failed\n";
 

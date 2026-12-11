@@ -18,13 +18,17 @@ use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasProductMethodListsTrait;
 use Alfa\Component\Alfa\Administrator\Model\Traits\LocksMethodTypeTrait;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -32,8 +36,9 @@ use Throwable;
  *
  * @since  1.0.0
  */
-class PaymentModel extends AlfaAdminModel
+class PaymentModel extends AlfaAdminModel implements KeepsProductMethodLists
 {
+    use HasProductMethodListsTrait;
     use LocksMethodTypeTrait;
 
     /**
@@ -122,6 +127,9 @@ class PaymentModel extends AlfaAdminModel
 
         // An order uses this method: its plugin is fixed.
         $this->lockMethodTypeField(form: $form, id: $id);
+
+        // What taking it out of the published state would leave, said on its form before the save.
+        $this->placeUnpublishWarning(form: $form, id: $id, loadData: (bool) $loadData);
 
         // The plugin's settings are seeded from the same data the form was
         // loaded with: the kept post after a failed save, so nothing the admin
@@ -252,6 +260,14 @@ class PaymentModel extends AlfaAdminModel
         // per-language values are safehtml-cleaned like their base field.
         $rawData = $input->post->get('jform', [], 'array');
         $data = MultilingualHelper::mergeValidatedFormData($data, $rawData, $this->getForm($data, false));
+
+        // A save that would leave products' payment lists with no published method is warned of before it is made
+        // (HasProductMethodListsTrait::unpublishOnSave()).
+        $leaving = $this->unpublishOnSave(data: $data);
+
+        if ($leaving === null) {
+            return false;
+        }
 
         // The plugin of an order's method cannot change.
         if (!$this->methodTypeChangeAllowed(data: $data)) {
@@ -407,16 +423,26 @@ class PaymentModel extends AlfaAdminModel
             );
         }
 
+        $this->leftWithout = $leaving;
+
         return true;
-        // return parent::save($data);
     }
 
     /**
-     * Method to delete one or more records.
+     * Method to delete one or more records: the methods' rows, their scope pivots, their texts and their place on the
+     * products' and variants' own payment lists, in one transaction; their images after it.
+     *
+     * What the products' lists say decides, judged on the whole selection (HasProductMethodListsTrait): no list names
+     * it, deleted; lists name it beside other methods, deleted once the request confirms it (the state
+     * delete.confirmed, set by the controllers from the request) and the lists keep their other methods; a list names
+     * nothing but the selection, refused, since a list with no row left would mean every method. A method a stored
+     * payment reference, an order or a payment names is refused before any of this.
      *
      * @param array &$pks An array of record primary keys.
      *
      * @return bool True on success.
+     *
+     * @throws Throwable What ended the transaction; nothing of the delete is kept.
      *
      * @since  1.0.0
      */
@@ -483,30 +509,92 @@ class PaymentModel extends AlfaAdminModel
             }
         }
 
-        $result = parent::delete($pks);
+        // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs inside it.
+        if (!$this->alfaAskBeforeDelete(pks: $pks)) {
+            return false;
+        }
 
-        if ($result && !empty($pks)) {
-            // Scope pivots of the deleted methods.
-            foreach (['#__alfa_payment_categories', '#__alfa_payment_manufacturers', '#__alfa_payment_places', '#__alfa_payment_usergroups', '#__alfa_payment_users', '#__alfa_payment_shipments', '#__alfa_payment_fee_taxes'] as $pivotTable) {
-                $db->setQuery(
-                    $db->getQuery(true)
-                        ->delete($db->quoteName($pivotTable))
-                        ->whereIn($db->quoteName('payment_id'), $pks),
-                )->execute();
+        // ONE TRANSACTION: the judgement of the products' payment lists, the methods' rows, their scope pivots, their
+        // texts and their place on the lists. The methods and the list rows that name them are read under locks held
+        // until the commit.
+        $driver = $this->alfaDriver();
+        $driver->transactionStart(true);
+
+        try {
+            // The methods' own rows first, locked: a product save that names one of them reads it under a shared
+            // lock before it writes its list (ItemMethods::replace()), so it waits here and then finds the method
+            // gone, or this delete waits for it and judges the list it committed. Never both at once.
+            $driver->setQuery(
+                'SELECT ' . $driver->quoteName('id') . ' FROM ' . $driver->quoteName('#__alfa_payments')
+                . ' WHERE ' . $driver->quoteName('id') . ' IN (' . implode(',', $pks ?: [0]) . ') FOR UPDATE',
+            )->loadColumn();
+
+            // What the delete of the WHOLE selection would do to the products' payment lists: refused, waiting for
+            // its confirmation, or the products it leaves with no published method (HasProductMethodListsTrait).
+            $leftWithout = $this->judgeListsBeforeDelete(db: $driver, pks: $pks);
+
+            $this->alfaDeleteAsked = true;
+
+            if (!parent::delete($pks)) {
+                TransactionState::rollBackLevel(db: $driver, failure: new RuntimeException('The payment methods were not deleted.'));
+
+                return false;
             }
 
-            // MULTILINGUAL: remove the per-language rows for the deleted payments.
-            MultilingualHelper::deleteMultilingualData(
-                ids:               $pks,
-                primaryColumnName: 'id_payment',
-                tableName:         '#__alfa_payments',
-            );
+            if (!empty($pks)) {
+                // Scope pivots of the deleted methods.
+                foreach (['#__alfa_payment_categories', '#__alfa_payment_manufacturers', '#__alfa_payment_places', '#__alfa_payment_usergroups', '#__alfa_payment_users', '#__alfa_payment_shipments', '#__alfa_payment_fee_taxes'] as $pivotTable) {
+                    $driver->setQuery(
+                        $driver->getQuery(true)
+                            ->delete($driver->quoteName($pivotTable))
+                            ->whereIn($driver->quoteName('payment_id'), $pks),
+                    )->execute();
+                }
 
-            // The methods' images (rows; files when media_full_deletion is on).
+                // Their place on the products' and variants' own payment lists: every list judged above keeps
+                // another method.
+                ItemMethods::forgetMethods(db: $driver, kind: MethodKind::Payment, methodIds: $pks);
+
+                // MULTILINGUAL: remove the per-language rows for the deleted payments.
+                MultilingualHelper::deleteMultilingualData(
+                    ids:               $pks,
+                    primaryColumnName: 'id_payment',
+                    tableName:         '#__alfa_payments',
+                );
+            }
+
+            TransactionState::commitLevel(db: $driver);
+        } catch (DeleteRefusedException $refused) {
+            TransactionState::rollBackLevel(db: $driver, failure: $refused);
+            $this->setError($refused);
+
+            return false;
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $driver, failure: $e);
+
+            throw $e;
+        }
+
+        // The products that keep a list with no published method on it, said with the count.
+        $this->sayLeftWithoutAfterDelete(leftWithout: $leftWithout);
+
+        // The methods' images (rows; files when media_full_deletion is on): files are not transactional, so after
+        // the commit.
+        if (!empty($pks)) {
             MediaHelper::deleteMediaForItems($pks, 'payment');
         }
 
-        return $result;
+        return true;
+    }
+
+    /**
+     * The kind of method this model keeps: payment (HasProductMethodListsTrait).
+     *
+     * @since  2.3.0
+     */
+    public function methodKind(): MethodKind
+    {
+        return MethodKind::Payment;
     }
 
     /**

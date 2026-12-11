@@ -12,7 +12,8 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -214,13 +215,15 @@ trait ReadsCatalogBodies
     }
 
     /**
-     * A product's or a variant's shipping list, as its form posts it: shipments_scope (a product all or only; a variant
-     * inherit, as the product, all or only) and shipments, the methods of only. shipments alone is read as its scope:
-     * [] every method, ids only these, and for a variant null as the product; the read gives both, so what a client
-     * reads it can send back. The form's checks: only with no method is refused, and each method must be one the form
-     * offers, a published or unpublished shipping method, or an archived or trashed one the list holds already
-     * ({@see ItemShipments::notOffered()}). Nothing sent, nothing changes.
+     * A product's or a variant's list of a kind of method, as its form posts it (shipping: shipments_scope and
+     * shipments; payment: payments_scope and payments): the choice (a product all or only; a variant inherit, as the
+     * product, all or only) and the methods of only. The list alone is read as its choice: [] every method, ids only
+     * these, and for a variant null as the product; the read gives both, so what a client reads it can send back. The
+     * form's checks: only with no method is refused, and each method must be one the form offers, a published or
+     * unpublished method of the kind, or an archived or trashed one the list holds already
+     * ({@see ItemMethods::notOffered()}). Nothing sent, nothing changes.
      *
+     * @param MethodKind $kind The kind of method.
      * @param array $body The body.
      * @param list<int> $held The methods the unit's list holds now, [] for a unit the write creates.
      * @param bool $combination Whether the unit is a variant.
@@ -231,47 +234,49 @@ trait ReadsCatalogBodies
      *
      * @since  2.3.0
      */
-    protected function shippingList(array $body, array $held, bool $combination, string $pointer = ''): array
+    protected function methodList(MethodKind $kind, array $body, array $held, bool $combination, string $pointer = ''): array
     {
-        $sentScope = \array_key_exists('shipments_scope', $body);
-        $sentIds = \array_key_exists('shipments', $body);
+        $scopeName = $kind->scopeName();
+        $listName = $kind->listName();
+        $sentScope = \array_key_exists($scopeName, $body);
+        $sentIds = \array_key_exists($listName, $body);
 
         if (!$sentScope && !$sentIds) {
             return [[], []];
         }
 
-        $ids = $sentIds ? $body['shipments'] : [];
+        $ids = $sentIds ? $body[$listName] : [];
         $whole = static fn (mixed $id): bool => (\is_int($id) && $id > 0) || (\is_string($id) && preg_match('/^[1-9][0-9]{0,9}$/D', $id) === 1);
 
         if (($ids !== null || !$combination) && (!\is_array($ids) || !array_is_list($ids) || array_filter($ids, static fn (mixed $id): bool => !$whole($id)) !== [])) {
-            return [[], [new Refusal(code: 'invalid', sentence: Text::_($combination ? 'COM_ALFA_API_COMBINATION_SHIPMENTS_LIST' : 'COM_ALFA_API_ITEM_SHIPMENTS_LIST'), pointer: $pointer . '/shipments')]];
+            return [[], [new Refusal(code: 'invalid', sentence: Text::_($kind->textKey($combination ? 'COM_ALFA_API_COMBINATION_{KINDS}_LIST' : 'COM_ALFA_API_ITEM_{KINDS}_LIST')), pointer: $pointer . '/' . $listName)]];
         }
 
-        $choices = $combination ? [ItemShipments::AS_PRODUCT, ItemShipments::ALL, ItemShipments::ONLY] : [ItemShipments::ALL, ItemShipments::ONLY];
-        $scope = $body['shipments_scope'] ?? null;
+        $choices = $combination ? [ItemMethods::AS_PRODUCT, ItemMethods::ALL, ItemMethods::ONLY] : [ItemMethods::ALL, ItemMethods::ONLY];
+        $scope = $body[$scopeName] ?? null;
 
         if (!$sentScope) {
             $scope = match (true) {
-                $ids === null => ItemShipments::AS_PRODUCT,
-                $ids === [] => ItemShipments::ALL,
-                default => ItemShipments::ONLY,
+                $ids === null => ItemMethods::AS_PRODUCT,
+                $ids === [] => ItemMethods::ALL,
+                default => ItemMethods::ONLY,
             };
         } elseif (!\is_string($scope) || !\in_array($scope, $choices, true)) {
-            return [[], [new Refusal(code: 'invalid', sentence: Text::_($combination ? 'COM_ALFA_API_COMBINATION_SHIPMENTS_SCOPE' : 'COM_ALFA_API_ITEM_SHIPMENTS_SCOPE'), pointer: $pointer . '/shipments_scope')]];
+            return [[], [new Refusal(code: 'invalid', sentence: Text::_($kind->textKey($combination ? 'COM_ALFA_API_COMBINATION_{KINDS}_SCOPE' : 'COM_ALFA_API_ITEM_{KINDS}_SCOPE')), pointer: $pointer . '/' . $scopeName)]];
         }
 
-        $chosen = $scope === ItemShipments::ONLY ? array_values(array_unique(array_map('intval', (array) $ids))) : [];
+        $chosen = $scope === ItemMethods::ONLY ? array_values(array_unique(array_map('intval', (array) $ids))) : [];
 
-        if ($scope === ItemShipments::ONLY && $chosen === []) {
-            return [[], [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_API_ITEM_SHIPMENTS_ONLY_NEEDS_METHOD'), pointer: $pointer . '/shipments')]];
+        if ($scope === ItemMethods::ONLY && $chosen === []) {
+            return [[], [new Refusal(code: 'invalid', sentence: Text::_($kind->textKey('COM_ALFA_API_ITEM_{KINDS}_ONLY_NEEDS_METHOD')), pointer: $pointer . '/' . $listName)]];
         }
 
-        $refused = ItemShipments::notOffered(db: Factory::getContainer()->get(DatabaseInterface::class), shipmentIds: $chosen, held: $held);
+        $refused = ItemMethods::notOffered(db: Factory::getContainer()->get(DatabaseInterface::class), kind: $kind, methodIds: $chosen, held: $held);
 
         if ($refused !== []) {
-            return [[], [new Refusal(code: 'not_offered', sentence: Text::sprintf('COM_ALFA_API_ITEM_SHIPMENTS_NOT_OFFERED', implode(', ', array_keys($refused))), pointer: $pointer . '/shipments')]];
+            return [[], [new Refusal(code: 'not_offered', sentence: Text::sprintf($kind->textKey('COM_ALFA_API_ITEM_{KINDS}_NOT_OFFERED'), implode(', ', array_keys($refused))), pointer: $pointer . '/' . $listName)]];
         }
 
-        return [['shipments_scope' => $scope, 'shipments' => $chosen], []];
+        return [[$scopeName => $scope, $listName => $chosen], []];
     }
 }

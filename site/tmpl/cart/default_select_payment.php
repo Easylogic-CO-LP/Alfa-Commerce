@@ -10,6 +10,7 @@
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Joomla\CMS\Language\Text;
 
 // A reading, not the cart. The layouts each method asked for come with it,
@@ -39,6 +40,10 @@ $emptyKey = match (true) {
 
 	<?php if ($payments === []) : ?>
         <p class="cart-methods-empty"><?php echo Text::_($emptyKey); ?></p>
+		<?php // The products whose own payment lists leave no method for this cart, when they are the reason. ?>
+		<?php if ($snapshot->offers->notSharedFor('payment') !== '') : ?>
+        <p class="cart-methods-empty"><?php echo htmlspecialchars($snapshot->offers->notSharedFor('payment'), ENT_QUOTES, 'UTF-8'); ?></p>
+		<?php endif; ?>
 	<?php endif; ?>
 
 	<?php
@@ -69,7 +74,8 @@ $emptyKey = match (true) {
 				<?php if ($fee !== null) : ?><span class="cart-method-fee"><?php echo htmlspecialchars(Text::sprintf('COM_ALFA_CART_PAYMENT_FEE', $fee->format()), ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
             </label>
 
-            <?php if (trim((string) $payment->description) !== '') : ?><p class="cart-method-desc"><?php echo htmlspecialchars($payment->description, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+            <?php $description = ProductMethods::descriptionHtml($payment); ?>
+            <?php if ($description !== '') : ?><p class="cart-method-desc"><?php echo $description; ?></p><?php endif; ?>
 
 			<?php if ($view !== null) : ?>
 				<?php echo Layout::render($view->layout, $view->layoutData, $view->pluginType, $view->pluginName); ?>
@@ -77,5 +83,10 @@ $emptyKey = match (true) {
 
         </div>
 	<?php endforeach ?>
+
+	<?php // The methods the cart's goods keep off the list, and the products they cannot pay for. ?>
+	<?php foreach ($snapshot->offers->refusalsFor('payment') as $refusal) : ?>
+        <p class="cart-methods-refused"><?php echo htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'); ?></p>
+	<?php endforeach; ?>
 
 </div>

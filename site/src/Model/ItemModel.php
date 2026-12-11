@@ -26,7 +26,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PageSectionRecords;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemField;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
@@ -217,9 +218,11 @@ class ItemModel extends BaseItemModel
             $data->combinations = $fieldData->combinations;
             $data->informational = $fieldData->informational;
 
-            // The shipping lists of the product and its combinations (ItemShipments), for its page and for a cart
-            // line of it.
-            $data->shipment_scope = ItemShipments::forItems($this->getDatabase(), [$pk])[$pk] ?? null;
+            // The shipping and payment lists of the product and its combinations (ItemMethods), for its page and for a
+            // cart line of it.
+            foreach (MethodKind::cases() as $kind) {
+                $data->{$kind->scopeProperty()} = ItemMethods::forItems($this->getDatabase(), $kind, [$pk])[$pk] ?? null;
+            }
 
             // The page sections the visitor is shown on the product's page now: those its categories admit, whose
             // access level is one of the visitor's and whose publishing dates hold the moment, read once per request
@@ -314,18 +317,13 @@ class ItemModel extends BaseItemModel
 
             // Get payment and shipment methods, for the groups the visitor is priced with: the product page lists what
             // the cart will offer, the product being the one line of the methods' scope (its page shows the shipping
-            // methods it ships with).
+            // methods it ships with). Every method that applies, as the REST resource states them; the page's view
+            // keeps the block's in these lists, and the codes of its texts choose among them all
+            // (ProductMethods::of()).
             $customerGroups = Pricing\PriceContext::customerGroups(customer: $user);
 
             foreach (['payment', 'shipment'] as $kind) {
-                $data->{$kind . '_methods'} = AlfaHelper::getFilteredMethods(
-                    categories:    [],
-                    manufacturers: [],
-                    usergroups:    $customerGroups,
-                    userId:        $user->id,
-                    baseTable:     $kind,
-                    lines:         [ProductMethods::line($data)],
-                );
+                $data->{$kind . '_methods'} = ProductMethods::judge(item: $data, kind: $kind, groups: $customerGroups, userId: (int) $user->id);
             }
 
             // The labels the product carries (Labels::carried()): the New label, the shop's labels ticked for it, its

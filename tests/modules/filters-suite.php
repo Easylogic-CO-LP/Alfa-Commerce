@@ -30,20 +30,33 @@
  *         holds more than SLOTS entries; with the shop's caching off nothing is stored; the key and the stamp are the
  *         items model's, every filter it applies is a facet state, and the catalogue revision moves at every change
  *         point of the catalogue, the Featured actions included.
- *   [FS8] the Discount option: off by default and then neither counted nor drawn; on, its section stands after On
- *         sale, the rules are read once with their counts when counts are shown, and stored with the rest; never in
- *         catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the others,
- *         and the items model reads them as the listing's discount filter does. The panel's built-in sections are the
- *         same in every edition (the labels and New arrivals included).
+ *   [FS8] the Discount option (the owner's decision 6 of 11 Dec): Use Global by default, Joomla's pattern, its first
+ *         choice naming what the Options hold; Use Global follows the Options' Discount filter (Show where never saved)
+ *         and the module's own Show or Hide wins over it; hidden, neither counted nor drawn; shown, its section stands
+ *         after On sale, the rules are read once with their counts when counts are shown, and stored with the rest;
+ *         never in catalogue-only mode; the rules are ticked as filter[discount][] (several read as OR), reset with the
+ *         others, and the items model reads them as the listing's discount filter does, the module's choice deciding
+ *         and not the Options. The panel's built-in sections are the same in every edition (the labels and New
+ *         arrivals included).
  *   [FS9] the two switches of the discount filter: a rule's own In the shop's filters (Yes by default), and the Options'
- *         Discount filter (Show by default) that hides it everywhere; read by the items model alone, the facet reads only
- *         the rules set to show and none while the Options hide it; the list's bar shows the rules that narrow the list
- *         only when it may show every one of them, and otherwise carries them as one hidden value, drawn bare.
+ *         Discount filter (Show by default), which governs the list's own filters and the modules set to Use Global;
+ *         the facet reads only the rules set to show; the list's bar shows the rules that narrow the list only while
+ *         the Options show the filter and it may show every one of them, and otherwise carries them as one hidden
+ *         value, drawn bare.
  *   [FS10] the Checkbox Disabled Color, a part's colour (the owner's ruling of 9 Dec): empty, nothing is written and
  *         the stylesheet draws a checkbox that cannot be ticked as it always has (the panel's line colour around its
  *         light fill), in light and dark; a colour is written on the instance rule only and paints that checkbox's
  *         border and fill in both modes, since the stylesheet's dark look leaves the token alone; the dark one is
  *         written in the dark rule, under both of its selectors; no stored default.
+ *   [FS11] a group's own number of options before Show more is on its row of the sections composer (the owner's
+ *         decision 7 of 11 Dec): the composer keeps it by section key beside the order and the hidden set (0 shows
+ *         all, anything else is not kept), the order is not touched by it, and the panel's Show more point is it, else
+ *         the module's number; the composer draws a box on every group row and on no other, the module's number its
+ *         placeholder, and its script stores the numbers of the rows drawn, so a deleted field's number goes with its
+ *         row; the Per group list, its picker and its words are gone.
+ *   [FS12] the "Your own button" field (opener), the attribute a button of the site's template carries to open the
+ *         filters, is with the module's advanced settings (the owner's answer 25 of 11 Dec): in the Advanced fieldset,
+ *         once, and in no other.
  *
  * The components of the shop that [FS7] and [FS8] call are stand-ins declared in this file: the items model records
  * every facet it is asked for, Joomla's cache is an array, the shop's options and its selling mode are set by the case.
@@ -86,12 +99,14 @@ namespace {
 
     $module = rtrim((string) ($options['module'] ?? ''), '/');
 
+    $filtersName = '';
+
     foreach ([$module, \dirname(__DIR__, 2) . '/modules/mod_alfa_filters', $docroot . '/modules/mod_alfa_filters'] as $candidate) {
         $manifests = $candidate === '' ? [] : (glob($candidate . '/mod_alfa_filters*.xml') ?: []);
 
         if ($manifests !== []) {
             define('FILTERS_MODULE', $candidate);
-            define('FILTERS_NAME', basename($manifests[0], '.xml'));
+            $filtersName = basename($manifests[0], '.xml');
 
             break;
         }
@@ -101,6 +116,8 @@ namespace {
         fwrite(STDERR, "mod_alfa_filters was not found: pass module=<its folder>.\n");
         exit(2);
     }
+
+    define('FILTERS_NAME', $filtersName);
 
     // The module's namespace and the prefix of its strings, as its manifest names them.
     $filtersManifest = simplexml_load_file(FILTERS_MODULE . '/' . FILTERS_NAME . '.xml');
@@ -163,6 +180,18 @@ namespace {
 
         $fail++;
         echo "  FAIL  {$what}\n";
+    }
+
+    /**
+     * The checks passed and failed so far.
+     *
+     * @return array{0: int, 1: int}
+     */
+    function tally(): array
+    {
+        global $pass, $fail;
+
+        return [(int) $pass, (int) $fail];
     }
 
     function is_same(string $what, mixed $got, mixed $want): void
@@ -303,12 +332,13 @@ namespace {
     StandInCacheFactory::$controller = new class () extends \Joomla\CMS\Cache\Controller\CallbackController {
         public function __construct()
         {
-            $this->cache = new class () {
+            // The controller's cache, stood in by reflection: what the store asks of it is get() alone.
+            (new \ReflectionProperty(\Joomla\CMS\Cache\CacheController::class, 'cache'))->setValue($this, new class () {
                 public function get($id, $group = null): mixed
                 {
                     return \StandInCacheFactory::$entries[$id] ?? false;
                 }
-            };
+            });
         }
 
         public function store($data, $id, $group = null, $wrkarounds = true)
@@ -341,7 +371,8 @@ namespace {
         return $counts;
     })(array_fill_keys($facets, 1));
     $facets = array_merge(['fields', 'manufacturers', 'price', 'stamp', 'stock', 'total'], $labels ? ['labels'] : [], $histogram ? ['histogram'] : []);
-    $settings = new \Joomla\Registry\Registry(['product_count' => 1]);
+    // The Discount section hidden by the module's own choice: what is counted here is the panel's other facets.
+    $settings = new \Joomla\Registry\Registry(['product_count' => 1, 'show_discount' => '0']);
 
     // [FS7] The counts, stored.
     $request();
@@ -383,7 +414,7 @@ namespace {
     $helper::getAvailableFilters($settings);
     $other = $asked();
     $request(['filter.manufacturer' => [3]]);
-    $helper::getAvailableFilters(new \Joomla\Registry\Registry(['product_count' => 0]));
+    $helper::getAvailableFilters(new \Joomla\Registry\Registry(['product_count' => 0, 'show_discount' => '0']));
     is_same('[FS7] another filter state, other settings that change what is counted: counted again', [$other, $asked()], [$once($facets), $once(array_diff($facets, ['stock']))]);
 
     // Two states whose keys share a place.
@@ -461,10 +492,47 @@ namespace {
     ], [true, true]);
 
     // [FS8] The Discount option.
-    $request();
     $natural = FILTERS_NS . 'Section\\FilterSections';
-    $off = $helper::getAvailableFilters($settings);
-    is_same('[FS8] ★ off by default: neither counted nor drawn', [(string) ($field('show_discount')['default'] ?? ''), \in_array('discount', $helper::getSectionOrder($settings, $off), true), isset($asked()['discounts:counts']) || isset($asked()['discounts:names']), $off['discount']], ['0', false, false, []]);
+    $discountField = $field('show_discount');
+    is_same('[FS8] ★ Use Global by default, Joomla\'s pattern: the module\'s own Show or Hide after it, the Options\' Discount filter named, Show where they were never saved', $discountField === null ? null : [
+        (string) $discountField['type'], (string) $discountField['default'], (string) $discountField['shopoption'], (string) $discountField['shopdefault'], (string) $discountField['validate'],
+        array_map(static fn (\SimpleXMLElement $option): array => [(string) $option['value'], (string) $option], $discountField->xpath('option')),
+    ], ['ShopOption', '', 'discount_filter', '1', 'options', [['1', 'JSHOW'], ['0', 'JHIDE']]]);
+    /** The choices the module's field offers while the Options hold the values given. */
+    $choices = static function (array $alfa) use ($discountField): array {
+        \Joomla\CMS\Component\ComponentHelper::$alfa = $alfa;
+        $class = FILTERS_NS . 'Field\\ShopOptionField';
+        $input = new $class();
+        $input->setup($discountField, '');
+
+        return array_map(static fn (object $option): array => [$option->value, $option->text], (new ReflectionMethod($class, 'getOptions'))->invoke($input));
+    };
+    is_same('[FS8] ★ its first choice, Use Global, names what the Options hold: Show where they were never saved, Show, Hide', [$choices([]), $choices(['discount_filter' => 1])[0], $choices(['discount_filter' => 0])[0]], [
+        [['', 'JGLOBAL_USE_GLOBAL_VALUE(JSHOW)'], ['1', 'JSHOW'], ['0', 'JHIDE']], ['', 'JGLOBAL_USE_GLOBAL_VALUE(JSHOW)'], ['', 'JGLOBAL_USE_GLOBAL_VALUE(JHIDE)'],
+    ]);
+
+    /** Whether the Discount section is counted and drawn, for the module's settings and the shop's Options. */
+    $section = static function (array $own, array $alfa) use ($request, $helper, $asked): array {
+        // Each case counted afresh: what an earlier case stored is not served to it.
+        StandInCacheFactory::$entries = [];
+        $request([], $alfa);
+        $settings = new \Joomla\Registry\Registry(['product_count' => 1] + $own);
+        $filters = $helper::getAvailableFilters($settings);
+
+        return [\in_array('discount', $helper::getSectionOrder($settings, $filters), true), isset($asked()['discounts:counts']) || isset($asked()['discounts:names']), $filters['discount'] !== []];
+    };
+    $shown = [true, true, true];
+    $hidden = [false, false, false];
+    is_same('[FS8] ★ Use Global follows the Options\' Discount filter: counted and drawn where they were never saved and with Show; neither with Hide', [
+        $section([], []), $section(['show_discount' => ''], ['discount_filter' => 1]), $section([], ['discount_filter' => 0]),
+    ], [$shown, $shown, $hidden]);
+    is_same('[FS8] ★ the module\'s own choice wins over the Options: its Show with the Options at Hide, its Hide with the Options at Show', [
+        $section(['show_discount' => '1'], ['discount_filter' => 0]), $section(['show_discount' => '0'], ['discount_filter' => 1]),
+    ], [$shown, $hidden]);
+    is_same('[FS8] a Yes or No a 2.3.0 build stored, which the update keeps as the module\'s own Show or Hide (script.php switchesToChoices(), the retired-settings suite\'s RT3), follows it whatever the Options hold', [
+        $section(['show_discount' => '1'], ['discount_filter' => 0]), $section(['show_discount' => '0'], []),
+    ], [$shown, $hidden]);
+    StandInCacheFactory::$entries = [];
 
     $on = new \Joomla\Registry\Registry(['product_count' => 1, 'show_discount' => 1]);
     $request();
@@ -512,26 +580,26 @@ namespace {
 
     is_same('[FS8] its section is named in every language the module ships', array_keys(array_filter($strings, static fn (array $keys): bool => !isset($keys[FILTERS_PREFIX . 'FILTER_DISCOUNT'], $keys[FILTERS_PREFIX . 'SHOW_DISCOUNT_LABEL'], $keys[FILTERS_PREFIX . 'SHOW_DISCOUNT_DESC']))), []);
     is_same('[FS8] the panel\'s composer lists it by that name', str_contains((string) file_get_contents(FILTERS_MODULE . '/src/Section/FilterSections.php'), "'discount' => '" . FILTERS_PREFIX . "FILTER_DISCOUNT',"), true);
-    is_same('[FS8] ★ the items model reads the rules as the listing\'s discount filter does: without its own selection, from the rules the index recorded beside the visitor\'s row, published and in the shop\'s filters, one grouped count; none when no price is read or the Options hide the filter; the customer\'s name first', [
-        (bool) preg_match('/public function getAvailableDiscounts\(bool \$withCounts = false\): array\s*\{\s*if \(!self::discountFilterShown\(\) \|\| !ShopMode::sellsOnline\(\) \|\| !\$this->pricesReadable\(\) \|\| PriceIndexSyncService::isBuilding\(\)\) \{\s*return \[\];\s*\}\s*\$model = \$this->createFilterSubModel\(\[\'filter\.discount\'\]\);/', $model),
+    is_same('[FS8] ★ the items model reads the rules as the listing\'s discount filter does: without its own selection, from the rules the index recorded beside the visitor\'s row, published and in the shop\'s filters, one grouped count; none when no price is read, the module\'s choice deciding and not the Options; the customer\'s name first', [
+        (bool) preg_match('/public function getAvailableDiscounts\(bool \$withCounts = false\): array\s*\{\s*if \(!ShopMode::sellsOnline\(\) \|\| !\$this->pricesReadable\(\) \|\| PriceIndexSyncService::isBuilding\(\)\) \{\s*return \[\];\s*\}\s*\$model = \$this->createFilterSubModel\(\[\'filter\.discount\'\]\);/', $model),
         str_contains($model, "->join('INNER', \$db->quoteName(PriceIndexSyncService::DISCOUNTS_TABLE, 'pd') . ' ON ' . implode(' AND ', array_map(\$row, ['context_id', 'item_id', 'combination_id', 'valid_from'])))"),
         str_contains($model, "' AND ' . \$db->quoteName('dr.state') . ' = 1 AND ' . \$db->quoteName('dr.filterable') . ' = 1')"),
         str_contains($model, "->select(\$db->quoteName('pd.discount_id') . ', COUNT(DISTINCT ' . \$db->quoteName('a.id') . ') AS ' . \$db->quoteName('cnt'))"),
         str_contains($model, "\$name = trim((string) (\$rule->name_customer ?? '')) ?: trim((string) (\$rule->name ?? ''));"),
     ], [true, true, true, true, true]);
 
-    // [FS9] The two switches of the discount filter: a rule's own, and the Options' that hides the filter everywhere.
+    // [FS9] The two switches of the discount filter: a rule's own, and the Options' of the list's own filters and the modules set to Use Global.
     $shown = (bool) preg_match('/private static function discountFilterShown\(\): bool\s*\{\s*return \(int\) ComponentHelper::getParams\(\'com_alfa\'\)->get\(\'discount_filter\', 1\) === 1;\s*\}/', $model);
     $options = simplexml_load_string($core('administrator/config.xml', 'administrator/components/com_alfa/config.xml'));
     $option = $options ? ($options->xpath('//fieldset[@name="general_catalog"]/field[@name="discount_filter"]')[0] ?? null) : null;
     $discountForm = simplexml_load_string($core('administrator/forms/discount.xml', 'administrator/components/com_alfa/forms/discount.xml'));
     $ruleSwitch = $discountForm ? ($discountForm->xpath('//field[@name="filterable"]')[0] ?? null) : null;
-    is_same('[FS9] ★ the Options offer Discount filter (Catalog, a Hide or Show switch, Show by default), read in one place: the items model, which reads no rule while it is hidden, whatever a filters module says', [
+    is_same('[FS9] ★ the Options offer Discount filter (Catalog, a Hide or Show switch, Show by default), read by the items model for the list\'s own filters, its bar, and by the module\'s helper for a module set to Use Global', [
         $option === null ? null : [(string) $option['type'], (string) $option['layout'], (string) $option['default'], array_map(static fn ($node): string => (string) $node, $option->xpath('option'))],
         $shown,
-        substr_count($model, 'self::discountFilterShown()'), // the facet, the bar and the facet's own description
-        str_contains((string) file_get_contents($helperFile), 'discount_filter'),
-    ], [['radio', 'joomla.form.field.radio.switcher', '1', ['JHIDE', 'JSHOW']], true, 3, false]);
+        substr_count($model, 'self::discountFilterShown()'), // the bar alone
+        (bool) preg_match("/public static function showsDiscount\\(Registry \\\$params\\): bool\\s*\\{\\s*\\\$own = \\(string\\) \\\$params->get\\('show_discount', ''\\);\\s*return \\\$own === ''\\s*\\? \\(int\\) ComponentHelper::getParams\\('com_alfa'\\)->get\\('discount_filter', 1\\) === 1\\s*: \\\$own === '1';/", (string) file_get_contents($helperFile)),
+    ], [['radio', 'joomla.form.field.radio.switcher', '1', ['JHIDE', 'JSHOW']], true, 1, true]);
     is_same('[FS9] ★ a rule\'s own switch, In the shop\'s filters (Yes by default, a whole number), and the facet reads only the rules set to it', [
         $ruleSwitch === null ? null : [(string) $ruleSwitch['type'], (string) $ruleSwitch['layout'], (string) $ruleSwitch['default'], (string) $ruleSwitch['filter']],
         str_contains($model, "\$db->quoteName('dr.filterable') . ' = 1')"),
@@ -584,9 +652,54 @@ namespace {
         [(string) $disabledDark['type'], (string) $disabledDark['format'], (string) $disabledDark['default'], (string) $disabledDark['cssvariables']],
     ], [['color', 'hex', '', $disabledToken], ['color', 'hex', '', $disabledToken]]);
 
-    echo ($fail ? "  {$fail} FAILED, " : '  ') . "{$pass}/" . ($pass + $fail) . " passed\n";
+    // [FS11] A group's own number on its row of the composer.
+    $sectionsClass = FILTERS_NS . 'Section\\FilterSections';
+    $stored = '{"order":["label","category"],"hidden":["price"],"lengths":{"category":5,"field:3":0," manufacturer ":"12","label":-1,"field:9":"many","":4}}';
+    is_same('[FS11] ★ the composer keeps a group\'s own number by its section key beside the order and the hidden set: 0 shows all, a negative or non-number is not kept', $sectionsClass::decode($stored), [
+        'order' => ['label', 'category'], 'hidden' => ['price'], 'lengths' => ['category' => 5, 'field:3' => 0, 'manufacturer' => 12],
+    ]);
+    is_same('[FS11] the numbers leave the order and the shown sections as they were', [
+        $sectionsClass::resolve(['category', 'manufacturer', 'label', 'price'], $stored),
+        $sectionsClass::resolve(['category', 'manufacturer', 'label', 'price'], '{"order":["label","category"],"hidden":["price"]}'),
+    ], [['label', 'category', 'manufacturer'], ['label', 'category', 'manufacturer']]);
+    $groups = $helper::getGroupSettings(new \Joomla\Registry\Registry(['group_length' => 8, 'filter_sections' => $stored, 'group_lengths' => [['group' => 'label', 'length' => 3]]]));
+    $groupsTemplate = (string) file_get_contents(filters_path('tmpl/default_filters.php'));
+    is_same('[FS11] ★ the panel\'s Show more point is the group\'s own number, else the module\'s; a list the module no longer has is not read', [
+        $groups['lengths'], $groups['length'],
+        substr_count($groupsTemplate, "(\$groupSettings['lengths'][\$sectionKey] ?? \$groupSettings['length'])") + substr_count($groupsTemplate, "(\$groupSettings['lengths'][\$afSectionKey] ?? \$groupSettings['length'])"),
+    ], [['category' => 5, 'field:3' => 0, 'manufacturer' => 12], 8, 2]);
+    $composerField = (string) file_get_contents(FILTERS_MODULE . '/src/Field/FilterSectionsField.php');
+    $composerScript = (string) file_get_contents(filters_path('media/js/sections-admin.js'));
+    is_same('[FS11] ★ the composer draws a number box on every group row (the categories, the manufacturers, the labels, an item field) and on no other, the module\'s number its placeholder, its stored number its value', [
+        str_contains($composerField, "if (\$isField || \\in_array(\$key, FilterSections::FIXED_BEFORE, true)) {"),
+        str_contains($composerField, "' value=\"' . \$esc(\$saved['lengths'][\$key] ?? '') . '\"'"),
+        str_contains($composerField, "' placeholder=\"' . \$esc(\$moduleLength) . '\"'"),
+        str_contains($composerField, "\$moduleLength = max(0, (int) (\$this->form ? \$this->form->getValue('group_length', 'params', 8) : 8));"),
+    ], [true, true, true, true]);
+    is_same('[FS11] ★ its script stores the numbers of the rows drawn only, so a deleted field\'s number goes with its row, and stores again as a box changes', [
+        (bool) preg_match("/rows\(\)\.forEach\(\(li\) => \{\s*const box = li\.querySelector\('\[data-afx-length\]'\);.*?lengths\[li\.dataset\.key\] = length;/s", $composerScript),
+        str_contains($composerScript, 'payload.lengths = lengths;'),
+        (bool) preg_match("/list\.addEventListener\('input', \(event\) => \{\s*if \(event\.target\.closest\('\[data-afx-length\]'\)\) \{\s*sync\(\);/", $composerScript),
+    ], [true, true, true]);
+    $groupStrings = parse_ini_file(filters_path('language/en-GB/' . FILTERS_NAME . '.ini'), false, INI_SCANNER_RAW) ?: [];
+    is_same('[FS11] the Per group list, its picker and its words are gone; the row\'s box has its words', [
+        $field('group_lengths'), \count($manifest->xpath('//field[@type="FilterGroup"]') ?: []), is_file(FILTERS_MODULE . '/src/Field/FilterGroupField.php'),
+        array_values(array_filter(array_keys($groupStrings), static fn (string $key): bool => str_contains($key, 'GROUP_LENGTHS'))),
+        isset($groupStrings[FILTERS_PREFIX . 'SECTIONS_LENGTH']),
+    ], [null, 0, false, [], true]);
 
-    exit($fail ? 1 : 0);
+    // The counts as the checks left them (read through a function: they are written by is_true() and is_same()).
+    // [FS12] the opener field with the advanced settings.
+    is_same('[FS12] the "Your own button" field is with the module\'s advanced settings, once, and in no other fieldset', [
+        array_map(static fn (\SimpleXMLElement $set): string => (string) $set['name'], $manifest->xpath('//fieldset[field[@name="opener"]]') ?: []),
+        \count($manifest->xpath('//field[@name="opener"]') ?: []),
+        (string) ($field('opener')['type'] ?? ''),
+    ], [['advanced'], 1, 'FiltersOpener']);
+
+    [$passed, $failed] = tally();
+    echo ($failed > 0 ? "  {$failed} FAILED, " : '  ') . "{$passed}/" . ($passed + $failed) . " passed\n";
+
+    exit($failed > 0 ? 1 : 0);
 }
 
 namespace Joomla\CMS\Dispatcher {
@@ -654,6 +767,27 @@ namespace Joomla\CMS {
                     return $id === 'DatabaseDriver' ? new \StandInDatabase() : \StandInCacheFactory::$instance ??= new \StandInCacheFactory();
                 }
             };
+        }
+    }
+}
+
+namespace Joomla\CMS\Language {
+    /** Joomla's words, as their keys: a key put in words with figures shows them after it, KEY(figure). */
+    final class Text
+    {
+        public static function _(string $key): string
+        {
+            return $key;
+        }
+
+        public static function alt(string $key, string $alt): string
+        {
+            return $key;
+        }
+
+        public static function sprintf(string $key, string ...$figures): string
+        {
+            return $key . '(' . implode(',', $figures) . ')';
         }
     }
 }

@@ -222,15 +222,6 @@
                     <option value="%">MOD_ALFAFILTERS_PERCENTAGE_UNIT</option>
                 </field>
 
-                <!-- The attribute a merchant puts on a button or link of their own to open these filters. -->
-                <field
-                        name="opener"
-                        type="FiltersOpener"
-                        addfieldprefix="Alfa\Module\AlfaFilters\Site\Field"
-                        label="MOD_ALFAFILTERS_OPENER_LBL"
-                        description="MOD_ALFAFILTERS_OPENER_DESC"
-                />
-
                 <field type="note" name="sub_count_note"
                        label="MOD_ALFAFILTERS_SUBCATEGORY_PRODCOUNT_NOTE"
                        class="alert alert-info" />
@@ -311,18 +302,20 @@
                        label="MOD_ALFAFILTERS_SECTIONS_NOTE"
                        class="alert alert-info" />
 
-                <!-- The discount rules the list's products are priced by now, as a section of the panel. -->
+                <!-- The discount rules the list's products are priced by now, as a section of the panel: the shop's
+                     Discount filter (Options, General, Catalog) while Use Global, else this module's own Show or Hide. -->
                 <field
                         name="show_discount"
-                        type="radio"
+                        type="ShopOption"
+                        shopoption="discount_filter"
+                        shopdefault="1"
                         label="MOD_ALFAFILTERS_SHOW_DISCOUNT_LABEL"
                         description="MOD_ALFAFILTERS_SHOW_DISCOUNT_DESC"
-                        layout="joomla.form.field.radio.switcher"
-                        default="0"
-                        filter="boolean"
+                        default=""
+                        validate="options"
                 >
-                    <option value="0">MOD_ALFAFILTERS_NO_OPTION</option>
-                    <option value="1">MOD_ALFAFILTERS_YES_OPTION</option>
+                    <option value="1">JSHOW</option>
+                    <option value="0">JHIDE</option>
                 </field>
 
                 <!-- The panel composer. Empty means "no override": the panel follows the
@@ -379,33 +372,6 @@
                         min="0"
                         filter="integer"
                 />
-
-                <field
-                        name="group_lengths"
-                        type="subform"
-                        multiple="true"
-                        layout="joomla.form.field.subform.repeatable-table"
-                        buttons="add,remove"
-                        label="MOD_ALFAFILTERS_GROUP_LENGTHS_LBL"
-                        description="MOD_ALFAFILTERS_GROUP_LENGTHS_DESC"
-                >
-                    <form>
-                        <field
-                                name="group"
-                                type="FilterGroup"
-                                addfieldprefix="Alfa\Module\AlfaFilters\Site\Field"
-                                label="MOD_ALFAFILTERS_GROUP_LENGTHS_GROUP"
-                        />
-                        <field
-                                name="length"
-                                type="number"
-                                label="MOD_ALFAFILTERS_GROUP_LENGTHS_LENGTH"
-                                default="8"
-                                min="0"
-                                filter="integer"
-                        />
-                    </form>
-                </field>
 
                 <field
                         name="group_search"
@@ -782,6 +748,16 @@
                         type="textarea"
                         label="COM_MODULES_FIELD_MODULECLASS_SFX_LABEL"
                         rows="3"
+                />
+
+                <!-- The attribute a merchant puts on a button or link of their own to open these filters: a setting
+                     for the one who edits the site's template, so it is with the module's advanced settings. -->
+                <field
+                        name="opener"
+                        type="FiltersOpener"
+                        addfieldprefix="Alfa\Module\AlfaFilters\Site\Field"
+                        label="MOD_ALFAFILTERS_OPENER_LBL"
+                        description="MOD_ALFAFILTERS_OPENER_DESC"
                 />
             </fieldset>
         </fields>

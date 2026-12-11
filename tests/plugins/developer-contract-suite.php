@@ -55,7 +55,8 @@
  *          inside the transaction of the work that moves the stock.
  *   [DC12] ★ Storage::root(), PageCache::excludeResponse() and CatalogueRevision::current() are public and static; the
  *          site items model gives getFacetKey(), getFacetStamp(), FACET_STATES and getAvailableDiscounts(). The entry
- *          on MultilingualText's hint_from is proven by modules/module-title-suite.php [MT1].
+ *          on MultilingualText's hint_from is proven by modules/module-title-suite.php [MT1], the field not shown
+ *          on a site of one content language and MultilingualHelper::textOrFallback() by its [MT6] and [MT4].
  *   [DC13] ★ (changelog: an event addressed to one plugin alone; no onAlfaProductAfterSave in the Sync plugin) there is
  *          no TargetedHandlersInterface, getTargetedHandlers() or TARGETED_EVENTS in the component or its bundled
  *          plugins; TransactionState::driver() takes a DatabaseInterface and answers a DatabaseDriver; System - Alfa
@@ -85,6 +86,12 @@
  *   [DC20] ★ (changelog: a field's display layout read as the picker stores it) a field's display layout is read as the
  *          layout picker stores it: <template>:<layout> from that template's override, _:<layout> from the plugin's own
  *          layouts, and a bare layout name is not read (the default layout is drawn), on layout files of the run's own.
+ *   [DC21] ★ (changelog: a method plugin's display events are optional and asked only where its own class implements
+ *          them; the owner's decision 1d of 11 Dec) onItemView and onCartView are no longer abstract: their defaults
+ *          are empty; the core asks onItemView, onCartView, onCartViewAssets and the order pages' events through
+ *          AlfaPluginHelper::draws(), which asks the plugin's own implementation (this suite stands the helper in for
+ *          [DC20]: what implementsOwn() answers is proven by item/method-surfaces-suite.php [MS6]); a place an event
+ *          does not offer stays out of a plugin's reach.
  *
  * It runs in the repository and on a site alike: in the repository the classes are beside it, on a site in the
  * component's folders. A part it cannot find stops the run with one line naming it.
@@ -631,6 +638,36 @@ namespace {
         'grid' => 'own default',
         '(empty)' => 'own default',
     ]);
+
+    // == [DC21] a method plugin's display events: optional, asked only of its own implementation ==================
+    $plugin = new ReflectionClass(\Alfa\Component\Alfa\Administrator\Plugin\Plugin::class);
+    $check('[DC21] ★ onItemView and onCartView are optional: their defaults in the base are empty, not abstract', [
+        $plugin->getMethod('onItemView')->isAbstract(), $plugin->getMethod('onCartView')->isAbstract(), $plugin->getMethod('onCartViewAssets')->isAbstract(),
+    ], [false, false, false]);
+    $askers = [
+        'product page' => [$siteSrc . '/View/Item/HtmlView.php', ['$plugins->draws($plugin, $event->getName())']],
+        'cart' => [$siteSrc . '/Service/Cart/CartPluginDispatch.php', ["\$plugins->draws(\$plugin, 'onCartView')", "\$plugins->draws(\$plugin, 'onCartViewAssets')"]],
+        'order pages' => [$siteSrc . '/Service/Order/GatewayOfRecord.php', ['$plugins->draws($gateway, $event->getName())']],
+    ];
+    $asked = [];
+    foreach ($askers as $where => [$file, $calls]) {
+        $text = (string) file_get_contents($file);
+        // A display event asked through declares(), which a base's empty default answers too (the cart asks its
+        // carrier's quote, no display event, through declares(), as it should).
+        $asked[$where] = array_map(static fn (string $call): bool => str_contains($text, $call), $calls)
+            + ['declares' => (bool) preg_match("/declares\\([^)]*(?:'onItemView'|'onCartView'|'onCartViewAssets'|\\\$event->getName\\(\\))/", $text)];
+    }
+    $check('[DC21] ★ the core asks the display events through draws(), never through declares(): the product page, the cart (its panels and its assets), the order pages', $asked, [
+        'product page' => [true, 'declares' => false],
+        'cart' => [true, true, 'declares' => false],
+        'order pages' => [true, 'declares' => false],
+    ]);
+    $places = new ReflectionMethod(\Alfa\Component\Alfa\Administrator\Event\ItemFields\Concern\HasSurfaces::class, 'surfaceFor');
+    $check('[DC21] a place an event does not offer stays out of a plugin\'s reach: the place maker is protected, and the product page event of a method offers no buy form or sections place', [
+        $places->isProtected(),
+        method_exists(\Alfa\Component\Alfa\Administrator\Event\Payments\ItemViewEvent::class, 'buyForm'),
+        method_exists(\Alfa\Component\Alfa\Administrator\Event\Shipments\ItemViewEvent::class, 'sections'),
+    ], [true, false, false]);
 
     echo "\ndeveloper contract: {$pass} passed, {$fail} failed\n";
 

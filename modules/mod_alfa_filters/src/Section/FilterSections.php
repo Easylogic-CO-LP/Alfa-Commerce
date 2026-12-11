@@ -41,6 +41,12 @@ defined('_JEXEC') or die;
  * HIDDEN set, and anything not named in either is reconciled at render time back into its
  * natural position (see {@see self::resolve()}).
  *
+ * A GROUP'S OWN NUMBER IS KEPT WITH THE ARRANGEMENT. How many options a group (the categories,
+ * the manufacturers, the labels, an item field) shows before Show more is the module's number
+ * (Groups tab) unless the group's row in the composer holds one of its own, stored by its
+ * section key beside the order and the hidden set (lengths). A key no longer live is never
+ * read, and the composer, which draws only live rows, stores none for it on the next save.
+ *
  * GROUPING IS NOT HERE. Whether a field's values collapse into groups is decided once, in
  * that field's own type settings, and is deliberately not repeated per module.
  *
@@ -149,7 +155,9 @@ final class FilterSections
      *
      * @param mixed $raw The stored value.
      *
-     * @return array{order: string[], hidden: string[]}
+     * @return array{order: string[], hidden: string[], lengths: array<string, int>} lengths: a group's own number
+     *         of options before Show more, by its section key, 0 for all of them; a group without one takes the
+     *         module's number.
      *
      * @since  2.0.0
      */
@@ -175,9 +183,20 @@ final class FilterSections
             return $out;
         };
 
+        $lengths = [];
+
+        foreach ((array) ($raw['lengths'] ?? []) as $key => $length) {
+            $key = trim((string) $key);
+
+            if ($key !== '' && is_numeric($length) && (int) $length >= 0) {
+                $lengths[$key] = (int) $length;
+            }
+        }
+
         return [
             'order' => $clean($raw['order'] ?? []),
             'hidden' => $clean($raw['hidden'] ?? []),
+            'lengths' => $lengths,
         ];
     }
 

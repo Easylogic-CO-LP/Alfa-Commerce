@@ -9,6 +9,8 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+
 defined('_JEXEC') or die;
 
 /**
@@ -145,9 +147,15 @@ final class CartSnapshotFactory
             shipmentViews: $shipmentViews,
             shipmentNeeds: $methods->shipmentNeeds(),
             paymentFees: $fees,
-            shipmentRefusals: $methods->shipmentRefusals(),
+            refusals: [
+                MethodKind::Shipment->value => $methods->refusals(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->refusals(MethodKind::Payment),
+            ],
             withdrawnShipment: $methods->withdrawnChosen(),
-            shipmentNotShared: $methods->shipmentNotSharedNotice(),
+            notShared: [
+                MethodKind::Shipment->value => $methods->notSharedNotice(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->notSharedNotice(MethodKind::Payment),
+            ],
         );
     }
 }

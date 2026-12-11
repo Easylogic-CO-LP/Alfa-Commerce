@@ -188,8 +188,8 @@
                 <option value="1">JYES</option>
             </field>
 
-            <!-- The discount rule filter everywhere the shop shows filters: a filters module's Discount section and the
-                 list's bar. Hidden, no filter shows a rule, whatever a module or a rule says. -->
+            <!-- The discount rule filter of the products list's own filters (its bar), and the default of every filters
+                 module's Discount section: a module set to Show or Hide follows its own choice. -->
             <field
                     name="discount_filter"
                     type="radio"
@@ -1198,20 +1198,6 @@
                 <option value="0">JNO</option>
                 <option value="1">JYES</option>
             </field>
-        </fieldset>
-
-        <fieldset name="mediazone_fetch" label="COM_ALFA_MEDIA_CONFIG_FIELDSET_FETCH" description="COM_ALFA_MEDIA_CONFIG_FIELDSET_FETCH_DESC">
-            <field
-                    name="media_fetch_max_size"
-                    type="number"
-                    default="10"
-                    min="1"
-                    max="100"
-                    step="1"
-                    filter="integer"
-                    label="COM_ALFA_MEDIA_CONFIG_FETCH_MAX_SIZE_LABEL"
-                    description="COM_ALFA_MEDIA_CONFIG_FETCH_MAX_SIZE_DESC"
-            />
         </fieldset>
 
     </fieldset>

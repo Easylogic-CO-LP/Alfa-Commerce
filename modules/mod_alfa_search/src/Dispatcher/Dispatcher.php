@@ -10,6 +10,7 @@
 
 namespace Alfa\Module\AlfaSearch\Site\Dispatcher;
 
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Router\Route;
@@ -33,14 +34,10 @@ class Dispatcher extends AbstractModuleDispatcher
      */
     public function dispatch(): void
     {
-        // The module's title in the page's language, when its Title per language has one there: Joomla's chrome prints
-        // the title once the module is drawn, and a language left empty keeps Joomla's own title.
-        $titles = (array) (new Registry($this->module->params))->get('title_i18n', []);
-        $title = $titles[strtolower(str_replace('-', '_', $this->app->getLanguage()->getTag()))] ?? '';
-
-        if (\is_string($title) && trim($title) !== '') {
-            $this->module->title = trim($title);
-        }
+        // The module's title in the page's language, when its Title per language has one there and the site publishes
+        // more than one content language: Joomla's chrome prints the title once the module is drawn, and a language left
+        // empty, or a site of one language, keeps Joomla's own title.
+        $this->module->title = MultilingualHelper::textOrFallback(map: (new Registry($this->module->params))->get('title_i18n'), fallback: (string) $this->module->title);
 
         parent::dispatch();
     }

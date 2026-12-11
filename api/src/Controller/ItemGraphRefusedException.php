@@ -11,24 +11,12 @@ namespace Alfa\Component\Alfa\Api\Controller;
 
 \defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Service\Refusal;
-use Joomla\CMS\MVC\Controller\Exception\Save;
-
 /**
- * A product's write with its graph refused, nothing saved: the refusals the answer names, each with its JSON pointer.
- * A refused save, so a caller that does not answer the refusals one by one answers it as Joomla answers a refused save.
+ * A product's write with its graph refused, nothing saved: the refusals the answer names, each with its JSON pointer
+ * ({@see RefusalsException}, whose answer it is).
  *
  * @since  2.3.0
  */
-final class ItemGraphRefusedException extends Save
+final class ItemGraphRefusedException extends RefusalsException
 {
-    /**
-     * @param list<Refusal> $refusals The refusals.
-     *
-     * @since  2.3.0
-     */
-    public function __construct(public readonly array $refusals)
-    {
-        parent::__construct(implode(' ', array_map(static fn (Refusal $refusal): string => $refusal->placed(), $refusals)), $refusals[0]->status ?? Refusal::INVALID);
-    }
 }

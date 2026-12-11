@@ -11,6 +11,7 @@
 
 	use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 	use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+	use Alfa\Component\Alfa\Administrator\Service\Media\MediaLimits;
 	use Joomla\CMS\Component\ComponentHelper;
 	use Joomla\CMS\Factory;
 	use Joomla\CMS\Uri\Uri;
@@ -35,7 +36,7 @@
 	$document->addScriptOptions('com_alfa.mimes', $mimes);
 	$document->addScriptOptions('com_alfa.multiple', $multiple);
 	$document->addScriptOptions('com_alfa.types', $allowedTypes);
-	$document->addScriptOptions('com_alfa.maxUploadSize', MediaHelper::maxUploadBytes());
+	$document->addScriptOptions('com_alfa.maxUploadSize', MediaLimits::upload());
 
 	// Set media-picker options required by joomla-field-media web component
 	$document->addScriptOptions('media-picker', $supportedExtensions);

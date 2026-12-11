@@ -30,6 +30,9 @@
  *         filters come before the ranking, so none is lost after it).
  *   [CL5] the three presentations draw for the three kinds on the shop's records and the run's, with no empty image
  *         description and no link without an address.
+ *   [CL7] ★ the merchant's own CSS and script (the module's two boxes, kept raw by the owner's decision 4 of 11 Dec):
+ *         what each holds is put on the page the module is drawn on, as written, with only a closing tag of its own
+ *         element made harmless; a module whose boxes are empty puts nothing of them there.
  *
  * The module must be installed (its layouts are read from the site's modules folder).
  *
@@ -330,6 +333,37 @@ $tab = Providers::of('products')->records(Providers::of('products')->query(['sou
 is_same('[CL6] the run\'s own sale is ranked under its manufacturer', \in_array($sold, $ranked, true), true);
 is_same('[CL6] the tab shows the ranked products, in their order, none lost', array_map(static fn (object $item): int => (int) $item->id, $tab), $ranked);
 is_true('[CL6] every one of that manufacturer', array_filter($tab, static fn (object $item): bool => !\in_array($seller, array_map('intval', explode(',', (string) ($item->manufacturer_ids ?? ''))), true)) === []);
+
+// [CL7] The merchant's own CSS and script, through the module's own dispatcher, booted as Joomla boots it.
+$instance = (object) ['id' => 707, 'module' => 'mod_alfa_catalog', 'title' => 'CL7', 'position' => 'cl7', 'showtitle' => 0, 'params' => ''];
+$boxes = static function (array $params) use ($app, $instance): array {
+    $wa = $app->getDocument()->getWebAssetManager();
+    $before = ['style' => array_keys($wa->getAssets('style')), 'script' => array_keys($wa->getAssets('script'))];
+    $runner = $app->bootModule('mod_alfa_catalog', 'site')->getDispatcher($instance, $app);
+    (new ReflectionProperty($runner, 'groups'))->setValue($runner, []);
+    (new ReflectionMethod($runner, 'registerAssets'))->invoke($runner, new Registry($params), (int) $instance->id);
+    $added = [];
+
+    foreach (['style', 'script'] as $type) {
+        foreach ($wa->getAssets($type) as $name => $asset) {
+            if (!\in_array($name, $before[$type], true) && $asset->getOption('inline')) {
+                $added[$type][] = (string) $asset->getOption('content');
+            }
+        }
+    }
+
+    return $added;
+};
+$written = $boxes(['custom_css' => '.cl7-own { color: #c00; } </style><b>', 'custom_js' => 'window.cl7Own = 1; </SCRIPT><b>']);
+is_same('[CL7] ★ what the two boxes hold is put on the page the module is drawn on, as written, a closing tag of its own element made harmless', [
+    \in_array('.cl7-own { color: #c00; } <\\/style><b>', $written['style'] ?? [], true),
+    \in_array('window.cl7Own = 1; <\\/script><b>', $written['script'] ?? [], true),
+], [true, true]);
+$plain = $boxes([]);
+is_same('[CL7] a module whose boxes are empty puts nothing of them on the page', [
+    array_values(array_filter($plain['style'] ?? [], static fn (string $css): bool => str_contains($css, 'cl7-own'))),
+    $plain['script'] ?? [],
+], [[], []]);
 
 // The reads are done: the seal ends.
 ProcessSeam::unseal();

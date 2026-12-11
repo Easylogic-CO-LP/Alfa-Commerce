@@ -42,8 +42,9 @@
  *         listing's category (CategoryAncestry::linkCategory()), and no longer that the page never depends on the way
  *         in.
  *   [PS9] ★ the payment and shipping methods on the product page have no setting of the page (decision 1 of 11 Dec):
- *         no field in the Options or either menu item, no language key, no reader; the buy box draws each kind's block
- *         by each method's own switch, unless a page section the product shows holds the whole block.
+ *         no field in the Options or either menu item, no language key, no reader; the buy box marks the place of each
+ *         kind's block, drawn by each method's own switch once the page is drawn, unless a text the page printed holds
+ *         the whole block.
  *   [PS10] ★ a link to a sold-out variant of a product that sells in another opens its card on the link's variant,
  *         shown as sold out, with the shop hiding products out of stock and without (decision 10 of 11 Dec: no
  *         change): the card would open on the selling one with no link; the link's choice is the sold-out one, and the
@@ -414,10 +415,10 @@ $check('[PS9] ★ no field in the Options or either menu item, no language key, 
         static fn (string $text): bool => str_contains($text, 'item_methods') || str_contains($text, 'methodsShown'),
     ))),
 ], ['options' => 0, 'menus' => 0, 'keys' => [], 'readers' => []]);
-$check('[PS9] ★ the buy box draws each kind\'s block by each method\'s own switch, unless a page section the product shows holds the whole block', [
-    str_contains($itemPage, "<?php if (!PageSections::holds(\$this->item, TextTokens::PAYMENT)): ?>\n        <?php echo Layout::render('item.methods', ['item' => \$this->item, 'kind' => 'payment', 'heading' => true]); ?>"),
-    str_contains($itemPage, "<?php if (!PageSections::holds(\$this->item, TextTokens::SHIPPING)): ?>\n        <?php echo Layout::render('item.methods', ['item' => \$this->item, 'kind' => 'shipment', 'heading' => true]); ?>"),
-], [true, true]);
+$check('[PS9] ★ the buy box marks the place of each kind\'s block, which the view fills once the page is drawn unless a text the page printed holds the whole block', [
+    str_contains($itemPage, "<?php echo PageSections::boxPlace(TextTokens::PAYMENT); ?>\n        <?php echo PageSections::boxPlace(TextTokens::SHIPPING); ?>"),
+    str_contains($itemPage, 'PageSections::holds('),
+], [true, false]);
 
 // PS10
 echo "PS10 a link to a sold-out variant of a product that sells in another\n";

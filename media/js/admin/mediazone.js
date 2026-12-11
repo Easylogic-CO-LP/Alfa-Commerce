@@ -142,8 +142,8 @@
             // Re-read here, on init (DOM ready), so the values are always populated.
             this.config.allowedMimes = Joomla.getOptions('com_alfa.mimes', this.config.allowedMimes);
 
-            // Align the client size cap to the server's real upload limit (the smaller of
-            // PHP upload_max_filesize / post_max_size). Falls back to the literal default.
+            // Align the client size cap to the upload limit the save applies: Joomla's Media
+            // limit within PHP's (MediaLimits::upload()). Falls back to the literal default.
             const serverMaxUpload = Joomla.getOptions('com_alfa.maxUploadSize', 0);
             if (serverMaxUpload > 0) {
                 this.config.maxFileSize = serverMaxUpload;

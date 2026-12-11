@@ -53,7 +53,8 @@
                 layout="joomla.form.field.radio.switcher"
                 required="false"
                 default="1"
-                label="COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT">
+                label="COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT"
+                description="COM_ALFA_PAYMENTS_FORM_DESC_SHOW_ON_PRODUCT">
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
@@ -190,7 +191,7 @@
 
         <!-- The products this published method would leave with no published shipping method if it is taken out of the
              published state, said before the save: shown while another status is chosen. The model writes it, or takes
-             it off the form when there are none (ShipmentModel::placeUnpublishWarning()), and the hidden field posts
+             it off the form when there are none (HasProductMethodListsTrait::placeUnpublishWarning()), and the hidden field posts
              back that it was shown. -->
         <field name="unpublish_warning" type="note" class="alert alert-warning" showon="state!:1"/>
         <field name="unpublish_warned" type="hidden" default="0" filter="integer"/>

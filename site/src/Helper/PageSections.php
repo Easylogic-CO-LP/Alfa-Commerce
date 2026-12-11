@@ -19,6 +19,7 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\TextToken;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\TextTokens;
 use Alfa\Component\Alfa\Site\Service\Catalog\FieldValues;
 use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
+use Closure;
 use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
@@ -79,6 +80,14 @@ defined('_JEXEC') or die;
  */
 final class PageSections
 {
+    /**
+     * A mark of the methods blocks in the component's output, an empty hidden element: harmless where it would stay
+     * ({@see self::settle()}).
+     *
+     * @since  2.3.0
+     */
+    private const BLOCK_MARK = '<span hidden data-alfa-methods="%s"></span>';
+
     /**
      * The description section's key.
      *
@@ -167,21 +176,74 @@ final class PageSections
     }
 
     /**
-     * Whether a page section the product's page shows draws the whole block of one kind of methods: one the visitor is
-     * shown on it (the item's pageSections) that the product does not hide, whose text standing on the page, the page
-     * section's or the product's own in its place, holds {apayment} or {ashipping} without a method's number or show=
-     * ({@see TextTokens::holdsBlock()}). The buy form draws that block only while no section holds it; a section that
-     * names only the methods' names, {ashipping show=label}, leaves the block in the buy form, and so does a section
-     * placed Not shown automatically, which the page shows only where a text or an override prints it.
+     * The kinds of methods whose whole block the page drew, by product ({@see self::drawsBlock()}).
      *
-     * @param object $item The product (pageSections, sections).
+     * @var \WeakMap<object, array<string, true>>|null
+     *
+     * @since  2.3.0
+     */
+    private static ?\WeakMap $drawnBlocks = null;
+
+    /**
+     * The products whose page's buy box blocks are settled ({@see self::settle()}).
+     *
+     * @var \WeakMap<object, true>|null
+     *
+     * @since  2.3.0
+     */
+    private static ?\WeakMap $settled = null;
+
+    /**
+     * The random word of this request in the marks of the methods blocks ({@see self::blockMark()}).
+     *
+     * @since  2.3.0
+     */
+    private static ?string $blockWord = null;
+
+    /**
+     * Whether a text the product's page draws by itself may hold the whole block of one kind of methods, read from the
+     * texts as the shop wrote them. A text holds the block when it holds {apayment} or {ashipping} without a method's
+     * number or show= outside an HTML comment ({@see TextTokens::holdsBlock()}):
+     * - a page section the visitor is shown on it (the item's pageSections) that the product does not hide, whose text
+     *   standing on the page, the page section's or the product's own in its place, holds it;
+     * - a section of the product's own the page draws by itself whose text holds it;
+     * - the product's description, as the shop wrote it;
+     * - or a text the page drew already drew it ({@see self::drawsBlock()}).
+     * A text that names only the methods' names, {ashipping show=label}, or one method, {ashipping 2}, holds no block;
+     * nor does a section placed Not shown automatically, which the page shows only where a text or an override prints
+     * it. The buy box's block is not placed by this answer but by what the page printed ({@see self::settle()}); the
+     * buy form's reload asks it, to draw the sections under the product too when one of them may hold a block, so the
+     * reload settles its buy box as the page did.
+     *
+     * @param object $item The product (pageSections, sections, full_desc).
      * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
      *
      * @since  2.3.0
      */
     public static function holds(object $item, string $variable): bool
     {
-        [$replacing] = self::productRows($item);
+        $drawn = self::$drawnBlocks !== null ? (self::$drawnBlocks[$item] ?? []) : [];
+
+        if (isset($drawn[$variable]) || TextTokens::holdsBlock(text: (string) ($item->full_desc ?? ''), name: $variable)) {
+            return true;
+        }
+
+        [$replacing, $own] = self::productRows($item);
+
+        foreach ($own as $row) {
+            if (!PageSectionPlacement::of((string) ($row->{ItemSections::PLACEMENT} ?? ''))->drawnByItself()) {
+                continue;
+            }
+
+            $body = self::firstBody(MultilingualHelper::contentTextFallsBack()
+                ? [(string) ($row->body ?? ''), (string) ($row->default_body ?? '')]
+                : [(string) ($row->body ?? '')]);
+
+            // Shown as the page shows a section of the product's own: with its title (ownSection(), shows()).
+            if ($body !== null && TextTokens::holdsBlock(text: $body, name: $variable) && self::firstText([(string) ($row->title ?? ''), (string) ($row->default_title ?? '')]) !== '') {
+                return true;
+            }
+        }
 
         foreach ((array) ($item->pageSections ?? []) as $general) {
             if (!PageSectionPlacement::of((string) (((array) $general)['placement'] ?? ''))->drawnByItself()) {
@@ -196,6 +258,192 @@ final class PageSections
         }
 
         return false;
+    }
+
+    /**
+     * Whether the page draws the whole block of one kind of methods now, for this product: yes the first time, and the
+     * block is then the page's; no after. The layout item.methods asks it before it draws, so a text draws the block
+     * once on a page, the first that prints it; the buy box's block is placed after, by what the page printed
+     * ({@see self::settle()}). A block with no method to show asks nothing: the layout draws nothing for it before it
+     * asks.
+     *
+     * @param object $item The page's product.
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
+     *
+     * @since  2.3.0
+     */
+    public static function drawsBlock(object $item, string $variable): bool
+    {
+        self::$drawnBlocks ??= new \WeakMap();
+        $drawn = self::$drawnBlocks[$item] ?? [];
+
+        if (isset($drawn[$variable])) {
+            return false;
+        }
+
+        $drawn[$variable] = true;
+        self::$drawnBlocks[$item] = $drawn;
+
+        return true;
+    }
+
+    /**
+     * The buy box's place of the whole block of one kind of methods: a mark the product view replaces once the page is
+     * drawn ({@see self::settle()}), with the block, or with nothing when a text the page printed drew it.
+     *
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
+     *
+     * @since  2.3.0
+     */
+    public static function boxPlace(string $variable): string
+    {
+        return self::blockMark(where: 'box', variable: $variable);
+    }
+
+    /**
+     * A text's print of the whole block of one kind of methods, signed, so the page knows that a text it printed drew
+     * it ({@see self::settle()}); as it is once the page is settled, and nothing for nothing.
+     *
+     * @param object $item The page's product.
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
+     * @param string $block The block, HTML.
+     *
+     * @since  2.3.0
+     */
+    public static function signed(object $item, string $variable, string $block): string
+    {
+        if ($block === '' || (self::$settled !== null && isset(self::$settled[$item]))) {
+            return $block;
+        }
+
+        return self::blockMark(where: 'text', variable: $variable) . $block;
+    }
+
+    /**
+     * The component's output with the buy box's blocks placed: the block is drawn exactly once on a page (the owner's
+     * decision 1, the ruling Never twice), whatever an override prints of the texts and whichever plugins draw their
+     * codes. For each kind, when a text the output holds drew the block (its sign stands outside an HTML comment),
+     * every place of the buy box takes nothing; when none did, the first place outside a comment takes the block,
+     * drawn now, and the others nothing: a text that drew it and was not printed (an override that prints the
+     * description as written, a section left without a title) gives it back. The signs go. Once settled, a text drawn
+     * after (a module) prints the block only when the page has none.
+     *
+     *   description printed with {apayment} drawn: its block stays, the buy box's place empty
+     *   description printed as written, the code as typed: the buy box's place takes the block
+     *
+     * @param string $output The component's output.
+     * @param object $item The page's product.
+     * @param Closure(string): string $block Draws the buy box's block of a kind, by its variable.
+     *
+     * @since  2.3.0
+     */
+    public static function settle(string $output, object $item, Closure $block): string
+    {
+        // Every mark of this request: where it stands and its kind.
+        $pattern = '/' . str_replace('%s', self::blockWord() . ' (box|text) (' . TextTokens::PAYMENT . '|' . TextTokens::SHIPPING . ')', preg_quote(self::BLOCK_MARK, '/')) . '/';
+        // The output's HTML comments, each from its start to its end (one left open runs to the end).
+        $comments = [];
+        $from = 0;
+
+        while (($at = strpos($output, '<!--', $from)) !== false) {
+            $close = strpos($output, '-->', $at + 4);
+            $from = $close === false ? \strlen($output) : $close + 3;
+            $comments[] = [$at, $from];
+        }
+
+        $commented = static function (int $at) use ($comments): bool {
+            foreach ($comments as [$start, $end]) {
+                if ($at >= $start && $at < $end) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        preg_match_all($pattern, $output, $marks, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $printed = [];
+        $place = [];
+
+        foreach ($marks as $mark) {
+            [$where, $variable, $at] = [$mark[1][0], $mark[2][0], (int) $mark[0][1]];
+
+            if ($commented($at)) {
+                continue;
+            }
+
+            if ($where === 'text') {
+                $printed[$variable] = true;
+            } else {
+                $place[$variable] ??= $at;
+            }
+        }
+
+        $blocks = [];
+
+        foreach ($place as $variable => $at) {
+            if (!isset($printed[$variable])) {
+                self::forgetDrawn(item: $item, variable: $variable);
+                $blocks[$variable] = $block($variable);
+            }
+        }
+
+        self::$settled ??= new \WeakMap();
+        self::$settled[$item] = true;
+
+        return (string) preg_replace_callback(
+            $pattern,
+            static fn (array $mark): string => $mark[1][0] === 'box' && ($place[$mark[2][0]] ?? null) === (int) $mark[0][1]
+                ? ($blocks[$mark[2][0]] ?? '')
+                : '',
+            $output,
+            -1,
+            $count,
+            PREG_OFFSET_CAPTURE,
+        );
+    }
+
+    /**
+     * A mark of the methods blocks in the component's output ({@see self::BLOCK_MARK}): the request's random word,
+     * where it stands (the buy box's place, box, or a text's print, text) and the kind.
+     *
+     * @param string $where box or text.
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
+     *
+     * @since  2.3.0
+     */
+    private static function blockMark(string $where, string $variable): string
+    {
+        return sprintf(self::BLOCK_MARK, self::blockWord() . ' ' . $where . ' ' . $variable);
+    }
+
+    /**
+     * The random word of this request in the marks of the methods blocks, so no text the shop writes makes one.
+     *
+     * @since  2.3.0
+     */
+    private static function blockWord(): string
+    {
+        return self::$blockWord ??= bin2hex(random_bytes(8));
+    }
+
+    /**
+     * Forget that a text drew the block of one kind, for the buy box to draw it: the text was not printed.
+     *
+     * @param object $item The page's product.
+     * @param string $variable {@see TextTokens::PAYMENT} or {@see TextTokens::SHIPPING}.
+     *
+     * @since  2.3.0
+     */
+    private static function forgetDrawn(object $item, string $variable): void
+    {
+        if (self::$drawnBlocks === null || !isset(self::$drawnBlocks[$item])) {
+            return;
+        }
+
+        $drawn = self::$drawnBlocks[$item];
+        unset($drawn[$variable]);
+        self::$drawnBlocks[$item] = $drawn;
     }
 
     /**

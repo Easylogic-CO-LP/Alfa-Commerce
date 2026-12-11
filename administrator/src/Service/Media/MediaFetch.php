@@ -15,7 +15,6 @@ use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressGuard;
 use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundAddressRefused;
 use Closure;
 use finfo;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 
 /**
@@ -25,8 +24,8 @@ use Joomla\CMS\Factory;
  * The guards, each before a byte is kept: http and https only; the host resolved and every address it resolves to
  * public, the connection made to the address vetted and no other, through no proxy whatever the environment names, so
  * a DNS answer that changes in between cannot point inside (OutboundAddressGuard); a redirect followed only to an
- * address vetted the same way, at most MAX_REDIRECTS of them; the body cut off past the size Options, Images sets, and
- * the whole fetch past its seconds (DEFAULT_SECONDS); the file then judged by its content, never by its name or the type the server
+ * address vetted the same way, at most MAX_REDIRECTS of them; the body cut off past Joomla's Media limit
+ * (MediaLimits::fetch()), and the whole fetch past its seconds (DEFAULT_SECONDS); the file then judged by its content, never by its name or the type the server
  * states: an image of a type the shop takes, or nothing.
  *
  * @api READ ONLY: fetch an image from an outside address with the guards above; the answer is a temporary file the
@@ -42,13 +41,6 @@ final class MediaFetch
      * @since  2.3.0
      */
     public const MAX_REDIRECTS = 3;
-
-    /**
-     * The size Options, Images, Images by URL sets when it sets none, in MB.
-     *
-     * @since  2.3.0
-     */
-    public const DEFAULT_MAX_MB = 10;
 
     /**
      * The seconds a fetch may take, its redirects included.
@@ -67,7 +59,7 @@ final class MediaFetch
     /**
      * @param Closure|null $vet How an address is vetted, fn (string $url): array{host: string, port: int, ip: string},
      *                          throwing OutboundAddressRefused; null for OutboundAddressGuard::vet() with http allowed.
-     * @param int|null $maxBytes The largest body taken; null for Options, Images, Images by URL.
+     * @param int|null $maxBytes The largest body taken; null for Joomla's Media limit ({@see MediaLimits::fetch()}).
      * @param int|null $seconds The seconds a fetch may take, redirects included; null for {@see self::DEFAULT_SECONDS}.
      *
      * @since  2.3.0
@@ -75,8 +67,7 @@ final class MediaFetch
     public function __construct(?Closure $vet = null, private ?int $maxBytes = null, private ?int $seconds = null)
     {
         $this->vet = $vet ?? static fn (string $url): array => OutboundAddressGuard::vet(url: $url, httpsOnly: false);
-        $params = ComponentHelper::getParams('com_alfa');
-        $this->maxBytes ??= max(1, (int) $params->get('media_fetch_max_size', self::DEFAULT_MAX_MB)) * 1024 * 1024;
+        $this->maxBytes ??= MediaLimits::fetch();
         $this->seconds ??= self::DEFAULT_SECONDS;
     }
 

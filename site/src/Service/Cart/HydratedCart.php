@@ -11,7 +11,8 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Throwable;
 
@@ -284,8 +285,10 @@ final class HydratedCart
             $scopes[] = [
                 'categories' => array_map('intval', array_keys((array) ($line->data->categories ?? []))),
                 'manufacturers' => array_map('intval', array_keys((array) ($line->data->manufacturers ?? []))),
-                // The shipping methods the unit ships with, its variant's own list before its product's; [] for every method.
-                'shipments' => ItemShipments::allowed($line->data->shipment_scope ?? null, $line->combination_id ?? null),
+                // The shipping and payment methods the unit is shipped and paid with, its variant's own list before its
+                // product's; [] for every method.
+                'shipments' => ItemMethods::allowed($line->data->{MethodKind::Shipment->scopeProperty()} ?? null, $line->combination_id ?? null),
+                'payments' => ItemMethods::allowed($line->data->{MethodKind::Payment->scopeProperty()} ?? null, $line->combination_id ?? null),
                 // What the shopper bought, for the reason a method does not serve it.
                 'name' => (string) ($line->data->name ?? ''),
             ];

@@ -47,6 +47,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
+use Alfa\Component\Alfa\Site\Service\Catalog\ProductMethods;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -88,8 +89,8 @@ $section = function (
                 <div class="alert alert-warning" role="status"><?php echo $this->escape($notice); ?></div>
             <?php endforeach; ?>
 
-            <?php // The carriers the cart's goods keep off the list, in the storefront's words. ?>
-            <?php foreach ($kind === 'shipment' ? $offers->shipmentRefusals : [] as $refusal) : ?>
+            <?php // The methods the cart's goods keep off the list, in the storefront's words. ?>
+            <?php foreach ($offers->refusalsFor($kind) as $refusal) : ?>
                 <div class="alert alert-info" role="status"><?php echo $this->escape($refusal); ?></div>
             <?php endforeach; ?>
 
@@ -112,9 +113,9 @@ $section = function (
                     <div class="alert alert-info mb-0"><?php echo Text::_('COM_ALFA_CART_BUILDER_PAYMENT_NEEDS_SHIPMENT'); ?></div>
                 <?php else : ?>
                     <div class="alert alert-danger mb-0"><?php echo Text::_($noneEligible); ?></div>
-                    <?php // The products whose own shipping lists leave no method, when they are the reason. ?>
-                    <?php if ($kind === 'shipment' && $offers->shipmentNotShared !== '') : ?>
-                        <div class="alert alert-info mb-0 mt-2"><?php echo $this->escape($offers->shipmentNotShared); ?></div>
+                    <?php // The products whose own lists of the kind leave no method, when they are the reason. ?>
+                    <?php if ($offers->notSharedFor($kind) !== '') : ?>
+                        <div class="alert alert-info mb-0 mt-2"><?php echo $this->escape($offers->notSharedFor($kind)); ?></div>
                     <?php endif; ?>
                 <?php endif; ?>
             <?php else : ?>
@@ -138,8 +139,10 @@ $section = function (
                                 <?php endif; ?>
                             </label>
 
-                            <?php if ((string) ($method->description ?? '') !== '') : ?>
-                                <div class="small text-muted"><?php echo $this->escape((string) $method->description); ?></div>
+                            <?php // The description as the storefront prints it beside the title: escaped, its line breaks kept. ?>
+                            <?php $description = ProductMethods::descriptionHtml($method); ?>
+                            <?php if ($description !== '') : ?>
+                                <div class="small text-muted"><?php echo $description; ?></div>
                             <?php endif; ?>
 
                             <?php // WHATEVER THE METHOD'S OWN PLUGIN CONTRIBUTED,

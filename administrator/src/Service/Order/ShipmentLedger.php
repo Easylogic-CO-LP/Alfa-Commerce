@@ -65,7 +65,8 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodCategoryScope;
 use Alfa\Component\Alfa\Site\Service\Data\ValueException;
@@ -1098,7 +1099,7 @@ final class ShipmentLedger
 
     /**
      * Why a method may not carry a parcel's lines by the products' own shipping lists: the sentence naming the method
-     * and the products (or variants) whose list leaves it out (ItemShipments, the reader the checkout's method list
+     * and the products (or variants) whose list leaves it out (ItemMethods, the reader the checkout's method list
      * asks), or null when it may.
      *
      * @param int $orderId The order.
@@ -1113,8 +1114,9 @@ final class ShipmentLedger
             return null;
         }
 
-        $refused = ItemShipments::refused($methodId, ItemShipments::ofOrderLines(
+        $refused = ItemMethods::refused(MethodKind::Shipment, $methodId, ItemMethods::ofOrderLines(
             db: self::db(),
+            kind: MethodKind::Shipment,
             orderId: $orderId,
             orderLineIds: array_keys(self::normaliseItemMap($items)),
         ));

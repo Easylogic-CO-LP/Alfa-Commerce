@@ -22,8 +22,9 @@ use Joomla\CMS\Language\Text;
  *   {aproduct weight}              a detail of the product that is not a field ({@see self::DETAILS}), with show= as a
  *                                  field's
  *   {apayment}, {ashipping}        the payment or shipping methods that apply to the product, as the buy box shows them;
- *                                  show=label their names; {apayment 2} method 2 only, show=label its name,
- *                                  show=content its description
+ *                                  show=label their names, show=image their pictures; {apayment 2} method 2 only,
+ *                                  show=label its name, show=content its description, show=image its picture; with
+ *                                  show=label, image=yes puts each method's picture before its name
  *   {asection 164}                 page section 164, whatever its placement, as a block of its title and its text;
  *                                  {asection delivery} the same by its key, own-5 for the product's own section 5.
  *                                  Digits alone are always a number: a key is never digits alone
@@ -37,7 +38,8 @@ use Joomla\CMS\Language\Text;
  * nothing, and the save of a text that holds one says so ({@see self::unrecognised()}).
  *
  * A code with nothing to show prints nothing, its name included; a line or a paragraph left empty by it is taken out
- * ({@see self::replace()}), so a text lists only what the product has.
+ * ({@see self::replace()}), so a text lists only what the product has. A code inside an HTML comment is no code: it is
+ * left as typed, drawn nowhere and counted nowhere, as the comment shows nowhere.
  *
  * The syntax is a public service for an extension with codes of its own in braces: has(), pattern(), plain(), words()
  * and replace() with its own reader of a code read its codes the same way, and their empty lines go the same way.
@@ -132,8 +134,8 @@ final class TextTokens
     private const OPTIONS = [
         self::FIELD => ['item' => 'id', 'show' => ['label', 'value']],
         self::PRODUCT => ['item' => 'id', 'show' => ['label', 'value']],
-        self::PAYMENT => ['show' => ['label', 'content']],
-        self::SHIPPING => ['show' => ['label', 'content']],
+        self::PAYMENT => ['show' => ['label', 'content', 'image'], 'image' => ['yes', 'no']],
+        self::SHIPPING => ['show' => ['label', 'content', 'image'], 'image' => ['yes', 'no']],
         self::SECTION => [],
     ];
 
@@ -240,6 +242,11 @@ final class TextTokens
             $options[$option] ??= $value;
         }
 
+        // A method's picture beside its name is a choice of its names alone (show=label).
+        if (isset($options['image']) && ($options['show'] ?? '') !== 'label') {
+            return self::UNKNOWN_OPTION;
+        }
+
         $id = 0;
         $detail = '';
 
@@ -309,43 +316,91 @@ final class TextTokens
         }
 
         $pattern = self::pattern($names);
+        $alone = '/<p\b[^>]*>(?:\s|&nbsp;|\xC2\xA0)*(' . substr($pattern, 1, -2) . ')(?:\s|&nbsp;|\xC2\xA0)*<\/p>/i';
+        $emptied = false;
+        $drawn = [];
+        // The text around its HTML comments is read; a comment is kept whole, the codes inside it as typed.
+        $parts = self::aroundComments(text: $text);
 
-        if ($isBlock !== null) {
-            $alone = '/<p\b[^>]*>(?:\s|&nbsp;|\xC2\xA0)*(' . substr($pattern, 1, -2) . ')(?:\s|&nbsp;|\xC2\xA0)*<\/p>/i';
-            $text = (string) preg_replace_callback(
-                $alone,
-                static function (array $match) use ($isBlock, $read): string {
-                    $token = $read($match[2], $match[3], $match[1]);
+        foreach ($parts as $at => $part) {
+            if ($at % 2 === 1) {
+                continue;
+            }
 
-                    return $token instanceof TextToken && $isBlock($token) ? $match[1] : $match[0];
+            if ($isBlock !== null) {
+                $part = (string) preg_replace_callback(
+                    $alone,
+                    static function (array $match) use ($isBlock, $read): string {
+                        $token = $read($match[2], $match[3], $match[1]);
+
+                        return $token instanceof TextToken && $isBlock($token) ? $match[1] : $match[0];
+                    },
+                    $part,
+                );
+            }
+
+            $parts[$at] = (string) preg_replace_callback(
+                $pattern,
+                static function (array $match) use ($draw, $read, &$emptied, &$drawn): string {
+                    $token = $read($match[1], $match[2], $match[0]);
+                    $html = $token instanceof TextToken ? (string) $draw($token) : '';
+
+                    if (trim($html) === '') {
+                        $emptied = true;
+
+                        return self::EMPTIED;
+                    }
+
+                    $mark = self::DRAWN . \count($drawn) . self::DRAWN;
+                    $drawn[$mark] = $html;
+
+                    return $mark;
                 },
-                $text,
+                $part,
             );
         }
 
-        $emptied = false;
-        $drawn = [];
-        $text = (string) preg_replace_callback(
-            $pattern,
-            static function (array $match) use ($draw, $read, &$emptied, &$drawn): string {
-                $token = $read($match[1], $match[2], $match[0]);
-                $html = $token instanceof TextToken ? (string) $draw($token) : '';
-
-                if (trim($html) === '') {
-                    $emptied = true;
-
-                    return self::EMPTIED;
-                }
-
-                $mark = self::DRAWN . \count($drawn) . self::DRAWN;
-                $drawn[$mark] = $html;
-
-                return $mark;
-            },
-            $text,
-        );
+        $text = implode('', $parts);
 
         return strtr($emptied ? self::dropEmptiedLines(text: $text) : $text, $drawn);
+    }
+
+    /**
+     * A text cut at its HTML comments: the text around them at the even places, each comment whole at the odd ones
+     * (one left open runs to the end of the text, as a browser reads it).
+     *
+     *   'a <!-- {afield 3} --> b' -> ['a ', '<!-- {afield 3} -->', ' b']
+     *
+     * @param string $text The text.
+     *
+     * @return list<string>
+     *
+     * @since  2.3.0
+     */
+    private static function aroundComments(string $text): array
+    {
+        if (!str_contains($text, '<!--')) {
+            return [$text];
+        }
+
+        $parts = preg_split('/(<!--.*?(?:-->|$))/s', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+
+        // A text the pattern cannot cut (one past PCRE's limits) is read whole, as it was before comments were kept.
+        return $parts === false ? [$text] : $parts;
+    }
+
+    /**
+     * A text without its HTML comments: what its codes are read from ({@see self::aroundComments()}).
+     *
+     * @param string $text The text.
+     *
+     * @since  2.3.0
+     */
+    private static function outsideComments(string $text): string
+    {
+        $parts = self::aroundComments(text: $text);
+
+        return implode('', array_filter($parts, static fn (int $at): bool => $at % 2 === 0, ARRAY_FILTER_USE_KEY));
     }
 
     /**
@@ -376,7 +431,7 @@ final class TextTokens
      */
     public static function unrecognised(string $text): array
     {
-        if (preg_match_all('/\{([a-z][a-z_-]*)([^{}]*)\}/i', $text, $matches, PREG_SET_ORDER) === 0) {
+        if (preg_match_all('/\{([a-z][a-z_-]*)([^{}]*)\}/i', self::outsideComments(text: $text), $matches, PREG_SET_ORDER) === 0) {
             return [];
         }
 
@@ -451,7 +506,7 @@ final class TextTokens
      */
     public static function single(string $text): ?TextToken
     {
-        if (!self::has($text, self::NAMES) || preg_match_all(self::pattern(names: self::NAMES), $text, $matches, PREG_SET_ORDER) !== 1) {
+        if (!self::has($text, self::NAMES) || preg_match_all(self::pattern(names: self::NAMES), self::outsideComments(text: $text), $matches, PREG_SET_ORDER) !== 1) {
             return null;
         }
 
@@ -552,7 +607,7 @@ final class TextTokens
             return [];
         }
 
-        preg_match_all(self::pattern(names: $names), $text, $matches, PREG_SET_ORDER);
+        preg_match_all(self::pattern(names: $names), self::outsideComments(text: $text), $matches, PREG_SET_ORDER);
         $tokens = [];
 
         foreach ($matches as [$typed, $name, $said]) {

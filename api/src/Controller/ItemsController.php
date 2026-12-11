@@ -18,7 +18,8 @@ use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSaveBusyException;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemWriteService;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesStateChanged;
@@ -115,13 +116,13 @@ class ItemsController extends ApiController
     private array $graphWarnings = [];
 
     /**
-     * The product's shipping list the write sends, as its form posts it (shipments_scope, shipments); null when it sends
-     * none, and the list stays as it is.
+     * The product's shipping and payment lists the write sends, as its form posts them (shipments_scope and shipments,
+     * payments_scope and payments): a kind it sends none of is not here, and its list stays as it is.
      *
-     * @var array<string, mixed>|null
+     * @var array<string, mixed>
      * @since  2.3.0
      */
-    private ?array $shipping = null;
+    private array $methodLists = [];
 
     /**
      * The product's field order and Required choices the write sends, in the shape its Variants tab posts them
@@ -625,13 +626,13 @@ class ItemsController extends ApiController
             unset($data[$key]);
         }
 
-        // The shipping list as the item form posts it, its choice and its methods, when the write sends one
-        // ({@see self::refuseUnwrittenKeys()}); a write that sends none leaves the list as it is.
-        unset($data['shipments'], $data['shipments_scope']);
-
-        if ($this->shipping !== null) {
-            $data = $this->shipping + $data;
+        // The shipping and payment lists as the item form posts them, each its choice and its methods, when the write
+        // sends one ({@see self::refuseUnwrittenKeys()}); a kind the write sends none of keeps its list as it is.
+        foreach (MethodKind::cases() as $kind) {
+            unset($data[$kind->listName()], $data[$kind->scopeName()]);
         }
+
+        $data = $this->methodLists + $data;
 
         // The field order and Required choices as the Variants tab posts them, when the write sends them.
         unset($data['field_order'], $data['field_required']);
@@ -642,13 +643,13 @@ class ItemsController extends ApiController
 
     /**
      * The guards' refusal of the keys the write does not take, then the refusal of a stock shape the item does not
-     * take ({@see self::refuseStockShapes()}), and of a shipping list the item form would not save
-     * ({@see self::readShipping()}): all before core's edit checks the record out and before anything is saved.
+     * take ({@see self::refuseStockShapes()}), and of a shipping or payment list the item form would not save
+     * ({@see self::readMethodLists()}): all before core's edit checks the record out and before anything is saved.
      *
      * @param bool $update Whether the write is an update (PATCH) rather than a create (POST).
      *
      * @throws Save When the body carries an unwritten key or a stock shape the item does not take (422).
-     * @throws ItemGraphRefusedException When its shipping list or its graph cannot be read (422, at its JSON pointer).
+     * @throws ItemGraphRefusedException When its method lists or its graph cannot be read (422, at its JSON pointer).
      *
      * @since  2.3.0
      */
@@ -658,7 +659,7 @@ class ItemsController extends ApiController
         $this->refuseLabelPlacesAlone(body: $this->requestBody());
         $this->refuseStockShapes(body: $this->requestBody());
         $this->pricesState = $this->sentPricesState(body: $this->requestBody(), update: $update);
-        $this->readShipping(body: $this->requestBody(), update: $update);
+        $this->readMethodLists(body: $this->requestBody(), update: $update);
         $this->readFieldChoices(body: $this->requestBody(), update: $update);
         $this->readGraph(body: $this->requestBody());
     }
@@ -739,31 +740,36 @@ class ItemsController extends ApiController
     }
 
     /**
-     * The product's shipping list the write sends, as the item form's Logistics tab posts it: shipments_scope, all (every
-     * method) or only, and shipments, the methods of only; shipments alone is read as its scope ([] every method). Read
-     * with the form's checks ({@see ReadsCatalogBodies::shippingList()}), an archived or trashed method taken only
-     * when the product's list holds it already. A variant's own list is written on its route, one variant at a time.
+     * The product's shipping and payment lists the write sends, as the item form's Logistics tab posts them: for each
+     * kind its choice (shipments_scope, payments_scope), all (every method) or only, and its methods of only
+     * (shipments, payments); the methods alone are read as the choice ([] every method). Read with the form's checks
+     * ({@see ReadsCatalogBodies::methodList()}), an archived or trashed method taken only when the product's list holds
+     * it already. A variant's own lists are written on its route, one variant at a time.
      *
      * @param array $body The request body.
      * @param bool $update Whether the write is an update (PATCH).
      *
-     * @throws ItemGraphRefusedException When the list cannot be saved as sent (422, at its JSON pointer).
+     * @throws ItemGraphRefusedException When a list cannot be saved as sent (422, at its JSON pointer).
      *
      * @since  2.3.0
      */
-    private function readShipping(array $body, bool $update): void
+    private function readMethodLists(array $body, bool $update): void
     {
         $itemId = $update ? RequestScalar::int($this->input, 'id') : 0;
-        $held = $itemId > 0
-            ? (ItemShipments::forItems(Factory::getContainer()->get(DatabaseInterface::class), [$itemId])[$itemId]->item ?? [])
-            : [];
-        [$fields, $refusals] = $this->shippingList(body: $body, held: $held, combination: false);
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $refusals = [];
+        $this->methodLists = [];
+
+        foreach (MethodKind::cases() as $kind) {
+            $held = $itemId > 0 ? (ItemMethods::forItems($db, $kind, [$itemId])[$itemId]->item ?? []) : [];
+            [$fields, $kindRefusals] = $this->methodList(kind: $kind, body: $body, held: $held, combination: false);
+            array_push($refusals, ...$kindRefusals);
+            $this->methodLists += $fields;
+        }
 
         if ($refusals !== []) {
             throw new ItemGraphRefusedException(refusals: $refusals);
         }
-
-        $this->shipping = $fields === [] ? null : $fields;
     }
 
     /**
@@ -955,9 +961,12 @@ class ItemsController extends ApiController
                 continue;
             }
 
-            // A variant's shipping list is written as its window writes it, one variant at a time, on its own route.
-            foreach (array_intersect(['shipments_scope', 'shipments'], array_keys($entry)) as $key) {
-                $refusals[] = new Refusal(code: 'one_variant', sentence: Text::_('COM_ALFA_API_ITEM_GRAPH_SHIPMENTS'), pointer: $at . '/' . $key);
+            // A variant's shipping and payment lists are written as its window writes them, one variant at a time, on
+            // its own route.
+            foreach (MethodKind::cases() as $kind) {
+                foreach (array_intersect([$kind->scopeName(), $kind->listName()], array_keys($entry)) as $key) {
+                    $refusals[] = new Refusal(code: 'one_variant', sentence: Text::_($kind->textKey('COM_ALFA_API_ITEM_GRAPH_{KINDS}')), pointer: $at . '/' . $key);
+                }
             }
 
             array_push($warnings, ...$this->unknownKeys(

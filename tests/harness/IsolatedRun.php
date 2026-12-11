@@ -204,6 +204,7 @@ final class IsolatedRun
         'alfa_payment_' => 'a payment method\'s scopes, fee taxes and the shipping methods it goes with, which follow the methods',
         'alfa_shipment_' => 'a shipping method\'s scopes and taxes, which follow the methods',
         'alfa_items_shipments' => 'the shipping methods each product is sent with, which follow the methods',
+        'alfa_items_payments' => 'the payment methods each product is paid with, which follow the methods',
         'alfa_inventory_reservations' => 'the stock held for orders\' lines',
         'alfa_inventory_movements' => 'the stock\'s ledger: what each order, document and person moved',
         'alfa_inventory_operations' => 'the stock commands each order and document gave',

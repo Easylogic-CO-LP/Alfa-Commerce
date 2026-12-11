@@ -31,7 +31,8 @@ use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemShipments;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
@@ -2289,9 +2290,14 @@ class ItemsModel extends UrlListModel
         //    then assign + decorate in the enrich loop below.
         $fieldData = ItemFieldsHelper::getDataForItems($productIds);
 
-        // The shipping lists of the page's products and their combinations, read once (ItemShipments): the cart
-        // reads its products through this model, and each line's offered methods follow its unit's list.
-        $shipmentScopes = ItemShipments::forItems($this->getDatabase(), $productIds);
+        // The shipping and payment lists of the page's products and their combinations, read once a kind
+        // (ItemMethods): the cart reads its products through this model, and each line's offered methods follow its
+        // unit's lists.
+        $methodScopes = [];
+
+        foreach (MethodKind::cases() as $kind) {
+            $methodScopes[$kind->value] = ItemMethods::forItems($this->getDatabase(), $kind, $productIds);
+        }
 
         // Pass 1 asks every card with fields which of them are required, and the
         // item-level overrides that decide it were read one card at a time.
@@ -2354,7 +2360,10 @@ class ItemsModel extends UrlListModel
             $item->options = $data->options ?? [];
             $item->combinations = $data->combinations ?? [];
             $item->informational = $data->informational ?? [];
-            $item->shipment_scope = $shipmentScopes[(int) $item->id] ?? null;
+
+            foreach (MethodKind::cases() as $kind) {
+                $item->{$kind->scopeProperty()} = $methodScopes[$kind->value][(int) $item->id] ?? null;
+            }
 
             // The fields this card draws, decided BEFORE the variant resolves: a
             // dimension the card hides must not constrain the ones it shows.
@@ -3479,10 +3488,11 @@ class ItemsModel extends UrlListModel
      * ({@see PriceIndexSyncService::discountedSql()}), so a product whose own sale stands in for the rules counts for
      * none. By id, in the order of the Discounts screen, each with the name the shopper reads (the customer's name when
      * the rule has one): [id => ['id' => 14, 'name' => 'Black Friday', 'count' => 12]]; the count only when asked for.
-     * One grouped read over the result, the same index the listing reads, whatever the number of rules. None while the
-     * Options hide the discount filter ({@see self::discountFilterShown()}), whatever a filters module says; none with
-     * no price read (catalogue only), while the index is built after an update or while the visitor's own prices are
-     * not in it yet: the listing's discount filter would match nothing then.
+     * One grouped read over the result, the same index the listing reads, whatever the number of rules. Asked by a
+     * filters module that shows its Discount section (its own Show, or Use Global while the Options show the discount
+     * filter): the module's choice decides, not the Options. None with no price read (catalogue only), while the index
+     * is built after an update or while the visitor's own prices are not in it yet: the listing's discount filter
+     * would match nothing then.
      *
      * @param bool $withCounts Whether each rule comes with how many products of the result it prices.
      *
@@ -3492,7 +3502,7 @@ class ItemsModel extends UrlListModel
      */
     public function getAvailableDiscounts(bool $withCounts = false): array
     {
-        if (!self::discountFilterShown() || !ShopMode::sellsOnline() || !$this->pricesReadable() || PriceIndexSyncService::isBuilding()) {
+        if (!ShopMode::sellsOnline() || !$this->pricesReadable() || PriceIndexSyncService::isBuilding()) {
             return [];
         }
 
@@ -3552,9 +3562,10 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * Whether the shop shows the discount rule filter at all (Options > General > Catalog, Discount filter). Hidden, no
-     * filter of the shop shows a rule: a filters module's Discount section and the listing's bar alike, whatever a
-     * module or a rule says. A menu item's preset still lists its rules' products.
+     * Whether the products list's own filters, its bar, show a discount rule that narrows the list (Options > General >
+     * Catalog, Discount filter). Hidden, the bar carries the rules unseen, so a menu item's preset still lists its rules'
+     * products. A filters module set to Use Global follows the same setting through its own helper, and one set to Show
+     * or Hide follows its own choice.
      *
      * @since  2.3.0
      */
