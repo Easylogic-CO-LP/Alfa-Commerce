@@ -15,9 +15,10 @@
  * put back. The work is sealed: a statement that would write or lock a table of the shop's is refused before it runs,
  * so no shop table is written, not even for a moment.
  *
- *   [NU1] the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state the three columns alike (the
- *         product's new_until after new_label and category_new_days after it, the category's new_days after featured),
- *         and the database has them.
+ *   [NU1] the install SQL, the 2.3.0 update and the installer's NEW_COLUMNS state the product's new_until alike
+ *         (after new_label), and the database has it; the days per category (the category's new_days, the product's
+ *         category_new_days) are stated in none of the three and the update drops them (LEFTOVER_COLUMNS, decision 3
+ *         of 11 Dec).
  *   [NU2] the rules on their own: an own date wins over the categories' days and the shop's, the categories' days over
  *         the shop's, 0 days is not new, an own date counts for a product with no date, Yes and No stand before all of
  *         it, a row's columns read the same; a category's days stored from a write (empty is NULL, a whole number of
@@ -142,7 +143,7 @@ $census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $
 
 $before = $census();
 
-// [NU1] The three columns, as the three places state them and as the database has them.
+// [NU1] The product's own date, as the three places state it and as the database has it; the days per category, in none.
 echo "\nthe columns\n";
 $admin = JPATH_ADMINISTRATOR . '/components/com_alfa';
 $stated = ['error' => null];
@@ -158,7 +159,19 @@ try {
     $newColumns = (new \ReflectionClassConstant('com_alfaInstallerScript', 'NEW_COLUMNS'))->getValue();
     $stated = [];
 
-    foreach ([['#__alfa_items', 'new_until', 'new_label'], ['#__alfa_items', 'category_new_days', 'new_until'], ['#__alfa_categories', 'new_days', 'featured']] as [$table, $column, $follows]) {
+    $leftover = (new \ReflectionClassConstant('com_alfaInstallerScript', 'LEFTOVER_COLUMNS'))->getValue();
+
+    foreach ([['#__alfa_items', 'category_new_days'], ['#__alfa_categories', 'new_days']] as [$table, $column]) {
+        preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \((.*?)\n\) ENGINE/s', $install, $create);
+        $stated['gone ' . $column] = [
+            'install' => str_contains($create[1] ?? '', '  `' . $column . '` '),
+            'update' => str_contains($update, 'ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` '),
+            'new columns' => isset($newColumns[$table][$column]),
+            'dropped' => \in_array($column, $leftover[$table] ?? [], true),
+        ];
+    }
+
+    foreach ([['#__alfa_items', 'new_until', 'new_label']] as [$table, $column, $follows]) {
         [$definition, $after] = $newColumns[$table][$column] ?? ['', ''];
         preg_match('/CREATE TABLE IF NOT EXISTS `' . preg_quote($table, '/') . '` \((.*?)\n\) ENGINE/s', $install, $create);
         $previous = preg_match('/\n  `' . preg_quote($follows, '/') . '` [^\n]*\n  `' . preg_quote($column, '/') . '` /', $create[1] ?? '') === 1;
@@ -178,7 +191,8 @@ try {
 }
 
 $same = ['after' => true, 'install' => true, 'update' => true, 'once' => true, 'database' => true];
-$check('[NU1] the install SQL, the 2.3.0 update and NEW_COLUMNS state the three columns alike, and the database has them', $stated, ['new_until' => $same, 'category_new_days' => $same, 'new_days' => $same]);
+$gone = ['install' => false, 'update' => false, 'new columns' => false, 'dropped' => true];
+$check('[NU1] the install SQL, the 2.3.0 update and NEW_COLUMNS state the product\'s own date alike, and the database has it; the days per category are in none of them and the update drops them', $stated, ['gone category_new_days' => $gone, 'gone new_days' => $gone, 'new_until' => $same]);
 
 // [NU2] The rules on their own, at a fixed clock: a product made on 5 December, the clock on 15 December.
 echo "\nthe rules\n";
