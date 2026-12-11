@@ -105,6 +105,9 @@ use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
+use Alfa\Component\Alfa\Api\Controller\ConfirmsMethodLists;
+use Alfa\Component\Alfa\Api\Controller\PaymentmethodsController;
+use Alfa\Component\Alfa\Api\Controller\ShipmentmethodsController;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
@@ -600,8 +603,13 @@ try {
         $check('[IS12] ★ and asks for force on a method a product allows beside another', [$restAsk['done'], $restAsk['refusal']], [false, Text::plural('COM_ALFA_SHIPMENT_DELETE_CONFIRM', 1) . $confirmHint]);
         $restForced = $delete([$j], true, 'Shipmentmethod', 'Api');
         $check('[IS12] ★ forced, it is deleted and the product keeps the other', [$restForced['done'], $exists($j), $listOf($both)], [true, false, [$e]]);
-        $apiController = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/ShipmentmethodsController.php');
-        $check('[IS12] the REST controller hands the model force as the confirmation', str_contains($apiController, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"), true);
+        // Both kinds' REST controllers take the confirmation through one trait (ConfirmsMethodLists), which hands the
+        // model force as the confirmation.
+        $confirms = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/ConfirmsMethodLists.php');
+        $check('[IS12] the REST controllers of both kinds use the one trait, which hands the model force as the confirmation', [
+            array_map(static fn (string $controller): bool => \in_array(ConfirmsMethodLists::class, class_uses($controller), true), [ShipmentmethodsController::class, PaymentmethodsController::class]),
+            str_contains($confirms, "setState('delete.confirmed', RequestScalar::bool(\$this->input, 'force'))"),
+        ], [[true, true], true]);
         $guards = (string) file_get_contents(JPATH_ROOT . '/api/components/com_alfa/src/Controller/HasApiGuards.php');
         $check('[IS12] and a refused delete is answered 409 with the sentence', str_contains($guards, 'throw new Save($refusal->plain, 409);'), true);
 
