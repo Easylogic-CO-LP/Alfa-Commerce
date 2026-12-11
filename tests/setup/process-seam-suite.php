@@ -17,8 +17,8 @@
  *         changed (ProcessSeam::untouched())
  *   [PS6] ★ a table held beside the runner's is read back once the suite names it (readBack()): before, what a REST
  *         request writes there is not in its answer and carry() refuses it; after, a currency of the run's copy
- *         published over REST is in the answer, held, read published by the suite and by the next request, and deleted
- *         over REST it is gone from the suite's copy too; the shop's currencies hold nothing of the run's, and no shop
+ *         published over REST is in the answer, held, read published by the suite and by the next request, and moved to
+ *         the trash and deleted over REST (the product deletes from the trash only) it is gone from the suite's copy too; the shop's currencies hold nothing of the run's, and no shop
  *         row changed
  *
  * What the product derives from a table a process holds is held with it (ProcessSeam::DERIVATIONS). The alignment of
@@ -175,6 +175,19 @@ foreach (\array_slice($argv, 1) as $argument) {
 
 $repository = \dirname(__DIR__, 2);
 $installed = !is_dir($repository . '/administrator/src');
+
+/**
+ * A process's answer: the last of its lines of JSON, whatever the harness printed around it (build 93: OwnShop's
+ * "fixture ids:" line came after PS8's answer, and the last line was read).
+ *
+ * @param list<string> $lines What it printed, line by line.
+ */
+function ps_answer(array $lines): mixed
+{
+    $json = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with(trim($line), '{')));
+
+    return $json === [] ? null : json_decode(trim((string) end($json)), true);
+}
 
 \define('_JEXEC', 1);
 
@@ -605,7 +618,7 @@ if (\in_array($options['child'] ?? '', ['logs', 'logwriter'], true)) {
         fclose($pipes[2]);
         proc_close($process);
         $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($out)) ?: [], static fn (string $line): bool => $line !== ''));
-        $said['adopter'] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($out), 0, 300)];
+        $said['adopter'] = ps_answer($lines) ?: ['said' => substr(trim($out), 0, 300)];
         $file = ProcessSeam::logFolder() . '/ps20.php';
         $kept = is_file($file) ? (string) file_get_contents($file) : '';
         $site = JPATH_ADMINISTRATOR . '/logs/ps20.php';
@@ -1404,14 +1417,19 @@ if (!$installed) {
             $published['status'], (int) ($reported['state'] ?? -1), $held, $stateHere(), $readAgain['status'], $stateThere($readAgain),
         ], [200, 1, 1, 1, 200, 1]);
 
+        // A currency is deleted from the trash only, over REST as in the administrator (the product's rule since
+        // 2.2.1: a delete of one not in the trash answers 409, nothing deleted, as build 93 got): to the trash first,
+        // held, then deleted.
+        $trashed = $api->request('POST', 'v1/alfa/currencies/state', ['cid' => [$currency], 'state' => -2]);
+        ProcessSeam::carry($trashed['runner'], $currencies);
         $deleted = $api->request('DELETE', 'v1/alfa/currencies/' . $currency);
         $goneRows = (array) ($deleted['runner'][$currencies] ?? []);
         $reportedGone = \array_key_exists((string) $currency, $goneRows) && $goneRows[(string) $currency] === null;
         ProcessSeam::carry($deleted['runner'], $currencies);
-        $check('[PS6] ★ deleted over REST, it is said gone in the answer, gone from the suite\'s copy, and the next request does not find it', [
-            $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/currencies/' . $currency)['status'],
-            [...$unnamed['log'], ...$published['log'], ...$readAgain['log'], ...$deleted['log']],
-        ], [204, true, null, 404, []]);
+        $check('[PS6] ★ moved to the trash and deleted over REST, it is said gone in the answer, gone from the suite\'s copy, and the next request does not find it', [
+            $trashed['status'], $deleted['status'], $reportedGone, $stateHere(), $api->request('GET', 'v1/alfa/currencies/' . $currency)['status'],
+            [...$unnamed['log'], ...$published['log'], ...$readAgain['log'], ...$trashed['log'], ...$deleted['log']],
+        ], [200, 204, true, null, 404, []]);
         $check('[PS6] the shop\'s currencies hold nothing of the run\'s, and no shop row changed', [
             (int) $census->setQuery("SELECT COUNT(*) FROM `{$p}{$currencies}` WHERE id = {$currency} OR code = " . $census->quote($code))->loadResult(),
             ProcessSeam::untouched(),
@@ -1497,8 +1515,10 @@ if (!$installed) {
     fclose($pipes[1]);
     fclose($pipes[2]);
     proc_close($process);
-    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $claimsSaid = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    // Its answer is its line of JSON, whatever the harness printed around it (build 93: OwnShop's "fixture ids:" lines
+    // came before and after it, and the last line was read).
+    $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => str_starts_with($line, '{')));
+    $claimsSaid = json_decode((string) ($lines[0] ?? ''), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     $claims = (array) ($claimsSaid['claims'] ?? []);
     $row = static fn (string $whose): string => 'alfa_action_once ' . ($claims[$whose][0] ?? '?') . '/' . ($claims[$whose][1] ?? '?') . ': claimed changed in the shop';
     $about = static fn (array $lines, string $whose): array => array_values(array_filter(array_map('strval', $lines), static fn (string $line): bool => str_starts_with($line, $row($whose))));
@@ -1518,7 +1538,7 @@ if (!$installed) {
     fclose($pipes[2]);
     $code = proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $answer = json_decode((string) end($lines), true) ?: [];
+    $answer = ps_answer($lines) ?: [];
 
     if ($answer === []) {
         echo '    the run said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
@@ -1564,7 +1584,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $answer = json_decode((string) end($lines), true) ?: [];
+    $answer = ps_answer($lines) ?: [];
 
     if ($answer === []) {
         echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
@@ -1589,7 +1609,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $answer = json_decode((string) end($lines), true) ?: [];
+    $answer = ps_answer($lines) ?: [];
 
     if ($answer === []) {
         echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
@@ -1609,7 +1629,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $serial = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $serial = ps_answer($lines) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     $check('[PS23] ★ sealed, Joomla\'s users held: the hold runs, the copy counts as held when the seam sets its counter, and untouched() counts nothing', [
         $serial['engaged'] ?? $serial, $serial['held when numbered'] ?? null, $serial['counted'] ?? null,
     ], ['ran', [true], []]);
@@ -1664,7 +1684,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $answer = json_decode((string) end($lines), true) ?: [];
+    $answer = ps_answer($lines) ?: [];
 
     if ($answer === []) {
         echo '    the process said: ' . substr(trim($said . ' ' . $errors), 0, 400) . "\n";
@@ -1690,7 +1710,7 @@ if (!$installed) {
         fclose($pipes[2]);
         proc_close($process);
         $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-        $firstUse[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+        $firstUse[$hold] = ps_answer($lines) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     }
 
     $naming = static fn (array $answer): int => \count(array_filter(
@@ -1717,7 +1737,7 @@ if (!$installed) {
         fclose($pipes[2]);
         proc_close($process);
         $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-        $sent[$hold] = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+        $sent[$hold] = ps_answer($lines) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     }
 
     $check('[PS18] ★ on a run, held empty: a change of the run\'s receiver\'s topic owes it nothing, the job posts nothing, the copy holds no receiver, nothing counted', [
@@ -1736,7 +1756,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $blanked = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $blanked = ps_answer($lines) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     $check('[PS19] ★ on a run, the copy holds the run\'s payment plugin\'s settings blank, and every payment and shipping plugin\'s; every other extension keeps its settings (the component\'s row takes the copies\' folders, [PS21]); the run\'s row keeps its own; nothing counted', [
         $blanked['run'] ?? $blanked, $blanked['copy'] ?? null, $blanked['gateways'] ?? null, $blanked['others'] ?? null, $blanked['kept'] ?? null, $blanked['counted'] ?? null,
     ], [true, '{}', 0, true, true, []]);
@@ -1750,7 +1770,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => $line !== ''));
-    $logs = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $logs = ps_answer($lines) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     $folder = (string) ($logs['folder'] ?? '');
     $check('[PS20] ★ the holder and the process it started write their lines in the seam\'s folder, which their log_path names; the site\'s log folder holds neither; the folder is gone once the holder ended', [
         str_starts_with(basename($folder), 'alfa-process-seam-log-'), ($logs['log_path'] ?? null) === $folder, ($logs['adopter']['folder'] ?? null) === $folder,
@@ -1783,7 +1803,7 @@ if (!$installed) {
     fclose($pipes[2]);
     proc_close($process);
     $lines = array_values(array_filter(preg_split('~\r\n|\r|\n~', trim($said)) ?: [], static fn (string $line): bool => str_starts_with($line, '{')));
-    $image = json_decode((string) end($lines), true) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
+    $image = ps_answer($lines) ?: ['said' => substr(trim($said . ' ' . $errors), 0, 400)];
     [$upload, $store] = (array) ($image['folders'] ?? ['', '']) + ['', ''];
     $check('[PS21] ★ the copies\' own upload folder and download store, under the site\'s tmp, taken by the media code and the store; the image saved there, the shop\'s upload folder untouched; both gone once the process ended', [
         str_starts_with((string) $upload, rtrim(JPATH_ROOT, '/') . '/tmp/' . ProcessSeam::FOLDERS), ($image['upload root'] ?? null) === $upload, ($image['store'] ?? null) === $store,

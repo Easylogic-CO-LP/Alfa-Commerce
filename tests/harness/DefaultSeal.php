@@ -395,18 +395,12 @@ final class DefaultSeal
             return;
         }
 
-        if ($state['session']) {
-            if (self::$unseen > 0) {
-                self::line(kind: self::LATE, tables: 'after ' . self::$unseen . (self::$unseen === 1 ? ' statement' : ' statements'), sql: $sql);
-                self::$unseen = 0;
-            }
-
-            // At the first statement that names the session's table: Joomla's driver runs a statement of its own while it
-            // connects, before it selects its database, and none of them names a table.
-            if ($connection instanceof DatabaseDriver && preg_match('/(?<![\w$])' . preg_quote($state['prefix'] . 'session', '/') . '(?![\w$])/', $sql) === 1) {
-                self::holdSession(db: $connection, prefix: $state['prefix']);
-            }
+        if ($state['session'] && self::$unseen > 0) {
+            self::line(kind: self::LATE, tables: 'after ' . self::$unseen . (self::$unseen === 1 ? ' statement' : ' statements'), sql: $sql);
+            self::$unseen = 0;
         }
+
+        self::session(connection: $connection, sql: $sql);
 
         $refused = null;
 
@@ -453,6 +447,30 @@ final class DefaultSeal
 
         if ($refused !== null) {
             throw new \RuntimeException($refused);
+        }
+    }
+
+    /**
+     * The session's step alone, before a statement is judged: on Joomla's own driver, a statement that names #__session
+     * finds the process's copy of it, made at the first such statement. The seam's seal takes this step before its own
+     * judgement (ProcessSeam), so the copy is there whichever judge reads the statement first; statement() takes it too.
+     * Joomla's driver runs a statement of its own while it connects, before it selects its database, and none of them
+     * names a table.
+     *
+     * @param object $connection The driver.
+     * @param string $sql        The statement, its prefix replaced.
+     *
+     * @throws \RuntimeException When the session cannot be held.
+     *
+     * @since  2.3.0
+     */
+    public static function session(object $connection, string $sql): void
+    {
+        $state = self::state($connection);
+
+        if ($state !== null && $state['session'] && $connection instanceof DatabaseDriver
+            && preg_match('/(?<![\w$])' . preg_quote($state['prefix'] . 'session', '/') . '(?![\w$])/', $sql) === 1) {
+            self::holdSession(db: $connection, prefix: $state['prefix']);
         }
     }
 
