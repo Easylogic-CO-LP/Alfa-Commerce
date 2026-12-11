@@ -130,6 +130,9 @@
  * holds the runner's tables of its own the same way (adopt()): what it writes
  * there its parent never reads, so it says it in its answer (runnerWrites()),
  * and a suite whose next process must begin from it holds it with carry().
+ * Joomla's action log is held with the first copy too, empty (LOGGED_EMPTY):
+ * an administrator's change or a REST request of the run logs its line there
+ * through Joomla's own plugins, and the line is the run's.
  * Joomla's extensions are held with the first copy too, whole but for the
  * settings of the payment and shipping plugins, which the copy takes blank
  * (BLANKED, the one list of it, which IsolatedRun's tables take blank too):
@@ -310,6 +313,14 @@ final class ProcessSeam
 
     /** The runner's tables held with the first copy and whole: its slots and gates, the gates shut, and its own rows. */
     public const RUNNER_WHOLE = ['alfa_task_slots', 'alfa_meta'];
+
+    /**
+     * Joomla's action log, held with the first copy and empty, as the runner's queue is: an administrator's change or a
+     * REST request of the run (a delete, a sign-in) logs a line there through Joomla's own action log plugins, a line
+     * that is the run's (build 92, PS6: a REST request of the seam logged its delete, the default seal refused the line,
+     * and the request answered 409). The shop's lines are never read.
+     */
+    public const LOGGED_EMPTY = ['action_logs'];
 
     /**
      * What a copy of a table takes blank, by table and column, held with the first copy (the header): the rows it applies
@@ -619,7 +630,7 @@ final class ProcessSeam
     public static function copies(array $tables): array
     {
         $all = array_values(array_unique(array_map(self::name(...), [
-            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
+            ...self::RUNNER_EMPTY, ...self::RUNNER_WHOLE, ...self::LOGGED_EMPTY, ...array_keys(self::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$tables,
         ])));
 
         do {
@@ -1907,7 +1918,7 @@ final class ProcessSeam
         // The shop's rows, but the runner's tables held empty, each column as BLANKED says (the header). The one statement
         // of the seam's that reads a table it does not hold yet, outside any transaction (engage() and a reconnection),
         // so its shared locks last the statement: the seal lets it through.
-        if (!\in_array($table, self::RUNNER_EMPTY, true)) {
+        if (!\in_array($table, [...self::RUNNER_EMPTY, ...self::LOGGED_EMPTY], true)) {
             self::$copying = true;
 
             try {
@@ -1994,7 +2005,7 @@ final class ProcessSeam
      */
     private static function rangeOnly(string $table, string $prefix): bool
     {
-        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, self::RUNNER_EMPTY, true);
+        return BackgroundTables::owns(table: $table, prefix: $prefix) || \in_array($table, [...self::RUNNER_EMPTY, ...self::LOGGED_EMPTY], true);
     }
 
     /**

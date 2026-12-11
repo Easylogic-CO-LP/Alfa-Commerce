@@ -1051,15 +1051,17 @@ foreach ($derivation['reads'] as $read) {
     }
 }
 
-// Held with every first copy: the runner's tables, Joomla's extensions (their payment and shipping plugins' settings
-// blank) and Joomla's first-use registries; the extensions are read by the alignment, so what it writes comes too.
-$always = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...array_keys(ProcessSeam::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$derivation['writes']];
+// Held with every first copy: the runner's tables, Joomla's action log, Joomla's extensions (their payment and shipping
+// plugins' settings blank) and Joomla's first-use registries; the extensions are read by the alignment, so what it
+// writes comes too.
+$always = [...ProcessSeam::RUNNER_EMPTY, ...ProcessSeam::RUNNER_WHOLE, ...ProcessSeam::LOGGED_EMPTY, ...array_keys(ProcessSeam::BLANKED), ...array_keys(BackgroundTables::FIRST_USE), ...$derivation['writes']];
 $plain = ProcessSeam::copies(['alfa_orders', '#__alfa_orders']);
 sort($plain);
 $want = [...$always, 'alfa_orders'];
 sort($want);
 $check('[PS4] ★ a copy of any table the derivation reads brings every table it writes', [\count($derivation['reads']) > 0, $lacking], [true, []]);
-$check('[PS4] a table it does not read brings nothing more than every copy holds (the runner\'s tables, Joomla\'s extensions and what the alignment writes from them, Joomla\'s first-use registries) and the one named, once', $plain, $want);
+$check('[PS4] a table it does not read brings nothing more than every copy holds (the runner\'s tables, Joomla\'s action log, Joomla\'s extensions and what the alignment writes from them, Joomla\'s first-use registries) and the one named, once', $plain, $want);
+$check('[PS4] ★ Joomla\'s action log is held with every first copy, empty: a request\'s logged line is the run\'s (build 92, PS6: refused, the REST delete answered 409)', [\in_array('action_logs', ProcessSeam::copies([]), true), ProcessSeam::LOGGED_EMPTY], [true, ['action_logs']]);
 
 // ── PS10 ────────────────────────────────────────────────────────────────────
 echo "PS10 the product's connections of its own\n";
